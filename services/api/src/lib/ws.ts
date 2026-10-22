@@ -1,0 +1,27 @@
+import { ApiGatewayManagementApiClient, PostToConnectionCommand } from "@aws-sdk/client-apigatewaymanagementapi";
+import { env } from "./env.js";
+
+let client: ApiGatewayManagementApiClient | null = null;
+function api() {
+  client ??= new ApiGatewayManagementApiClient({ endpoint: env.wsEndpoint });
+  return client;
+}
+
+export type ServerMessage =
+  | { type: "status"; generationId: string; stage: "routing" | "generating"; model?: string; modelLabel?: string }
+  | { type: "delta"; generationId: string; text: string; costMicro: number }
+  | { type: "done"; generationId: string; chargedMicro: number; balanceMicro: number; files: string[]; stopped?: "balance" | "user" | "limit" }
+  | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number }
+  | { type: "balance"; balanceMicro: number };
+
+/** Returns false if the client is gone (closed tab) so the caller can stop paying for tokens. */
+export async function send(connectionId: string, msg: ServerMessage): Promise<boolean> {
+  try {
+    await api().send(new PostToConnectionCommand({ ConnectionId: connectionId, Data: Buffer.from(JSON.stringify(msg)) }));
+    return true;
+  } catch (e) {
+    if ((e as { name?: string }).name === "GoneException") return false;
+    console.warn("ws send failed", e);
+    return true;
+  }
+}

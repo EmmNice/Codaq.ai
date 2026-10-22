@@ -124,3 +124,17 @@ describe("plans", () => {
     expect(enterprisePlan(usd(1000)).priceMicro).toBe(usd(1000));
   });
 });
+
+describe("model line-up", () => {
+  it("exposes exactly 5 models to users and keeps the router hidden", async () => {
+    const { SELECTABLE_MODELS, MODELS } = await import("./models.js");
+    expect(SELECTABLE_MODELS.map((m) => m.id)).toEqual([
+      "claude-opus-4-6",
+      "claude-sonnet-4-6",
+      "claude-haiku-4-5",
+      "llama-4-maverick",
+      "nova-pro",
+    ]);
+    expect(MODELS["nova-micro"].selectable).toBe(false);
+  });
+});

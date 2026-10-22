@@ -1,0 +1,23 @@
+{
+  "name": "@codaq/infra",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "synth": "cdk synth",
+    "deploy:dev": "cdk deploy CodaqDev --require-approval never",
+    "deploy:prod": "cdk deploy CodaqProd",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "2.274.0",
+    "constructs": "^10.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "aws-cdk": "2.1146.1",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.20.0",
+    "typescript": "5.9.3"
+  }
+}

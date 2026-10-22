@@ -1,0 +1,126 @@
+import { QueryCommand } from "@aws-sdk/lib-dynamodb";
+import { isPaidPlan, SELECTABLE_MODELS, toUsd } from "@codaq/core";
+import { z } from "zod";
+import { ddb } from "../lib/db.js";
+import { env } from "../lib/env.js";
+import { caller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
+import { getProfile } from "../lib/ledger.js";
+import {
+  createProject,
+  getFiles,
+  getProject,
+  getVersionFiles,
+  LIMITS,
+  listProjects,
+  saveVersion,
+  validateFiles,
+} from "../lib/projects.js";
+import { hit, MINUTE } from "../lib/rate.js";
+
+const CreateProject = z.object({
+  name: z.string().trim().min(1).max(80),
+  description: z.string().trim().max(500).optional(),
+});
+const SaveFiles = z.object({ files: z.record(z.string(), z.string()) });
+
+/** Authenticated user API: profile, balance, projects and files. */
+export const main = handler(async (event: AuthedEvent) => {
+  const me = caller(event);
+  // General API rate limit: 120 requests/minute per user.
+  if ((await hit("API", me.sub, MINUTE)) > 120) throw new HttpError(429, "RATE_LIMITED");
+
+  const route = event.routeKey;
+  const id = event.pathParameters?.projectId;
+
+  switch (route) {
+    case "GET /me": {
+      const p = await getProfile(me.sub);
+      if (!p) throw new HttpError(404, "PROFILE_NOT_FOUND", "Your account is still being set up. Refresh in a moment.");
+      return json(200, {
+        sub: p.sub,
+        email: p.email,
+        name: p.name,
+        plan: p.plan,
+        status: p.status,
+        isAdmin: me.isAdmin,
+        balanceMicro: p.balanceMicro,
+        periodCreditsMicro: p.periodCreditsMicro,
+        currentPeriodEnd: p.currentPeriodEnd,
+        promptCount: p.promptCount,
+        models: SELECTABLE_MODELS.map((m) => ({ id: m.id, label: m.label, provider: m.provider, description: m.description, tier: m.tier })),
+      });
+    }
+    case "GET /me/ledger": {
+      const res = await ddb.send(
+        new QueryCommand({
+          TableName: env.tableName,
+          KeyConditionExpression: "PK = :pk AND begins_with(SK, :l)",
+          ExpressionAttributeValues: { ":pk": `USER#${me.sub}`, ":l": "LEDGER#" },
+          ScanIndexForward: false,
+          Limit: 50,
+        }),
+      );
+      return json(200, {
+        entries: (res.Items ?? []).map((e) => ({
+          kind: e.kind,
+          amountUsd: toUsd(Number(e.amountMicro)),
+          modelId: e.modelId,
+          inputTokens: e.inputTokens,
+          outputTokens: e.outputTokens,
+          createdAt: e.createdAt,
+        })),
+      });
+    }
+    case "GET /projects":
+      return json(200, { projects: await listProjects(me.sub) });
+    case "POST /projects": {
+      const body = parseBody(event, CreateProject);
+      const p = await getProfile(me.sub);
+      const max = p && isPaidPlan(p.plan) ? LIMITS.maxProjectsPaid : LIMITS.maxProjectsFree;
+      return json(201, { project: await createProject(me.sub, body.name, body.description, max) });
+    }
+    case "GET /projects/{projectId}": {
+      const project = await getProject(me.sub, id!);
+      return json(200, { project, files: await getFiles(me.sub, id!) });
+    }
+    case "PUT /projects/{projectId}/files": {
+      await getProject(me.sub, id!);
+      const { files } = parseBody(event, SaveFiles);
+      const version = await saveVersion(me.sub, id!, validateFiles(files));
+      return json(200, { version });
+    }
+    case "GET /projects/{projectId}/generations": {
+      await getProject(me.sub, id!);
+      const res = await ddb.send(
+        new QueryCommand({
+          TableName: env.tableName,
+          KeyConditionExpression: "PK = :pk AND begins_with(SK, :g)",
+          ExpressionAttributeValues: { ":pk": `PROJECT#${id}`, ":g": "GEN#" },
+          ScanIndexForward: false,
+          Limit: 30,
+        }),
+      );
+      return json(200, {
+        generations: (res.Items ?? []).reverse().map((g) => ({
+          generationId: g.generationId,
+          prompt: g.prompt,
+          message: g.message,
+          files: g.files,
+          model: g.model,
+          chargedMicro: g.chargedMicro,
+          stopped: g.stopped,
+          createdAt: g.createdAt,
+        })),
+      });
+    }
+    case "POST /projects/{projectId}/restore/{version}": {
+      const project = await getProject(me.sub, id!);
+      const v = Number(event.pathParameters?.version);
+      if (!Number.isInteger(v) || v < 0 || v > project.version) throw new HttpError(400, "INVALID_VERSION");
+      const version = await saveVersion(me.sub, id!, await getVersionFiles(me.sub, id!, v));
+      return json(200, { version });
+    }
+    default:
+      throw new HttpError(404, "NOT_FOUND");
+  }
+});

@@ -1,0 +1,179 @@
+import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
+import { DeleteCommand, GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { errorSignature, FRAUD_LIMITS, isModelId, keys, MODELS, shouldBreakLoop } from "@codaq/core";
+import type { APIGatewayProxyResultV2, APIGatewayProxyWebsocketEventV2 } from "aws-lambda";
+import { CognitoJwtVerifier } from "aws-jwt-verify";
+import { z } from "zod";
+import { audit, fraudAlert } from "../lib/audit.js";
+import { ddb, newId, nowIso, ttlIn } from "../lib/db.js";
+import { env } from "../lib/env.js";
+import { getProfile } from "../lib/ledger.js";
+import { getProject } from "../lib/projects.js";
+import { HOUR, hit, MINUTE, slidingHit } from "../lib/rate.js";
+import { send } from "../lib/ws.js";
+import { cancelKey, type GenerateJob } from "../worker/generate.js";
+
+const lambda = new LambdaClient({});
+let verifier: ReturnType<typeof CognitoJwtVerifier.create<{ userPoolId: string; tokenUse: "id"; clientId: string }>> | null = null;
+
+const ok: APIGatewayProxyResultV2 = { statusCode: 200, body: "" };
+
+type ConnectEvent = APIGatewayProxyWebsocketEventV2 & { queryStringParameters?: Record<string, string> };
+
+/** $connect — browsers can't set WS headers, so the Cognito ID token comes as ?token=. */
+export async function connect(event: ConnectEvent): Promise<APIGatewayProxyResultV2> {
+  const token = event.queryStringParameters?.token;
+  if (!token) return { statusCode: 401, body: "Unauthorized" };
+  verifier ??= CognitoJwtVerifier.create({ userPoolId: env.userPoolId, tokenUse: "id", clientId: env.userPoolClientId });
+  let sub: string;
+  try {
+    sub = (await verifier.verify(token)).sub;
+  } catch {
+    return { statusCode: 401, body: "Unauthorized" };
+  }
+  // At most 30 connection attempts per user per minute.
+  if ((await hit("WS_CONNECT", sub, MINUTE)) > 30) return { statusCode: 429, body: "Too many connections" };
+  await ddb.send(
+    new PutCommand({
+      TableName: env.tableName,
+      Item: {
+        ...keys.connection(event.requestContext.connectionId),
+        GSI1PK: `USER#${sub}`,
+        GSI1SK: `CONN#${event.requestContext.connectionId}`,
+        sub,
+        connectedAt: nowIso(),
+        ttl: ttlIn(3 * 3600),
+      },
+    }),
+  );
+  return ok;
+}
+
+export async function disconnect(event: APIGatewayProxyWebsocketEventV2): Promise<APIGatewayProxyResultV2> {
+  await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: keys.connection(event.requestContext.connectionId) }));
+  return ok;
+}
+
+async function connectionSub(connectionId: string): Promise<string | null> {
+  const r = await ddb.send(new GetCommand({ TableName: env.tableName, Key: keys.connection(connectionId) }));
+  return (r.Item?.sub as string | undefined) ?? null;
+}
+
+const Generate = z.object({
+  action: z.literal("generate"),
+  projectId: z.string().min(1).max(64),
+  prompt: z.string().trim().min(1).max(8000),
+  model: z.string().max(64).default("auto"),
+  /** Present when the agent is auto-fixing an error — feeds the loop breaker. */
+  fixError: z.string().max(4000).optional(),
+});
+const Stop = z.object({ action: z.literal("stop"), generationId: z.string().min(1).max(64) });
+
+/** Pauses an account flagged by FraudShield (only if still ACTIVE) and raises an admin alert. */
+async function flagAccount(sub: string, reason: string, details: Record<string, unknown>) {
+  await ddb
+    .send(
+      new UpdateCommand({
+        TableName: env.tableName,
+        Key: keys.user(sub),
+        UpdateExpression: "SET #s = :flag, flaggedReason = :r, flaggedAt = :now",
+        ConditionExpression: "#s = :active",
+        ExpressionAttributeNames: { "#s": "status" },
+        ExpressionAttributeValues: { ":flag": "FLAGGED_FOR_FRAUD", ":active": "ACTIVE", ":r": reason, ":now": nowIso() },
+      }),
+    )
+    .catch(() => undefined);
+  await fraudAlert({ sub, kind: "PROMPT_RATE", details });
+  await audit({ actor: "system:fraudshield", action: "FLAG_ACCOUNT", target: sub, details: { reason, ...details } });
+}
+
+/** $default route: dispatches {action: "generate" | "stop"} messages. */
+export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<APIGatewayProxyResultV2> {
+  const connectionId = event.requestContext.connectionId;
+  const sub = await connectionSub(connectionId);
+  if (!sub) return { statusCode: 401, body: "" };
+
+  let body: unknown;
+  try {
+    body = JSON.parse(event.body ?? "{}");
+  } catch {
+    await send(connectionId, { type: "error", code: "INVALID_JSON", message: "Invalid message" });
+    return ok;
+  }
+
+  const stop = Stop.safeParse(body);
+  if (stop.success) {
+    await ddb.send(
+      new PutCommand({ TableName: env.tableName, Item: { ...cancelKey(stop.data.generationId), sub, ttl: ttlIn(3600) } }),
+    );
+    return ok;
+  }
+
+  const parsed = Generate.safeParse(body);
+  if (!parsed.success) {
+    await send(connectionId, { type: "error", code: "VALIDATION_ERROR", message: "Invalid request" });
+    return ok;
+  }
+  const req = parsed.data;
+  if (req.model !== "auto" && !(isModelId(req.model) && MODELS[req.model].selectable)) {
+    await send(connectionId, { type: "error", code: "INVALID_MODEL", message: "That model isn't available." });
+    return ok;
+  }
+
+  // FraudShield: >10 prompts/minute pauses the account and alerts admins.
+  const perMinute = await slidingHit("PROMPT", sub, MINUTE);
+  if (perMinute > FRAUD_LIMITS.promptsPerMinute) {
+    await flagAccount(sub, "Prompt rate exceeded", { perMinute });
+    await send(connectionId, {
+      type: "error",
+      code: "ACCOUNT_FLAGGED",
+      message: "Unusual activity detected. Your account is paused while we review it — contact support@codaq.com.",
+    });
+    return ok;
+  }
+
+  // Loop breaker: the same error auto-fixed 5 times stops and asks the user to step in.
+  if (req.fixError) {
+    const attempts = await hit("FIXSIG", `${req.projectId}#${errorSignature(req.fixError)}`, HOUR);
+    if (shouldBreakLoop(attempts)) {
+      await fraudAlert({ sub, kind: "LOOP_BREAKER", details: { projectId: req.projectId, attempts } });
+      await send(connectionId, {
+        type: "error",
+        code: "LOOP_DETECTED",
+        message:
+          "Codaq tried to fix this same error 5 times without success, so we stopped to save your credits. Describe what you expect, or try a different approach.",
+      });
+      return ok;
+    }
+  }
+
+  const profile = await getProfile(sub);
+  if (!profile || profile.status !== "ACTIVE") {
+    await send(connectionId, { type: "error", code: "ACCOUNT_BLOCKED", message: "Your account is paused." });
+    return ok;
+  }
+  try {
+    await getProject(sub, req.projectId); // ownership check
+  } catch {
+    await send(connectionId, { type: "error", code: "PROJECT_NOT_FOUND", message: "Project not found." });
+    return ok;
+  }
+
+  const job: GenerateJob = {
+    sub,
+    connectionId,
+    generationId: newId(),
+    projectId: req.projectId,
+    prompt: req.fixError ? `${req.prompt}\n\nError to fix:\n${req.fixError}` : req.prompt,
+    model: req.model,
+  };
+  // Async hand-off: the worker can stream for minutes; this route must answer within 29s.
+  await lambda.send(
+    new InvokeCommand({
+      FunctionName: env.workerFunctionName,
+      InvocationType: "Event",
+      Payload: Buffer.from(JSON.stringify(job)),
+    }),
+  );
+  return ok;
+}
