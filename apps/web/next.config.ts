@@ -1,20 +1,16 @@
 import type { NextConfig } from "next";
 
-const securityHeaders = [
-  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
-  { key: "X-Content-Type-Options", value: "nosniff" },
-  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "X-Frame-Options", value: "SAMEORIGIN" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
-];
-
+/**
+ * Static export: the whole site is plain files served from S3 + CloudFront (fast, cheap, no
+ * servers). All dynamic data comes from the Codaq API. Security headers are set by CloudFront.
+ */
 const nextConfig: NextConfig = {
+  output: "export",
   reactStrictMode: true,
   poweredByHeader: false,
+  trailingSlash: false,
+  images: { unoptimized: true },
   transpilePackages: ["@codaq/core"],
-  async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
-  },
 };
 
 export default nextConfig;

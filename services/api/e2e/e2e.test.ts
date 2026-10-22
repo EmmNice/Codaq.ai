@@ -1,0 +1,277 @@
+/**
+ * End-to-end test against a DEPLOYED stage. Run:
+ *   STACK=CodaqDev npx vitest --run --config e2e/vitest.config.ts
+ *
+ * Flow: sign-up (via FraudShield API) → confirm → $5 credit → login → project → real AI
+ * generation over WebSocket → exact 2.5x deduction → depletion lock → admin actions →
+ * prompt-rate fraud flag → suspension. Uses the SES mailbox simulator (no real email sent)
+ * and cleans up after itself. Costs < $0.05 of Bedrock usage per run.
+ */
+import {
+  AdminAddUserToGroupCommand,
+  AdminConfirmSignUpCommand,
+  AdminDeleteUserCommand,
+  CognitoIdentityProviderClient,
+  ListUsersCommand,
+} from "@aws-sdk/client-cognito-identity-provider";
+import { CloudFormationClient, DescribeStacksCommand } from "@aws-sdk/client-cloudformation";
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { DeleteCommand, DynamoDBDocumentClient, GetCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { computeCharge, FREE_SIGNUP_CREDIT, getModel, usd } from "@codaq/core";
+import { AuthenticationDetails, CognitoUser, CognitoUserPool } from "amazon-cognito-identity-js";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const STACK = process.env.STACK ?? "CodaqDev";
+// Unique per run; canonicalizes (strips +tag) to the SES simulator address.
+const EMAIL = `success+e2e${Date.now().toString(36)}@simulator.amazonses.com`;
+const CANONICAL = "success@simulator.amazonses.com";
+const PASSWORD = `E2e-${Math.random().toString(36).slice(2)}Aa1`;
+
+const cognito = new CognitoIdentityProviderClient({});
+const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
+let out: Record<string, string>;
+let sub = "";
+let idToken = "";
+
+async function outputs() {
+  const cf = new CloudFormationClient({});
+  const s = await cf.send(new DescribeStacksCommand({ StackName: STACK }));
+  return Object.fromEntries((s.Stacks?.[0]?.Outputs ?? []).map((o) => [o.OutputKey!, o.OutputValue!]));
+}
+
+async function cleanup() {
+  const users = await cognito.send(new ListUsersCommand({ UserPoolId: out.UserPoolId, Filter: `email ^= "success"` }));
+  // Reset this machine's sign-up counters so repeated test runs aren't rate-limited.
+  const ip = (await (await fetch("https://checkip.amazonaws.com")).text()).trim();
+  const hour = Math.floor(Date.now() / 3_600_000);
+  const day = Math.floor(Date.now() / 86_400_000);
+  for (const Key of [
+    { PK: `RATE#SIGNUP_IP#${ip}`, SK: String(hour) },
+    { PK: `RATE#SIGNUP_BLOCKED#${ip}`, SK: String(day) },
+    { PK: `CREDITLOCK#${CANONICAL}`, SK: "LOCK" },
+    { PK: `PENDING#${CANONICAL}`, SK: "SIGNUP" },
+  ]) {
+    await ddb.send(new DeleteCommand({ TableName: out.TableName, Key }));
+  }
+  for (const u of users.Users ?? []) {
+    const s = u.Attributes?.find((a) => a.Name === "sub")?.Value;
+    await cognito.send(new AdminDeleteUserCommand({ UserPoolId: out.UserPoolId, Username: u.Username! }));
+    if (!s) continue;
+    const items = await ddb.send(
+      new QueryCommand({ TableName: out.TableName, KeyConditionExpression: "PK = :pk", ExpressionAttributeValues: { ":pk": `USER#${s}` } }),
+    );
+    for (const i of items.Items ?? []) await ddb.send(new DeleteCommand({ TableName: out.TableName, Key: { PK: i.PK, SK: i.SK } }));
+  }
+}
+
+function login(): Promise<string> {
+  const pool = new CognitoUserPool({ UserPoolId: out.UserPoolId!, ClientId: out.UserPoolClientId! });
+  const user = new CognitoUser({ Username: EMAIL, Pool: pool });
+  return new Promise((resolve, reject) =>
+    user.authenticateUser(new AuthenticationDetails({ Username: EMAIL, Password: PASSWORD }), {
+      onSuccess: (s) => resolve(s.getIdToken().getJwtToken()),
+      onFailure: reject,
+    }),
+  );
+}
+
+async function api(method: string, path: string, body?: unknown, token = idToken) {
+  const res = await fetch(`${out.HttpApiUrl}${path}`, {
+    method,
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, any> };
+}
+
+const setBalance = (micro: number) =>
+  ddb.send(
+    new UpdateCommand({
+      TableName: out.TableName,
+      Key: { PK: `USER#${sub}`, SK: "PROFILE" },
+      UpdateExpression: "SET balanceMicro = :b",
+      ExpressionAttributeValues: { ":b": micro },
+    }),
+  );
+const profile = async () =>
+  (await ddb.send(new GetCommand({ TableName: out.TableName, Key: { PK: `USER#${sub}`, SK: "PROFILE" }, ConsistentRead: true })))
+    .Item as Record<string, any>;
+
+/** Opens a socket, sends messages, collects server messages until `until` returns true. */
+async function ws(messages: object[], until: (m: any, all: any[]) => boolean, timeoutMs = 240_000) {
+  const sock = new WebSocket(`${out.WsUrl}?token=${idToken}`);
+  const received: any[] = [];
+  await new Promise<void>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`ws timeout; got ${JSON.stringify(received.slice(-3))}`)), timeoutMs);
+    sock.onopen = () => messages.forEach((m) => sock.send(JSON.stringify(m)));
+    sock.onerror = () => reject(new Error("ws error"));
+    sock.onmessage = (e) => {
+      const m = JSON.parse(String(e.data));
+      received.push(m);
+      if (until(m, received)) {
+        clearTimeout(t);
+        resolve();
+      }
+    };
+  });
+  sock.close();
+  return received;
+}
+
+beforeAll(async () => {
+  out = await outputs();
+  await cleanup();
+}, 60_000);
+afterAll(async () => {
+  if (out) await cleanup();
+}, 60_000);
+
+describe(`Codaq E2E (${STACK})`, () => {
+  let projectId = "";
+
+  it("rejects disposable emails and direct Cognito sign-ups", async () => {
+    const r = await api("POST", "/auth/signup", { email: "x@mailinator.com", password: PASSWORD }, "");
+    expect(r.status).toBe(400);
+    expect(r.body.error).toBe("DISPOSABLE_EMAIL");
+    const { SignUpCommand } = await import("@aws-sdk/client-cognito-identity-provider");
+    await expect(
+      cognito.send(new SignUpCommand({ ClientId: out.UserPoolClientId, Username: "bypass@codaq.com", Password: PASSWORD })),
+    ).rejects.toThrow(/codaq\.com|PreSignUp/);
+  });
+
+  it("registers, confirms and grants the one-time $5 credit", async () => {
+    const r = await api("POST", "/auth/signup", { email: EMAIL, password: PASSWORD, name: "E2E" }, "");
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const users = await cognito.send(new ListUsersCommand({ UserPoolId: out.UserPoolId, Filter: `email = "${EMAIL}"` }));
+    const username = users.Users![0]!.Username!;
+    sub = users.Users![0]!.Attributes!.find((a) => a.Name === "sub")!.Value!;
+    await cognito.send(new AdminConfirmSignUpCommand({ UserPoolId: out.UserPoolId, Username: username }));
+    idToken = await login();
+    const me = await api("GET", "/me");
+    expect(me.status).toBe(200);
+    expect(me.body.plan).toBe("FREE");
+    expect(me.body.balanceMicro).toBe(FREE_SIGNUP_CREDIT);
+    expect(me.body.models).toHaveLength(5);
+  }, 60_000);
+
+  it("blocks a second account with the same canonical email", async () => {
+    const r = await api("POST", "/auth/signup", { email: "Success+other@simulator.amazonses.com", password: PASSWORD }, "");
+    expect(r.status).toBe(409);
+    expect(r.body.error).toBe("EMAIL_EXISTS");
+  });
+
+  it("creates a project", async () => {
+    const r = await api("POST", "/projects", { name: "E2E Counter" });
+    expect(r.status).toBe(201);
+    projectId = r.body.project.projectId;
+  });
+
+  it("generates code with a real model and deducts exactly RawCost × 2.5", async () => {
+    const before = (await profile()).balanceMicro;
+    const msgs = await ws(
+      [{ action: "generate", projectId, model: "auto", prompt: "Build a tiny counter app with + and - buttons. Keep it under 40 lines total." }],
+      (m) => m.type === "done" || m.type === "error",
+    );
+    const done = msgs.find((m) => m.type === "done");
+    expect(done, JSON.stringify(msgs.filter((m) => m.type !== "delta"))).toBeTruthy();
+    expect(msgs.some((m) => m.type === "delta")).toBe(true);
+    expect(done.files.length).toBeGreaterThan(0);
+
+    const gens = await api("GET", `/projects/${projectId}/generations`);
+    const gen = (
+      await ddb.send(
+        new QueryCommand({
+          TableName: out.TableName,
+          KeyConditionExpression: "PK = :pk AND begins_with(SK, :g)",
+          ExpressionAttributeValues: { ":pk": `PROJECT#${projectId}`, ":g": "GEN#" },
+        }),
+      )
+    ).Items![0]!;
+    // Charge = the generation model's tokens x 2.5, plus the Nova Micro routing call x 2.5.
+    const expected = computeCharge({ inputTokens: gen.inputTokens, outputTokens: gen.outputTokens }, getModel(gen.model).pricing);
+    const ledger = (
+      await ddb.send(
+        new QueryCommand({
+          TableName: out.TableName,
+          KeyConditionExpression: "PK = :pk AND begins_with(SK, :l)",
+          FilterExpression: "kind = :u",
+          ExpressionAttributeValues: { ":pk": `USER#${sub}`, ":l": "LEDGER#", ":u": "USAGE" },
+        }),
+      )
+    ).Items![0]!;
+    const routerCharge = gen.chargedMicro - expected.userChargeMicro;
+    expect(routerCharge).toBeGreaterThanOrEqual(0);
+    expect(routerCharge).toBeLessThan(100); // routing costs < $0.0001
+    expect(-ledger.amountMicro).toBe(gen.chargedMicro);
+    // Raw AWS cost x 2.5 (rounded up to the micro-dollar) is exactly what the user paid.
+    expect(gen.chargedMicro).toBeGreaterThanOrEqual(Math.ceil(ledger.rawCostMicro * 2.5) - 2);
+    expect(gen.chargedMicro).toBeLessThanOrEqual(Math.ceil(ledger.rawCostMicro * 2.5) + 2);
+    expect(expected.userChargeMicro).toBe(Math.ceil((expected.rawCostNano * 2.5) / 1000));
+
+    const after = await profile();
+    expect(after.balanceMicro).toBe(before - gen.chargedMicro);
+    expect(after.reservedMicro).toBe(0);
+    expect(after.activeGenerations).toBe(0);
+    expect(gens.body.generations.length).toBe(1);
+
+    const project = await api("GET", `/projects/${projectId}`);
+    expect(Object.keys(project.body.files).length).toBeGreaterThan(0);
+  }, 300_000);
+
+  it("blocks generation below $0.10 with an upgrade error", async () => {
+    await setBalance(usd(0.05));
+    const msgs = await ws([{ action: "generate", projectId, model: "claude-haiku-4-5", prompt: "Add a reset button" }], (m) => m.type === "error" || m.type === "done");
+    expect(msgs.at(-1).code).toBe("INSUFFICIENT_BALANCE");
+    expect((await profile()).balanceMicro).toBe(usd(0.05));
+  }, 120_000);
+
+  it("never lets a balance go negative when it runs out mid-generation", async () => {
+    await setBalance(usd(0.11));
+    const msgs = await ws(
+      [{ action: "generate", projectId, model: "nova-pro", prompt: "Rewrite the app as a full analytics dashboard with 6 charts, a sidebar, settings page and a data table. Make every file very detailed." }],
+      (m) => m.type === "error" || m.type === "done",
+    );
+    const last = msgs.at(-1);
+    const p = await profile();
+    expect(p.balanceMicro).toBeGreaterThanOrEqual(0);
+    expect(p.reservedMicro).toBe(0);
+    if (last.type === "done") expect(["limit", "balance", undefined]).toContain(last.stopped);
+  }, 300_000);
+
+  it("admin: stats, search, credit adjustment and plan override", async () => {
+    const users = await cognito.send(new ListUsersCommand({ UserPoolId: out.UserPoolId, Filter: `email = "${EMAIL}"` }));
+    await cognito.send(new AdminAddUserToGroupCommand({ UserPoolId: out.UserPoolId, Username: users.Users![0]!.Username!, GroupName: "ADMIN" }));
+    const nonAdmin = await api("GET", "/admin/stats");
+    expect(nonAdmin.status).toBe(403);
+    idToken = await login();
+
+    const stats = await api("GET", "/admin/stats");
+    expect(stats.status).toBe(200);
+    expect(stats.body.chargedMicro).toBeGreaterThan(stats.body.rawCostMicro);
+    expect(stats.body.grossMarginPct).toBeGreaterThan(55);
+
+    const search = await api("GET", `/admin/users?q=${encodeURIComponent(EMAIL)}`);
+    expect(search.body.users[0].sub).toBe(sub);
+
+    const before = (await profile()).balanceMicro;
+    const adj = await api("POST", `/admin/users/${sub}/actions`, { action: "ADJUST_CREDITS", amountUsd: 2.5, note: "e2e top-up" });
+    expect(adj.status).toBe(200);
+    expect((await profile()).balanceMicro).toBe(before + usd(2.5));
+
+    const plan = await api("POST", `/admin/users/${sub}/actions`, { action: "SET_PLAN", plan: "PRO", note: "e2e" });
+    expect(plan.body.user.plan).toBe("PRO");
+    const self = await api("POST", `/admin/users/${sub}/actions`, { action: "SET_STATUS", status: "SUSPENDED" });
+    expect(self.status).toBe(400);
+  }, 60_000);
+
+  it("FraudShield flags >10 prompts/minute and pauses the account", async () => {
+    await setBalance(0); // workers exit before any model call — this test costs nothing
+    const burst = Array.from({ length: 12 }, () => ({ action: "generate", projectId, model: "claude-haiku-4-5", prompt: "hi" }));
+    const msgs = await ws(burst, (m) => m.code === "ACCOUNT_FLAGGED", 60_000);
+    expect(msgs.some((m) => m.code === "ACCOUNT_FLAGGED")).toBe(true);
+    const p = await profile();
+    expect(p.status).toBe("FLAGGED_FOR_FRAUD");
+    const alerts = await api("GET", "/admin/fraud");
+    expect(alerts.body.alerts.some((a: any) => a.sub === sub && a.kind === "PROMPT_RATE")).toBe(true);
+  }, 90_000);
+});

@@ -1,0 +1,442 @@
+import { GetCommand, PutCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { canonicalEmail, FREE_SIGNUP_CREDIT, keys, type LedgerKind, type UserProfile } from "@codaq/core";
+import { ddb, isConditionalFailure, newId, nowIso, today, ttlIn } from "./db.js";
+import { env } from "./env.js";
+
+/**
+ * Credit ledger. Every balance change is a single DynamoDB transaction that both updates the
+ * profile and appends an immutable ledger entry, with conditions that make it impossible to:
+ *   - grant the signup credit twice,
+ *   - spend more than the balance (balance can never go below zero),
+ *   - settle a reservation twice.
+ */
+
+const MAX_CONCURRENT_GENERATIONS = 2;
+/** Reservations not settled within this window are swept (worker crashed / timed out). */
+export const RESERVATION_TTL_SECONDS = 20 * 60;
+
+export async function getProfile(sub: string): Promise<UserProfile | null> {
+  const res = await ddb.send(new GetCommand({ TableName: env.tableName, Key: keys.user(sub), ConsistentRead: true }));
+  return (res.Item as UserProfile | undefined) ?? null;
+}
+
+function ledgerItem(sub: string, kind: LedgerKind, amountMicro: number, extra: Record<string, unknown> = {}) {
+  const iso = nowIso();
+  const id = newId();
+  return {
+    ...keys.ledger(sub, iso, id),
+    GSI1PK: "LEDGER",
+    GSI1SK: `${iso}#${id}`,
+    type: "LEDGER",
+    sub,
+    kind,
+    amountMicro,
+    createdAt: iso,
+    ...extra,
+  };
+}
+
+/**
+ * Creates the profile with the one-time $5 credit. Idempotent: safe to call more than once.
+ *
+ * The free credit is locked to the CANONICAL email (gmail dots / +tags removed) with a
+ * conditional write, so "me+1@gmail.com", "me+2@gmail.com"… confirmed from one inbox get
+ * the $5 only once. Later aliases still get an account, with a $0 balance.
+ */
+export async function createProfileWithSignupCredit(input: {
+  sub: string;
+  email: string;
+  name?: string;
+  signupIp?: string;
+}): Promise<{ created: boolean; credited: boolean }> {
+  const canonical = canonicalEmail(input.email);
+  let credited = true;
+  try {
+    await ddb.send(
+      new PutCommand({
+        TableName: env.tableName,
+        Item: { PK: `CREDITLOCK#${canonical}`, SK: "LOCK", sub: input.sub, createdAt: nowIso() },
+        ConditionExpression: "attribute_not_exists(PK) OR #s = :sub",
+        ExpressionAttributeNames: { "#s": "sub" },
+        ExpressionAttributeValues: { ":sub": input.sub },
+      }),
+    );
+  } catch (err) {
+    if (!isConditionalFailure(err)) throw err;
+    credited = false;
+  }
+  const credit = credited ? FREE_SIGNUP_CREDIT : 0;
+  const iso = nowIso();
+  const profile: UserProfile = {
+    ...keys.user(input.sub),
+    SK: "PROFILE",
+    sub: input.sub,
+    email: input.email.toLowerCase(),
+    canonicalEmail: canonicalEmail(input.email),
+    name: input.name,
+    plan: "FREE",
+    status: "ACTIVE",
+    role: "USER",
+    balanceMicro: credit,
+    periodCreditsMicro: credit,
+    lifetimeSpendMicro: 0,
+    lifetimeRawCostMicro: 0,
+    promptCount: 0,
+    signupIp: input.signupIp,
+    createdAt: iso,
+    updatedAt: iso,
+    GSI1PK: `EMAIL#${canonicalEmail(input.email)}`,
+    GSI1SK: `USER#${input.sub}`,
+    GSI2PK: "USERS",
+    GSI2SK: `${iso}#${input.sub}`,
+  };
+  try {
+    await ddb.send(
+      new TransactWriteCommand({
+        TransactItems: [
+          {
+            Put: {
+              TableName: env.tableName,
+              Item: { ...profile, type: "USER", activeGenerations: 0, reservedMicro: 0 },
+              ConditionExpression: "attribute_not_exists(PK)",
+            },
+          },
+          {
+            Put: {
+              TableName: env.tableName,
+              Item: ledgerItem(input.sub, "SIGNUP_CREDIT", credit, { note: credited ? "One-time free credit" : "Free credit already used by this email" }),
+            },
+          },
+          {
+            Update: {
+              TableName: env.tableName,
+              Key: keys.statsGlobal(),
+              UpdateExpression: "ADD totalUsers :one, creditsGrantedMicro :c",
+              ExpressionAttributeValues: { ":one": 1, ":c": credit },
+            },
+          },
+        ],
+      }),
+    );
+    return { created: true, credited };
+  } catch (err) {
+    if (isConditionalFailure(err)) return { created: false, credited: false };
+    throw err;
+  }
+}
+
+export class InsufficientBalanceError extends Error {
+  constructor(public readonly balanceMicro: number) {
+    super("INSUFFICIENT_BALANCE");
+  }
+}
+export class AccountBlockedError extends Error {
+  constructor(public readonly status: string) {
+    super("ACCOUNT_BLOCKED");
+  }
+}
+export class TooManyConcurrentError extends Error {
+  constructor() {
+    super("TOO_MANY_CONCURRENT");
+  }
+}
+
+/**
+ * Atomically moves `amountMicro` from balance into a reservation before calling a model.
+ * Fails if the account isn't ACTIVE, the balance is too low, or too many generations run.
+ */
+export async function reserve(input: {
+  sub: string;
+  amountMicro: number;
+  minBalanceMicro: number;
+  generationId: string;
+  projectId: string;
+  modelId: string;
+}): Promise<void> {
+  const { sub, amountMicro } = input;
+  if (!Number.isSafeInteger(amountMicro) || amountMicro <= 0) throw new RangeError("Invalid reservation");
+  try {
+    await ddb.send(
+      new TransactWriteCommand({
+        TransactItems: [
+          {
+            Update: {
+              TableName: env.tableName,
+              Key: keys.user(sub),
+              UpdateExpression:
+                "SET balanceMicro = balanceMicro - :amt, reservedMicro = reservedMicro + :amt, activeGenerations = activeGenerations + :one, updatedAt = :now",
+              ConditionExpression:
+                "#status = :active AND balanceMicro >= :amt AND balanceMicro >= :min AND activeGenerations < :maxc",
+              ExpressionAttributeNames: { "#status": "status" },
+              ExpressionAttributeValues: {
+                ":amt": amountMicro,
+                ":min": input.minBalanceMicro,
+                ":one": 1,
+                ":maxc": MAX_CONCURRENT_GENERATIONS,
+                ":active": "ACTIVE",
+                ":now": nowIso(),
+              },
+            },
+          },
+          {
+            Put: {
+              TableName: env.tableName,
+              Item: {
+                ...keys.reservation(sub, input.generationId),
+                type: "RESERVATION",
+                sub,
+                generationId: input.generationId,
+                projectId: input.projectId,
+                modelId: input.modelId,
+                amountMicro,
+                meteredMicro: 0,
+                createdAt: nowIso(),
+                GSI1PK: "RESV",
+                GSI1SK: nowIso(),
+                ttl: ttlIn(RESERVATION_TTL_SECONDS * 6),
+              },
+              ConditionExpression: "attribute_not_exists(PK)",
+            },
+          },
+        ],
+      }),
+    );
+  } catch (err) {
+    if (!isConditionalFailure(err)) throw err;
+    const p = await getProfile(sub);
+    if (!p) throw new AccountBlockedError("MISSING");
+    if (p.status !== "ACTIVE") throw new AccountBlockedError(p.status);
+    if ((p as unknown as { activeGenerations: number }).activeGenerations >= MAX_CONCURRENT_GENERATIONS) {
+      throw new TooManyConcurrentError();
+    }
+    throw new InsufficientBalanceError(p.balanceMicro);
+  }
+}
+
+/** Records the live metered cost on a reservation, so a crash is settled at the right amount. */
+export async function recordMetered(sub: string, generationId: string, meteredMicro: number) {
+  await ddb
+    .send(
+      new UpdateCommand({
+        TableName: env.tableName,
+        Key: keys.reservation(sub, generationId),
+        UpdateExpression: "SET meteredMicro = :m",
+        ConditionExpression: "attribute_exists(PK)",
+        ExpressionAttributeValues: { ":m": meteredMicro },
+      }),
+    )
+    .catch(() => undefined);
+}
+
+export interface SettleResult {
+  chargedMicro: number;
+  shortfallMicro: number;
+  balanceMicro: number;
+  alreadySettled: boolean;
+}
+
+/**
+ * Converts a reservation into the actual charge and refunds the remainder.
+ * If the actual charge exceeds the reservation (input estimate was low), the extra is taken
+ * from the remaining balance down to zero; anything beyond is recorded as a shortfall.
+ */
+export async function settle(input: {
+  sub: string;
+  generationId: string;
+  reservedMicro: number;
+  chargeMicro: number;
+  rawCostMicro: number;
+  modelId: string;
+  projectId: string;
+  inputTokens: number;
+  outputTokens: number;
+  plan: string;
+  reason?: string;
+}): Promise<SettleResult> {
+  const { sub, generationId, reservedMicro } = input;
+  let charge = input.chargeMicro;
+  let shortfall = 0;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const profile = await getProfile(sub);
+    if (!profile) throw new Error("Profile missing at settle");
+    const extra = charge - reservedMicro;
+    if (extra > profile.balanceMicro) {
+      shortfall = extra - profile.balanceMicro;
+      charge = reservedMicro + profile.balanceMicro;
+    }
+    const delta = reservedMicro - charge; // refund (+) or extra charge (−) to balance
+    try {
+      await ddb.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            {
+              Delete: {
+                TableName: env.tableName,
+                Key: keys.reservation(sub, generationId),
+                ConditionExpression: "attribute_exists(PK)",
+              },
+            },
+            {
+              Update: {
+                TableName: env.tableName,
+                Key: keys.user(sub),
+                UpdateExpression:
+                  "SET balanceMicro = balanceMicro + :delta, reservedMicro = reservedMicro - :resv, activeGenerations = activeGenerations - :one, updatedAt = :now ADD lifetimeSpendMicro :charge, lifetimeRawCostMicro :raw, promptCount :one",
+                // DynamoDB conditions can't do arithmetic: "balance + delta >= 0" ⇔ "balance >= -delta".
+                ConditionExpression: "balanceMicro >= :need",
+                ExpressionAttributeValues: {
+                  ":delta": delta,
+                  ":need": Math.max(0, -delta),
+                  ":resv": reservedMicro,
+                  ":one": 1,
+                  ":charge": charge,
+                  ":raw": input.rawCostMicro,
+                  ":now": nowIso(),
+                },
+              },
+            },
+            {
+              Put: {
+                TableName: env.tableName,
+                Item: ledgerItem(sub, "USAGE", -charge, {
+                  generationId,
+                  projectId: input.projectId,
+                  modelId: input.modelId,
+                  inputTokens: input.inputTokens,
+                  outputTokens: input.outputTokens,
+                  rawCostMicro: input.rawCostMicro,
+                  shortfallMicro: shortfall || undefined,
+                  reason: input.reason,
+                }),
+              },
+            },
+          ],
+        }),
+      );
+      await recordStats({ rawCostMicro: input.rawCostMicro, chargeMicro: charge, plan: input.plan, shortfallMicro: shortfall });
+      return {
+        chargedMicro: charge,
+        shortfallMicro: shortfall,
+        balanceMicro: profile.balanceMicro + delta,
+        alreadySettled: false,
+      };
+    } catch (err) {
+      if (!isConditionalFailure(err)) throw err;
+      // Either already settled (reservation gone) or balance moved concurrently — re-check.
+      const resv = await ddb.send(
+        new GetCommand({ TableName: env.tableName, Key: keys.reservation(sub, generationId), ConsistentRead: true }),
+      );
+      if (!resv.Item) {
+        const p = await getProfile(sub);
+        return { chargedMicro: 0, shortfallMicro: 0, balanceMicro: p?.balanceMicro ?? 0, alreadySettled: true };
+      }
+      charge = input.chargeMicro;
+      shortfall = 0;
+    }
+  }
+  throw new Error("Settle failed after retries");
+}
+
+/** Aggregated platform financials for the admin dashboard and the spend kill-switch. */
+async function recordStats(s: { rawCostMicro: number; chargeMicro: number; plan: string; shortfallMicro: number }) {
+  const values = {
+    ":raw": s.rawCostMicro,
+    ":rev": s.chargeMicro,
+    ":short": s.shortfallMicro,
+    ":one": 1,
+    ":freeRaw": s.plan === "FREE" ? s.rawCostMicro : 0,
+  };
+  const expr =
+    "ADD rawCostMicro :raw, chargedMicro :rev, shortfallMicro :short, generations :one, freeRawCostMicro :freeRaw";
+  await Promise.all([
+    ddb.send(new UpdateCommand({ TableName: env.tableName, Key: keys.statsGlobal(), UpdateExpression: expr, ExpressionAttributeValues: values })),
+    ddb.send(
+      new UpdateCommand({
+        TableName: env.tableName,
+        Key: keys.statsDay(today()),
+        UpdateExpression: expr,
+        ExpressionAttributeValues: values,
+      }),
+    ),
+  ]).catch((e) => console.error("stats update failed", e));
+}
+
+export async function getDayStats(day = today()) {
+  const res = await ddb.send(new GetCommand({ TableName: env.tableName, Key: keys.statsDay(day) }));
+  return (res.Item ?? {}) as { rawCostMicro?: number; freeRawCostMicro?: number; chargedMicro?: number };
+}
+
+/** Admin credit top-up / deduction. Never takes a balance below zero. */
+export async function adminAdjust(input: { sub: string; amountMicro: number; adminSub: string; note: string }) {
+  if (!Number.isSafeInteger(input.amountMicro) || input.amountMicro === 0) throw new RangeError("Invalid amount");
+  await ddb.send(
+    new TransactWriteCommand({
+      TransactItems: [
+        {
+          Update: {
+            TableName: env.tableName,
+            Key: keys.user(input.sub),
+            UpdateExpression: "SET balanceMicro = balanceMicro + :amt, updatedAt = :now",
+            ConditionExpression: "attribute_exists(PK) AND balanceMicro >= :need",
+            ExpressionAttributeValues: { ":amt": input.amountMicro, ":need": Math.max(0, -input.amountMicro), ":now": nowIso() },
+          },
+        },
+        {
+          Put: {
+            TableName: env.tableName,
+            Item: ledgerItem(input.sub, "ADMIN_ADJUSTMENT", input.amountMicro, { adminSub: input.adminSub, note: input.note }),
+          },
+        },
+      ],
+    }),
+  );
+}
+
+/** Sets the balance to a plan's credit allowance (used by billing renewals). */
+export async function grantPlanCredits(input: {
+  sub: string;
+  plan: UserProfile["plan"];
+  creditsMicro: number;
+  periodEnd?: string;
+  source: string;
+  idempotencyKey: string;
+}) {
+  await ddb.send(
+    new TransactWriteCommand({
+      TransactItems: [
+        {
+          Put: {
+            TableName: env.tableName,
+            Item: { PK: `GRANT#${input.idempotencyKey}`, SK: "GRANT", ttl: ttlIn(90 * 86400) },
+            ConditionExpression: "attribute_not_exists(PK)",
+          },
+        },
+        {
+          Update: {
+            TableName: env.tableName,
+            Key: keys.user(input.sub),
+            // Monthly credits replace (do not stack on) the previous period's remainder.
+            UpdateExpression:
+              "SET balanceMicro = :c, periodCreditsMicro = :c, #plan = :plan, GSI2PK = :g, currentPeriodEnd = :end, updatedAt = :now",
+            ConditionExpression: "attribute_exists(PK)",
+            ExpressionAttributeNames: { "#plan": "plan" },
+            ExpressionAttributeValues: {
+              ":c": input.creditsMicro,
+              ":plan": input.plan,
+              ":g": "USERS",
+              ":end": input.periodEnd ?? null,
+              ":now": nowIso(),
+            },
+          },
+        },
+        {
+          Put: {
+            TableName: env.tableName,
+            Item: ledgerItem(input.sub, "PLAN_CREDIT", input.creditsMicro, { plan: input.plan, source: input.source }),
+          },
+        },
+      ],
+    }),
+  );
+}

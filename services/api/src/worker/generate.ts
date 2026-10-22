@@ -1,0 +1,359 @@
+import {
+  BedrockRuntimeClient,
+  ConverseCommand,
+  ConverseStreamCommand,
+  type Message,
+} from "@aws-sdk/client-bedrock-runtime";
+import { GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
+import {
+  affordableOutputTokens,
+  computeCharge,
+  decideRoute,
+  estimateTokens,
+  getModel,
+  keys,
+  maxChargeForCall,
+  MIN_BALANCE_TO_GENERATE,
+  MODELS,
+  ROUTER_MODEL,
+  ROUTER_SYSTEM_PROMPT,
+  StreamMeter,
+  type ChargeBreakdown,
+  type ModelSpec,
+} from "@codaq/core";
+import { AGENT_SYSTEM_PROMPT, parseAgentOutput, projectContext } from "../agent/prompt.js";
+import { ddb, nowIso, ttlIn } from "../lib/db.js";
+import { env } from "../lib/env.js";
+import {
+  AccountBlockedError,
+  getDayStats,
+  getProfile,
+  InsufficientBalanceError,
+  recordMetered,
+  reserve,
+  settle,
+  TooManyConcurrentError,
+} from "../lib/ledger.js";
+import { getFiles, getProject, saveVersion, validatePath } from "../lib/projects.js";
+import { send } from "../lib/ws.js";
+
+const bedrock = new BedrockRuntimeClient({ maxAttempts: 2 });
+
+/** Smallest generation worth starting; below this the user gets the upgrade prompt. */
+const MIN_OUTPUT_TOKENS = 512;
+const ROUTER_MAX_TOKENS = 5;
+/** Used on "Auto" when the routed model is unavailable. Must be cheaper than every routed model. */
+const FALLBACK_MODEL = "nova-pro";
+const FLUSH_MS = 80;
+const CANCEL_CHECK_MS = 1500;
+
+export interface GenerateJob {
+  sub: string;
+  connectionId: string;
+  generationId: string;
+  projectId: string;
+  prompt: string;
+  model: string; // "auto" or a ModelId
+}
+
+export const cancelKey = (generationId: string) => ({ PK: `CANCEL#${generationId}`, SK: "CANCEL" });
+
+async function isCancelled(generationId: string): Promise<boolean> {
+  const r = await ddb.send(new GetCommand({ TableName: env.tableName, Key: cancelKey(generationId) }));
+  return Boolean(r.Item);
+}
+
+/** Cheap Nova Micro classification. Failure is fine — the heuristic takes over. */
+async function classify(prompt: string): Promise<{ text: string | null; charge: ChargeBreakdown | null }> {
+  const router = MODELS[ROUTER_MODEL];
+  try {
+    const res = await bedrock.send(
+      new ConverseCommand({
+        modelId: router.bedrockModelId,
+        system: [{ text: ROUTER_SYSTEM_PROMPT }],
+        messages: [{ role: "user", content: [{ text: prompt.slice(0, 4000) }] }],
+        inferenceConfig: { maxTokens: ROUTER_MAX_TOKENS, temperature: 0 },
+      }),
+      { abortSignal: AbortSignal.timeout(4000) },
+    );
+    const usage = { inputTokens: res.usage?.inputTokens ?? 0, outputTokens: res.usage?.outputTokens ?? 0 };
+    return {
+      text: res.output?.message?.content?.[0]?.text ?? null,
+      charge: computeCharge(usage, router.pricing),
+    };
+  } catch (e) {
+    console.warn("router failed, using heuristic", e);
+    return { text: null, charge: null };
+  }
+}
+
+function fail(job: GenerateJob, code: string, message: string, balanceMicro?: number) {
+  return send(job.connectionId, { type: "error", generationId: job.generationId, code, message, balanceMicro });
+}
+
+/** Entry point: any unexpected failure still reaches the user (and any held credit is swept back). */
+export async function main(job: GenerateJob): Promise<void> {
+  try {
+    await run(job);
+  } catch (e) {
+    console.error("generation crashed", { generationId: job.generationId, e });
+    await fail(job, "INTERNAL", "Something went wrong. Any unused credit is returned automatically within 30 minutes.");
+  }
+}
+
+async function run(job: GenerateJob): Promise<void> {
+  const profile = await getProfile(job.sub);
+  if (!profile) return void (await fail(job, "NO_PROFILE", "Account not found."));
+  if (profile.status !== "ACTIVE") {
+    return void (await fail(job, "ACCOUNT_BLOCKED", "Your account is paused. Contact support@codaq.com."));
+  }
+  if (profile.balanceMicro < MIN_BALANCE_TO_GENERATE) {
+    return void (await fail(job, "INSUFFICIENT_BALANCE", "You're out of credits. Upgrade your plan to keep building.", profile.balanceMicro));
+  }
+
+  // Platform kill-switches: hard daily caps on raw AWS spend protect against runaway cost.
+  const day = await getDayStats();
+  if ((day.rawCostMicro ?? 0) >= env.globalDailyRawCapMicro) {
+    console.error("GLOBAL DAILY SPEND CAP HIT", day);
+    return void (await fail(job, "CAPACITY", "Codaq is at capacity right now. Please try again later."));
+  }
+  if (profile.plan === "FREE" && (day.freeRawCostMicro ?? 0) >= env.freeDailyRawCapMicro) {
+    return void (await fail(job, "FREE_CAPACITY", "Free capacity for today is used up. Upgrade for priority access."));
+  }
+
+  const [project, files] = await Promise.all([getProject(job.sub, job.projectId), getFiles(job.sub, job.projectId)]);
+
+  // 1) Route
+  await send(job.connectionId, { type: "status", generationId: job.generationId, stage: "routing" });
+  let routerCharge: ChargeBreakdown | null = null;
+  let classifierOutput: string | null = null;
+  if (job.model === "auto") {
+    const c = await classify(job.prompt);
+    classifierOutput = c.text;
+    routerCharge = c.charge;
+  }
+  const route = decideRoute({
+    requestedModel: job.model,
+    classifierOutput,
+    prompt: job.prompt,
+    fileCount: Object.keys(files).length,
+  });
+  let model: ModelSpec = getModel(route.model);
+
+  // 2) Size the call to what the user can afford, then reserve the worst case atomically.
+  const context = projectContext(files);
+  const userText = `${context}\n\n---\nUser request:\n${job.prompt}`;
+  const inputEstimate = Math.ceil((estimateTokens(AGENT_SYSTEM_PROMPT) + estimateTokens(userText)) * 1.15) + 50;
+  const routerMicro = routerCharge?.userChargeMicro ?? 0;
+  const spendable = profile.balanceMicro - routerMicro;
+  const maxOut = Math.min(model.maxOutputTokens, affordableOutputTokens(model, inputEstimate, spendable));
+  if (maxOut < MIN_OUTPUT_TOKENS) {
+    return void (await fail(
+      job,
+      "INSUFFICIENT_BALANCE",
+      `Not enough credit for ${model.label} on this project. Try a lighter model or upgrade your plan.`,
+      profile.balanceMicro,
+    ));
+  }
+  const reservedMicro = maxChargeForCall(model, inputEstimate, maxOut) + routerMicro;
+
+  try {
+    await reserve({
+      sub: job.sub,
+      amountMicro: Math.min(reservedMicro, profile.balanceMicro),
+      minBalanceMicro: MIN_BALANCE_TO_GENERATE,
+      generationId: job.generationId,
+      projectId: job.projectId,
+      modelId: model.id,
+    });
+  } catch (e) {
+    if (e instanceof InsufficientBalanceError) {
+      return void (await fail(job, "INSUFFICIENT_BALANCE", "You're out of credits. Upgrade your plan to keep building.", e.balanceMicro));
+    }
+    if (e instanceof TooManyConcurrentError) {
+      return void (await fail(job, "TOO_MANY_CONCURRENT", "Another generation is still running. Wait for it to finish."));
+    }
+    if (e instanceof AccountBlockedError) return void (await fail(job, "ACCOUNT_BLOCKED", "Your account is paused."));
+    throw e;
+  }
+  const reserved = Math.min(reservedMicro, profile.balanceMicro);
+
+  await send(job.connectionId, {
+    type: "status",
+    generationId: job.generationId,
+    stage: "generating",
+    model: model.id,
+    modelLabel: model.label,
+  });
+
+  // 3) Stream with live metering and circuit breakers.
+  const abort = new AbortController();
+  let meter = new StreamMeter(model, inputEstimate, reserved - routerMicro);
+  let output = "";
+  let pending = "";
+  let lastFlush = Date.now();
+  let lastCancelCheck = Date.now();
+  let usage: { inputTokens: number; outputTokens: number } | null = null;
+  let stopped: "balance" | "user" | "limit" | undefined;
+  let clientGone = false;
+  let streamError: unknown = null;
+
+  const flush = async () => {
+    if (!pending) return;
+    const text = pending;
+    pending = "";
+    lastFlush = Date.now();
+    const alive = await send(job.connectionId, {
+      type: "delta",
+      generationId: job.generationId,
+      text,
+      costMicro: meter.estimatedChargeMicro() + routerMicro,
+    });
+    if (!alive) {
+      clientGone = true;
+      stopped = "user";
+      abort.abort();
+    }
+  };
+
+  try {
+    const messages: Message[] = [{ role: "user", content: [{ text: userText }] }];
+    const open = (m: ModelSpec, maxTokens: number) =>
+      bedrock.send(
+        new ConverseStreamCommand({
+          modelId: m.bedrockModelId,
+          system: [{ text: AGENT_SYSTEM_PROMPT }],
+          messages,
+          inferenceConfig: { maxTokens, temperature: 0.3 },
+        }),
+        { abortSignal: abort.signal },
+      );
+    let res;
+    try {
+      res = await open(model, maxOut);
+    } catch (e) {
+      // Model unavailable (no access / regional outage) before any tokens: on Auto, fall back
+      // to a cheaper available model. The reservation (sized for the pricier model) still covers it.
+      const name = (e as { name?: string }).name ?? "";
+      const unavailable = ["ResourceNotFoundException", "AccessDeniedException", "ServiceUnavailableException", "ModelNotReadyException"];
+      if (job.model !== "auto" || !unavailable.includes(name) || model.id === FALLBACK_MODEL) throw e;
+      console.warn("model unavailable, falling back", { from: model.id, to: FALLBACK_MODEL, name });
+      model = getModel(FALLBACK_MODEL);
+      meter = new StreamMeter(model, inputEstimate, reserved - routerMicro);
+      await send(job.connectionId, {
+        type: "status",
+        generationId: job.generationId,
+        stage: "generating",
+        model: model.id,
+        modelLabel: model.label,
+      });
+      res = await open(model, Math.min(maxOut, model.maxOutputTokens));
+    }
+    for await (const ev of res.stream ?? []) {
+      if (ev.contentBlockDelta?.delta?.text) {
+        const t = ev.contentBlockDelta.delta.text;
+        output += t;
+        pending += t;
+        if (!meter.push(t)) {
+          stopped = "balance";
+          await flush();
+          abort.abort();
+          break;
+        }
+        if (Date.now() - lastFlush > FLUSH_MS) await flush();
+        if (Date.now() - lastCancelCheck > CANCEL_CHECK_MS) {
+          lastCancelCheck = Date.now();
+          void recordMetered(job.sub, job.generationId, meter.estimatedChargeMicro() + routerMicro);
+          if (await isCancelled(job.generationId)) {
+            stopped = "user";
+            abort.abort();
+            break;
+          }
+        }
+      }
+      if (ev.messageStop?.stopReason === "max_tokens") stopped ??= "limit";
+      if (ev.metadata?.usage) {
+        usage = { inputTokens: ev.metadata.usage.inputTokens ?? 0, outputTokens: ev.metadata.usage.outputTokens ?? 0 };
+      }
+    }
+    await flush();
+  } catch (e) {
+    if (!abort.signal.aborted) {
+      streamError = e;
+      console.error("bedrock stream failed", { model: model.bedrockModelId, outputChars: output.length, e });
+    }
+  }
+
+  // 4) Settle. Prefer Bedrock's exact usage; if the stream was cut, bill the conservative estimate.
+  // A request that failed before producing anything is not billed by AWS — so not by us either.
+  const billedUsage =
+    usage ??
+    (streamError && output.length === 0
+      ? { inputTokens: 0, outputTokens: 0 }
+      : { inputTokens: inputEstimate, outputTokens: meter.estimatedOutputTokens() });
+  const charge = computeCharge(billedUsage, model.pricing);
+  const result = await settle({
+    sub: job.sub,
+    generationId: job.generationId,
+    reservedMicro: reserved,
+    chargeMicro: charge.userChargeMicro + routerMicro,
+    rawCostMicro: charge.rawCostMicro + (routerCharge?.rawCostMicro ?? 0),
+    modelId: model.id,
+    projectId: job.projectId,
+    inputTokens: billedUsage.inputTokens,
+    outputTokens: billedUsage.outputTokens,
+    plan: profile.plan,
+    reason: stopped,
+  });
+
+  if (streamError) {
+    await fail(job, "MODEL_ERROR", "The AI model had a problem. You were only charged for what was generated.", result.balanceMicro);
+    return;
+  }
+
+  // 5) Apply complete file blocks as a new version.
+  const parsed = parseAgentOutput(output);
+  const changed = Object.keys(parsed.files);
+  if (changed.length || parsed.deletes.length) {
+    const next = { ...files };
+    for (const p of parsed.deletes) delete next[validatePath(p)];
+    for (const [p, c] of Object.entries(parsed.files)) next[validatePath(p)] = c;
+    await saveVersion(job.sub, project.projectId, next, { model: model.id });
+  }
+
+  const iso = nowIso();
+  await ddb.send(
+    new PutCommand({
+      TableName: env.tableName,
+      Item: {
+        ...keys.generation(job.projectId, iso, job.generationId),
+        type: "GENERATION",
+        sub: job.sub,
+        generationId: job.generationId,
+        prompt: job.prompt.slice(0, 8000),
+        message: parsed.message,
+        files: changed,
+        deletes: parsed.deletes,
+        model: model.id,
+        routeReason: route.reason,
+        inputTokens: billedUsage.inputTokens,
+        outputTokens: billedUsage.outputTokens,
+        chargedMicro: result.chargedMicro,
+        stopped,
+        createdAt: iso,
+        ttl: ttlIn(365 * 86400),
+      },
+    }),
+  );
+
+  if (!clientGone) {
+    await send(job.connectionId, {
+      type: "done",
+      generationId: job.generationId,
+      chargedMicro: result.chargedMicro,
+      balanceMicro: result.balanceMicro,
+      files: changed,
+      stopped,
+    });
+  }
+}

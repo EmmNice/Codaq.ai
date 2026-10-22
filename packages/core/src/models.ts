@@ -12,13 +12,18 @@ import { ratePerMillion, type NanoUsd } from "./money.js";
  * seeding and the fallback if the table is unreachable.
  */
 
+/**
+ * Curated line-up (deliberately small — users choose between 5, not dozens):
+ *   Top 3:   Claude Opus 4.6, Claude Sonnet 4.6, Claude Haiku 4.5
+ *   Lower 3: Amazon Nova Pro, Llama 4 Maverick, Amazon Nova Micro (internal router only)
+ * Users see 5 models + "Auto". Nova Micro is never user-selectable.
+ */
 export type ModelId =
   | "claude-opus-4-6"
   | "claude-sonnet-4-6"
   | "claude-haiku-4-5"
   | "llama-4-maverick"
   | "nova-pro"
-  | "nova-2-lite"
   | "nova-micro";
 
 export type ModelTier = "router" | "fast" | "balanced" | "frontier";
@@ -110,18 +115,6 @@ export const MODELS: Record<ModelId, ModelSpec> = {
     pricing: m(0.8, 3.2),
     selectable: true,
     description: "Amazon's capable general model with a long context window.",
-  },
-  "nova-2-lite": {
-    id: "nova-2-lite",
-    label: "Amazon Nova 2 Lite",
-    provider: "Amazon",
-    bedrockModelId: "us.amazon.nova-2-lite-v1:0",
-    tier: "router",
-    maxOutputTokens: 4_000,
-    contextWindow: 256_000,
-    pricing: m(0.33, 2.75),
-    selectable: false,
-    description: "Summaries and lightweight planning.",
   },
   "nova-micro": {
     id: "nova-micro",

@@ -99,7 +99,7 @@ export function LivePreviewCard() {
         <div className="flex items-center gap-2 border-b border-line-soft px-3 py-2">
           <RefreshCw className={cn("size-3.5 text-slate", !done && "animate-spin")} />
           <span className="flex-1 truncate rounded-md bg-charcoal px-2 py-0.5 font-mono text-[11px] text-slate">
-            preview.codaq.app
+            preview.codaq.com
           </span>
           {VIEWPORTS.map(({ id, icon: Icon }) => (
             <button

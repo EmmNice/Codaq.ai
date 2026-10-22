@@ -31,7 +31,7 @@ export const PLANS: Record<Exclude<PlanId, "ENTERPRISE">, Plan> = {
       "All AI models",
       "Live preview & code editor",
       "Download as ZIP",
-      "Public deployments on *.codaq.app",
+      "Public deployments on *.codaq.com",
     ],
   },
   PRO: {
