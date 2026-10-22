@@ -1,0 +1,25 @@
+{
+  "name": "codaq",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Codaq.ai — build with AI. Full-stack AI app builder on AWS.",
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "services/*",
+    "infra"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "npm run dev -w @codaq/web",
+    "build": "npm run build -w @codaq/core && npm run build -w @codaq/web",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}
