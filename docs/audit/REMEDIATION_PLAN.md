@@ -28,6 +28,8 @@ Effort is in engineer-days for one person who knows the codebase. Running costs 
 
 ## C1: Network restrictions for untrusted code
 
+**Status: partial.** The browser-check SSRF hardening (metadata/credential/loopback protection + web security on) is **done, deployed and live-verified** on dev ([evidence/c1-browser-check.md](evidence/c1-browser-check.md)). The egress proxy + private-subnet migration below is **designed but not built** — it needs a go-ahead on the ~$33/mo/stage recurring cost and a coordinated deploy window (a wrong allowlist breaks every dependency install, and a second session currently redeploys this stack ~every 23 min).
+
 **Design.** The current design trusts a regex blocklist. This replaces it with default-deny enforced by AWS.
 - **Isolated subnets.** Agent workspaces and Console runs move to new `PRIVATE_ISOLATED` subnets: no internet route and no public IP. They are added alongside the existing public subnets, so the CIDRs of the existing subnets don't change.
 - **Egress proxy** (new: `services/egress-proxy/proxy.mjs`, zero dependencies). It runs as a small Fargate service (0.25 vCPU / 0.5 GB ARM) in the public subnet and is the only route out.
