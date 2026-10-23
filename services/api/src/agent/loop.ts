@@ -75,6 +75,11 @@ export interface LoopDeps {
    */
   hardDeadline?: number;
   maxOutputTokens?: number;
+  /** Step caps for this task (default 40 model / 80 tool calls). Big full-stack builds get more. */
+  maxModelCalls?: number;
+  maxToolCalls?: number;
+  /** Extended-thinking budget for the FIRST (planning) turn on Claude models. 0/undefined = off. */
+  thinkingBudget?: number;
   /** Backoff base for transient-error retries (ms). Tests set this low. */
   retryBaseMs?: number;
   /** Called after every billed model call with the running charge (for crash-safe metering). */
@@ -172,7 +177,9 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
   });
 
   const hard = deps.hardDeadline ?? Number.POSITIVE_INFINITY;
-  for (let turn = 0; turn < MAX_MODEL_CALLS; turn++) {
+  const maxModelCalls = deps.maxModelCalls ?? MAX_MODEL_CALLS;
+  const maxToolCalls = deps.maxToolCalls ?? MAX_TOOL_CALLS;
+  for (let turn = 0; turn < maxModelCalls; turn++) {
     if (await deps.isCancelled()) return done("user");
     if (Date.now() > Math.min(deps.deadline, hard)) return done("time", "The task ran out of time.");
     compact(messages);
@@ -194,6 +201,10 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
     }
 
     const cached = withCachePoints(messages, system, model.provider === "Anthropic");
+    // Extended thinking on the planning turn only: the model reasons about requirements, design and
+    // architecture before acting; later turns run without it (cheaper, faster). Thinking requires the
+    // default temperature and a token budget below maxTokens.
+    const thinking = turn === 0 && model.provider === "Anthropic" && (deps.thinkingBudget ?? 0) >= 1024 && callMax > (deps.thinkingBudget ?? 0) + 1024;
     const started = Date.now();
     let res: ConverseCommandOutput;
     try {
@@ -204,7 +215,8 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
             system: cached.system,
             messages: cached.messages,
             toolConfig: { tools, toolChoice: { auto: {} } },
-            inferenceConfig: { maxTokens: callMax, temperature: 0.2 },
+            inferenceConfig: thinking ? { maxTokens: callMax } : { maxTokens: callMax, temperature: 0.2 },
+            ...(thinking ? { additionalModelRequestFields: { thinking: { type: "enabled", budget_tokens: deps.thinkingBudget ?? 0 } } } : {}),
           },
           Number.isFinite(hard) ? AbortSignal.timeout(Math.max(1, hard - Date.now())) : undefined,
         );
@@ -268,7 +280,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
           results.push({ toolResult: { toolUseId, status: "error", content: [{ text: JSON.stringify({ ok: false, error: "Out of time: this step was not run. Finish now with a <summary> of what is done and what isn't." }) }] } });
           continue;
         }
-        if (toolCalls > MAX_TOOL_CALLS) {
+        if (toolCalls > maxToolCalls) {
           results.push({ toolResult: { toolUseId, status: "error", content: [{ text: JSON.stringify({ ok: false, error: "Tool call limit reached. Finish now and report what is done and what isn't." }) }] } });
           continue;
         }
