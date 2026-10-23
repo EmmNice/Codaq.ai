@@ -1,11 +1,13 @@
 "use client";
 
+import { creditLimitUsdForRoles, hasPermission, permissionsForRoles, type AdminRole, type Permission } from "@codaq/core";
 import { idToken } from "./auth";
 import { getConfig } from "./config";
 
 /** Typed client for the Codaq Admin API (services/api/src/admin/handler.ts). */
 
-export type Role = "VIEWER" | "SUPPORT" | "ADMIN";
+/** Any assigned role name (seven enterprise roles + three legacy roles). */
+export type Role = AdminRole | string;
 export type AccountStatus = "ACTIVE" | "PAUSED" | "FLAGGED_FOR_FRAUD" | "SUSPENDED" | "BANNED";
 export type Plan = "FREE" | "PRO" | "SCALE" | "TEAM";
 type Cursor = string | null;
@@ -14,6 +16,8 @@ export interface Staff {
   sub: string;
   email: string;
   role: Role;
+  roles?: string[];
+  permissions?: string[];
 }
 
 export interface Overview {
@@ -420,7 +424,36 @@ export const adminApi = {
   approveCredit: (id: string, reason: string) => call<{ request: CreditRequest }>(`/v1/credit-requests/${enc(id)}/approve`, { body: { reason } }),
   rejectCredit: (id: string, reason: string) => call<{ request: CreditRequest }>(`/v1/credit-requests/${enc(id)}/reject`, { body: { reason } }),
   revokeCredit: (id: string, reason: string) => call<{ request: CreditRequest; reclaimedMicro: number }>(`/v1/credit-requests/${enc(id)}/revoke`, { body: { reason } }),
+
+  staff: () => call<StaffList>("/v1/staff"),
+  inviteStaff: (body: { email: string; role: string; reason: string }) => call<{ invite: StaffInvite; note: string }>("/v1/staff/invite", { body }),
+  changeStaffRole: (sub: string, role: string, reason: string) => call<{ ok: true; email: string; role: string }>(`/v1/staff/${enc(sub)}/role`, { body: { role, reason } }),
+  revokeStaff: (sub: string, reason: string) => call<{ ok: true; email: string }>(`/v1/staff/${enc(sub)}/revoke`, { body: { reason } }),
 };
+
+export interface StaffMember {
+  sub: string;
+  email: string;
+  roles: string[];
+  primaryRole: string | null;
+  enabled: boolean;
+  status?: string;
+  createdAt: string | null;
+}
+export interface StaffInvite {
+  id: string;
+  email: string;
+  role: string;
+  status: string;
+  invitedBy?: string;
+  expiresAt: string;
+  createdAt?: string;
+}
+export interface StaffList {
+  staff: StaffMember[];
+  invites: StaffInvite[];
+  assignableRoles: string[];
+}
 
 export type CreditRequestStatus = "pending" | "approved" | "rejected" | "expired" | "revoked";
 export interface CreditRequest {
@@ -447,16 +480,23 @@ export interface CreditRequest {
 }
 
 /** UI-side mirror of the server's role rules (the server enforces them regardless). */
+/**
+ * Permission-based capability checks, derived from the staff member's role via the shared
+ * ROLE_PERMISSIONS matrix. The server re-checks every protected action independently; these only
+ * decide what the UI shows. Each staff account holds a single assigned role.
+ */
 export const can = {
-  act: (role: Role) => role === "SUPPORT" || role === "ADMIN",
-  ban: (role: Role) => role === "ADMIN",
-  setPlan: (role: Role) => role === "ADMIN",
-  stopRun: (role: Role) => role === "SUPPORT" || role === "ADMIN",
-  readLogs: (role: Role) => role === "SUPPORT" || role === "ADMIN",
-  unpublish: (role: Role) => role === "ADMIN",
-  blockIp: (role: Role) => role === "ADMIN",
-  audit: (role: Role) => role === "ADMIN",
-  settings: (role: Role) => role === "ADMIN",
-  creditAlloc: (role: Role) => role === "ADMIN",
-  creditLimitUsd: (role: Role) => (role === "ADMIN" ? 1000 : role === "SUPPORT" ? 50 : 0),
+  has: (role: Role, perm: Permission | Permission[]) => hasPermission(permissionsForRoles([role]), perm),
+  act: (role: Role) => can.has(role, "users:write"),
+  ban: (role: Role) => can.has(role, "users:ban"),
+  setPlan: (role: Role) => can.has(role, "users:setplan"),
+  stopRun: (role: Role) => can.has(role, "runtime:write"),
+  readLogs: (role: Role) => can.has(role, "logs:read"),
+  unpublish: (role: Role) => can.has(role, "projects:write"),
+  blockIp: (role: Role) => can.has(role, "security:write"),
+  audit: (role: Role) => can.has(role, "audit:read"),
+  settings: (role: Role) => can.has(role, "settings:read"),
+  creditAlloc: (role: Role) => can.has(role, ["credit:request", "credit:approve"]),
+  manageStaff: (role: Role) => can.has(role, "staff:manage"),
+  creditLimitUsd: (role: Role) => creditLimitUsdForRoles([role]),
 };

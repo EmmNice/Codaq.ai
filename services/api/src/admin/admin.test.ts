@@ -9,12 +9,13 @@ vi.mock("../lib/ledger.js", () => ({
   addStats: vi.fn(async () => undefined),
 }));
 vi.mock("../lib/audit.js", () => ({ audit: vi.fn(async () => undefined) }));
+vi.mock("./session.js", () => ({ assertSessionActive: vi.fn(async () => undefined), markSessionRevoked: vi.fn(async () => undefined), clearSessionRevoked: vi.fn(async () => undefined) }));
 
 const { main } = await import("./handler.js");
 const { ADMIN_ROUTES } = await import("./routes.js");
 const { adminAdjust } = await import("../lib/ledger.js");
 
-type Role = "VIEWER" | "SUPPORT" | "ADMIN";
+type Role = string;
 
 function event(routeKey: string, role: Role | null, body?: unknown, opts: { email?: string; params?: Record<string, string> } = {}) {
   const [method, path] = routeKey.split(" ");
@@ -64,12 +65,27 @@ describe("Admin API routing and roles", () => {
     ["GET /v1/logs", "VIEWER"],
     ["POST /v1/users/{sub}/actions", "VIEWER"],
     ["POST /v1/fraud/{alertId}/resolve", "VIEWER"],
-    // Credit allocation (Four-Eyes): request, approve, reject, revoke and list all require ADMIN.
+    // Credit allocation (Four-Eyes): legacy SUPPORT lacks credit:request/approve.
     ["GET /v1/credit-requests", "SUPPORT"],
     ["POST /v1/credit-requests", "SUPPORT"],
     ["POST /v1/credit-requests/{id}/approve", "SUPPORT"],
     ["POST /v1/credit-requests/{id}/reject", "SUPPORT"],
     ["POST /v1/credit-requests/{id}/revoke", "SUPPORT"],
+    // Staff & access management requires staff:manage (SUPER_ADMIN only).
+    ["GET /v1/staff", "SUPPORT"],
+    ["POST /v1/staff/invite", "SUPPORT"],
+    ["POST /v1/staff/{sub}/role", "SUPPORT"],
+    ["POST /v1/staff/{sub}/revoke", "SUPPORT"],
+    // Enterprise roles are least-privilege: each is blocked from other roles' write actions.
+    ["POST /v1/staff/invite", "BILLING_FINANCE_ADMIN"], // only Super Admin manages staff
+    ["POST /v1/staff/invite", "SECURITY_COMPLIANCE_ADMIN"],
+    ["PUT /v1/settings", "ANALYTICS_ADMIN"], // read-only role
+    ["POST /v1/users/{sub}/actions", "ANALYTICS_ADMIN"],
+    ["PUT /v1/settings", "AI_OPERATIONS_ADMIN"],
+    ["POST /v1/credit-requests", "CUSTOMER_SUPPORT_ADMIN"], // not a finance role
+    ["POST /v1/security/block-ip", "BILLING_FINANCE_ADMIN"],
+    ["POST /v1/credit-requests/{id}/approve", "ANALYTICS_ADMIN"],
+    ["PUT /v1/settings", "SECURITY_COMPLIANCE_ADMIN"],
   ] as const)("%s is forbidden for %s", async (route, role) => {
     const r = await call(route, role, { reason: "testing access" }, { params: { sub: "u1", projectId: "p1", runId: "r1", alertId: "a1", id: "cr1" } });
     expect(r.status).toBe(403);

@@ -45,6 +45,8 @@ export const keys = {
   creditRequest: (id: string) => ({ PK: `CREDITREQ#${id}`, SK: "REQUEST" }),
   /** An issued (allocated) expiring credit grant, kept under the recipient user. */
   creditGrant: (sub: string, id: string) => ({ PK: `USER#${sub}`, SK: `CREDITGRANT#${id}` }),
+  /** A staff invitation record (audit/listing metadata; the Cognito temp password is the token). */
+  staffInvite: (id: string) => ({ PK: `STAFFINVITE#${id}`, SK: "INVITE" }),
 } as const;
 
 export type AccountStatus = "ACTIVE" | "PAUSED" | "FLAGGED_FOR_FRAUD" | "SUSPENDED" | "BANNED";

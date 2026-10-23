@@ -81,6 +81,21 @@ export class AdminApi extends Construct {
 
     allow(["cognito-idp:AdminDisableUser", "cognito-idp:AdminEnableUser", "cognito-idp:AdminUserGlobalSignOut"], [props.customerPool.userPoolArn]);
     allow(["cognito-idp:ListUsersInGroup"], [props.staffPool.userPoolArn]);
+    // Staff & access management (SUPER_ADMIN): invite, assign/change roles, revoke access.
+    allow(
+      [
+        "cognito-idp:AdminCreateUser",
+        "cognito-idp:AdminAddUserToGroup",
+        "cognito-idp:AdminRemoveUserFromGroup",
+        "cognito-idp:AdminListGroupsForUser",
+        "cognito-idp:AdminDisableUser",
+        "cognito-idp:AdminEnableUser",
+        "cognito-idp:AdminUserGlobalSignOut",
+        "cognito-idp:AdminGetUser",
+        "cognito-idp:ListUsers",
+      ],
+      [props.staffPool.userPoolArn],
+    );
     // Runtime: stop runs and read their output.
     allow(["ecs:DescribeTasks", "ecs:StopTask"], ["*"], { ArnEquals: { "ecs:cluster": props.runner.cluster.clusterArn } });
     allow(["logs:GetLogEvents"], [`${props.runner.logGroup.logGroupArn}:*`]);

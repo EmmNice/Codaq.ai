@@ -1,0 +1,164 @@
+"use client";
+
+import { useState } from "react";
+import { Alert, cn } from "@codaq/ui";
+import { Shell } from "@/components/shell";
+import { useStaff } from "@/components/staff-session";
+import { Card, ErrorNote, inputClass, Loading, Pill, ReasonDialog, Table, Td, useLoad, when } from "@/components/ui";
+import { adminApi, can, type StaffMember } from "@/lib/admin-api";
+
+export default function StaffPage() {
+  const { staff } = useStaff();
+  const allowed = can.manageStaff(staff.role);
+  const { data, error, loading, refresh } = useLoad(() => (allowed ? adminApi.staff() : Promise.resolve(null)), [allowed]);
+  const [form, setForm] = useState({ email: "", role: "" });
+  const [formError, setFormError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [action, setAction] = useState<{ sub: string; email: string; kind: "revoke" | "role"; role?: string } | null>(null);
+
+  if (!allowed) {
+    return (
+      <Shell title="Staff & access">
+        <Alert kind="info">Staff management requires the Super Admin role.</Alert>
+      </Shell>
+    );
+  }
+
+  const roles = data?.assignableRoles ?? [];
+  const invite = async () => {
+    setFormError(null);
+    if (!form.email.includes("@")) return setFormError("Enter a valid email address.");
+    if (!form.role) return setFormError("Choose a role.");
+    setBusy(true);
+    try {
+      const r = await adminApi.inviteStaff({ email: form.email.trim().toLowerCase(), role: form.role, reason: `Invited ${form.email} as ${form.role}` });
+      setForm({ email: "", role: "" });
+      setNotice(r.note);
+      await refresh();
+    } catch (e) {
+      setFormError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const run = async (reason: string) => {
+    if (!action) return;
+    if (action.kind === "revoke") await adminApi.revokeStaff(action.sub, reason);
+    else if (action.role) await adminApi.changeStaffRole(action.sub, action.role, reason);
+    setNotice(action.kind === "revoke" ? "Access revoked and sessions terminated." : "Role updated.");
+    await refresh();
+  };
+
+  const statusLabel = (m: StaffMember) => (!m.enabled ? "disabled" : m.status === "FORCE_CHANGE_PASSWORD" ? "invited" : m.status === "CONFIRMED" ? "active" : (m.status ?? "").toLowerCase());
+
+  return (
+    <Shell title="Staff & access">
+      <ErrorNote error={error} />
+      <div className="space-y-4 sm:space-y-6">
+        {notice && <Alert kind="success">{notice}</Alert>}
+
+        <Card title="Invite an admin">
+          <div className="space-y-3 p-4">
+            <p className="text-[11px] text-slate">
+              A single-use invitation (temporary password) is emailed to the address. The invitee must set a password and enrol an authenticator app before they can sign in. Only a Super Admin can invite, change roles, or revoke access.
+            </p>
+            {formError && <Alert kind="error">{formError}</Alert>}
+            <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto]">
+              <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="person@company.com" className={inputClass} />
+              <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} className={cn(inputClass, "min-w-[220px]")}>
+                <option value="">Select a role…</option>
+                {roles.map((r) => (
+                  <option key={r} value={r}>{r.replace(/_/g, " ")}</option>
+                ))}
+              </select>
+              <button type="button" disabled={busy} onClick={invite} className="btn-primary px-4 py-2 text-xs disabled:opacity-50">
+                {busy ? "Inviting…" : "Send invite"}
+              </button>
+            </div>
+          </div>
+        </Card>
+
+        <Loading show={!data && loading}>
+          {data && (
+            <>
+              <Card title={`Admins (${data.staff.length})`} actions={<button type="button" className="text-xs text-accent-300 hover:underline" onClick={() => void refresh()}>Refresh</button>}>
+                <Table head={["Email", "Role", "Status", "Added", ""]} empty={data.staff.length === 0 && "No staff accounts."} minWidth={760}>
+                  {data.staff.map((m) => {
+                    const isMe = m.sub === staff.sub;
+                    return (
+                      <tr key={m.sub}>
+                        <Td className="text-white">{m.email}{isMe && <span className="ml-2 text-[11px] text-slate">(you)</span>}</Td>
+                        <Td>
+                          <select
+                            disabled={isMe}
+                            value={m.primaryRole ?? ""}
+                            onChange={(e) => setAction({ sub: m.sub, email: m.email, kind: "role", role: e.target.value })}
+                            className={cn(inputClass, "min-w-[210px] py-1 text-xs disabled:opacity-50")}
+                            title={isMe ? "You cannot change your own role" : undefined}
+                          >
+                            {!m.primaryRole && <option value="">(no role)</option>}
+                            {roles.map((r) => (
+                              <option key={r} value={r}>{r.replace(/_/g, " ")}</option>
+                            ))}
+                            {m.primaryRole && !roles.includes(m.primaryRole) && <option value={m.primaryRole}>{m.primaryRole} (legacy)</option>}
+                          </select>
+                        </Td>
+                        <Td><Pill value={statusLabel(m)} /></Td>
+                        <Td className="text-xs text-slate">{when(m.createdAt)}</Td>
+                        <Td>
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              disabled={isMe}
+                              onClick={() => setAction({ sub: m.sub, email: m.email, kind: "revoke" })}
+                              title={isMe ? "You cannot revoke your own access" : undefined}
+                              className="rounded-md border border-danger/40 px-2 py-1 text-[11px] text-danger hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              Revoke
+                            </button>
+                          </div>
+                        </Td>
+                      </tr>
+                    );
+                  })}
+                </Table>
+              </Card>
+
+              {data.invites.length > 0 && (
+                <Card title="Recent invitations">
+                  <Table head={["Email", "Role", "Status", "Invited by", "Expires"]} minWidth={680}>
+                    {data.invites.map((i) => (
+                      <tr key={i.id}>
+                        <Td className="text-white">{i.email}</Td>
+                        <Td className="text-xs">{i.role.replace(/_/g, " ")}</Td>
+                        <Td><Pill value={i.status} /></Td>
+                        <Td className="text-xs text-slate">{i.invitedBy ?? "—"}</Td>
+                        <Td className="text-xs text-slate">{when(i.expiresAt)}</Td>
+                      </tr>
+                    ))}
+                  </Table>
+                </Card>
+              )}
+            </>
+          )}
+        </Loading>
+      </div>
+
+      <ReasonDialog
+        open={Boolean(action)}
+        title={action?.kind === "revoke" ? `Revoke ${action?.email}?` : `Change ${action?.email} to ${action?.role?.replace(/_/g, " ")}?`}
+        description={
+          action?.kind === "revoke"
+            ? "This disables the account, strips all roles and terminates every active session immediately."
+            : "The new role takes effect immediately; the admin is signed out so the change applies to their next sign-in."
+        }
+        confirmLabel={action?.kind === "revoke" ? "Revoke access" : "Change role"}
+        danger={action?.kind === "revoke"}
+        onClose={() => setAction(null)}
+        onConfirm={run}
+      />
+    </Shell>
+  );
+}

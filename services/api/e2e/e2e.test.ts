@@ -10,6 +10,7 @@
 import {
   AdminConfirmSignUpCommand,
   AdminDeleteUserCommand,
+  AdminSetUserPasswordCommand,
   CognitoIdentityProviderClient,
   ListUsersCommand,
 } from "@aws-sdk/client-cognito-identity-provider";
@@ -33,6 +34,9 @@ const VIEWER_EMAIL = `viewer-${runId}@e2e.codaq.test`;
 const SUPPORT_EMAIL = `support-${runId}@e2e.codaq.test`;
 const ADMIN_EMAIL = `admin-${runId}@e2e.codaq.test`;
 const ADMIN2_EMAIL = `admin2-${runId}@e2e.codaq.test`;
+// Invited via the real admin flow. A distinct domain from the test customer so their canonical
+// emails never collide (which would trip the "own customer account" guard).
+const INVITEE_EMAIL = `invitee-${runId}@e2e.codaq.test`;
 const STAFF_PASSWORD = `St4ff!${Math.random().toString(36).slice(2)}Xy`;
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 let out: Record<string, string>;
@@ -131,11 +135,12 @@ beforeAll(async () => {
   await createStaff(out.StaffPoolId!, SUPPORT_EMAIL, STAFF_PASSWORD, "SUPPORT");
   await createStaff(out.StaffPoolId!, ADMIN_EMAIL, STAFF_PASSWORD, "ADMIN");
   await createStaff(out.StaffPoolId!, ADMIN2_EMAIL, STAFF_PASSWORD, "ADMIN");
+  await deleteStaff(out.StaffPoolId!, INVITEE_EMAIL); // invited via the API in the RBAC test
 }, 60_000);
 afterAll(async () => {
   if (!out) return;
   await cleanup();
-  for (const e of [VIEWER_EMAIL, SUPPORT_EMAIL, ADMIN_EMAIL, ADMIN2_EMAIL]) await deleteStaff(out.StaffPoolId!, e);
+  for (const e of [VIEWER_EMAIL, SUPPORT_EMAIL, ADMIN_EMAIL, ADMIN2_EMAIL, INVITEE_EMAIL]) await deleteStaff(out.StaffPoolId!, e);
 }, 60_000);
 
 /** Signs a staff member in, enrolling TOTP the first time and reusing the secret afterwards. */
@@ -651,6 +656,69 @@ describe(`Codaq E2E (${STACK})`, () => {
     const audit = (await adminApi("GET", "/v1/audit", a1)).body;
     const actions = (audit.entries as any[]).map((e) => e.action);
     for (const a of ["STAFF_CREDIT_REQUEST", "STAFF_CREDIT_APPROVE", "STAFF_CREDIT_REVOKE", "STAFF_CREDIT_REJECT"]) expect(actions).toContain(a);
+  }, 180_000);
+
+  it("enterprise RBAC: invite with a role, enforce least-privilege, change role, revoke session", async () => {
+    const superAdmin = await staffToken(ADMIN_EMAIL); // legacy ADMIN == Super Admin (staff:manage)
+
+    // Non-super admins cannot manage staff (privilege-escalation boundary).
+    expect((await adminApi("GET", "/v1/staff", await staffToken(SUPPORT_EMAIL))).status).toBe(403);
+
+    // 1) Super Admin invites a new admin with a specific role.
+    const invited = await adminApi("POST", "/v1/staff/invite", { email: INVITEE_EMAIL, role: "ANALYTICS_ADMIN", reason: "e2e analytics hire" }, superAdmin);
+    expect(invited.status, JSON.stringify(invited.body)).toBe(200);
+    expect(invited.body.invite.role).toBe("ANALYTICS_ADMIN");
+
+    // The account exists but is not yet usable until the invitee sets a password + MFA.
+    const staffList = await adminApi("GET", "/v1/staff", superAdmin);
+    const row = staffList.body.staff.find((s: any) => s.email === INVITEE_EMAIL);
+    expect(row, "invitee listed").toBeTruthy();
+    expect(row.roles).toContain("ANALYTICS_ADMIN");
+    expect(row.status).toBe("FORCE_CHANGE_PASSWORD"); // invited, not accepted
+
+    // 2) Invitee "accepts": sets a permanent password, then signs in — the pool forces MFA setup
+    //    on first sign-in, so a token is only issued after MFA is enrolled.
+    await cognito.send(new AdminSetUserPasswordCommand({ UserPoolId: out.StaffPoolId!, Username: INVITEE_EMAIL, Password: STAFF_PASSWORD, Permanent: true }));
+    let inviteeToken = await staffToken(INVITEE_EMAIL);
+    const me = await adminApi("GET", "/v1/me", inviteeToken);
+    expect(me.body.staff.role).toBe("ANALYTICS_ADMIN");
+    expect(me.body.staff.permissions).toContain("analytics:read");
+
+    // 3) Least privilege: the analytics role reaches only its own features, enforced server-side.
+    expect((await adminApi("GET", "/v1/overview", inviteeToken)).status).toBe(200); // allowed
+    expect((await adminApi("GET", "/v1/billing", inviteeToken)).status).toBe(200); // allowed (read)
+    expect((await adminApi("PUT", "/v1/settings", { markupX: 4, reason: "nope" }, inviteeToken)).status).toBe(403);
+    expect((await adminApi("POST", `/v1/users/${sub}/actions`, { action: "ADJUST_CREDITS", amountUsd: 1, reason: "nope" }, inviteeToken)).status).toBe(403);
+    expect((await adminApi("POST", "/v1/staff/invite", { email: "x@y.z", role: "ANALYTICS_ADMIN", reason: "escalate" }, inviteeToken)).status).toBe(403);
+    expect((await adminApi("GET", "/v1/audit", inviteeToken)).status).toBe(403);
+
+    // 4) A super admin cannot change or revoke their OWN account (anti-lockout / anti-escalation).
+    const myUsers = await adminApi("GET", "/v1/staff", superAdmin);
+    const meRow = myUsers.body.staff.find((s: any) => s.email === ADMIN_EMAIL);
+    expect((await adminApi("POST", `/v1/staff/${meRow.sub}/revoke`, { reason: "self" }, superAdmin)).status).toBe(403);
+    expect((await adminApi("POST", `/v1/staff/${meRow.sub}/role`, { role: "ANALYTICS_ADMIN", reason: "self" }, superAdmin)).status).toBe(403);
+
+    // 5) Change the invitee's role. They're globally signed out; a fresh sign-in reflects it.
+    const chg = await adminApi("POST", `/v1/staff/${row.sub}/role`, { role: "CUSTOMER_SUPPORT_ADMIN", reason: "e2e reassign" }, superAdmin);
+    expect(chg.status, JSON.stringify(chg.body)).toBe(200);
+    inviteeToken = await staffToken(INVITEE_EMAIL, { fresh: true });
+    const me2 = await adminApi("GET", "/v1/me", inviteeToken);
+    expect(me2.body.staff.role).toBe("CUSTOMER_SUPPORT_ADMIN");
+    expect((await adminApi("POST", `/v1/users/${sub}/actions`, { action: "SET_STATUS", status: "ACTIVE", reason: "support can" }, inviteeToken)).status).toBe(200); // now has users:write
+
+    // 6) Revoke: the still-valid token is rejected immediately (session tombstone), and a fresh
+    //    sign-in fails because the account is disabled.
+    const rev = await adminApi("POST", `/v1/staff/${row.sub}/revoke`, { reason: "e2e offboard" }, superAdmin);
+    expect(rev.status, JSON.stringify(rev.body)).toBe(200);
+    const afterRevoke = await adminApi("GET", "/v1/me", inviteeToken);
+    expect(afterRevoke.status).toBe(401);
+    expect(afterRevoke.body.error).toBe("SESSION_REVOKED");
+    await expect(staffToken(INVITEE_EMAIL, { fresh: true })).rejects.toThrow();
+
+    // Every staff action is on the audit log.
+    const audit = (await adminApi("GET", "/v1/audit", superAdmin)).body;
+    const actions = (audit.entries as any[]).map((e) => e.action);
+    for (const a of ["STAFF_STAFF_INVITE", "STAFF_STAFF_ROLE_CHANGE", "STAFF_STAFF_REVOKE"]) expect(actions).toContain(a);
   }, 180_000);
 
   it("staff can suspend a user, which signs them out of Cognito", async () => {
