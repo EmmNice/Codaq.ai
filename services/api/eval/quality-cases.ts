@@ -104,4 +104,13 @@ export const QUALITY_CASES: QualityCase[] = [
     mustShow: [["maison ama", "maison"], ["$", "€", "£"], ["cart", "bag"]],
     model: "claude-sonnet-4-6",
   },
+  {
+    // Needs the "imageGeneration" capability (CodaqLab): the brief asks for original imagery the
+    // stock library can't provide.
+    id: "custom-imagery",
+    category: "services",
+    prompt: "Build a website for Ember & Oak, a wood-fired pizza restaurant in Lisbon with a tiled terracotta interior. I want original custom-made photos of our pizzas and dining room, not stock photos. Include a hero, the menu with prices, our story and table booking.",
+    mustShow: [["ember"], ["€", "$"], ["book", "reserv"]],
+    flow: { actions: [{ type: "clickText", text: "(book|reserve) (a )?table|book now|reserv" }], expect: "date|guests|time|party" },
+  },
 ];

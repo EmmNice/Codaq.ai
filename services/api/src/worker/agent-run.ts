@@ -54,6 +54,7 @@ import { redact, type ToolContext } from "../agent/tools.js";
 import { Workspace } from "../agent/sandbox.js";
 import { emailLinks, sendEmail } from "../lib/email.js";
 import { REVIEW_MODEL, reviewDesign, type DesignReview } from "../agent/design-review.js";
+import { IMAGE_MODEL, MAX_IMAGES_PER_TASK, generateImage, imageChargeMicro, imageGenerationConfigured, type AspectRatio } from "../lib/image-gen.js";
 
 /** Cheaper models Auto steps down to if the routed model is unavailable. */
 const FALLBACK_MODELS = ["claude-haiku-4-5", "nova-pro"] as const;
@@ -136,7 +137,29 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     return workspace;
   };
 
+  // Paid media (generated images): metered like design reviews and added to the bill at settle.
+  const media = { chargeMicro: 0, rawMicro: 0, images: 0 };
+  let lastModelCharge = 0; // latest cumulative model charge reported by the loop (onCharge)
+  const spentSoFar = () =>
+    lastModelCharge + review.chargeMicro + media.chargeMicro + (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0);
+  const imageTools =
+    capability("imageGeneration") && imageGenerationConfigured()
+      ? {
+          imagesLeft: () => MAX_IMAGES_PER_TASK - media.images,
+          generateImage: async (req: { prompt: string; negativePrompt?: string; aspectRatio: string }) => {
+            // Never let an image push the task past its reserved credit.
+            if (spentSoFar() + imageChargeMicro(rate).chargeMicro > reservedMicro) throw new Error("Not enough task budget left for another image.");
+            media.images++; // counted on attempt: a refused prompt still used an attempt
+            const img = await generateImage({ ...req, aspectRatio: req.aspectRatio as AspectRatio, projectId: job.projectId, rate });
+            media.chargeMicro += img.chargeMicro;
+            media.rawMicro += img.rawMicro;
+            return { url: img.url };
+          },
+        }
+      : undefined;
+
   const ctx: ToolContext = {
+    media: imageTools,
     files,
     workspace: getWorkspace,
     browser: browserCheck,
@@ -157,7 +180,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     list_files: "Looking at the project", read_file: "Reading", search_files: "Searching the code", write_file: "Writing", edit_file: "Editing", delete_file: "Deleting",
     run_command: "Running", start_server: "Starting the server", http_request: "Testing an endpoint", server_logs: "Reading server logs",
     check_build: "Checking the build", check_in_browser: "Opening it in a browser", prepare_deployment: "Checking deployment readiness", git_status: "Reviewing changes",
-    find_images: "Choosing images",
+    find_images: "Choosing images", generate_image: "Creating an image",
   };
   const onEvent = async (e: LoopEvent) => {
     if (e.kind === "text" && e.text && !planStreamed) {
@@ -238,7 +261,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     return { ok: failures.length === 0, failures: [...new Set(failures)].slice(0, 12), report };
   };
 
-  const usedMicro = () => 0; // tracked by the loop's own accounting; see below
+  const usedMicro = () => media.chargeMicro; // model spend is tracked by the loop's own accounting
   let result;
   try {
    try {
@@ -256,7 +279,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
         // Crash-safe metering: if the function is stopped mid-task, the sweeper settles at this amount
         // (model work so far + workspace time + design reviews) instead of $0.
         onCharge: (modelCharge) =>
-          recordMetered(job.sub, job.generationId, Math.min(reservedMicro, modelCharge + review.chargeMicro + (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0))),
+          recordMetered(job.sub, job.generationId, Math.min(reservedMicro, (lastModelCharge = modelCharge) + review.chargeMicro + media.chargeMicro + (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0))),
         budgetMicro: () => reservedMicro - (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0) - review.chargeMicro - usedMicro(),
         deadline: Math.min(startedAt + AGENT_DEADLINE_MS[complexity], hard),
         hardDeadline: hard,
@@ -277,7 +300,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     const ws = wsSec ? workspaceChargeMicro(wsSec, rate) : { chargeMicro: 0, rawMicro: 0 };
     const settled = await settle({
       sub: job.sub, generationId: job.generationId, reservedMicro,
-      chargeMicro: ws.chargeMicro + review.chargeMicro, rawCostMicro: ws.rawMicro + review.rawMicro, modelId: model.id, projectId: job.projectId,
+      chargeMicro: ws.chargeMicro + review.chargeMicro + media.chargeMicro, rawCostMicro: ws.rawMicro + review.rawMicro + media.rawMicro, modelId: model.id, projectId: job.projectId,
       inputTokens: 0, outputTokens: 0, plan: "FREE", reason: "agent-error",
     }).catch(() => ({ balanceMicro: undefined as number | undefined }));
     await addStats({ agent_errors: 1 }).catch(() => undefined);
@@ -315,14 +338,15 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
   };
   for (const c of result.calls) addCost(`build:${c.model}`, { inputTokens: c.inputTokens + c.cacheReadTokens + c.cacheWriteTokens, outputTokens: c.outputTokens, rawMicro: c.rawMicro, chargeMicro: c.chargeMicro });
   if (review.runs) addCost(`review:${REVIEW_MODEL}`, { inputTokens: review.inputTokens, outputTokens: review.outputTokens, rawMicro: review.rawMicro, chargeMicro: review.chargeMicro }, review.runs);
+  if (media.images) addCost(`image:${IMAGE_MODEL}`, { inputTokens: 0, outputTokens: 0, rawMicro: media.rawMicro, chargeMicro: media.chargeMicro }, media.images);
   if (wsCharge.rawMicro) addCost("workspace:fargate", { inputTokens: 0, outputTokens: 0, rawMicro: wsCharge.rawMicro, chargeMicro: wsCharge.chargeMicro }, 1);
 
   const settled = await settle({
     sub: job.sub,
     generationId: job.generationId,
     reservedMicro,
-    chargeMicro: result.chargeMicro + wsCharge.chargeMicro + review.chargeMicro,
-    rawCostMicro: result.rawMicro + wsCharge.rawMicro + review.rawMicro,
+    chargeMicro: result.chargeMicro + wsCharge.chargeMicro + review.chargeMicro + media.chargeMicro,
+    rawCostMicro: result.rawMicro + wsCharge.rawMicro + review.rawMicro + media.rawMicro,
     modelId: result.modelsUsed[0] ?? model.id,
     projectId: job.projectId,
     inputTokens: result.calls.reduce((s, c) => s + c.inputTokens, 0),
@@ -394,12 +418,13 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
         outputTokens: result.calls.reduce((s, c) => s + c.outputTokens, 0),
         chargedMicro: settled.chargedMicro,
         estimateMicro: reservedMicro,
-        rawCostMicro: result.rawMicro + wsCharge.rawMicro + review.rawMicro,
+        rawCostMicro: result.rawMicro + wsCharge.rawMicro + review.rawMicro + media.rawMicro,
         markupX: multiplierOf(rate),
         complexity: route.complexity,
         costBreakdown,
         designReview: review.last ? { overall: review.last.overall, scores: review.last.scores, passed: review.last.passed, summary: review.last.summary, runs: review.runs } : undefined,
         workspaceChargeMicro: wsCharge.chargeMicro,
+        ...(media.images ? { generatedImages: media.images, mediaChargeMicro: media.chargeMicro } : {}),
         modelCalls: result.calls.length,
         workspaceSeconds: Math.round(workspaceSeconds),
         stopped: result.stopped,
@@ -436,7 +461,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
         return [[`cost_${key}_rawMicro`, v.rawMicro], [`cost_${key}_calls`, v.calls]];
       }),
     ),
-    [`cost_intent_${route.intent}_${route.complexity}_rawMicro`]: result.rawMicro + wsCharge.rawMicro + review.rawMicro,
+    [`cost_intent_${route.intent}_${route.complexity}_rawMicro`]: result.rawMicro + wsCharge.rawMicro + review.rawMicro + media.rawMicro,
     [`cost_intent_${route.intent}_${route.complexity}_count`]: 1,
     ...(review.last ? { design_reviews: review.runs, design_review_passed: review.last.passed ? 1 : 0, design_review_score_x10: Math.round(review.last.overall * 10) } : {}),
   });

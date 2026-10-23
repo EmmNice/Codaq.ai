@@ -19,6 +19,11 @@ import { WORKER_TIMEOUT_SECONDS } from "@codaq/core";
 import { Construct } from "constructs";
 import type { StageConfig } from "../../config/stages.js";
 import { resourceName, ServiceFunction } from "../shared.js";
+import { GeneratedAssets } from "./generated-assets.js";
+
+/** Image models (capability "imageGeneration"); keep in sync with services/api/src/lib/image-gen.ts. */
+const IMAGE_MODEL_REGION = "us-west-2";
+const IMAGE_MODELS = ["stability.stable-image-core-v1:1"];
 
 /** Bedrock models the worker may invoke. Keep in sync with packages/core/src/models.ts. */
 const BEDROCK_MODELS = [
@@ -52,6 +57,8 @@ export interface PlatformApiProps {
 export class PlatformApi extends Construct {
   readonly httpUrl: string;
   readonly wsUrl: string;
+  /** CDN for agent-generated images, when the stage has image generation. */
+  assetsBaseUrl?: string;
   readonly functions: Record<"app" | "worker" | "support" | "workerFailure" | "sweeper" | "publish" | "deploy", ServiceFunction>;
   readonly http: apigw.HttpApi;
   readonly authorizer: authorizers.HttpUserPoolAuthorizer;
@@ -205,6 +212,19 @@ export class PlatformApi extends Construct {
       });
       worker.addEnvironments({ GUARDRAIL_ID: guardrail.attrGuardrailId, GUARDRAIL_VERSION: version.attrVersion });
       worker.addToRolePolicy(new iam.PolicyStatement({ actions: ["bedrock:ApplyGuardrail"], resources: [guardrail.attrGuardrailArn] }));
+    }
+
+    // ── Generated images (capability "imageGeneration") ──────────────────────
+    // Stability on Bedrock runs in us-west-2 (Nova Canvas v1 is end-of-life); the PNGs/WebPs are
+    // stored in a dedicated assets bucket + CDN so their URLs are permanent.
+    if (config.capabilities?.imageGeneration || config.capabilities?.logoKit) {
+      const assets = new GeneratedAssets(this, "GeneratedAssets", config);
+      assets.bucket.grantPut(worker);
+      worker.addEnvironments({ ASSETS_BUCKET: assets.bucket.bucketName, ASSETS_BASE_URL: assets.baseUrl, IMAGE_REGION: IMAGE_MODEL_REGION });
+      worker.addToRolePolicy(
+        new iam.PolicyStatement({ actions: ["bedrock:InvokeModel"], resources: IMAGE_MODELS.map((m) => `arn:aws:bedrock:${IMAGE_MODEL_REGION}::foundation-model/${m}`) }),
+      );
+      this.assetsBaseUrl = assets.baseUrl;
     }
 
     // ── WebSocket API ─────────────────────────────────────────────────────────
