@@ -311,6 +311,7 @@ export interface PlatformConfig {
   globalDailyRawCapUsd: number | null;
   freeDailyRawCapUsd: number | null;
   markupX: number;
+  minMarkupX: number;
   maintenanceMessage: string;
   updatedAt?: string;
   updatedBy?: string;

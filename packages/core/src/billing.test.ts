@@ -237,6 +237,40 @@ describe("configurable per-reservation markup", () => {
     expect(configuredRate({ markupX: 2.5 })).toEqual({ numerator: 250, denominator: 100 });
   });
 
+  it("configurable margin floor lifts the effective rate and is never below cost", () => {
+    // Default floor is the hard minimum (1x) so existing behaviour is unchanged.
+    expect(DEFAULT_PLATFORM_CONFIG.minMarkupX).toBe(MIN_MARKUP_X);
+    // A stored markup below the floor is clamped UP to the floor by normalizeConfig.
+    expect(normalizeConfig({ markupX: 2, minMarkupX: 2.5 }).markupX).toBe(2.5);
+    // The floor itself can never drop below raw cost (1x).
+    expect(normalizeConfig({ minMarkupX: 0.1 }).minMarkupX).toBe(MIN_MARKUP_X);
+    expect(normalizeConfig({ minMarkupX: 500 }).minMarkupX).toBe(MAX_MARKUP_X);
+    // Defense in depth: configuredRate lifts a too-low markup to the floor even if it slipped through.
+    expect(configuredRate({ markupX: 1.2, minMarkupX: 3 })).toEqual(rateFromMultiplier(3));
+    expect(configuredRate({ markupX: 4, minMarkupX: 3 })).toEqual(rateFromMultiplier(4));
+    // A charge priced at the floor always covers raw cost.
+    const p = MODELS["claude-sonnet-4-6"].pricing;
+    const atFloor = computeCharge({ inputTokens: 4000, outputTokens: 4000 }, p, configuredRate({ markupX: 1, minMarkupX: 1.5 }));
+    expect(atFloor.userChargeMicro).toBeGreaterThanOrEqual(Math.ceil(atFloor.rawCostMicro * 1.5) - 1);
+  });
+
+  it("two concurrent tasks captured at different rates settle independently", () => {
+    // Simulates the per-reservation capture: each task holds its own rate; a later rate change
+    // (taskB at 5x) does not retroactively change taskA (3x).
+    const p = MODELS["claude-haiku-4-5"].pricing;
+    const usage = { inputTokens: 8000, outputTokens: 4000 };
+    const taskA = computeCharge(usage, p, rateFromMultiplier(3));
+    const taskB = computeCharge(usage, p, rateFromMultiplier(5));
+    expect(taskA.rawCostNano).toBe(taskB.rawCostNano); // same work, same raw cost
+    expect(taskB.userChargeMicro).toBeGreaterThan(taskA.userChargeMicro);
+    // Each settles at its own captured ratio (independent of the other).
+    expect(Math.round(taskA.userChargeMicro / taskA.rawCostMicro)).toBe(3);
+    expect(Math.round(taskB.userChargeMicro / taskB.rawCostMicro)).toBe(5);
+    // A swept/failed task (raw back-derived from charged) recovers the raw cost at its own rate.
+    const sweptRawA = Math.ceil((taskA.userChargeMicro * rateFromMultiplier(3).denominator) / rateFromMultiplier(3).numerator);
+    expect(Math.abs(sweptRawA - taskA.rawCostMicro)).toBeLessThanOrEqual(1);
+  });
+
   it("the sweeper's raw back-derivation inverts the stored rate", () => {
     // charged = ceil(raw * num/den)  ⇒  raw ≈ ceil(charged * den/num)
     const rate = rateFromMultiplier(2.5);

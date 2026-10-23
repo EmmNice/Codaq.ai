@@ -1,4 +1,4 @@
-import { clampMarkupX, DEFAULT_MARKUP_X, rateFromMultiplier, type MarkupRate } from "./billing.js";
+import { clampMarkupX, DEFAULT_MARKUP_X, MAX_MARKUP_X, MIN_MARKUP_X, rateFromMultiplier, type MarkupRate } from "./billing.js";
 import { MODELS, type ModelId } from "./models.js";
 
 /**
@@ -31,6 +31,14 @@ export interface PlatformConfig {
    * saved — in-flight tasks keep the rate they reserved at, so billing can never shift mid-task.
    */
   markupX: number;
+  /**
+   * Minimum margin floor: the smallest multiplier the platform will ever charge at, configurable
+   * by finance/super admins. `markupX` is clamped up to this floor, and the EFFECTIVE rate is
+   * always `max(markupX, minMarkupX)` — so a customer charge can never silently fall below the
+   * required margin, even if a bad markupX were stored. The floor itself is clamped to never drop
+   * below MIN_MARKUP_X (1× = raw AWS cost), so the platform never sells below cost.
+   */
+  minMarkupX: number;
   /** Shown to customers when a feature is off. */
   maintenanceMessage: string;
   updatedAt?: string;
@@ -43,24 +51,40 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   globalDailyRawCapUsd: null,
   freeDailyRawCapUsd: null,
   markupX: DEFAULT_MARKUP_X,
+  minMarkupX: MIN_MARKUP_X,
   maintenanceMessage: "This feature is temporarily unavailable. Please try again soon.",
 };
+
+/** Clamps the margin floor into [MIN_MARKUP_X, MAX_MARKUP_X]; invalid input → the hard minimum. */
+export function clampMinMarkupX(x: number | null | undefined): number {
+  if (typeof x !== "number" || !Number.isFinite(x)) return MIN_MARKUP_X;
+  return Math.min(MAX_MARKUP_X, Math.max(MIN_MARKUP_X, x));
+}
 
 /** Merges a stored (possibly partial or outdated) config over the defaults. */
 export function normalizeConfig(stored: Partial<PlatformConfig> | null | undefined): PlatformConfig {
   const s = stored ?? {};
+  const minMarkupX = clampMinMarkupX(s.minMarkupX);
+  // markupX can never be stored below the configured floor (nor outside the hard range).
+  const markupX = Math.min(MAX_MARKUP_X, Math.max(minMarkupX, clampMarkupX(s.markupX)));
   return {
     ...DEFAULT_PLATFORM_CONFIG,
     ...s,
     features: { ...DEFAULT_PLATFORM_CONFIG.features, ...(s.features ?? {}) },
     disabledModels: (s.disabledModels ?? []).filter((m): m is ModelId => m in MODELS && MODELS[m as ModelId].selectable),
-    markupX: clampMarkupX(s.markupX),
+    markupX,
+    minMarkupX,
   };
 }
 
-/** The exact integer markup rate currently configured, clamped to the safe floor/ceiling. */
-export function configuredRate(config: Pick<PlatformConfig, "markupX">): MarkupRate {
-  return rateFromMultiplier(config.markupX);
+/**
+ * The exact integer markup rate currently in force. Defense in depth: the effective multiplier is
+ * `max(markupX, minMarkupX)`, so even a config that slipped past validation can never price a task
+ * below the configured margin floor.
+ */
+export function configuredRate(config: { markupX: number; minMarkupX?: number }): MarkupRate {
+  const floor = clampMinMarkupX(config.minMarkupX);
+  return rateFromMultiplier(Math.max(floor, config.markupX ?? DEFAULT_MARKUP_X));
 }
 
 /** Effective cap in micro-USD: the lower of the deployed hard cap and the console setting. */

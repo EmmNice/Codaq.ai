@@ -134,34 +134,59 @@ export default function SettingsPage() {
 
                 <Card title="Pricing markup">
                   <div className="space-y-3 p-4">
-                    <label className="block">
-                      <span className="text-xs font-medium text-slate-2">Markup multiplier on raw AWS cost</span>
-                      <div className="mt-1.5 flex items-center gap-2">
-                        <input
-                          type="number"
-                          min={data.markupBounds.min}
-                          max={data.markupBounds.max}
-                          step={0.1}
-                          value={draft.markupX}
-                          onChange={(e) =>
-                            setDraft(
-                              (d) =>
-                                d && {
-                                  ...d,
-                                  markupX: Math.min(
-                                    data.markupBounds.max,
-                                    Math.max(data.markupBounds.min, Number(e.target.value) || data.markupBounds.min),
-                                  ),
-                                },
-                            )
-                          }
-                          className={cn(inputClass, "font-mono w-28")}
-                        />
-                        <span className="text-slate">×</span>
-                      </div>
-                    </label>
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="block">
+                        <span className="text-xs font-medium text-slate-2">Markup multiplier</span>
+                        <div className="mt-1.5 flex items-center gap-2">
+                          <input
+                            type="number"
+                            min={draft.minMarkupX}
+                            max={data.markupBounds.max}
+                            step={0.1}
+                            value={draft.markupX}
+                            onChange={(e) =>
+                              setDraft(
+                                (d) =>
+                                  d && {
+                                    ...d,
+                                    markupX: Math.min(data.markupBounds.max, Math.max(data.markupBounds.min, Number(e.target.value) || data.markupBounds.min)),
+                                  },
+                              )
+                            }
+                            className={cn(inputClass, "font-mono")}
+                          />
+                          <span className="text-slate">×</span>
+                        </div>
+                      </label>
+                      <label className="block">
+                        <span className="text-xs font-medium text-slate-2">Minimum margin floor</span>
+                        <div className="mt-1.5 flex items-center gap-2">
+                          <input
+                            type="number"
+                            min={data.markupBounds.min}
+                            max={data.markupBounds.max}
+                            step={0.1}
+                            value={draft.minMarkupX}
+                            onChange={(e) =>
+                              setDraft(
+                                (d) =>
+                                  d && {
+                                    ...d,
+                                    minMarkupX: Math.min(data.markupBounds.max, Math.max(data.markupBounds.min, Number(e.target.value) || data.markupBounds.min)),
+                                  },
+                              )
+                            }
+                            className={cn(inputClass, "font-mono")}
+                          />
+                          <span className="text-slate">×</span>
+                        </div>
+                      </label>
+                    </div>
+                    {draft.markupX < draft.minMarkupX && (
+                      <p className="text-[11px] text-danger">Markup is below the margin floor. Saving will be rejected — raise the markup or lower the floor.</p>
+                    )}
                     <p className="text-[11px] text-slate">
-                      Applied to AI tokens, sandbox and workspace time. Allowed range {data.markupBounds.min}×–{data.markupBounds.max}× (never below cost).
+                      Applied to AI tokens, sandbox and workspace time. Allowed range {data.markupBounds.min}×–{data.markupBounds.max}×. The floor is a hard lower bound — a charge can never fall below it, and nothing is ever sold below raw cost ({data.markupBounds.min}×).
                       A change only affects generations and runs that <span className="text-slate-2">start after</span> it is saved — tasks already running keep the rate they began with, so a customer is never re-priced mid-build.
                     </p>
                   </div>

@@ -282,6 +282,8 @@ export const SettingsBody = z.object({
   // Optional: when omitted, updateSettings merges over the existing config, so the current markup
   // is preserved rather than reset. Supplying it changes the rate for tasks that START afterward.
   markupX: z.number().min(MIN_MARKUP_X).max(MAX_MARKUP_X).optional(),
+  /** Minimum margin floor (multiplier). markupX below this is rejected, not silently clamped. */
+  minMarkupX: z.number().min(MIN_MARKUP_X).max(MAX_MARKUP_X).optional(),
   maintenanceMessage: z.string().trim().min(5).max(300),
   reason: Reason,
 });
@@ -376,6 +378,17 @@ export async function settings() {
 export async function updateSettings(staff: Staff, body: z.infer<typeof SettingsBody>) {
   const before = await platformConfig();
   const { reason, ...rest } = body;
+  // The effective floor for this save: the new one if supplied, else the existing one.
+  const floor = rest.minMarkupX ?? before.minMarkupX;
+  const nextMarkup = rest.markupX ?? before.markupX;
+  // Explicit, auditable rejection — a markup below the margin floor is never silently applied.
+  if (nextMarkup < floor) {
+    throw new HttpError(
+      400,
+      "MARKUP_BELOW_FLOOR",
+      `Markup ${nextMarkup}× is below the minimum margin floor of ${floor}×. Lower the floor first, or choose a higher markup.`,
+    );
+  }
   const next = normalizeConfig({ ...before, ...rest } as Partial<PlatformConfig>);
   const saved = await savePlatformConfig(next, staff.email);
   await staffAudit(staff, "UPDATE_SETTINGS", "platform", { reason, before, after: saved });
