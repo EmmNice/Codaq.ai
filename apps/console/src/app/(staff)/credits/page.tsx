@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Alert, cn } from "@codaq/ui";
 import { Shell } from "@/components/shell";
 import { useStaff } from "@/components/staff-session";
@@ -35,6 +35,9 @@ export default function CreditsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [action, setAction] = useState<{ id: string; kind: "approve" | "reject" | "revoke" } | null>(null);
+  // Earliest allowed expiry = tomorrow; intentionally derived from the current clock.
+  // eslint-disable-next-line react-hooks/purity
+  const minExpiry = useMemo(() => new Date(Date.now() + 86_400_000).toISOString().slice(0, 10), []);
 
   if (!allowed) {
     return (
@@ -120,7 +123,7 @@ export default function CreditsPage() {
               </label>
               <label className="block">
                 <span className="text-xs font-medium text-slate-2">Expires on</span>
-                <input type="date" min={new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)} value={form.expiresAt} onChange={(e) => setForm({ ...form, expiresAt: e.target.value })} className={cn(inputClass, "mt-1.5")} />
+                <input type="date" min={minExpiry} value={form.expiresAt} onChange={(e) => setForm({ ...form, expiresAt: e.target.value })} className={cn(inputClass, "mt-1.5")} />
               </label>
               <label className="block">
                 <span className="text-xs font-medium text-slate-2">Reason</span>

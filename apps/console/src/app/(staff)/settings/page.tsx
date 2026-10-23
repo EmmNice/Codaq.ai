@@ -32,6 +32,8 @@ export default function SettingsPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
+    // Seed the editable draft when the server config loads/changes (intentional sync to `data`).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (data) setDraft(data.config);
   }, [data]);
 

@@ -34,7 +34,8 @@ export function Shell({ title, actions, children }: { title: string; actions?: R
   const [menuOpen, setMenuOpen] = useState(false);
   const prod = stage === "prod";
 
-  // Close the phone menu whenever the page changes.
+  // Close the phone menu whenever the page changes (intentional reset on route change).
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => setMenuOpen(false), [pathname]);
 
   return (
