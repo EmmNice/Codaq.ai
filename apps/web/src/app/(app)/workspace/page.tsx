@@ -148,8 +148,12 @@ function Workspace() {
         // Self-healing: the preview reports build/runtime errors (see onProblems); HIGH security
         // findings are fixed here. Either way only one automatic attempt per user request.
         awaitingCheck.current = true;
+        // Runtime errors show up within seconds of the preview loading; after that, a later
+        // error belongs to the user's own testing and shouldn't trigger a surprise fix.
+        window.setTimeout(() => (awaitingCheck.current = false), 20_000);
         const security = (m.security?.findings ?? []).filter((f) => f.severity === "HIGH").map((f) => `${f.file}:${f.line} [security] ${f.message}`);
-        if (security.length) autoFixRef.current?.(security);
+        const build = m.checks?.build.status === "failed" ? m.checks.build.errors : [];
+        if (build.length || security.length) autoFixRef.current?.([...build, ...security]);
         return;
       }
       if (m.type === "error") {

@@ -4,7 +4,8 @@ import {
   ConverseStreamCommand,
   type Message,
 } from "@aws-sdk/client-bedrock-runtime";
-import { GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
+import { buildApp, findEntry } from "@codaq/core/preview";
 import {
   affordableOutputTokens,
   computeCharge,
@@ -26,6 +27,9 @@ import {
   type Finding,
   type ModelId,
   type ModelSpec,
+  type PreviousTurn,
+  classifierInput,
+  unverifiedClaims,
 } from "@codaq/core";
 import { vetDependencies } from "../agent/packages.js";
 import { AGENT_SYSTEM_PROMPT, CHAT_SYSTEM_PROMPT, parseAgentOutput, projectContext } from "../agent/prompt.js";
@@ -81,19 +85,61 @@ async function isCancelled(generationId: string): Promise<boolean> {
   return Boolean(r.Item);
 }
 
+/** How many earlier turns the model sees. Enough for follow-ups, small enough to keep cost flat. */
+const HISTORY_TURNS = 4;
+const HISTORY_USER_CHARS = 1500;
+const HISTORY_REPLY_CHARS = 1200;
+
 /**
- * Intent classification with Nova Micro (~$0.00002 per call). It sees only the latest message
- * and whether the project has files — never earlier instructions — so nothing can override what
- * the user just asked. Failure is fine: the heuristic in @codaq/core takes over.
+ * The last few turns of this project's conversation, oldest first. Each earlier reply is the
+ * summary the user saw plus the files it touched — never the full file contents (the current
+ * files are sent separately), so history stays cheap.
  */
-async function classify(prompt: string, hasFiles: boolean): Promise<{ text: string | null; charge: ChargeBreakdown | null }> {
+export async function recentTurns(projectId: string, limit = HISTORY_TURNS): Promise<PreviousTurn[]> {
+  const res = await ddb.send(
+    new QueryCommand({
+      TableName: env.tableName,
+      KeyConditionExpression: "PK = :pk AND begins_with(SK, :g)",
+      ExpressionAttributeValues: { ":pk": `PROJECT#${projectId}`, ":g": "GEN#" },
+      ScanIndexForward: false,
+      Limit: limit,
+    }),
+  );
+  return (res.Items ?? []).reverse().map((g) => {
+    const touched = (g.files as string[] | undefined)?.length ? `\n(Changed files: ${(g.files as string[]).slice(0, 20).join(", ")})` : "";
+    return {
+      user: String(g.prompt ?? "").slice(0, HISTORY_USER_CHARS),
+      assistant: (String(g.message ?? "").slice(0, HISTORY_REPLY_CHARS) + touched).trim() || "(no reply)",
+      intent: g.intent as PreviousTurn["intent"],
+    };
+  });
+}
+
+/** Earlier turns as Converse messages (user/assistant must alternate, starting with user). */
+export function historyMessages(turns: PreviousTurn[]): Message[] {
+  return turns.flatMap((t): Message[] => [
+    { role: "user", content: [{ text: t.user || "(empty)" }] },
+    { role: "assistant", content: [{ text: t.assistant }] },
+  ]);
+}
+
+/**
+ * Intent classification with Nova Micro (~$0.00002 per call). It sees the latest message, whether
+ * the project has files, and a short slice of the previous turn so "yes, do it" means what Codaq
+ * offered. Failure is fine: the heuristic in @codaq/core takes over.
+ */
+async function classify(
+  prompt: string,
+  hasFiles: boolean,
+  previous: PreviousTurn | null,
+): Promise<{ text: string | null; charge: ChargeBreakdown | null }> {
   const router = MODELS[ROUTER_MODEL];
   try {
     const res = await bedrock.send(
       new ConverseCommand({
         modelId: router.bedrockModelId,
         system: [{ text: INTENT_SYSTEM_PROMPT }],
-        messages: [{ role: "user", content: [{ text: `Project has files: ${hasFiles ? "yes" : "no"}\nLatest message: ${prompt.slice(0, 2000)}` }] }],
+        messages: [{ role: "user", content: [{ text: classifierInput(prompt, hasFiles, previous) }] }],
         inferenceConfig: { maxTokens: ROUTER_MAX_TOKENS, temperature: 0 },
       }),
       { abortSignal: AbortSignal.timeout(4000) },
@@ -124,6 +170,7 @@ export async function main(job: GenerateJob): Promise<void> {
 }
 
 async function run(job: GenerateJob): Promise<void> {
+  const startedAt = Date.now();
   const profile = await getProfile(job.sub);
   if (!profile) return void (await fail(job, "NO_PROFILE", "Account not found."));
   if (profile.status !== "ACTIVE") {
@@ -143,16 +190,24 @@ async function run(job: GenerateJob): Promise<void> {
     return void (await fail(job, "FREE_CAPACITY", "Free capacity for today is used up. Upgrade for priority access."));
   }
 
-  const [project, files] = await Promise.all([getProject(job.sub, job.projectId), getFiles(job.sub, job.projectId)]);
+  const [project, files, history] = await Promise.all([
+    getProject(job.sub, job.projectId),
+    getFiles(job.sub, job.projectId),
+    recentTurns(job.projectId).catch((e) => {
+      console.warn("history unavailable", e);
+      return [] as PreviousTurn[];
+    }),
+  ]);
+  const previous = history.at(-1) ?? null;
 
   // 1) Route
   await send(job.connectionId, { type: "status", generationId: job.generationId, stage: "routing" });
   // Intent is classified for every message (even with a pinned model): the model choice says
   // nothing about whether the user wants code written.
   const fileCount = Object.keys(files).length;
-  const c = job.fix ? { text: "change standard", charge: null } : await classify(job.prompt, fileCount > 0);
+  const c = job.fix ? { text: "change standard", charge: null } : await classify(job.prompt, fileCount > 0, previous);
   const routerCharge: ChargeBreakdown | null = c.charge;
-  const route = decideRoute({ requestedModel: job.model, classifierOutput: c.text, prompt: job.prompt, fileCount });
+  const route = decideRoute({ requestedModel: job.model, classifierOutput: c.text, prompt: job.prompt, fileCount, previous });
   const chat = route.mode === "chat";
   let model: ModelSpec = getModel(route.model);
   console.log(JSON.stringify({ generationId: job.generationId, intent: route.intent, mode: route.mode, model: model.id, reason: route.reason, classifier: c.text }));
@@ -161,7 +216,9 @@ async function run(job: GenerateJob): Promise<void> {
   const systemPrompt = chat ? CHAT_SYSTEM_PROMPT : AGENT_SYSTEM_PROMPT;
   const context = chat ? projectContext(files, route.intent === "question" ? CHAT_CONTEXT_CHARS : 0) : projectContext(files);
   const userText = `${context}\n\n---\nLatest message from the user:\n${job.prompt}`;
-  const inputEstimate = Math.ceil((estimateTokens(systemPrompt) + estimateTokens(userText)) * 1.15) + 50;
+  const priorMessages = historyMessages(history);
+  const historyText = history.map((t) => t.user + t.assistant).join("");
+  const inputEstimate = Math.ceil((estimateTokens(systemPrompt) + estimateTokens(userText) + estimateTokens(historyText)) * 1.15) + 50;
   const routerMicro = routerCharge?.userChargeMicro ?? 0;
   const spendable = profile.balanceMicro - routerMicro;
   const outputCap = chat ? CHAT_MAX_OUTPUT_TOKENS : model.maxOutputTokens;
@@ -238,7 +295,7 @@ async function run(job: GenerateJob): Promise<void> {
   };
 
   try {
-    const messages: Message[] = [{ role: "user", content: [{ text: userText }] }];
+    const messages: Message[] = [...priorMessages, { role: "user", content: [{ text: userText }] }];
     const open = (m: ModelSpec, maxTokens: number) =>
       bedrock.send(
         new ConverseStreamCommand({
@@ -347,13 +404,33 @@ async function run(job: GenerateJob): Promise<void> {
   const changed = Object.keys(parsed.files);
   let version: number | undefined;
   let security: SecurityReport | undefined;
+  let checks: Checks | undefined;
   if (changed.length || parsed.deletes.length) {
     const next = { ...files };
-    for (const p of parsed.deletes) delete next[validatePath(p)];
-    for (const [p, c] of Object.entries(parsed.files)) next[validatePath(p)] = c;
+    // A bad path in one block must not throw away the rest of the work: skip it and say so.
+    const skipped: string[] = [];
+    const safe = (p: string) => {
+      try {
+        return validatePath(p);
+      } catch {
+        skipped.push(p);
+        return null;
+      }
+    };
+    for (const p of parsed.deletes) {
+      const sp = safe(p);
+      if (sp) delete next[sp];
+    }
+    for (const [p, c] of Object.entries(parsed.files)) {
+      const sp = safe(p);
+      if (sp) next[sp] = c;
+      else delete parsed.files[p];
+    }
     // 6) Security gate: static scan of the changed files + supply-chain vetting.
     security = await securityReview(parsed.files, next);
     Object.assign(next, security.patched);
+    // 7) Build check: the same builder the preview uses, so "passed" here means it will render.
+    checks = { ...buildCheck(next), ...(skipped.length ? { skippedPaths: skipped } : {}) };
     version = await saveVersion(job.sub, project.projectId, next, { model: model.id });
     // A project started with small talk ("Hello") gets its real name from the first build.
     if (project.name === UNTITLED_PROJECT && fileCount === 0) {
@@ -386,6 +463,9 @@ async function run(job: GenerateJob): Promise<void> {
         stopped,
         version,
         security: security && { findings: security.findings, summary: security.summary },
+        checks,
+        claims: unverifiedClaims(parsed.message),
+        latencyMs: Date.now() - startedAt,
         createdAt: iso,
         ttl: ttlIn(365 * 86400),
       },
@@ -403,7 +483,28 @@ async function run(job: GenerateJob): Promise<void> {
       mode: route.mode,
       message: parsed.message,
       security: security && { findings: security.findings, summary: security.summary },
+      checks,
+      intent: route.intent,
     });
+  }
+}
+
+/** Verified results shown to the user next to the agent's reply. Never written by the model. */
+export interface Checks {
+  build: { status: "passed" | "failed" | "not-applicable"; errors: string[]; warnings: number };
+  skippedPaths?: string[];
+}
+
+/** Runs the preview builder on the saved project. Projects with no web entry (backend-only, other stacks) are not applicable. */
+export function buildCheck(files: Record<string, string>): Checks {
+  const { entry, autoMount } = findEntry(files);
+  if (!entry && !autoMount) return { build: { status: "not-applicable", errors: [], warnings: 0 } };
+  try {
+    const out = buildApp(files, "preview");
+    const errors = out.errors.slice(0, 10).map((e) => `${e.file}: ${e.message}`.slice(0, 400));
+    return { build: { status: errors.length ? "failed" : "passed", errors, warnings: out.warnings.length } };
+  } catch (e) {
+    return { build: { status: "failed", errors: [`Build crashed: ${(e as Error).message}`.slice(0, 400)], warnings: 0 } };
   }
 }
 

@@ -1,0 +1,228 @@
+/**
+ * Thin client for the deployed Codaq API, used by the agent evaluation suite.
+ * Creates one throwaway customer (SES mailbox simulator, so no real email is sent),
+ * talks to the HTTP and WebSocket APIs exactly like the editor does, and cleans up.
+ */
+import {
+  AdminConfirmSignUpCommand,
+  AdminDeleteUserCommand,
+  CognitoIdentityProviderClient,
+  ListUsersCommand,
+} from "@aws-sdk/client-cognito-identity-provider";
+import { CloudFormationClient, DescribeStacksCommand } from "@aws-sdk/client-cloudformation";
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { DeleteCommand, DynamoDBDocumentClient, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { AuthenticationDetails, CognitoUser, CognitoUserPool } from "amazon-cognito-identity-js";
+
+export type FileMap = Record<string, string>;
+
+const cognito = new CognitoIdentityProviderClient({});
+const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
+const CANONICAL = "success@simulator.amazonses.com";
+
+/** FraudShield pauses accounts that send more than 10 prompts a minute; stay well under it. */
+const MIN_GAP_MS = 7_000;
+
+export class Harness {
+  out: Record<string, string> = {};
+  sub = "";
+  private token = "";
+  private email = `success+eval${Date.now().toString(36)}@simulator.amazonses.com`;
+  private password = `Ev4l-${Math.random().toString(36).slice(2)}Aa1`;
+  private lastPrompt = 0;
+
+  constructor(private stack: string) {}
+
+  async setup(balanceMicro: number) {
+    const cf = new CloudFormationClient({});
+    const s = await cf.send(new DescribeStacksCommand({ StackName: this.stack }));
+    this.out = Object.fromEntries((s.Stacks?.[0]?.Outputs ?? []).map((o) => [o.OutputKey!, o.OutputValue!]));
+    await this.removeStaleTestAccounts();
+    await this.resetSignupCounters();
+    const r = await this.api("POST", "/auth/signup", { email: this.email, password: this.password, name: "Eval" }, "");
+    if (r.status !== 200) throw new Error(`signup failed: ${JSON.stringify(r.body)}`);
+    const users = await cognito.send(new ListUsersCommand({ UserPoolId: this.out.UserPoolId, Filter: `email = "${this.email}"` }));
+    const u = users.Users![0]!;
+    this.sub = u.Attributes!.find((a) => a.Name === "sub")!.Value!;
+    await cognito.send(new AdminConfirmSignUpCommand({ UserPoolId: this.out.UserPoolId, Username: u.Username! }));
+    this.token = await this.login();
+    // A paid plan so the suite isn't limited to the free project count; credit is test money.
+    await ddb.send(
+      new UpdateCommand({
+        TableName: this.out.TableName,
+        Key: { PK: `USER#${this.sub}`, SK: "PROFILE" },
+        UpdateExpression: "SET balanceMicro = :b, #p = :plan",
+        ExpressionAttributeNames: { "#p": "plan" },
+        ExpressionAttributeValues: { ":b": balanceMicro, ":plan": "PRO" },
+      }),
+    );
+  }
+
+  async teardown() {
+    if (!this.out.UserPoolId) return;
+    const users = await cognito.send(new ListUsersCommand({ UserPoolId: this.out.UserPoolId, Filter: `email = "${this.email}"` }));
+    for (const u of users.Users ?? []) await cognito.send(new AdminDeleteUserCommand({ UserPoolId: this.out.UserPoolId, Username: u.Username! }));
+    if (this.sub) {
+      const items = await ddb.send(
+        new QueryCommand({ TableName: this.out.TableName, KeyConditionExpression: "PK = :pk", ExpressionAttributeValues: { ":pk": `USER#${this.sub}` } }),
+      );
+      for (const i of items.Items ?? []) await ddb.send(new DeleteCommand({ TableName: this.out.TableName, Key: { PK: i.PK, SK: i.SK } }));
+    }
+    await this.resetSignupCounters();
+  }
+
+  /**
+   * Removes test accounts left behind by an interrupted run. Only SES-simulator addresses
+   * (success+…@simulator.amazonses.com) are touched — never real customers.
+   */
+  private async removeStaleTestAccounts() {
+    const users = await cognito.send(new ListUsersCommand({ UserPoolId: this.out.UserPoolId, Filter: `email ^= "success+"` }));
+    for (const u of users.Users ?? []) {
+      if (!/@simulator\.amazonses\.com$/.test(u.Attributes?.find((a) => a.Name === "email")?.Value ?? "")) continue;
+      await cognito.send(new AdminDeleteUserCommand({ UserPoolId: this.out.UserPoolId, Username: u.Username! }));
+    }
+    const profiles = await ddb.send(
+      new QueryCommand({
+        TableName: this.out.TableName,
+        IndexName: "GSI1",
+        KeyConditionExpression: "GSI1PK = :e",
+        ExpressionAttributeValues: { ":e": `EMAIL#${CANONICAL}` },
+      }),
+    );
+    for (const p of profiles.Items ?? []) {
+      const items = await ddb.send(
+        new QueryCommand({ TableName: this.out.TableName, KeyConditionExpression: "PK = :pk", ExpressionAttributeValues: { ":pk": p.PK } }),
+      );
+      for (const i of items.Items ?? []) await ddb.send(new DeleteCommand({ TableName: this.out.TableName, Key: { PK: i.PK, SK: i.SK } }));
+    }
+  }
+
+  private async resetSignupCounters() {
+    const ip = (await (await fetch("https://checkip.amazonaws.com")).text()).trim();
+    const hour = Math.floor(Date.now() / 3_600_000);
+    const day = Math.floor(Date.now() / 86_400_000);
+    for (const Key of [
+      { PK: `RATE#SIGNUP_IP#${ip}`, SK: String(hour) },
+      { PK: `RATE#SIGNUP_BLOCKED#${ip}`, SK: String(day) },
+      { PK: `CREDITLOCK#${CANONICAL}`, SK: "LOCK" },
+      { PK: `PENDING#${CANONICAL}`, SK: "SIGNUP" },
+    ]) {
+      await ddb.send(new DeleteCommand({ TableName: this.out.TableName, Key }));
+    }
+  }
+
+  private login(): Promise<string> {
+    const pool = new CognitoUserPool({ UserPoolId: this.out.UserPoolId!, ClientId: this.out.UserPoolClientId! });
+    const user = new CognitoUser({ Username: this.email, Pool: pool });
+    return new Promise((resolve, reject) =>
+      user.authenticateUser(new AuthenticationDetails({ Username: this.email, Password: this.password }), {
+        onSuccess: (s) => resolve(s.getIdToken().getJwtToken()),
+        onFailure: reject,
+      }),
+    );
+  }
+
+  async api(method: string, path: string, body?: unknown, token = this.token) {
+    const res = await fetch(`${this.out.HttpApiUrl}${path}`, {
+      method,
+      headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, any> };
+  }
+
+  async createProject(name: string, files?: FileMap): Promise<string> {
+    const r = await this.api("POST", "/projects", { name });
+    if (r.status !== 201) throw new Error(`create project failed: ${JSON.stringify(r.body)}`);
+    const id = r.body.project.projectId as string;
+    if (files) await this.api("PUT", `/projects/${id}/files`, { files });
+    return id;
+  }
+
+  async project(id: string): Promise<{ version: number; files: FileMap }> {
+    const r = await this.api("GET", `/projects/${id}`);
+    return { version: r.body.project.version, files: r.body.files ?? {} };
+  }
+
+  async generations(id: string): Promise<any[]> {
+    return (await this.api("GET", `/projects/${id}/generations`)).body.generations ?? [];
+  }
+
+  /** Sends one message the way the editor does and waits for the final result. */
+  async generate(projectId: string, prompt: string, opts: { model?: string; fixError?: string; timeoutMs?: number } = {}) {
+    const wait = this.lastPrompt + MIN_GAP_MS - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    this.lastPrompt = Date.now();
+    const started = Date.now();
+    const msgs = await this.ws(
+      [{ action: "generate", projectId, model: opts.model ?? "auto", prompt, ...(opts.fixError ? { fixError: opts.fixError } : {}) }],
+      (m) => m.type === "done" || m.type === "error",
+      opts.timeoutMs ?? 300_000,
+    );
+    const done = msgs.find((m) => m.type === "done");
+    const error = msgs.find((m) => m.type === "error");
+    const status = msgs.find((m) => m.type === "status" && m.stage === "generating");
+    return { done, error, model: status?.model as string | undefined, latencyMs: Date.now() - started };
+  }
+
+  private async ws(messages: object[], until: (m: any) => boolean, timeoutMs: number) {
+    const sock = new WebSocket(`${this.out.WsUrl}?token=${this.token}`);
+    const received: any[] = [];
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error(`ws timeout; got ${JSON.stringify(received.slice(-2))}`)), timeoutMs);
+      sock.onopen = () => messages.forEach((m) => sock.send(JSON.stringify(m)));
+      sock.onerror = () => reject(new Error("ws error"));
+      sock.onmessage = (e) => {
+        const m = JSON.parse(String(e.data));
+        if (m.type !== "delta") received.push(m);
+        if (until(m)) {
+          clearTimeout(t);
+          resolve();
+        }
+      };
+    });
+    sock.close();
+    return received;
+  }
+
+  /** Starts the project's backend in the Console runner and returns the response body of `path`. */
+  async runBackend(projectId: string, path: string): Promise<{ ok: boolean; body: string; logs: string[]; error?: string }> {
+    const started = await this.api("POST", `/projects/${projectId}/runs`);
+    if (started.status !== 201) return { ok: false, body: "", logs: [], error: JSON.stringify(started.body) };
+    const runId = started.body.run.runId as string;
+    let run = started.body.run;
+    let token: string | undefined;
+    const logs: string[] = [];
+    try {
+      for (let i = 0; i < 60 && run.status === "STARTING"; i++) {
+        await new Promise((r) => setTimeout(r, 4000));
+        const r = await this.api("GET", `/projects/${projectId}/runs/${runId}${token ? `?logToken=${encodeURIComponent(token)}` : ""}`);
+        run = r.body.run;
+        token = r.body.logToken;
+        logs.push(...(r.body.logs ?? []));
+      }
+      if (run.status !== "RUNNING") return { ok: false, body: "", logs, error: `run status ${run.status}` };
+      const open = await fetch(run.previewUrl, { redirect: "manual" });
+      const cookie = open.headers.getSetCookie()[0]?.split(";")[0] ?? "";
+      const base = new URL(run.previewUrl).origin;
+      let body = "";
+      let ok = false;
+      // Dependencies may still be installing: retry for up to ~3 minutes.
+      for (let i = 0; i < 45 && !ok; i++) {
+        const res = await fetch(`${base}${path}`, { headers: { cookie } }).catch(() => null);
+        body = res ? await res.text() : "";
+        ok = Boolean(res && res.status === 200);
+        if (!ok) {
+          await new Promise((r) => setTimeout(r, 4000));
+          const r = await this.api("GET", `/projects/${projectId}/runs/${runId}${token ? `?logToken=${encodeURIComponent(token)}` : ""}`);
+          token = r.body.logToken;
+          logs.push(...(r.body.logs ?? []));
+          if (r.body.run?.status && !["RUNNING", "STARTING"].includes(r.body.run.status)) break;
+        }
+      }
+      return { ok, body: body.slice(0, 500), logs };
+    } finally {
+      await this.api("POST", `/projects/${projectId}/runs/${runId}/stop`);
+    }
+  }
+}

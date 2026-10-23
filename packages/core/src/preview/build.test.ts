@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildApp, packageUrl, resolveLocal } from "./build";
+import { buildApp, packageUrl, resolveLocal } from "./build.js";
 
 const counter = {
   "package.json": JSON.stringify({ dependencies: { react: "^18.3.1", "lucide-react": "^0.460.0" } }),

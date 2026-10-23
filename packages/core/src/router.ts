@@ -4,40 +4,69 @@ import { isModelId, MODELS, type ModelId } from "./models.js";
  * Request routing: two independent decisions for every message.
  *
  *  1. INTENT — what the user wants. Decides the MODE:
- *       conversation  greetings, thanks, small talk          → chat mode (no files)
- *       question      explain / how / why / advice           → chat mode (no files)
- *       build         create a new app, page or feature      → agent mode
- *       change        modify, fix or remove something        → agent mode
- *     Classified from the LATEST message only, by Nova Micro, with a heuristic fallback.
+ *       conversation  greetings, thanks, small talk             → chat mode (no files)
+ *       question      explain / how / why / advice / "can you…" → chat mode (no files)
+ *       clarify       a request too vague to act on              → chat mode: ask 1–3 short questions
+ *       build         create a new app, page or feature         → agent mode
+ *       change        modify, fix or remove something           → agent mode
+ *     Classified by Nova Micro from the latest message, with the previous turn as context so
+ *     follow-ups like "yes, do it" resolve to what Codaq offered. A heuristic covers failures.
  *     It runs even when the user picked a model, because the model choice says nothing
  *     about whether they want code written.
  *
  *  2. MODEL — which model handles it: the user's pick, or the cheapest suitable one.
  */
-export type Intent = "conversation" | "question" | "build" | "change";
+export type Intent = "conversation" | "question" | "clarify" | "build" | "change";
 export type Mode = "chat" | "agent";
 export type Complexity = "light" | "standard" | "heavy";
 
 export const INTENT_MODE: Record<Intent, Mode> = {
   conversation: "chat",
   question: "chat",
+  clarify: "chat",
   build: "agent",
   change: "agent",
 };
 
-export const INTENTS: readonly Intent[] = ["conversation", "question", "build", "change"];
+export const INTENTS: readonly Intent[] = ["conversation", "question", "clarify", "build", "change"];
+
+/** The turn before the latest message, used to understand follow-ups. */
+export interface PreviousTurn {
+  user: string;
+  assistant: string;
+  /** How that turn was routed, when known. */
+  intent?: Intent;
+}
 
 export const INTENT_SYSTEM_PROMPT = `You route messages sent to Codaq, an AI app builder.
-Classify ONLY the user's latest message. Reply with exactly two words: <intent> <size>
+Classify the user's LATEST message. Reply with exactly two words: <intent> <size>
 
 intent:
-- conversation: greeting, thanks, small talk, or a message with no request ("hello", "hi there", "thanks!", "ok")
-- question: asks for information, an explanation or advice and does not ask to change the project ("what is React?", "how does auth work here?", "which database should I use?")
-- build: asks to create a new app, page, component or feature ("build a CRM", "add a login page", "make me a portfolio")
+- conversation: greeting, thanks, small talk, or a message with no request ("hello", "hi there", "thanks!", "ok", "I'm a baker")
+- question: asks for information, an explanation, advice or what Codaq supports, and does not ask to change the project ("what is React?", "how does auth work here?", "can you build Django apps?", "do you support Go?")
+- clarify: asks for something to be built or changed but is too vague to act on sensibly ("make an app", "do something cool", "change it" with no hint of what to change)
+- build: asks to create a new app, page, component or feature ("build a CRM", "add a login page", "make me a portfolio for a photographer")
 - change: asks to modify, fix, restyle, rename or remove existing code ("make the header blue", "fix the error", "remove the footer")
 
-size (effort needed): light | standard | heavy
-Do not assume a build just because the project is empty.`;
+Rules:
+- A routine request with a clear goal is build or change, not clarify. Codaq fills in sensible details itself.
+- If the latest message accepts or answers something Codaq just offered or asked ("yes", "go ahead", "do it", "the second one", "a bakery"), classify it as what Codaq offered: usually build or change.
+- If Codaq asked what to build and the latest message names it ("a habit tracker, keep it simple"), that is build. Never answer clarify twice in a row.
+- "Can you…/do you support…/could Codaq…" about a technology, hosting or deployment is a question, even when it mentions building ("if you build me a Python API, can you deploy it to Vercel?"). "Can you add a login page" is build.
+- Do not assume a build just because the project is empty.
+
+size (effort needed): light | standard | heavy`;
+
+/** The text the classifier sees: the latest message plus a short slice of the previous turn. */
+export function classifierInput(prompt: string, hasFiles: boolean, previous?: PreviousTurn | null): string {
+  const lines = [`Project has files: ${hasFiles ? "yes" : "no"}`];
+  if (previous) {
+    lines.push(`Previous user message: ${previous.user.slice(0, 300)}`);
+    lines.push(`Codaq's previous reply (end): ${previous.assistant.slice(-400)}`);
+  }
+  lines.push(`Latest message: ${prompt.slice(0, 2000)}`);
+  return lines.join("\n");
+}
 
 const SIZES: readonly Complexity[] = ["light", "standard", "heavy"];
 
@@ -56,16 +85,38 @@ const QUESTION_START = /^(what|why|how|when|where|which|who|can you explain|expl
 const SMALL_TALK = /^(h(i|ello|ey|owdy)|yo|sup|good (morning|afternoon|evening)|thanks?( you)?|thx|ty|ok(ay)?|cool|nice|great|awesome|bye|see you|how are you|who are you|what can you do)\b[\s!.?,]*([a-z]+[\s!.?,]*){0,4}$/i;
 const ARTIFACT = /\b(app|website|site|page|dashboard|component|feature|api|backend|frontend|form|button|header|footer|navbar|screen|landing|store|shop|crm|database|login|auth|chart|table|game|bot|tool|portfolio|blog)\b/i;
 const HEAVY = /\b(refactor|architecture|migrate|rewrite|entire|whole|multi[- ]tenant|microservices?|full[- ]stack|auth(entication)?|payments?|database schema)\b/i;
+/** "Can you build Django apps?", "Do you support Go?", "Is it possible to deploy to Railway?" */
+const CAPABILITY_QUESTION =
+  /^(can|could) (you|codaq|i)\b.*\b(build|make|create|do|use|run|deploy|support|handle|write)\b.*\b(in|with|on|to|using)?\s*(python|django|flask|fastapi|go(lang)?|rust|java|kotlin|swift|flutter|react native|vue|angular|next\.?js|node|php|ruby|rails|laravel|\.net|c#|mobile|ios|android|vercel|netlify|railway|aws|docker)\b|^(do|does) (you|codaq) (support|handle|work with|do)\b|^is (it|codaq) (possible|able)\b/i;
+/** A question about what Codaq itself can do (deploy, host, run, preview), ending in "?". */
+const PLATFORM_QUESTION = /\b(can|could|will|does|do|would) (you|codaq|i)\b[^?]*\b(deploy|host|publish|run|preview|support)\b[^?]*\?\s*$/i;
+/** Short acceptance of an offer: "yes", "go ahead", "do it", "sounds good, build it". */
+const CONFIRMATION = /^(y(es|ep|eah)?|sure|ok(ay)?|go ahead|do it|please do|sounds good|let'?s (do it|go)|perfect|exactly)\b[\s!.,]*([a-z']+[\s!.,]*){0,4}$/i;
+/** Codaq's previous reply offered to build/change something or asked what to build. */
+const OFFERED = /\b(want me to|shall i|should i|would you like me to|i can (build|create|add|make|set up)|i'?d (build|create|add|make)|what would you like (me )?to (build|make|create)|ready to (build|start))\b/i;
+/** A request with no goal: "make an app", "build something", "change it". */
+const VAGUE = /^(make|build|create|do|change) (me )?(an? |the |some )?(app|website|site|thing|something|it|this|that|something cool)[\s!.]*$/i;
 
-export function heuristicIntent(prompt: string, hasFiles: boolean): { intent: Intent; complexity: Complexity } {
+export function heuristicIntent(
+  prompt: string,
+  hasFiles: boolean,
+  previous?: PreviousTurn | null,
+): { intent: Intent; complexity: Complexity } {
   const p = prompt.trim();
   const size = (): Complexity => (HEAVY.test(p) ? "heavy" : p.length < 80 ? "light" : "standard");
 
+  if (previous && CONFIRMATION.test(p) && OFFERED.test(previous.assistant)) {
+    // The user is accepting what Codaq just proposed; the agent works from the previous turn.
+    return { intent: hasFiles ? "change" : "build", complexity: "standard" };
+  }
   if (SMALL_TALK.test(p) && !ARTIFACT.test(p)) return { intent: "conversation", complexity: "light" };
+  // "Can you build Django apps?" asks what Codaq supports; "Can you build me a Django app?" is a request.
+  if (CAPABILITY_QUESTION.test(p) && !/\b(build|make|create|write)\s+(me|us|my|our|a|an|the|this)\b/i.test(p)) return { intent: "question", complexity: "light" };
   if (QUESTION_START.test(p) || (p.endsWith("?") && !/^(can|could|would|will) you\b/i.test(p))) {
     // "How do I add a login page?" is a question; "Can you add a login page?" is a request.
     return { intent: "question", complexity: "light" };
   }
+  if (VAGUE.test(p)) return { intent: "clarify", complexity: "light" };
   if (CHANGE_VERBS.test(p) && hasFiles) return { intent: "change", complexity: size() };
   if (BUILD_VERBS.test(p) || ARTIFACT.test(p)) return { intent: hasFiles && !/\bnew\b/i.test(p) ? "change" : "build", complexity: size() };
   // Anything else without a request (e.g. "I'm a baker") is conversation, not a build.
@@ -77,6 +128,23 @@ const AUTO_MODEL: Record<Mode, Record<Complexity, ModelId>> = {
   chat: { light: "claude-haiku-4-5", standard: "claude-haiku-4-5", heavy: "claude-sonnet-4-6" },
   agent: { light: "claude-haiku-4-5", standard: "claude-sonnet-4-6", heavy: "claude-sonnet-4-6" },
 };
+
+/**
+ * Follow-ups the classifier can get wrong, settled by what happened in the previous turn:
+ *  - Codaq asked a clarifying question and the user answered it → build (never ask twice).
+ *  - Codaq offered to build/change something and the user accepted → build/change.
+ */
+function followUpIntent(intent: Intent, prompt: string, hasFiles: boolean, previous?: PreviousTurn | null): Intent | null {
+  const p = prompt.trim();
+  // "…can Codaq deploy it to Vercel?" asks about the platform; writing code won't answer it.
+  if ((intent === "build" || intent === "change") && PLATFORM_QUESTION.test(p)) return "question";
+  if (!previous || intent === "question" || intent === "build" || intent === "change") return null;
+  const work: Intent = hasFiles ? "change" : "build";
+  if (previous.intent === "clarify" && p.split(/\s+/).length >= 3 && !SMALL_TALK.test(p)) return work;
+  if (CONFIRMATION.test(p) && OFFERED.test(previous.assistant)) return work;
+  if (/\b(build|create|make) (it|that|this)\b/i.test(p) && OFFERED.test(previous.assistant)) return work;
+  return null;
+}
 
 export interface RouteDecision {
   intent: Intent;
@@ -92,6 +160,7 @@ export function decideRoute(input: {
   classifierOutput?: string | null;
   prompt: string;
   fileCount: number;
+  previous?: PreviousTurn | null;
 }): RouteDecision {
   if (input.requestedModel && input.requestedModel !== "auto") {
     if (!isModelId(input.requestedModel) || !MODELS[input.requestedModel].selectable) {
@@ -99,9 +168,10 @@ export function decideRoute(input: {
     }
   }
   const classified = input.classifierOutput ? parseIntentOutput(input.classifierOutput) : null;
-  const { intent, complexity } = classified ?? heuristicIntent(input.prompt, input.fileCount > 0);
+  const { intent, complexity } = classified ?? heuristicIntent(input.prompt, input.fileCount > 0, input.previous);
+  let finalIntent: Intent = followUpIntent(intent, input.prompt, input.fileCount > 0, input.previous) ?? intent;
   // A "change" to a project with no files is really a build.
-  const finalIntent: Intent = intent === "change" && input.fileCount === 0 ? "build" : intent;
+  if (finalIntent === "change" && input.fileCount === 0) finalIntent = "build";
   const mode = INTENT_MODE[finalIntent];
   const model =
     input.requestedModel && input.requestedModel !== "auto" ? (input.requestedModel as ModelId) : AUTO_MODEL[mode][complexity];

@@ -113,6 +113,8 @@ export const main = handler(async (event: AuthedEvent) => {
           stopped: g.stopped,
           version: g.version,
           security: g.security,
+          checks: g.checks,
+          intent: g.intent,
           createdAt: g.createdAt,
         })),
       });

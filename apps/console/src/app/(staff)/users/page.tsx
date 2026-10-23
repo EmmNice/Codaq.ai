@@ -83,7 +83,7 @@ export default function UsersPage() {
           </div>
         )}
         <div className="overflow-x-auto">
-          <table className="w-full text-left">
+          <table className="w-full min-w-[640px] text-left">
             <thead className="text-xs text-slate">
               <tr className="border-b border-line-soft">
                 <th className="px-4 py-2.5 font-medium">User</th>

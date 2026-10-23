@@ -1,6 +1,6 @@
 "use client";
 
-import type { SecurityReport } from "./api";
+import type { BuildChecks, SecurityReport } from "./api";
 import { idToken } from "./auth";
 import { getConfig } from "./config";
 
@@ -17,6 +17,8 @@ export type ServerMessage =
       mode?: "chat" | "agent";
       message?: string;
       security?: SecurityReport;
+      checks?: BuildChecks;
+      intent?: string;
     }
   | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number };
 
