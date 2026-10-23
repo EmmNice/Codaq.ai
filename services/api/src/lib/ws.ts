@@ -9,7 +9,7 @@ function api() {
 }
 
 export type ServerMessage =
-  | { type: "status"; generationId: string; stage: "routing" | "generating"; model?: string; modelLabel?: string }
+  | { type: "status"; generationId: string; stage: "routing" | "generating"; model?: string; modelLabel?: string; mode?: "chat" | "agent" }
   | { type: "delta"; generationId: string; text: string; costMicro: number }
   | {
       type: "done";
@@ -18,6 +18,8 @@ export type ServerMessage =
       balanceMicro: number;
       files: string[];
       stopped?: "balance" | "user" | "limit";
+      mode?: "chat" | "agent";
+      message?: string;
       security?: { findings: Finding[]; summary: { high: number; medium: number; low: number } };
     }
   | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number }

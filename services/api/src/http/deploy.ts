@@ -1,0 +1,193 @@
+/**
+ * Bring-your-own-cloud: users connect Vercel / Netlify / Railway with an API token and Codaq
+ * deploys their project there, including environment variables.
+ *
+ *   GET    /integrations                        connected providers (never the token)
+ *   PUT    /integrations/{provider}             { token } → verified with the provider, stored encrypted
+ *   DELETE /integrations/{provider}
+ *   GET    /projects/{projectId}/env            required variables + which are set (values masked)
+ *   PUT    /projects/{projectId}/env            { vars: { KEY: "value" | null } }  (null deletes)
+ *   POST   /projects/{projectId}/deploy/{provider}   { html } → deploys, returns URL
+ */
+import { DeleteCommand, GetCommand, QueryCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { keys } from "@codaq/core";
+import { z } from "zod";
+import { audit } from "../lib/audit.js";
+import { decryptSecret, encryptSecret, maskSecret } from "../lib/crypto.js";
+import { ddb, nowIso } from "../lib/db.js";
+import { env } from "../lib/env.js";
+import { caller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
+import { getProfile } from "../lib/ledger.js";
+import { getFiles, getProject } from "../lib/projects.js";
+import { hit, HOUR, MINUTE } from "../lib/rate.js";
+import { slugify } from "../deploy/slug.js";
+import { isValidEnvKey, requiredEnvVars } from "../deploy/env-vars.js";
+import { isProviderId, PROVIDERS, ProviderError, type ProviderId } from "../deploy/providers.js";
+
+const MAX_VARS = 100;
+const integrationKey = (sub: string, provider: ProviderId) => ({ PK: `USER#${sub}`, SK: `INTEGRATION#${provider}` });
+const envKey = (projectId: string) => ({ PK: `PROJECT#${projectId}`, SK: "ENV" });
+
+const TokenBody = z.object({ token: z.string().trim().min(10).max(500) });
+const EnvBody = z.object({ vars: z.record(z.string(), z.string().max(8000).nullable()) });
+const DeployBody = z.object({ html: z.string().min(50).max(5_000_000) });
+
+export const main = handler(async (event: AuthedEvent) => {
+  const me = caller(event);
+  if ((await hit("DEPLOYAPI", me.sub, MINUTE)) > 60) throw new HttpError(429, "RATE_LIMITED");
+  const params = event.pathParameters ?? {};
+  const provider = params.provider;
+  if (provider !== undefined && !isProviderId(provider)) throw new HttpError(404, "UNKNOWN_PROVIDER");
+
+  switch (event.routeKey) {
+    case "GET /integrations": {
+      const res = await ddb.send(
+        new QueryCommand({
+          TableName: env.tableName,
+          KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)",
+          ExpressionAttributeValues: { ":pk": `USER#${me.sub}`, ":p": "INTEGRATION#" },
+        }),
+      );
+      return json(200, {
+        connected: (res.Items ?? []).map((i) => ({ provider: i.provider, account: i.account, tokenHint: i.tokenHint, connectedAt: i.connectedAt })),
+        available: Object.values(PROVIDERS).map((p) => ({ id: p.id, label: p.label })),
+      });
+    }
+
+    case "PUT /integrations/{provider}": {
+      const { token } = parseBody(event, TokenBody);
+      const p = PROVIDERS[provider as ProviderId];
+      const { account } = await p.verify(token).catch(toHttp);
+      await ddb.send(
+        new PutCommand({
+          TableName: env.tableName,
+          Item: {
+            ...integrationKey(me.sub, p.id),
+            type: "INTEGRATION",
+            provider: p.id,
+            account,
+            tokenHint: maskSecret(token),
+            token: await encryptSecret(token, { sub: me.sub, provider: p.id }),
+            connectedAt: nowIso(),
+          },
+        }),
+      );
+      await audit({ actor: me.sub, action: "INTEGRATION_CONNECT", target: p.id, details: { account } });
+      return json(200, { provider: p.id, account, tokenHint: maskSecret(token) });
+    }
+
+    case "DELETE /integrations/{provider}": {
+      await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: integrationKey(me.sub, provider as ProviderId) }));
+      await audit({ actor: me.sub, action: "INTEGRATION_DISCONNECT", target: provider });
+      return json(200, { ok: true });
+    }
+
+    case "GET /projects/{projectId}/env": {
+      const projectId = params.projectId!;
+      await getProject(me.sub, projectId);
+      const [files, stored] = await Promise.all([getFiles(me.sub, projectId), loadEnv(me.sub, projectId)]);
+      const required = requiredEnvVars(files);
+      const keysSet = new Set([...required.map((r) => r.key), ...Object.keys(stored)]);
+      return json(200, {
+        vars: [...keysSet].sort().map((key) => ({
+          key,
+          required: required.some((r) => r.key === key),
+          hint: required.find((r) => r.key === key)?.hint,
+          set: key in stored,
+          preview: key in stored ? maskSecret(stored[key]!) : undefined,
+        })),
+      });
+    }
+
+    case "PUT /projects/{projectId}/env": {
+      const projectId = params.projectId!;
+      await getProject(me.sub, projectId);
+      const { vars } = parseBody(event, EnvBody);
+      const current = await loadEnv(me.sub, projectId);
+      for (const [key, value] of Object.entries(vars)) {
+        if (!isValidEnvKey(key)) throw new HttpError(400, "INVALID_KEY", `"${key}" is not a valid variable name (use UPPER_SNAKE_CASE).`);
+        if (value === null) delete current[key];
+        else current[key] = value;
+      }
+      if (Object.keys(current).length > MAX_VARS) throw new HttpError(400, "TOO_MANY_VARS");
+      await ddb.send(
+        new PutCommand({
+          TableName: env.tableName,
+          Item: {
+            ...envKey(projectId),
+            type: "PROJECT_ENV",
+            sub: me.sub,
+            data: await encryptSecret(JSON.stringify(current), { sub: me.sub, projectId }),
+            keys: Object.keys(current),
+            updatedAt: nowIso(),
+          },
+        }),
+      );
+      return json(200, { keys: Object.keys(current) });
+    }
+
+    case "POST /projects/{projectId}/deploy/{provider}": {
+      const projectId = params.projectId!;
+      if ((await hit("DEPLOY", me.sub, HOUR)) > 20) throw new HttpError(429, "RATE_LIMITED", "Too many deploys. Try again later.");
+      const profile = await getProfile(me.sub);
+      if (!profile || profile.status !== "ACTIVE") throw new HttpError(403, "ACCOUNT_BLOCKED");
+      const { html } = parseBody(event, DeployBody);
+      const project = await getProject(me.sub, projectId);
+      const p = PROVIDERS[provider as ProviderId];
+
+      const integration = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: integrationKey(me.sub, p.id) }))).Item;
+      if (!integration) throw new HttpError(400, "NOT_CONNECTED", `Connect your ${p.label} account first.`);
+      const token = await decryptSecret(String(integration.token), { sub: me.sub, provider: p.id });
+
+      const [files, vars] = await Promise.all([getFiles(me.sub, projectId), loadEnv(me.sub, projectId)]);
+      const missing = requiredEnvVars(files).filter((r) => r.source === ".env.example" && !(r.key in vars)).map((r) => r.key);
+      if (missing.length) throw new HttpError(400, "MISSING_ENV", `Set these variables before deploying: ${missing.join(", ")}`);
+
+      const deployments = ((project as unknown as { deployments?: Record<string, { providerProjectId: string }> }).deployments ?? {}) as Record<string, { providerProjectId: string }>;
+      const result = await p
+        .deploy({
+          token,
+          name: `${slugify(project.name)}-${projectId.slice(0, 6)}`,
+          files,
+          staticHtml: html,
+          env: vars,
+          existingId: deployments[p.id]?.providerProjectId,
+        })
+        .catch(toHttp);
+
+      await ddb.send(
+        new UpdateCommand({
+          TableName: env.tableName,
+          Key: keys.project(me.sub, projectId),
+          UpdateExpression: "SET deployments = if_not_exists(deployments, :empty)",
+          ExpressionAttributeValues: { ":empty": {} },
+        }),
+      );
+      await ddb.send(
+        new UpdateCommand({
+          TableName: env.tableName,
+          Key: keys.project(me.sub, projectId),
+          UpdateExpression: "SET deployments.#p = :d",
+          ExpressionAttributeNames: { "#p": p.id },
+          ExpressionAttributeValues: { ":d": { ...result, deployedAt: nowIso() } },
+        }),
+      );
+      await audit({ actor: me.sub, action: "EXTERNAL_DEPLOY", target: projectId, details: { provider: p.id, url: result.url, mode: result.mode } });
+      return json(200, result);
+    }
+
+    default:
+      throw new HttpError(404, "NOT_FOUND");
+  }
+});
+
+async function loadEnv(sub: string, projectId: string): Promise<Record<string, string>> {
+  const item = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: envKey(projectId) }))).Item;
+  if (!item?.data) return {};
+  return JSON.parse(await decryptSecret(String(item.data), { sub, projectId })) as Record<string, string>;
+}
+
+function toHttp(e: unknown): never {
+  if (e instanceof ProviderError) throw new HttpError(e.status === 401 ? 400 : 502, "PROVIDER_ERROR", e.message);
+  throw e;
+}

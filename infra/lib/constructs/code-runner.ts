@@ -1,0 +1,170 @@
+import {
+  Duration,
+  RemovalPolicy,
+  Stack,
+  aws_apigatewayv2 as apigw,
+  aws_apigatewayv2_integrations as integrations,
+  aws_ec2 as ec2,
+  aws_ecs as ecs,
+  aws_events as events,
+  aws_events_targets as targets,
+  aws_iam as iam,
+  aws_lambda as lambda,
+  aws_logs as logs,
+  type aws_apigatewayv2_authorizers as authorizers,
+  type aws_dynamodb as dynamodb,
+  type aws_kms as kms,
+  type aws_s3 as s3,
+} from "aws-cdk-lib";
+import { Construct } from "constructs";
+import type { StageConfig } from "../../config/stages.js";
+import { resourceName, ServiceFunction } from "../shared.js";
+
+/** Base images from the AWS-hosted mirror of Docker Official Images (no Docker Hub rate limits). */
+const IMAGES = {
+  python: "public.ecr.aws/docker/library/python:3.12-slim",
+  node: "public.ecr.aws/docker/library/node:22-slim",
+  go: "public.ecr.aws/docker/library/golang:1.23",
+} as const;
+
+export interface CodeRunnerProps {
+  config: StageConfig;
+  table: dynamodb.ITableV2;
+  projectsBucket: s3.IBucket;
+  userSecretsKey: kms.IKey;
+  httpApi: apigw.HttpApi;
+  authorizer: authorizers.HttpUserPoolAuthorizer;
+}
+
+/**
+ * Server-side code execution.
+ *
+ *   Isolation: own VPC (no route to Codaq resources), no task IAM role, all Linux
+ *   capabilities dropped, containers can't reach each other — only the preview proxy can
+ *   reach them, on port 8080. Each run is a fresh Fargate microVM that's destroyed after.
+ *   Cost: no NAT gateway or load balancer; containers use a public IP for outbound package
+ *   installs (inbound is blocked by the security group). Fixed cost ≈ $0.
+ */
+export class CodeRunner extends Construct {
+  readonly proxyUrl: string;
+
+  constructor(scope: Construct, id: string, props: CodeRunnerProps) {
+    super(scope, id);
+    const { config, table } = props;
+
+    const vpc = new ec2.Vpc(this, "Vpc", {
+      vpcName: resourceName(config, "runner"),
+      maxAzs: 2,
+      natGateways: 0,
+      subnetConfiguration: [{ name: "public", subnetType: ec2.SubnetType.PUBLIC, cidrMask: 22 }],
+      gatewayEndpoints: { dynamodb: { service: ec2.GatewayVpcEndpointAwsService.DYNAMODB } },
+    });
+
+    const proxySg = new ec2.SecurityGroup(this, "ProxySg", { vpc, description: "Codaq run preview proxy", allowAllOutbound: true });
+    const taskSg = new ec2.SecurityGroup(this, "TaskSg", { vpc, description: "Codaq user containers", allowAllOutbound: true });
+    taskSg.addIngressRule(proxySg, ec2.Port.tcp(8080), "Preview proxy only");
+
+    const cluster = new ecs.Cluster(this, "Cluster", { clusterName: resourceName(config, "runner"), vpc, containerInsightsV2: ecs.ContainerInsights.DISABLED });
+    const logGroup = new logs.LogGroup(this, "Logs", {
+      logGroupName: `/codaq/${config.stage}/runner`,
+      retention: logs.RetentionDays.ONE_WEEK,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+
+    const taskDefinitions = Object.fromEntries(
+      (Object.keys(IMAGES) as (keyof typeof IMAGES)[]).map((language) => {
+        const def = new ecs.FargateTaskDefinition(this, `Task-${language}`, {
+          family: resourceName(config, `run-${language}`),
+          cpu: 256,
+          memoryLimitMiB: 512,
+          runtimePlatform: { cpuArchitecture: ecs.CpuArchitecture.ARM64, operatingSystemFamily: ecs.OperatingSystemFamily.LINUX },
+          // No taskRole: user code gets no AWS credentials at all.
+        });
+        def.addContainer("app", {
+          containerName: "app",
+          image: ecs.ContainerImage.fromRegistry(IMAGES[language]),
+          portMappings: [{ containerPort: 8080 }],
+          logging: ecs.LogDrivers.awsLogs({ streamPrefix: language, logGroup }),
+          linuxParameters: new ecs.LinuxParameters(this, `Linux-${language}`, { initProcessEnabled: true }),
+          stopTimeout: Duration.seconds(10),
+          environment: { PYTHONUNBUFFERED: "1", PIP_DISABLE_PIP_VERSION_CHECK: "1", NPM_CONFIG_UPDATE_NOTIFIER: "false" },
+        });
+        return [language, def] as const;
+      }),
+    );
+
+    // ── API handler (start / status / stop) ─────────────────────────────────
+    const apiFn = new ServiceFunction(this, "RunnerApi", {
+      config,
+      table,
+      entry: "runner/handler.ts",
+      handler: "main",
+      timeout: Duration.seconds(29),
+      memorySize: 1024,
+    });
+    // ── Reaper (idle / time-limit shutdowns) ────────────────────────────────
+    const reaper = new ServiceFunction(this, "RunnerReaper", { config, table, entry: "runner/reaper.ts", handler: "main", timeout: Duration.minutes(2) });
+    // ── Preview proxy (in the VPC so it can reach containers) ───────────────
+    const proxy = new ServiceFunction(this, "RunnerProxy", { config, table, entry: "runner/proxy.ts", handler: "main", timeout: Duration.seconds(30), memorySize: 512 });
+    const cfnProxy = proxy.node.defaultChild as lambda.CfnFunction;
+    cfnProxy.vpcConfig = { subnetIds: vpc.publicSubnets.map((s) => s.subnetId), securityGroupIds: [proxySg.securityGroupId] };
+    proxy.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["ec2:CreateNetworkInterface", "ec2:DescribeNetworkInterfaces", "ec2:DeleteNetworkInterface", "ec2:AssignPrivateIpAddresses", "ec2:UnassignPrivateIpAddresses"],
+        resources: ["*"],
+      }),
+    );
+    const proxyUrl = proxy.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE });
+    this.proxyUrl = proxyUrl.url.replace(/\/$/, "");
+
+    const runnerEnv = {
+      RUNNER_CLUSTER: cluster.clusterName,
+      RUNNER_TASK_DEFINITIONS: Stack.of(this).toJsonString(Object.fromEntries(Object.entries(taskDefinitions).map(([k, d]) => [k, d.taskDefinitionArn]))),
+      RUNNER_SUBNETS: vpc.publicSubnets.map((s) => s.subnetId).join(","),
+      RUNNER_SECURITY_GROUP: taskSg.securityGroupId,
+      RUNNER_LOG_GROUP: logGroup.logGroupName,
+      RUNNER_PROXY_URL: this.proxyUrl,
+      BUCKET_NAME: props.projectsBucket.bucketName,
+      SECRETS_KEY_ID: props.userSecretsKey.keyArn,
+    };
+    for (const f of [apiFn, reaper]) f.addEnvironments(runnerEnv);
+    // The proxy only needs the table (already set). Giving it its own URL would be circular.
+
+    const taskArns = Object.values(taskDefinitions).map((d) => d.taskDefinitionArn);
+    apiFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["ecs:RunTask"], resources: taskArns.map((a) => a.replace(/:\d+$/, ":*")) }));
+    for (const f of [apiFn, reaper]) {
+      f.addToRolePolicy(
+        new iam.PolicyStatement({
+          actions: ["ecs:DescribeTasks", "ecs:StopTask"],
+          resources: ["*"],
+          conditions: { ArnEquals: { "ecs:cluster": cluster.clusterArn } },
+        }),
+      );
+    }
+    apiFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["ecs:TagResource"], resources: ["*"], conditions: { StringEquals: { "ecs:CreateAction": "RunTask" } } }));
+    apiFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["iam:PassRole"], resources: Object.values(taskDefinitions).map((d) => d.obtainExecutionRole().roleArn) }));
+    apiFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["logs:GetLogEvents"], resources: [`${logGroup.logGroupArn}:*`] }));
+    props.projectsBucket.grantReadWrite(apiFn, "runs/*");
+    props.projectsBucket.grantRead(apiFn);
+    props.userSecretsKey.grantDecrypt(apiFn);
+
+    const integration = new integrations.HttpLambdaIntegration("RunnerInt", apiFn);
+    const route = (path: string, method: apigw.HttpMethod) => props.httpApi.addRoutes({ path, methods: [method], integration, authorizer: props.authorizer });
+    route("/projects/{projectId}/runs", apigw.HttpMethod.GET);
+    route("/projects/{projectId}/runs", apigw.HttpMethod.POST);
+    route("/projects/{projectId}/runs/{runId}", apigw.HttpMethod.GET);
+    route("/projects/{projectId}/runs/{runId}/stop", apigw.HttpMethod.POST);
+
+    new events.Rule(this, "ReaperSchedule", {
+      schedule: events.Schedule.rate(Duration.minutes(1)),
+      targets: [new targets.LambdaFunction(reaper, { retryAttempts: 0 })],
+    });
+
+    // Drop every Linux capability from user containers (the escape hatch CDK doesn't expose).
+    for (const def of Object.values(taskDefinitions)) {
+      const cfn = def.node.defaultChild as ecs.CfnTaskDefinition;
+      cfn.addPropertyOverride("ContainerDefinitions.0.LinuxParameters.Capabilities", { Drop: ["ALL"] });
+      cfn.addPropertyOverride("ContainerDefinitions.0.Privileged", false);
+    }
+  }
+}

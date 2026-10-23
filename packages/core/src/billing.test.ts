@@ -138,3 +138,15 @@ describe("model line-up", () => {
     expect(MODELS["nova-micro"].selectable).toBe(false);
   });
 });
+
+describe("code runner pricing", () => {
+  it("charges 2.5x the Fargate cost per started minute", async () => {
+    const { runnerChargeMicro, RUNNER_RAW_MICRO_PER_MINUTE } = await import("./runner.js");
+    // Fargate (0.25 vCPU × $0.03238 + 0.5 GB × $0.00356) + public IPv4 $0.005, per hour → per minute
+    expect(RUNNER_RAW_MICRO_PER_MINUTE).toBe(Math.ceil(((0.25 * 0.03238 + 0.5 * 0.00356 + 0.005) * 1e6) / 60));
+    expect(runnerChargeMicro(1)).toEqual({ rawMicro: 248, chargeMicro: 620 });
+    expect(runnerChargeMicro(0.2).chargeMicro).toBe(620);
+    expect(runnerChargeMicro(30)).toEqual({ rawMicro: 7440, chargeMicro: 18600 });
+    expect(runnerChargeMicro(0)).toEqual({ rawMicro: 0, chargeMicro: 0 });
+  });
+});

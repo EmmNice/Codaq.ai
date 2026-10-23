@@ -9,6 +9,7 @@ import {
   aws_iam as iam,
   type aws_cognito as cognito,
   type aws_dynamodb as dynamodb,
+  type aws_kms as kms,
   type aws_s3 as s3,
   type aws_secretsmanager as secrets,
 } from "aws-cdk-lib";
@@ -33,6 +34,7 @@ export interface PlatformApiProps {
   appsBucket: s3.IBucket;
   appsBaseUrl: string;
   appSecret: secrets.ISecret;
+  userSecretsKey: kms.IKey;
   userPool: cognito.IUserPool;
   webClient: cognito.IUserPoolClient;
   wafEnvironment: Record<string, string>;
@@ -48,6 +50,8 @@ export class PlatformApi extends Construct {
   readonly httpUrl: string;
   readonly wsUrl: string;
   readonly functions: Record<"app" | "worker", ServiceFunction>;
+  readonly http: apigw.HttpApi;
+  readonly authorizer: authorizers.HttpUserPoolAuthorizer;
 
   constructor(scope: Construct, id: string, props: PlatformApiProps) {
     super(scope, id);
@@ -102,6 +106,19 @@ export class PlatformApi extends Construct {
     props.appsBucket.grantPut(publish);
     props.projectsBucket.grantRead(publish);
     route("/projects/{projectId}/publish", apigw.HttpMethod.POST, new integrations.HttpLambdaIntegration("PublishInt", publish));
+
+    // Bring-your-own-cloud deploys (Vercel, Netlify, Railway).
+    const deploy = fn("Deploy", "http/deploy.ts", "main", { timeout: Duration.seconds(29), memorySize: 1024 })
+      .addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName, SECRETS_KEY_ID: props.userSecretsKey.keyArn });
+    props.projectsBucket.grantRead(deploy);
+    props.userSecretsKey.grantEncryptDecrypt(deploy);
+    const deployInt = new integrations.HttpLambdaIntegration("DeployInt", deploy);
+    route("/integrations", apigw.HttpMethod.GET, deployInt);
+    route("/integrations/{provider}", apigw.HttpMethod.PUT, deployInt);
+    route("/integrations/{provider}", apigw.HttpMethod.DELETE, deployInt);
+    route("/projects/{projectId}/env", apigw.HttpMethod.GET, deployInt);
+    route("/projects/{projectId}/env", apigw.HttpMethod.PUT, deployInt);
+    route("/projects/{projectId}/deploy/{provider}", apigw.HttpMethod.POST, deployInt);
 
     // Billing (Stripe). Disabled automatically until Stripe keys are in the app secret.
     const billingEnv = { APP_SECRET_ARN: props.appSecret.secretArn, ALLOWED_ORIGINS: props.allowedOrigins.join(",") };
@@ -167,5 +184,7 @@ export class PlatformApi extends Construct {
     this.httpUrl = http.apiEndpoint;
     this.wsUrl = wsStage.url;
     this.functions = { app, worker };
+    this.http = http;
+    this.authorizer = jwt;
   }
 }

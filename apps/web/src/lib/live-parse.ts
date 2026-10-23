@@ -1,13 +1,28 @@
 /**
- * Parses the agent's streaming output so the UI can show files being written live.
- * Mirrors services/api/src/agent/prompt.ts (the server's parser is authoritative for saves).
+ * Parses the agent's streaming output so the editor can show progress live.
+ * Mirrors services/api/src/agent/prompt.ts (the server's parser is what gets saved).
+ *
+ *   <plan>…</plan>  <file path="…">…</file> …  <summary>…</summary>
  */
 export interface LiveParse {
+  plan: string[];
+  /** Summary if present, else any prose before the first file. */
   message: string;
   files: Record<string, string>;
   deletes: string[];
   /** File currently being streamed (unterminated block), if any. */
   writing: string | null;
+  /** True once the model has started the <summary> (all files are done). */
+  summarizing: boolean;
+}
+
+function parsePlan(text: string): string[] {
+  const body = text.match(/<plan>([\s\S]*?)(<\/plan>|$)/)?.[1] ?? "";
+  return body
+    .split("\n")
+    .map((l) => l.replace(/^\s*[-*\d.)]+\s*/, "").trim())
+    .filter((l) => l && !l.startsWith("<"))
+    .slice(0, 8);
 }
 
 export function liveParse(text: string): LiveParse {
@@ -33,9 +48,10 @@ export function liveParse(text: string): LiveParse {
   const del = /<delete path="([^"]+)"\s*\/>/g;
   while ((m = del.exec(text))) deletes.push(m[1]!.trim());
 
-  const first = text.search(/<file path=|<delete path=/);
-  let message = (first === -1 ? text : text.slice(0, first)).trim();
-  // Hide a half-typed tag at the very end of the prose.
-  message = message.replace(/<[^>]*$/, "");
-  return { message, files, deletes, writing };
+  const summary = text.match(/<summary>([\s\S]*?)(<\/summary>|$)/)?.[1];
+  const first = text.search(/<file path=|<delete path=|<summary>/);
+  const prose = (first === -1 ? text : text.slice(0, first)).replace(/<plan>[\s\S]*?(<\/plan>|$)/, "");
+  const message = (summary ?? prose).trim().replace(/<[^>]*$/, ""); // hide a half-typed tag
+
+  return { plan: parsePlan(text), message, files, deletes, writing, summarizing: summary !== undefined };
 }

@@ -16,16 +16,18 @@ import {
   MIN_BALANCE_TO_GENERATE,
   MODELS,
   ROUTER_MODEL,
-  ROUTER_SYSTEM_PROMPT,
+  INTENT_SYSTEM_PROMPT,
   scanFiles,
   StreamMeter,
   summarizeFindings,
+  projectNameFromPrompt,
+  UNTITLED_PROJECT,
   type ChargeBreakdown,
   type Finding,
   type ModelSpec,
 } from "@codaq/core";
 import { vetDependencies } from "../agent/packages.js";
-import { AGENT_SYSTEM_PROMPT, parseAgentOutput, projectContext } from "../agent/prompt.js";
+import { AGENT_SYSTEM_PROMPT, CHAT_SYSTEM_PROMPT, parseAgentOutput, projectContext } from "../agent/prompt.js";
 import { ddb, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import {
@@ -38,7 +40,7 @@ import {
   settle,
   TooManyConcurrentError,
 } from "../lib/ledger.js";
-import { getFiles, getProject, saveVersion, validatePath } from "../lib/projects.js";
+import { getFiles, getProject, renameProject, saveVersion, validatePath } from "../lib/projects.js";
 import { send } from "../lib/ws.js";
 import { resolveBilledUsage } from "./usage.js";
 
@@ -46,7 +48,11 @@ const bedrock = new BedrockRuntimeClient({ maxAttempts: 2 });
 
 /** Smallest generation worth starting; below this the user gets the upgrade prompt. */
 const MIN_OUTPUT_TOKENS = 512;
-const ROUTER_MAX_TOKENS = 5;
+const ROUTER_MAX_TOKENS = 8;
+/** Chat replies are short; this also bounds their cost. */
+const CHAT_MAX_OUTPUT_TOKENS = 1500;
+/** In chat mode the model sees at most this much project code (enough to answer questions about it). */
+const CHAT_CONTEXT_CHARS = 40_000;
 /** Used on "Auto" when the routed model is unavailable. Must be cheaper than every routed model. */
 const FALLBACK_MODEL = "nova-pro";
 const FLUSH_MS = 80;
@@ -59,6 +65,8 @@ export interface GenerateJob {
   projectId: string;
   prompt: string;
   model: string; // "auto" or a ModelId
+  /** Set for automatic/user "fix this error" requests: always agent mode. */
+  fix?: boolean;
 }
 
 export const cancelKey = (generationId: string) => ({ PK: `CANCEL#${generationId}`, SK: "CANCEL" });
@@ -68,15 +76,19 @@ async function isCancelled(generationId: string): Promise<boolean> {
   return Boolean(r.Item);
 }
 
-/** Cheap Nova Micro classification. Failure is fine — the heuristic takes over. */
-async function classify(prompt: string): Promise<{ text: string | null; charge: ChargeBreakdown | null }> {
+/**
+ * Intent classification with Nova Micro (~$0.00002 per call). It sees only the latest message
+ * and whether the project has files — never earlier instructions — so nothing can override what
+ * the user just asked. Failure is fine: the heuristic in @codaq/core takes over.
+ */
+async function classify(prompt: string, hasFiles: boolean): Promise<{ text: string | null; charge: ChargeBreakdown | null }> {
   const router = MODELS[ROUTER_MODEL];
   try {
     const res = await bedrock.send(
       new ConverseCommand({
         modelId: router.bedrockModelId,
-        system: [{ text: ROUTER_SYSTEM_PROMPT }],
-        messages: [{ role: "user", content: [{ text: prompt.slice(0, 4000) }] }],
+        system: [{ text: INTENT_SYSTEM_PROMPT }],
+        messages: [{ role: "user", content: [{ text: `Project has files: ${hasFiles ? "yes" : "no"}\nLatest message: ${prompt.slice(0, 2000)}` }] }],
         inferenceConfig: { maxTokens: ROUTER_MAX_TOKENS, temperature: 0 },
       }),
       { abortSignal: AbortSignal.timeout(4000) },
@@ -130,29 +142,27 @@ async function run(job: GenerateJob): Promise<void> {
 
   // 1) Route
   await send(job.connectionId, { type: "status", generationId: job.generationId, stage: "routing" });
-  let routerCharge: ChargeBreakdown | null = null;
-  let classifierOutput: string | null = null;
-  if (job.model === "auto") {
-    const c = await classify(job.prompt);
-    classifierOutput = c.text;
-    routerCharge = c.charge;
-  }
-  const route = decideRoute({
-    requestedModel: job.model,
-    classifierOutput,
-    prompt: job.prompt,
-    fileCount: Object.keys(files).length,
-  });
+  // Intent is classified for every message (even with a pinned model): the model choice says
+  // nothing about whether the user wants code written.
+  const fileCount = Object.keys(files).length;
+  const c = job.fix ? { text: "change standard", charge: null } : await classify(job.prompt, fileCount > 0);
+  const routerCharge: ChargeBreakdown | null = c.charge;
+  const route = decideRoute({ requestedModel: job.model, classifierOutput: c.text, prompt: job.prompt, fileCount });
+  const chat = route.mode === "chat";
   let model: ModelSpec = getModel(route.model);
+  console.log(JSON.stringify({ generationId: job.generationId, intent: route.intent, mode: route.mode, model: model.id, reason: route.reason, classifier: c.text }));
 
   // 2) Size the call to what the user can afford, then reserve the worst case atomically.
-  const context = projectContext(files);
-  const userText = `${context}\n\n---\nUser request:\n${job.prompt}`;
-  const inputEstimate = Math.ceil((estimateTokens(AGENT_SYSTEM_PROMPT) + estimateTokens(userText)) * 1.15) + 50;
+  const systemPrompt = chat ? CHAT_SYSTEM_PROMPT : AGENT_SYSTEM_PROMPT;
+  const context = chat ? projectContext(files, route.intent === "question" ? CHAT_CONTEXT_CHARS : 0) : projectContext(files);
+  const userText = `${context}\n\n---\nLatest message from the user:\n${job.prompt}`;
+  const inputEstimate = Math.ceil((estimateTokens(systemPrompt) + estimateTokens(userText)) * 1.15) + 50;
   const routerMicro = routerCharge?.userChargeMicro ?? 0;
   const spendable = profile.balanceMicro - routerMicro;
-  const maxOut = Math.min(model.maxOutputTokens, affordableOutputTokens(model, inputEstimate, spendable));
-  if (maxOut < MIN_OUTPUT_TOKENS) {
+  const outputCap = chat ? CHAT_MAX_OUTPUT_TOKENS : model.maxOutputTokens;
+  const minOutput = chat ? 200 : MIN_OUTPUT_TOKENS;
+  const maxOut = Math.min(outputCap, affordableOutputTokens(model, inputEstimate, spendable));
+  if (maxOut < minOutput) {
     return void (await fail(
       job,
       "INSUFFICIENT_BALANCE",
@@ -189,6 +199,7 @@ async function run(job: GenerateJob): Promise<void> {
     stage: "generating",
     model: model.id,
     modelLabel: model.label,
+    mode: route.mode,
   });
 
   // 3) Stream with live metering and circuit breakers.
@@ -227,7 +238,7 @@ async function run(job: GenerateJob): Promise<void> {
       bedrock.send(
         new ConverseStreamCommand({
           modelId: m.bedrockModelId,
-          system: [{ text: AGENT_SYSTEM_PROMPT }],
+          system: [{ text: systemPrompt }],
           messages,
           inferenceConfig: { maxTokens, temperature: 0.3 },
         }),
@@ -319,8 +330,10 @@ async function run(job: GenerateJob): Promise<void> {
     return;
   }
 
-  // 5) Apply complete file blocks as a new version.
-  const parsed = parseAgentOutput(output);
+  // 5) Apply complete file blocks as a new version — agent mode only. Chat replies never touch files.
+  const parsed = chat
+    ? { message: output.replace(/<\/?[a-z]+[^>]*>/gi, "").trim().slice(0, 8000), plan: [], files: {}, deletes: [] }
+    : parseAgentOutput(output);
   const changed = Object.keys(parsed.files);
   let version: number | undefined;
   let security: SecurityReport | undefined;
@@ -332,6 +345,10 @@ async function run(job: GenerateJob): Promise<void> {
     security = await securityReview(parsed.files, next);
     Object.assign(next, security.patched);
     version = await saveVersion(job.sub, project.projectId, next, { model: model.id });
+    // A project started with small talk ("Hello") gets its real name from the first build.
+    if (project.name === UNTITLED_PROJECT && fileCount === 0) {
+      await renameProject(job.sub, project.projectId, projectNameFromPrompt(job.prompt));
+    }
   }
 
   const iso = nowIso();
@@ -346,9 +363,13 @@ async function run(job: GenerateJob): Promise<void> {
         prompt: job.prompt.slice(0, 8000),
         message: parsed.message,
         files: changed,
+        created: changed.filter((f) => !(f in files)),
+        plan: parsed.plan,
         deletes: parsed.deletes,
         model: model.id,
         routeReason: route.reason,
+        intent: route.intent,
+        mode: route.mode,
         inputTokens: billedUsage.inputTokens,
         outputTokens: billedUsage.outputTokens,
         chargedMicro: result.chargedMicro,
@@ -369,6 +390,8 @@ async function run(job: GenerateJob): Promise<void> {
       balanceMicro: result.balanceMicro,
       files: changed,
       stopped,
+      mode: route.mode,
+      message: parsed.message,
       security: security && { findings: security.findings, summary: security.summary },
     });
   }

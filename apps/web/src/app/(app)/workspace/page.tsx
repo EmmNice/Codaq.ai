@@ -3,41 +3,27 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ArrowLeft,
-  Check,
-  Cloud,
-  Code2,
-  Columns2,
-  Download,
-  Eye,
-  FolderTree,
-  GitBranch as Github,
-  Loader2,
-  MessageSquare,
-  Rocket,
-} from "lucide-react";
+import { ArrowLeft, Check, Code2, Download, Eye, Loader2, Rocket, TerminalSquare, Wrench } from "lucide-react";
 import { zipSync, strToU8 } from "fflate";
-import { LogoMark } from "@codaq/ui";
+import { cn, LogoMark, Spinner } from "@codaq/ui";
 import { CreditBadge } from "@/components/app/credit-badge";
 import { useSession } from "@/components/app/session";
-import { Spinner } from "@codaq/ui";
 import { AgentPanel, type Notice, type StreamState } from "@/components/workspace/agent-panel";
 import { CloudTools } from "@/components/workspace/cloud-tools";
 import { CodeEditor } from "@/components/workspace/code-editor";
 import { FileTree } from "@/components/workspace/file-tree";
 import { Preview } from "@/components/workspace/preview";
+import { RunConsole } from "@/components/workspace/run-console";
 import type { ModelChoice } from "@/components/prompt/model-picker";
 import { api, type Generation, type Project } from "@/lib/api";
 import { takeAutostart } from "@/lib/autostart";
-import { cn } from "@codaq/ui";
 import { liveParse } from "@/lib/live-parse";
 import { buildApp } from "@/lib/preview/build";
 import { previewDocument } from "@/lib/preview/html";
 import { CodaqSocket, type ServerMessage } from "@/lib/ws-client";
 
 type FileMap = Record<string, string>;
-type View = "split" | "code" | "preview";
+type Tab = "preview" | "code" | "console";
 
 const ERROR_MESSAGES: Record<string, Notice["kind"]> = {
   INSUFFICIENT_BALANCE: "upgrade",
@@ -52,14 +38,13 @@ function Workspace() {
   const params = useSearchParams();
   const router = useRouter();
   const projectId = params.get("p") ?? "";
-  const { me, setBalance, refreshProjects } = useSession();
+  const { me, setBalance, refresh, refreshProjects } = useSession();
 
   const [project, setProject] = useState<Project | null>(null);
   const [files, setFiles] = useState<FileMap>({});
   const [generations, setGenerations] = useState<Generation[]>([]);
   const [activeFile, setActiveFile] = useState<string | null>(null);
-  const [leftTab, setLeftTab] = useState<"agent" | "files">("agent");
-  const [view, setView] = useState<View>("split");
+  const [tab, setTab] = useState<Tab>("preview");
   const [stream, setStream] = useState<StreamState | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -68,6 +53,8 @@ function Workspace() {
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
   const [changed, setChanged] = useState<Set<string>>(new Set());
+  /** Files as they were when the current generation started (render-safe copy of baseFiles). */
+  const [streamBase, setStreamBase] = useState<FileMap>({});
 
   const socket = useRef<CodaqSocket | null>(null);
   const streamText = useRef("");
@@ -76,6 +63,9 @@ function Workspace() {
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** One automatic self-healing attempt per user request (the server's loop breaker caps repeats). */
   const autoFixUsed = useRef(false);
+  /** True between a finished build and the preview reporting whether it runs. */
+  const awaitingCheck = useRef(false);
+  const autoFixRef = useRef<((problems: string[]) => void) | null>(null);
   const sendRef = useRef<((prompt: string, model: ModelChoice, fixError?: string, auto?: boolean) => Promise<void>) | null>(null);
   // Keep a ref in sync so socket callbacks always see the latest stream state.
   const updateStream = useCallback((s: StreamState | null) => {
@@ -104,11 +94,16 @@ function Workspace() {
       if (cur.generationId && m.type !== "error" && m.generationId !== cur.generationId) return;
 
       if (m.type === "status") {
-        updateStream({ ...cur, generationId: m.generationId, stage: m.stage, modelLabel: m.modelLabel ?? cur.modelLabel });
+        updateStream({ ...cur, generationId: m.generationId, stage: m.stage, mode: m.mode ?? cur.mode, modelLabel: m.modelLabel ?? cur.modelLabel });
         return;
       }
       if (m.type === "delta") {
         streamText.current += m.text;
+        if (cur.mode === "chat") {
+          // Plain answer: stream the text, never touch files.
+          updateStream({ ...cur, generationId: m.generationId, stage: "generating", message: streamText.current, costMicro: m.costMicro });
+          return;
+        }
         const parsed = liveParse(streamText.current);
         // Show files as they are written: base files + streamed versions.
         const merged = { ...baseFiles.current, ...parsed.files };
@@ -120,12 +115,14 @@ function Workspace() {
           ...cur,
           generationId: m.generationId,
           stage: "generating",
+          plan: parsed.plan,
           message: parsed.message,
           writing: parsed.writing,
           filesWritten: Object.keys(parsed.files).filter((f) => f !== parsed.writing),
+          created: Object.keys(parsed.files).filter((f) => !(f in baseFiles.current)),
+          summarizing: parsed.summarizing,
           costMicro: m.costMicro,
         });
-        // Live credit counter: what you had minus what this generation has cost so far.
         return;
       }
       if (m.type === "done") {
@@ -137,19 +134,14 @@ function Workspace() {
         } else if (m.stopped === "limit") {
           setNotice({ kind: "info", text: "The response hit its length limit. Ask Codaq to continue to finish the remaining files." });
         }
-        const fresh = await load();
+        await load();
         void refreshProjects();
-        if (m.stopped) return;
-        // Self-healing: verify the build and the security scan; fix once automatically.
-        const problems = [
-          ...buildApp(fresh.files).errors.map((e) => `${e.file}: ${e.message}`),
-          ...(m.security?.findings ?? []).filter((f) => f.severity === "HIGH").map((f) => `${f.file}:${f.line} [security] ${f.message}`),
-        ];
-        if (problems.length && !autoFixUsed.current) {
-          autoFixUsed.current = true;
-          setNotice({ kind: "info", text: `Found ${problems.length} issue${problems.length > 1 ? "s" : ""} after the build. Fixing automatically…` });
-          void sendRef.current?.("Fix these build and security issues. Find the root cause; do not change unrelated code.", "auto", problems.slice(0, 8).join("\n"), true);
-        }
+        if (m.stopped || m.mode === "chat" || m.files.length === 0) return;
+        // Self-healing: the preview reports build/runtime errors (see onProblems); HIGH security
+        // findings are fixed here. Either way only one automatic attempt per user request.
+        awaitingCheck.current = true;
+        const security = (m.security?.findings ?? []).filter((f) => f.severity === "HIGH").map((f) => `${f.file}:${f.line} [security] ${f.message}`);
+        if (security.length) autoFixRef.current?.(security);
         return;
       }
       if (m.type === "error") {
@@ -187,9 +179,21 @@ function Workspace() {
       streamText.current = "";
       // An automatic fix starts from the freshly loaded files (load() already set them).
       if (!auto) baseFiles.current = files;
-      const s: StreamState = { generationId: null, stage: "connecting", message: "", writing: null, filesWritten: [], costMicro: 0, prompt };
+      setStreamBase(baseFiles.current);
+      const s: StreamState = {
+        generationId: null,
+        stage: "connecting",
+        prompt,
+        plan: [],
+        message: "",
+        writing: null,
+        filesWritten: [],
+        created: [],
+        summarizing: false,
+        costMicro: 0,
+      };
       updateStream(s);
-      setLeftTab("agent");
+      setTab("preview");
       try {
         await socket.current!.send({ action: "generate", projectId, prompt, model, fixError });
       } catch (e) {
@@ -202,6 +206,23 @@ function Workspace() {
   useEffect(() => {
     sendRef.current = send;
   }, [send]);
+
+  const autoFix = useCallback((problems: string[]) => {
+    if (autoFixUsed.current || streamRef.current) return;
+    autoFixUsed.current = true;
+    awaitingCheck.current = false;
+    setNotice({ kind: "info", text: `Found ${problems.length} problem${problems.length > 1 ? "s" : ""} when running the app. Fixing it automatically…` });
+    void sendRef.current?.("Fix these problems so the app runs. Find the root cause and don't change unrelated code.", "auto", problems.slice(0, 8).join("\n"), true);
+  }, []);
+  useEffect(() => {
+    autoFixRef.current = autoFix;
+  }, [autoFix]);
+  const onPreviewProblems = useCallback(
+    (problems: string[]) => {
+      if (awaitingCheck.current) autoFix(problems);
+    },
+    [autoFix],
+  );
 
   // ── Initial load + autostart from dashboard ──────────────────────────
   useEffect(() => {
@@ -258,7 +279,7 @@ function Workspace() {
     setPublishing(true);
     setPublishError(null);
     try {
-      const build = buildApp(files);
+      const build = buildApp(files, "publish");
       if (build.errors.length) throw new Error(`Fix build errors first: ${build.errors[0]!.file}: ${build.errors[0]!.message}`);
       const html = previewDocument(build, { reportErrors: false });
       const r = await api<{ url: string }>(`/projects/${projectId}/publish`, { body: { html } });
@@ -280,6 +301,15 @@ function Workspace() {
   };
 
   const paths = useMemo(() => Object.keys(files).sort(), [files]);
+  // The preview only gets complete files: the one still being written keeps its previous version.
+  const previewFiles = useMemo(() => {
+    const writing = stream?.writing;
+    if (!writing) return files;
+    const next = { ...files };
+    if (writing in streamBase) next[writing] = streamBase[writing]!;
+    else delete next[writing];
+    return next;
+  }, [files, stream?.writing, streamBase]);
   const liveBalance = Math.max(0, me.balanceMicro - (stream?.costMicro ?? 0));
 
   if (loadError) {
@@ -300,134 +330,125 @@ function Workspace() {
     );
   }
 
+  const status = stream ? (
+    <span className="inline-flex items-center gap-1.5 text-pink">
+      <Loader2 className="size-3 animate-spin" /> Building
+    </span>
+  ) : saveState === "saved" ? (
+    <span className="inline-flex items-center gap-1.5">
+      <Check className="size-3" /> Saved · version {project.version}
+    </span>
+  ) : saveState === "saving" ? (
+    "Saving…"
+  ) : (
+    "Unsaved changes"
+  );
+
+  const TABS: { id: Tab; label: string; icon: typeof Eye }[] = [
+    { id: "preview", label: "Preview", icon: Eye },
+    { id: "code", label: "Code", icon: Code2 },
+    { id: "console", label: "Console", icon: TerminalSquare },
+  ];
+
   return (
     <div className="flex h-dvh flex-col bg-obsidian">
-      {/* Top bar */}
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line-soft bg-charcoal px-2 sm:px-3">
-        <Link href="/home" className="btn-ghost p-1.5" aria-label="Back to dashboard">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line-soft px-3">
+        <Link href="/home" className="btn-ghost p-2" aria-label="Back to home">
           <ArrowLeft className="size-4" />
         </Link>
-        <LogoMark className="hidden size-6 sm:block" glow={false} />
-        <h1 className="max-w-[30vw] truncate text-sm font-medium text-white">{project.name}</h1>
-        <span className="hidden text-xs text-slate md:inline">
-          {stream ? (
-            <span className="inline-flex items-center gap-1 text-pink">
-              <Loader2 className="size-3 animate-spin" /> Generating
-            </span>
-          ) : saveState === "saved" ? (
-            <span className="inline-flex items-center gap-1">
-              <Check className="size-3" /> Saved · v{project.version}
-            </span>
-          ) : saveState === "saving" ? (
-            "Saving…"
-          ) : (
-            "Unsaved changes"
-          )}
-        </span>
-
-        <div className="mx-auto hidden items-center rounded-lg border border-line-soft bg-obsidian p-0.5 md:flex" role="tablist" aria-label="Layout">
-          {([
-            ["code", Code2, "Code"],
-            ["split", Columns2, "Split"],
-            ["preview", Eye, "Preview"],
-          ] as const).map(([v, Icon, label]) => (
-            <button
-              key={v}
-              type="button"
-              role="tab"
-              aria-selected={view === v}
-              onClick={() => setView(v)}
-              className={cn("flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition", view === v ? "bg-white/[0.08] text-white" : "text-slate hover:text-white")}
-            >
-              <Icon className="size-3.5" /> {label}
-            </button>
-          ))}
+        <LogoMark className="size-6" glow={false} />
+        <div className="min-w-0">
+          <h1 className="truncate text-sm font-medium text-white">{project.name}</h1>
+          <p className="text-[11px] text-slate">{status}</p>
         </div>
-
-        <div className="ml-auto flex items-center gap-1.5">
+        <div className="ml-auto flex items-center gap-2">
           <CreditBadge balanceMicro={liveBalance} totalMicro={me.periodCreditsMicro} live={Boolean(stream)} className="hidden sm:inline-flex" />
-          <button type="button" className="btn-ghost hidden p-2 lg:inline-flex" disabled title="GitHub sync is coming soon" aria-label="Push to GitHub (coming soon)">
-            <Github className="size-4" />
-          </button>
-          <button type="button" onClick={download} disabled={paths.length === 0} className="btn-ghost p-2" title="Download ZIP" aria-label="Download ZIP">
+          <button type="button" onClick={download} disabled={paths.length === 0} className="btn-ghost p-2" title="Download as ZIP" aria-label="Download as ZIP">
             <Download className="size-4" />
           </button>
-          <button type="button" onClick={() => setCloudOpen(true)} className="btn-outline hidden px-3 py-1.5 text-xs sm:inline-flex">
-            <Cloud className="size-3.5" /> Cloud
+          <button type="button" onClick={() => setCloudOpen(true)} className="btn-ghost px-3 py-2 text-sm" aria-label="Tools">
+            <Wrench className="size-4" /> <span className="hidden sm:inline">Tools</span>
           </button>
-          <button type="button" onClick={() => setCloudOpen(true)} disabled={paths.length === 0} className="btn-primary px-3 py-1.5 text-xs">
-            <Rocket className="size-3.5" /> Publish
+          <button type="button" onClick={() => setCloudOpen(true)} disabled={paths.length === 0} className="btn-primary px-4 py-2 text-sm">
+            <Rocket className="size-4" /> Publish
           </button>
         </div>
       </header>
 
       <div className="flex min-h-0 flex-1">
-        {/* Left panel */}
-        <aside className="flex w-[300px] shrink-0 flex-col border-r border-line-soft bg-charcoal xl:w-[340px]">
-          <div className="flex border-b border-line-soft p-1">
-            {([
-              ["agent", MessageSquare, "Agent"],
-              ["files", FolderTree, `Files (${paths.length})`],
-            ] as const).map(([t, Icon, label]) => (
+        <aside className="flex w-[380px] shrink-0 flex-col border-r border-line-soft bg-charcoal xl:w-[420px]">
+          <AgentPanel
+            generations={generations}
+            stream={stream}
+            notice={notice}
+            disabled={me.status !== "ACTIVE"}
+            onSend={(p, m) => void send(p, m)}
+            onStop={() => {
+              const id = streamRef.current?.generationId;
+              if (id) void socket.current?.send({ action: "stop", generationId: id });
+            }}
+            onRestore={(i) => void restore(i)}
+            onOpenFile={(f) => {
+              setActiveFile(f);
+              setTab("code");
+            }}
+          />
+        </aside>
+
+        <section className="flex min-w-0 flex-1 flex-col">
+          <div className="flex h-11 shrink-0 items-center gap-1 border-b border-line-soft px-2" role="tablist" aria-label="Workspace">
+            {TABS.map(({ id, label, icon: Icon }) => (
               <button
-                key={t}
+                key={id}
                 type="button"
-                onClick={() => setLeftTab(t)}
-                className={cn("flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-xs transition", leftTab === t ? "bg-white/[0.06] text-white" : "text-slate hover:text-white")}
+                role="tab"
+                aria-selected={tab === id}
+                onClick={() => setTab(id)}
+                className={cn("flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition", tab === id ? "bg-white/[0.08] text-white" : "text-slate hover:text-white")}
               >
-                <Icon className={cn("size-3.5", leftTab === t && "text-pink")} /> {label}
+                <Icon className="size-4" strokeWidth={1.75} /> {label}
+                {id === "code" && stream?.writing && <span className="size-1.5 animate-pulse rounded-full bg-pink" />}
               </button>
             ))}
           </div>
-          <div className="min-h-0 flex-1">
-            {leftTab === "agent" ? (
-              <AgentPanel
-                generations={generations}
-                stream={stream}
-                notice={notice}
-                disabled={me.status !== "ACTIVE"}
-                onSend={(p, m) => void send(p, m)}
-                onStop={() => {
-                  const id = streamRef.current?.generationId;
-                  if (id) void socket.current?.send({ action: "stop", generationId: id });
-                }}
-                onRestore={(i) => void restore(i)}
+
+          <div className="relative min-h-0 flex-1">
+            <div className={cn("absolute inset-0", tab !== "preview" && "invisible")}>
+              <Preview
+                files={previewFiles}
+                streaming={Boolean(stream)}
+                onProblems={onPreviewProblems}
+                onFix={(err) => void send("Fix the errors shown in the preview so the app runs correctly.", "auto", err)}
               />
-            ) : (
-              <div className="h-full overflow-y-auto">
-                <FileTree paths={paths} active={activeFile} onOpen={(p) => { setActiveFile(p); if (view === "preview") setView("split"); }} changed={changed} writing={stream?.writing ?? null} />
+            </div>
+            {tab === "code" && (
+              <div className="absolute inset-0 flex">
+                <div className="w-60 shrink-0 overflow-y-auto border-r border-line-soft bg-charcoal">
+                  <p className="px-3 pt-3 pb-1 text-[11px] font-medium tracking-wider text-slate uppercase">Files</p>
+                  <FileTree paths={paths} active={activeFile} onOpen={setActiveFile} changed={changed} writing={stream?.writing ?? null} />
+                </div>
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line-soft px-3 text-xs">
+                    <span className="truncate font-mono text-slate-2">{activeFile ?? "No file selected"}</span>
+                    {stream?.writing === activeFile && activeFile && <span className="text-pink">writing…</span>}
+                  </div>
+                  <div className="min-h-0 flex-1">
+                    {activeFile ? (
+                      <CodeEditor path={activeFile} value={files[activeFile] ?? ""} onChange={onEdit} readOnly={Boolean(stream)} />
+                    ) : (
+                      <div className="flex h-full items-center justify-center text-sm text-slate">Select a file to view its code.</div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+            {tab === "console" && (
+              <div className="absolute inset-0">
+                <RunConsole projectId={projectId} onBalanceChange={() => void refresh()} />
               </div>
             )}
           </div>
-        </aside>
-
-        {/* Editor */}
-        {view !== "preview" && (
-          <section className={cn("flex min-w-0 flex-col border-r border-line-soft", view === "split" ? "flex-1" : "flex-[2]")}>
-            <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line-soft px-3 text-xs">
-              <span className="truncate font-mono text-slate-2">{activeFile ?? "No file selected"}</span>
-              {stream?.writing === activeFile && activeFile && <span className="text-pink">writing…</span>}
-            </div>
-            <div className="min-h-0 flex-1">
-              {activeFile ? (
-                <CodeEditor path={activeFile} value={files[activeFile] ?? ""} onChange={onEdit} readOnly={Boolean(stream)} />
-              ) : (
-                <div className="flex h-full items-center justify-center text-sm text-slate">Select a file to view its code.</div>
-              )}
-            </div>
-          </section>
-        )}
-
-        {/* Preview */}
-        {view !== "code" && (
-          <section className="min-w-0 flex-1">
-            <Preview
-              files={files}
-              paused={Boolean(stream)}
-              onFix={(err) => void send("Fix the errors shown in the preview so the app runs correctly.", "auto", err)}
-            />
-          </section>
-        )}
+        </section>
       </div>
 
       <CloudTools
@@ -438,6 +459,7 @@ function Workspace() {
         publishing={publishing}
         publishError={publishError}
         onPublish={() => void publish()}
+        buildHtml={() => previewDocument(buildApp(files, "publish"), { reportErrors: false })}
       />
     </div>
   );

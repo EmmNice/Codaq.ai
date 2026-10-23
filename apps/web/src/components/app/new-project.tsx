@@ -11,16 +11,8 @@ export async function createProject(name: string, description?: string) {
   return project;
 }
 
-/** Derives a short project name from a prompt ("Build a CRM in React…" → "CRM in React"). */
-export function nameFromPrompt(prompt: string): string {
-  const cleaned = prompt
-    .replace(/^(please\s+)?(build|create|make|generate|design|develop)\s+(me\s+)?(an?|the)?\s*/i, "")
-    .replace(/[.!?].*$/s, "")
-    .trim();
-  const words = cleaned.split(/\s+/).slice(0, 6).join(" ");
-  const name = words.charAt(0).toUpperCase() + words.slice(1);
-  return name.length >= 3 ? name.slice(0, 60) : "Untitled app";
-}
+/** Short project name from the first prompt (shared with the server). */
+export { projectNameFromPrompt as nameFromPrompt } from "@codaq/core";
 
 export function NewProjectDialog({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (id: string) => void }) {
   const { refreshProjects } = useSession();

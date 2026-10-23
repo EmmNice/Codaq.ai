@@ -46,8 +46,8 @@ function LoginForm() {
 
   return (
     <AuthShell
-      title={mfa ? "Two-factor authentication" : "Welcome back"}
-      subtitle={mfa ? "Enter the 6-digit code from your authenticator app." : "Log in to keep building."}
+      title={mfa ? "Two-factor authentication" : "Log in to Codaq"}
+      subtitle={mfa ? "Enter the 6-digit code from your authenticator app." : undefined}
       footer={
         <>
           New to Codaq?{" "}

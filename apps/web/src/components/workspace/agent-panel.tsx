@@ -2,27 +2,53 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Bot, ChevronDown, CircleStop, FileCode2, Loader2, RotateCcw, ShieldAlert, ShieldCheck, User } from "lucide-react";
+import {
+  ArrowUp,
+  Check,
+  ChevronDown,
+  CircleStop,
+  FilePen,
+  FilePlus2,
+  Loader2,
+  RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
+  Wrench,
+} from "lucide-react";
 import { formatUsd } from "@codaq/core";
+import { cn, LogoMark } from "@codaq/ui";
 import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker";
 import type { Generation, SecurityReport } from "@/lib/api";
-import { cn } from "@codaq/ui";
 
 export interface StreamState {
   generationId: string | null;
   stage: "connecting" | "routing" | "generating";
+  /** "chat" replies are plain answers; "agent" runs plan → files → summary. Unknown until routed. */
+  mode?: "chat" | "agent";
   modelLabel?: string;
+  prompt: string;
+  plan: string[];
   message: string;
   writing: string | null;
   filesWritten: string[];
+  /** Paths that didn't exist before this generation started. */
+  created: string[];
+  summarizing: boolean;
   costMicro: number;
-  prompt: string;
 }
 
 export interface Notice {
   kind: "error" | "info" | "upgrade";
   text: string;
 }
+
+const MODEL_LABELS: Record<string, string> = {
+  "claude-opus-4-6": "Claude Opus 4.6",
+  "claude-sonnet-4-6": "Claude Sonnet 4.6",
+  "claude-haiku-4-5": "Claude Haiku 4.5",
+  "llama-4-maverick": "Llama 4 Maverick",
+  "nova-pro": "Amazon Nova Pro",
+};
 
 export function AgentPanel({
   generations,
@@ -32,6 +58,7 @@ export function AgentPanel({
   onSend,
   onStop,
   onRestore,
+  onOpenFile,
 }: {
   generations: Generation[];
   stream: StreamState | null;
@@ -40,6 +67,7 @@ export function AgentPanel({
   onSend: (prompt: string, model: ModelChoice) => void;
   onStop: () => void;
   onRestore: (index: number) => void;
+  onOpenFile: (path: string) => void;
 }) {
   const [prompt, setPrompt] = useState("");
   const [model, setModel] = useState<ModelChoice>("auto");
@@ -48,7 +76,7 @@ export function AgentPanel({
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
-  }, [generations.length, stream?.message, stream?.filesWritten.length, notice]);
+  }, [generations.length, stream?.filesWritten.length, stream?.writing, stream?.message, notice]);
 
   const submit = () => {
     const p = prompt.trim();
@@ -59,68 +87,96 @@ export function AgentPanel({
 
   return (
     <div className="flex h-full flex-col">
-      <div ref={scroller} className="flex-1 space-y-4 overflow-y-auto p-3">
+      <div ref={scroller} className="flex-1 space-y-6 overflow-y-auto px-4 py-5">
         {generations.length === 0 && !stream && (
-          <div className="rounded-xl border border-line-soft bg-obsidian p-4 text-sm text-slate">
-            <p className="font-medium text-white">Describe what you want to build.</p>
-            <p className="mt-1">Codaq writes the code, shows it live, and you can keep asking for changes.</p>
+          <div className="px-1 pt-6">
+            <p className="text-lg font-medium text-white">What should we build?</p>
+            <p className="mt-1 text-sm text-slate">Describe the app or the change you want. You&apos;ll see the plan, each file as it&apos;s written, and the app running on the right.</p>
           </div>
         )}
 
         {generations.map((g, i) => (
-          <div key={g.generationId} className="space-y-2">
-            <Bubble role="user">{g.prompt}</Bubble>
-            <Bubble role="agent">
-              {g.message || (g.files.length ? "Updated the project." : "No changes were made.")}
-              {g.files.length > 0 && <FileList files={g.files} />}
-              {g.security && <SecurityBadge report={g.security} />}
-              <div className="mt-2 flex items-center gap-3 text-[11px] text-slate">
-                <span>{g.model}</span>
-                <span className="font-mono">{formatUsd(g.chargedMicro, { precision: 4 })}</span>
-                {g.stopped === "balance" && <span className="text-warning">paused: out of credits</span>}
-                {g.stopped === "user" && <span>stopped</span>}
-                {g.stopped === "limit" && <span>reached length limit</span>}
-                {i < generations.length - 1 && g.files.length > 0 && (
-                  <button type="button" onClick={() => onRestore(i)} className="ml-auto inline-flex items-center gap-1 hover:text-white" title="Restore the project to this point">
-                    <RotateCcw className="size-3" /> Restore
-                  </button>
-                )}
-              </div>
-            </Bubble>
-          </div>
+          <Turn key={g.generationId} prompt={g.prompt}>
+            <AgentReply
+              plan={g.plan ?? []}
+              doneSteps={(g.plan ?? []).length}
+              files={g.files}
+              created={g.created ?? []}
+              writing={null}
+              message={g.message || (g.files.length ? "" : "No changes were made.")}
+              security={g.security}
+              onOpenFile={onOpenFile}
+              footer={
+                <>
+                  <span>{MODEL_LABELS[g.model] ?? g.model}</span>
+                  <span className="font-mono">{formatUsd(g.chargedMicro, { precision: 4 })}</span>
+                  {g.stopped === "balance" && <span className="text-warning">stopped: out of credit</span>}
+                  {g.stopped === "user" && <span>stopped</span>}
+                  {g.stopped === "limit" && <span className="text-warning">hit length limit</span>}
+                  {i < generations.length - 1 && g.version && (
+                    <button type="button" onClick={() => onRestore(i)} className="ml-auto inline-flex items-center gap-1 hover:text-white" title="Restore the project to this point">
+                      <RotateCcw className="size-3" /> Restore
+                    </button>
+                  )}
+                </>
+              }
+            />
+          </Turn>
         ))}
 
         {stream && (
-          <div className="space-y-2">
-            <Bubble role="user">{stream.prompt}</Bubble>
-            <Bubble role="agent" live>
-              <div className="flex items-center gap-2 text-xs text-pink">
-                <Loader2 className="size-3.5 animate-spin" />
-                {stream.stage === "connecting" && "Connecting…"}
-                {stream.stage === "routing" && "Choosing the best model…"}
-                {stream.stage === "generating" && (stream.writing ? `Writing ${stream.writing}` : `${stream.modelLabel ?? "AI"} is thinking…`)}
-              </div>
-              {stream.message && <p className="mt-2 whitespace-pre-wrap">{stream.message}</p>}
-              {stream.filesWritten.length > 0 && <FileList files={stream.filesWritten} />}
-              <p className="mt-2 font-mono text-[11px] text-slate">cost so far {formatUsd(stream.costMicro, { precision: 4 })}</p>
-            </Bubble>
-          </div>
+          <Turn prompt={stream.prompt}>
+            <AgentReply
+              live
+              status={
+                stream.stage === "connecting"
+                  ? "Connecting…"
+                  : stream.stage === "routing"
+                    ? "Reading your message…"
+                    : stream.mode === "chat"
+                      ? stream.message
+                        ? undefined
+                        : "Thinking…"
+                      : stream.summarizing
+                      ? "Wrapping up…"
+                      : stream.writing
+                        ? `Writing ${stream.writing}`
+                        : stream.plan.length
+                          ? "Planning…"
+                          : `${stream.modelLabel ?? "Codaq"} is thinking…`
+              }
+              plan={stream.plan}
+              // Steps are ticked off as files complete; all done once the summary starts.
+              doneSteps={stream.summarizing ? stream.plan.length : Math.min(stream.filesWritten.length, Math.max(0, stream.plan.length - 1))}
+              files={stream.writing ? [...stream.filesWritten, stream.writing] : stream.filesWritten}
+              created={stream.created}
+              writing={stream.writing}
+              message={stream.mode === "chat" || stream.summarizing ? stream.message : ""}
+              onOpenFile={onOpenFile}
+              footer={
+                <>
+                  <span>{stream.modelLabel ?? "Choosing model"}</span>
+                  <span className="font-mono">{formatUsd(stream.costMicro, { precision: 4 })}</span>
+                </>
+              }
+            />
+          </Turn>
         )}
 
         {notice && (
           <div
             role="alert"
             className={cn(
-              "rounded-xl border p-3 text-sm",
+              "rounded-xl border p-3.5 text-sm",
               notice.kind === "error" && "border-danger/40 bg-danger/10 text-[#ffb3c1]",
-              notice.kind === "info" && "border-line bg-charcoal text-slate-2",
+              notice.kind === "info" && "border-line bg-charcoal-2 text-slate-2",
               notice.kind === "upgrade" && "border-pink/50 bg-pink/10 text-white",
             )}
           >
             {notice.text}
             {notice.kind === "upgrade" && (
               <Link href="/billing" className="btn-primary mt-3 w-full py-2 text-xs">
-                Upgrade plan
+                Choose a plan
               </Link>
             )}
           </div>
@@ -128,19 +184,19 @@ export function AgentPanel({
       </div>
 
       <form
-        className="border-t border-line-soft p-3"
+        className="p-3"
         onSubmit={(e) => {
           e.preventDefault();
           submit();
         }}
       >
-        <div className="rounded-xl border border-line bg-obsidian p-2 transition focus-within:border-pink/70 focus-within:shadow-[0_0_0_3px_rgb(255_19_240/0.12)]">
+        <div className="rounded-2xl border border-line bg-obsidian p-2.5 transition focus-within:border-pink/60">
           <label htmlFor="agent-prompt" className="sr-only">
-            Ask Codaq
+            Message Codaq
           </label>
           <textarea
             id="agent-prompt"
-            rows={3}
+            rows={2}
             value={prompt}
             maxLength={8000}
             disabled={disabled}
@@ -152,16 +208,21 @@ export function AgentPanel({
               }
             }}
             placeholder={generations.length ? "Ask for a change…" : "Describe your app…"}
-            className="block w-full resize-none bg-transparent px-1.5 py-1 text-sm text-white outline-none placeholder:text-slate focus-visible:outline-none"
+            className="block w-full resize-none bg-transparent px-1.5 py-1 text-[15px] text-white outline-none placeholder:text-slate focus-visible:outline-none"
           />
-          <div className="mt-1 flex items-center justify-between">
+          <div className="mt-1.5 flex items-center justify-between">
             <ModelPicker value={model} onChange={setModel} direction="up" />
             {busy ? (
-              <button type="button" onClick={onStop} className="btn-outline px-3 py-1.5 text-xs" aria-label="Stop generation">
-                <CircleStop className="size-4 text-pink" /> Stop
+              <button type="button" onClick={onStop} className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs text-white hover:bg-white/15" aria-label="Stop">
+                <CircleStop className="size-4" /> Stop
               </button>
             ) : (
-              <button type="submit" disabled={!prompt.trim() || disabled} className="btn-primary p-2" aria-label="Send">
+              <button
+                type="submit"
+                disabled={!prompt.trim() || disabled}
+                aria-label="Send"
+                className={cn("flex size-8 items-center justify-center rounded-full transition", prompt.trim() ? "bg-pink text-white" : "bg-white/[0.06] text-slate")}
+              >
                 <ArrowUp className="size-4" />
               </button>
             )}
@@ -172,33 +233,106 @@ export function AgentPanel({
   );
 }
 
-function Bubble({ role, live, children }: { role: "user" | "agent"; live?: boolean; children: React.ReactNode }) {
-  const Icon = role === "user" ? User : Bot;
+function Turn({ prompt, children }: { prompt: string; children: React.ReactNode }) {
   return (
-    <div className="flex gap-2.5">
-      <span
-        className={cn(
-          "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-lg",
-          role === "user" ? "bg-white/[0.06] text-slate-2" : "bg-pink/15 text-pink",
-          live && "shadow-glow",
-        )}
-      >
-        <Icon className="size-3.5" />
-      </span>
-      <div className={cn("min-w-0 flex-1 text-sm leading-relaxed", role === "user" ? "text-white" : "text-slate-2")}>{children}</div>
+    <div className="space-y-3">
+      <div className="ml-8 rounded-2xl rounded-tr-md bg-white/[0.07] px-4 py-2.5 text-[15px] whitespace-pre-wrap text-white">{prompt}</div>
+      {children}
     </div>
   );
 }
 
-function FileList({ files }: { files: string[] }) {
+function AgentReply({
+  live,
+  status,
+  plan,
+  doneSteps,
+  files,
+  created,
+  writing,
+  message,
+  security,
+  footer,
+  onOpenFile,
+}: {
+  live?: boolean;
+  status?: string | undefined;
+  plan: string[];
+  doneSteps: number;
+  files: string[];
+  created: string[];
+  writing: string | null;
+  message: string;
+  security?: SecurityReport;
+  footer: React.ReactNode;
+  onOpenFile: (path: string) => void;
+}) {
+  const [showFiles, setShowFiles] = useState(true);
   return (
-    <ul className="mt-2 space-y-1">
-      {files.map((f) => (
-        <li key={f} className="flex items-center gap-1.5 font-mono text-[11px] text-slate">
-          <FileCode2 className="size-3 text-pink" /> {f}
-        </li>
-      ))}
-    </ul>
+    <div className="flex gap-3">
+      <LogoMark className={cn("mt-0.5 size-6 shrink-0", live && "animate-logo-pulse")} glow={false} />
+      <div className="min-w-0 flex-1 space-y-3">
+        {live && status && (
+          <p className="flex items-center gap-2 text-sm text-pink">
+            <Loader2 className="size-3.5 animate-spin" /> {status}
+          </p>
+        )}
+
+        {plan.length > 0 && (
+          <ol className="space-y-1.5">
+            {plan.map((step, i) => {
+              const done = i < doneSteps;
+              const current = live && i === doneSteps;
+              return (
+                <li key={i} className="flex items-start gap-2.5 text-sm">
+                  <span
+                    className={cn(
+                      "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border",
+                      done ? "border-success bg-success/15 text-success" : current ? "border-pink text-pink" : "border-line text-transparent",
+                    )}
+                  >
+                    {done ? <Check className="size-2.5" strokeWidth={3} /> : current ? <span className="size-1.5 animate-pulse rounded-full bg-pink" /> : null}
+                  </span>
+                  <span className={done ? "text-slate-2" : current ? "text-white" : "text-slate"}>{step}</span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+
+        {files.length > 0 && (
+          <div className="overflow-hidden rounded-xl border border-line-soft bg-obsidian/60">
+            <button type="button" onClick={() => setShowFiles((v) => !v)} aria-expanded={showFiles} className="flex w-full items-center justify-between px-3 py-2 text-xs text-slate hover:text-white">
+              {files.length} file{files.length > 1 ? "s" : ""} {live ? "so far" : "changed"}
+              <ChevronDown className={cn("size-3.5 transition", !showFiles && "-rotate-90")} />
+            </button>
+            {showFiles && (
+              <ul className="border-t border-line-soft">
+                {files.map((f) => {
+                  const isWriting = f === writing;
+                  const Icon = created.includes(f) ? FilePlus2 : FilePen;
+                  return (
+                    <li key={f}>
+                      <button type="button" onClick={() => onOpenFile(f)} className="flex w-full items-center gap-2 px-3 py-1.5 text-left font-mono text-xs text-slate-2 hover:bg-white/[0.04] hover:text-white">
+                        {isWriting ? <Loader2 className="size-3.5 animate-spin text-pink" /> : <Icon className="size-3.5 text-slate" />}
+                        <span className="truncate">{f}</span>
+                        <span className="ml-auto text-[10px] text-slate">{isWriting ? "writing" : created.includes(f) ? "created" : "edited"}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {message && <p className="text-[15px] leading-relaxed whitespace-pre-wrap text-slate-2">{message}</p>}
+
+        {security && <SecurityBadge report={security} />}
+
+        <div className="flex items-center gap-3 text-[11px] text-slate">{footer}</div>
+      </div>
+    </div>
   );
 }
 
@@ -206,23 +340,17 @@ function FileList({ files }: { files: string[] }) {
 function SecurityBadge({ report }: { report: SecurityReport }) {
   const [open, setOpen] = useState(false);
   const { high, medium, low } = report.summary;
-  const total = high + medium + low;
-  if (total === 0) {
+  if (high + medium + low === 0) {
     return (
-      <p className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-success">
+      <p className="inline-flex items-center gap-1.5 text-xs text-success">
         <ShieldCheck className="size-3.5" /> Security scan passed
       </p>
     );
   }
   return (
-    <div className="mt-2 rounded-lg border border-line-soft bg-obsidian/60">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className={cn("flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[11px]", high ? "text-danger" : "text-warning")}
-      >
-        <ShieldAlert className="size-3.5" />
+    <div className="rounded-lg border border-line-soft bg-obsidian/60">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className={cn("flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-xs", high ? "text-danger" : "text-warning")}>
+        {high ? <ShieldAlert className="size-3.5" /> : <Wrench className="size-3.5" />}
         Security scan: {[high && `${high} high`, medium && `${medium} medium`, low && `${low} low`].filter(Boolean).join(", ")}
         <ChevronDown className={cn("ml-auto size-3.5 transition", open && "rotate-180")} />
       </button>
@@ -230,10 +358,10 @@ function SecurityBadge({ report }: { report: SecurityReport }) {
         <ul className="space-y-1.5 border-t border-line-soft px-2.5 py-2">
           {report.findings.map((f, i) => (
             <li key={i} className="text-[11px] leading-snug">
-              <span className={cn("mr-1.5 font-semibold", f.severity === "HIGH" ? "text-danger" : f.severity === "MEDIUM" ? "text-warning" : "text-slate")}>
-                {f.severity}
+              <span className={cn("mr-1.5 font-semibold", f.severity === "HIGH" ? "text-danger" : f.severity === "MEDIUM" ? "text-warning" : "text-slate")}>{f.severity}</span>
+              <span className="font-mono text-slate">
+                {f.file}:{f.line}
               </span>
-              <span className="font-mono text-slate">{f.file}:{f.line}</span>
               <span className="block text-slate-2">{f.message}</span>
             </li>
           ))}
