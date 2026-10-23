@@ -52,6 +52,8 @@ export class CodeRunner extends Construct {
   readonly logGroup: logs.LogGroup;
   /** Exposed so the agent workspace can reuse the same isolated VPC. */
   readonly vpc: ec2.Vpc;
+  /** For alarms. */
+  readonly functions: { api: ServiceFunction; reaper: ServiceFunction; proxy: ServiceFunction };
 
   constructor(scope: Construct, id: string, props: CodeRunnerProps) {
     super(scope, id);
@@ -119,6 +121,7 @@ export class CodeRunner extends Construct {
         resources: ["*"],
       }),
     );
+    this.functions = { api: apiFn, reaper, proxy };
     const proxyUrl = proxy.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE });
     this.proxyUrl = proxyUrl.url.replace(/\/$/, "");
 
