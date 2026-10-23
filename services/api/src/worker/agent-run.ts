@@ -305,7 +305,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
    } finally {
     if (workspace) {
       // E4: keep files that commands created or changed in the workspace (lockfiles, migrations…).
-      if (ctx.evidence.commands.length) {
+      {
         try {
           const snap = await workspace.snapshot();
           syncResult = syncBack(ctx, snap.files, LIMITS);

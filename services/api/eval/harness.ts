@@ -173,7 +173,7 @@ export class Harness {
   }
 
   /** Sends one message the way the editor does and waits for the final result. */
-  async generate(projectId: string, prompt: string, opts: { model?: string; fixError?: string; timeoutMs?: number } = {}) {
+  async generate(projectId: string, prompt: string, opts: { model?: string; fixError?: string; timeoutMs?: number; stopAfterMs?: number } = {}) {
     const wait = this.lastPrompt + MIN_GAP_MS - Date.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     this.lastPrompt = Date.now();
@@ -182,6 +182,7 @@ export class Harness {
       [{ action: "generate", projectId, model: opts.model ?? "auto", prompt, ...(opts.fixError ? { fixError: opts.fixError } : {}) }],
       (m) => m.type === "done" || m.type === "error",
       opts.timeoutMs ?? 300_000,
+      opts.stopAfterMs,
     );
     const done = msgs.find((m) => m.type === "done");
     const error = msgs.find((m) => m.type === "error");
@@ -189,7 +190,7 @@ export class Harness {
     return { done, error, model: status?.model as string | undefined, latencyMs: Date.now() - started };
   }
 
-  private async ws(messages: object[], until: (m: any) => boolean, timeoutMs: number) {
+  private async ws(messages: object[], until: (m: any) => boolean, timeoutMs: number, stopAfterMs?: number) {
     const sock = new WebSocket(`${this.out.WsUrl}?token=${this.token}`);
     const received: any[] = [];
     await new Promise<void>((resolve, reject) => {
@@ -198,6 +199,10 @@ export class Harness {
       sock.onerror = () => reject(new Error("ws error"));
       sock.onmessage = (e) => {
         const m = JSON.parse(String(e.data));
+        // Like the editor's Stop button: stop the task stopAfterMs after it starts.
+        if (stopAfterMs !== undefined && m.generationId && !received.some((r) => r.generationId)) {
+          setTimeout(() => sock.readyState === WebSocket.OPEN && sock.send(JSON.stringify({ action: "stop", generationId: m.generationId })), stopAfterMs);
+        }
         if (m.type !== "delta") received.push(m);
         if (until(m)) {
           clearTimeout(t);
