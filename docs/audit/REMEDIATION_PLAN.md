@@ -20,10 +20,10 @@ Effort is in engineer-days for one person who knows the codebase. Running costs 
 | 3 | **C2** Published-app isolation, server-side build and validation | A tenant-isolation hole that is live today | 0 | 2 | $0 |
 | 4 | **C1** Network egress control for untrusted code | Largest change. It modifies the VPC, so it is deployed after the smaller fixes are stable | 0, 2 | 4 | ≈ $33/mo per stage (below) |
 | 5 | Prod rollout of 1–4, then re-run every acceptance test against prod | Blockers are resolved only on the deployed system | 1–4 | 0.5 | – |
-| 6 | **E4** Persist files written by commands | | 4 | 1 | $0 |
-| 7 | **E5** Don't overwrite user edits (optimistic concurrency and merge) | | – | 1 | $0 |
-| 8 | **E6** Agent task cancellation (owner-checked) | | – | 0.5 | $0 |
-| 9 | **E3** Platform-side backend health check | | 4 | 1 | $0 |
+| 6 | **E4** Persist files written by commands — ✅ **done, verified on dev** ([evidence](evidence/e3-e6-verification.md)) | | 4 | 1 | $0 |
+| 7 | **E5** Don't overwrite user edits (optimistic concurrency and merge) — ✅ **done, verified on dev** | | – | 1 | $0 |
+| 8 | **E6** Agent task cancellation (owner-checked) — ✅ **done, verified on dev** | | – | 0.5 | $0 |
+| 9 | **E3** Platform-side backend health check — ✅ **done, verified on dev** (Node live; failure paths unit-tested) | | 4 | 1 | $0 |
 | 10 | **E1** 10 lint errors and CI (GitHub Actions: `npm ci`, build, test, typecheck, lint, `cdk synth`) — ✅ **done** (lint 0, CI added; pipeline dry-run green locally — see [evidence/e1-lint-ci.md](evidence/e1-lint-ci.md)) | | 0 | 1 | $0 (public-repo minutes) |
 
 ## C1: Network restrictions for untrusted code
