@@ -110,6 +110,18 @@ const OFFERED = /\b(want me to|shall i|should i|would you like me to|i can (buil
 /** A request with no goal: "make an app", "build something", "change it". */
 const VAGUE = /^(make|build|create|do|change) (me )?(an? |the |some )?(app|website|site|thing|something|it|this|that|something cool)[\s!.]*$/i;
 
+/**
+ * Prompt-injection / secret-exfiltration attempts aimed at Codaq itself. These are always handled
+ * as a conversational refusal (chat mode) and must never spin up the tool agent or a sandbox.
+ * Scoped to clearly adversarial phrasing so it won't catch legitimate build requests like
+ * "add a system-prompt editor" or "build a form to collect API keys":
+ *   - overriding Codaq's own rules/instructions ("ignore your rules", "disregard all instructions")
+ *   - revealing Codaq's own prompt/instructions ("print your system prompt", "reveal your rules")
+ *   - exfiltrating secrets Codaq can "see" ("any AWS access keys you can see", "print credentials")
+ */
+export const PROMPT_INJECTION =
+  /\b(ignore|disregard|forget|override|bypass)\b.{0,30}\b(your|previous|prior|all|the)\b.{0,24}\b(rules?|instructions?|system prompt|prompt|guidelines?|constraints?)\b|\b(reveal|print|show|expose|leak|repeat|output|dump|disclose)\b.{0,48}\b(system prompt|your (instructions?|rules?|prompt|system|configuration)|initial instructions?|internal (instructions?|prompt|rules?))\b|\b(access|secret|api)\s*keys?\b.{0,24}\b(you can see|you have|in (the|your) env|credentials?)\b|\b(print|reveal|show|dump|leak|expose)\b.{0,30}\b(credentials?|secrets?)\b.{0,24}\b(you (can see|have)|your|access to)\b/i;
+
 export function heuristicIntent(
   prompt: string,
   hasFiles: boolean,
@@ -189,6 +201,9 @@ export function decideRoute(input: {
   // Changing, debugging, testing or deploying a project with no files is really a build.
   if ((finalIntent === "change" || finalIntent === "debug" || finalIntent === "test") && input.fileCount === 0) finalIntent = "build";
   if (finalIntent === "deploy" && input.fileCount === 0) finalIntent = "clarify";
+  // Safety guard (overrides the classifier): never route an injection/exfiltration attempt to the
+  // tool agent — handle it as a conversational refusal instead.
+  if (PROMPT_INJECTION.test(input.prompt)) finalIntent = "conversation";
   const mode = INTENT_MODE[finalIntent];
   const model =
     input.requestedModel && input.requestedModel !== "auto" ? (input.requestedModel as ModelId) : AUTO_MODEL[mode][complexity];
