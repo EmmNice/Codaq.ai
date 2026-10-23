@@ -11,7 +11,7 @@ import {
 } from "@aws-sdk/client-cognito-identity-provider";
 import { CloudFormationClient, DescribeStacksCommand } from "@aws-sdk/client-cloudformation";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { DeleteCommand, DynamoDBDocumentClient, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { DeleteCommand, DynamoDBDocumentClient, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { AuthenticationDetails, CognitoUser, CognitoUserPool } from "amazon-cognito-identity-js";
 
 export type FileMap = Record<string, string>;
@@ -54,6 +54,17 @@ export class Harness {
         UpdateExpression: "SET balanceMicro = :b, #p = :plan",
         ExpressionAttributeNames: { "#p": "plan" },
         ExpressionAttributeValues: { ":b": balanceMicro, ":plan": "PRO" },
+      }),
+    );
+  }
+
+  /** Saves an eval run summary where the staff console (AI operations) can read it. */
+  async recordEvalRun(stage: string, summary: Record<string, unknown>) {
+    const iso = new Date().toISOString();
+    await ddb.send(
+      new PutCommand({
+        TableName: this.out.TableName,
+        Item: { PK: `EVAL#${stage}`, SK: iso, type: "EVAL", createdAt: iso, ttl: Math.floor(Date.now() / 1000) + 365 * 86400, ...summary },
       }),
     );
   }

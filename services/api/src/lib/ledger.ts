@@ -118,6 +118,7 @@ export async function createProfileWithSignupCredit(input: {
         ],
       }),
     );
+    await addStats({ signups: 1 });
     return { created: true, credited };
   } catch (err) {
     if (isConditionalFailure(err)) return { created: false, credited: false };
@@ -362,6 +363,24 @@ async function recordStats(s: { rawCostMicro: number; chargeMicro: number; plan:
   ]).catch((e) => console.error("stats update failed", e));
 }
 
+/**
+ * Adds to named counters on today's and the all-time STATS items (for the staff console).
+ * Counter names may contain letters, digits, "_" and "-" (e.g. "model_claude-sonnet-4-6_count").
+ * Best effort: a failed stats write never fails the request that triggered it.
+ */
+export async function addStats(counters: Record<string, number>) {
+  const entries = Object.entries(counters).filter(([k, v]) => /^[\w-]{1,100}$/.test(k) && Number.isFinite(v) && v !== 0);
+  if (!entries.length) return;
+  const names = Object.fromEntries(entries.map(([k], i) => [`#c${i}`, k]));
+  const values = Object.fromEntries(entries.map(([, v], i) => [`:c${i}`, Math.round(v)]));
+  const UpdateExpression = `ADD ${entries.map((_, i) => `#c${i} :c${i}`).join(", ")}`;
+  await Promise.all(
+    [keys.statsGlobal(), keys.statsDay(today())].map((Key) =>
+      ddb.send(new UpdateCommand({ TableName: env.tableName, Key, UpdateExpression, ExpressionAttributeNames: names, ExpressionAttributeValues: values })),
+    ),
+  ).catch((e) => console.error("stats update failed", e));
+}
+
 export async function getDayStats(day = today()) {
   const res = await ddb.send(new GetCommand({ TableName: env.tableName, Key: keys.statsDay(day) }));
   return (res.Item ?? {}) as { rawCostMicro?: number; freeRawCostMicro?: number; chargedMicro?: number };
@@ -401,6 +420,8 @@ export async function grantPlanCredits(input: {
   periodEnd?: string;
   source: string;
   idempotencyKey: string;
+  /** What the customer actually paid (revenue), recorded on the ledger entry. */
+  paidMicro?: number;
 }) {
   await ddb.send(
     new TransactWriteCommand({
@@ -433,7 +454,7 @@ export async function grantPlanCredits(input: {
         {
           Put: {
             TableName: env.tableName,
-            Item: ledgerItem(input.sub, "PLAN_CREDIT", input.creditsMicro, { plan: input.plan, source: input.source }),
+            Item: ledgerItem(input.sub, "PLAN_CREDIT", input.creditsMicro, { plan: input.plan, source: input.source, paidMicro: input.paidMicro }),
           },
         },
       ],

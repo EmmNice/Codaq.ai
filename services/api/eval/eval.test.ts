@@ -49,7 +49,15 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
-  writeReport();
+  const metrics = writeReport();
+  if (metrics) {
+    await h
+      .recordEvalRun(STACK.replace(/^Codaq/, "").toLowerCase(), {
+        metrics,
+        results: results.map((r) => ({ id: r.id, category: r.category, split: r.split, passed: r.passed, failures: r.failures.slice(0, 3), latencyMs: r.latencyMs, chargedMicro: r.chargedMicro })),
+      })
+      .catch((e) => console.warn("could not record eval run", e));
+  }
   await h.teardown();
 }, 120_000);
 
@@ -158,7 +166,7 @@ function pct(n: number, d: number) {
 }
 
 function writeReport() {
-  if (!results.length) return;
+  if (!results.length) return null;
   const dir = join(dirname(fileURLToPath(import.meta.url)), "results");
   mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -201,4 +209,5 @@ function writeReport() {
   writeFileSync(join(dir, `${STACK}-${stamp}.md`), md);
   writeFileSync(join(dir, `latest-${STACK}.md`), md);
   console.log(`\n${md}`);
+  return metrics;
 }

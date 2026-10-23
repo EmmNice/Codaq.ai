@@ -6,6 +6,7 @@ import {
 } from "@aws-sdk/client-cognito-identity-provider";
 import { PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { canonicalEmail, decideSignup, FRAUD_LIMITS } from "@codaq/core";
+import { requireFeature } from "../lib/platform-config.js";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { z } from "zod";
 import { fraudAlert } from "../lib/audit.js";
@@ -55,6 +56,7 @@ async function canonicalEmailExists(email: string): Promise<boolean> {
 
 export const main = handler(async (event: APIGatewayProxyEventV2) => {
   const { email, password, name } = parseBody(event, Body);
+  await requireFeature("signups");
   const ip = clientIp(event);
 
   const [ipBlocked, exists, recent] = await Promise.all([

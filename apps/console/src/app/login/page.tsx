@@ -43,7 +43,7 @@ function LoginForm() {
     <div className="flex min-h-dvh items-center justify-center p-6">
       <div className="w-full max-w-sm">
         <div className="mb-8 flex items-center gap-3">
-          <LogoMark className="size-9" />
+          <LogoMark className="size-9" glow={false} tone="console" />
           <div>
             <p className="font-wordmark text-xl font-extrabold text-white">Codaq Console</p>
             <p className="text-xs text-slate">Authorized staff only</p>
@@ -83,7 +83,7 @@ function LoginForm() {
               <p className="text-slate-2">Staff accounts require an authenticator app. Add this key, then enter the 6-digit code.</p>
               <p className="rounded-lg border border-line-soft bg-obsidian p-3 font-mono text-xs break-all text-white select-all">{step.secret}</p>
               <a
-                className="text-xs text-pink underline"
+                className="text-xs text-accent-300 underline"
                 href={`otpauth://totp/Codaq%20Console:${encodeURIComponent(step.email)}?secret=${step.secret}&issuer=Codaq%20Console`}
               >
                 Open in authenticator app

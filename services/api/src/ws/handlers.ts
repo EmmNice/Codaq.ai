@@ -12,6 +12,7 @@ import { getProject } from "../lib/projects.js";
 import { HOUR, hit, MINUTE, slidingHit } from "../lib/rate.js";
 import { send } from "../lib/ws.js";
 import { cancelKey, type GenerateJob } from "../worker/generate.js";
+import { isModelEnabled, platformConfig } from "../lib/platform-config.js";
 
 const lambda = new LambdaClient({});
 let verifier: ReturnType<typeof CognitoJwtVerifier.create<{ userPoolId: string; tokenUse: "id"; clientId: string }>> | null = null;
@@ -115,8 +116,13 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     return ok;
   }
   const req = parsed.data;
-  if (req.model !== "auto" && !(isModelId(req.model) && MODELS[req.model].selectable)) {
-    await send(connectionId, { type: "error", code: "INVALID_MODEL", message: "That model isn't available." });
+  if (req.model !== "auto" && !(isModelId(req.model) && MODELS[req.model].selectable && (await isModelEnabled(req.model)))) {
+    await send(connectionId, { type: "error", code: "INVALID_MODEL", message: "That model isn't available right now. Choose another model or Auto." });
+    return ok;
+  }
+  const config = await platformConfig();
+  if (!config.features.generation) {
+    await send(connectionId, { type: "error", code: "FEATURE_DISABLED", message: config.maintenanceMessage });
     return ok;
   }
 

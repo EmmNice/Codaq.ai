@@ -6,7 +6,7 @@ import { audit } from "../lib/audit.js";
 import { ddb, isConditionalFailure, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { caller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
-import { getProfile, grantPlanCredits } from "../lib/ledger.js";
+import { addStats, getProfile, grantPlanCredits } from "../lib/ledger.js";
 import { appSecret } from "../lib/secrets.js";
 import { Stripe, verifyStripeSignature } from "../lib/stripe.js";
 
@@ -129,6 +129,7 @@ async function processEvent(client: Stripe, evt: { id: string; type: string; dat
       periodEnd,
       source: `stripe:${obj.id}`,
       idempotencyKey: `invoice:${obj.id}`,
+      paidMicro,
     });
     await ddb.send(
       new UpdateCommand({
@@ -139,7 +140,8 @@ async function processEvent(client: Stripe, evt: { id: string; type: string; dat
       }),
     );
     await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...keys.stripeCustomer(String(obj.customer)), sub: md.sub } }));
-    await audit({ actor: "stripe", action: "PLAN_CREDIT", target: md.sub, details: { plan: plan.id, creditsMicro, invoice: obj.id } });
+    await addStats({ revenueMicro: paidMicro, [`revenue_${plan.id}`]: paidMicro, invoices_paid: 1 });
+    await audit({ actor: "stripe", action: "PLAN_CREDIT", target: md.sub, details: { plan: plan.id, creditsMicro, paidMicro, invoice: obj.id } });
     return;
   }
   if (evt.type === "customer.subscription.deleted") {

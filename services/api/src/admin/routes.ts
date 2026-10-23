@@ -1,0 +1,41 @@
+/**
+ * Every Admin API route. Shared by the Lambda (services/api/src/admin/handler.ts) and the API
+ * Gateway definition (infra/lib/constructs/admin-api.ts) so the two can never drift apart.
+ * Keep this file free of imports.
+ */
+export const ADMIN_ROUTES = [
+  ["GET", "/v1/me"],
+  ["GET", "/v1/overview"],
+  // Users
+  ["GET", "/v1/users"],
+  ["GET", "/v1/users/{sub}"],
+  ["POST", "/v1/users/{sub}/actions"],
+  // AI operations & agent monitoring
+  ["GET", "/v1/ai"],
+  ["GET", "/v1/evals"],
+  ["GET", "/v1/generations"],
+  ["GET", "/v1/generations/detail"],
+  ["GET", "/v1/logs"],
+  // Runtime
+  ["GET", "/v1/runs"],
+  ["GET", "/v1/runs/{sub}/{runId}/logs"],
+  ["POST", "/v1/runs/{sub}/{runId}/stop"],
+  // Projects & deployments
+  ["GET", "/v1/projects"],
+  ["GET", "/v1/projects/{sub}/{projectId}"],
+  ["POST", "/v1/projects/{sub}/{projectId}/unpublish"],
+  ["GET", "/v1/deployments"],
+  ["GET", "/v1/published"],
+  // Billing
+  ["GET", "/v1/billing"],
+  // FraudShield & security
+  ["GET", "/v1/fraud"],
+  ["POST", "/v1/fraud/{alertId}/resolve"],
+  ["GET", "/v1/security"],
+  ["POST", "/v1/security/block-ip"],
+  ["POST", "/v1/security/unblock-ip"],
+  // Audit & settings
+  ["GET", "/v1/audit"],
+  ["GET", "/v1/settings"],
+  ["PUT", "/v1/settings"],
+] as const;

@@ -37,6 +37,7 @@ import { ddb, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import {
   AccountBlockedError,
+  addStats,
   getDayStats,
   getProfile,
   InsufficientBalanceError,
@@ -45,6 +46,7 @@ import {
   settle,
   TooManyConcurrentError,
 } from "../lib/ledger.js";
+import { platformConfig, spendCaps } from "../lib/platform-config.js";
 import { getFiles, getProject, renameProject, saveVersion, validatePath } from "../lib/projects.js";
 import { send } from "../lib/ws.js";
 import { resolveBilledUsage } from "./usage.js";
@@ -171,6 +173,7 @@ export async function main(job: GenerateJob): Promise<void> {
 
 async function run(job: GenerateJob): Promise<void> {
   const startedAt = Date.now();
+  let fellBack = false;
   const profile = await getProfile(job.sub);
   if (!profile) return void (await fail(job, "NO_PROFILE", "Account not found."));
   if (profile.status !== "ACTIVE") {
@@ -181,12 +184,13 @@ async function run(job: GenerateJob): Promise<void> {
   }
 
   // Platform kill-switches: hard daily caps on raw AWS spend protect against runaway cost.
-  const day = await getDayStats();
-  if ((day.rawCostMicro ?? 0) >= env.globalDailyRawCapMicro) {
+  const [day, caps, config] = await Promise.all([getDayStats(), spendCaps(), platformConfig()]);
+  if (!config.features.generation) return void (await fail(job, "FEATURE_DISABLED", config.maintenanceMessage));
+  if ((day.rawCostMicro ?? 0) >= caps.globalMicro) {
     console.error("GLOBAL DAILY SPEND CAP HIT", day);
     return void (await fail(job, "CAPACITY", "Codaq is at capacity right now. Please try again later."));
   }
-  if (profile.plan === "FREE" && (day.freeRawCostMicro ?? 0) >= env.freeDailyRawCapMicro) {
+  if (profile.plan === "FREE" && (day.freeRawCostMicro ?? 0) >= caps.freeMicro) {
     return void (await fail(job, "FREE_CAPACITY", "Free capacity for today is used up. Upgrade for priority access."));
   }
 
@@ -210,6 +214,12 @@ async function run(job: GenerateJob): Promise<void> {
   const route = decideRoute({ requestedModel: job.model, classifierOutput: c.text, prompt: job.prompt, fileCount, previous });
   const chat = route.mode === "chat";
   let model: ModelSpec = getModel(route.model);
+  // Auto never routes to a model staff switched off; it steps down to the next enabled one.
+  if (job.model === "auto" && config.disabledModels.includes(model.id)) {
+    const alt = FALLBACK_MODELS.find((m) => !config.disabledModels.includes(m));
+    if (!alt) return void (await fail(job, "MODEL_UNAVAILABLE", "No AI model is available right now. Please try again soon."));
+    model = getModel(alt);
+  }
   console.log(JSON.stringify({ generationId: job.generationId, intent: route.intent, mode: route.mode, model: model.id, reason: route.reason, classifier: c.text }));
 
   // 2) Size the call to what the user can afford, then reserve the worst case atomically.
@@ -309,7 +319,7 @@ async function run(job: GenerateJob): Promise<void> {
     let res;
     // Model unavailable (no access / regional outage) before any tokens: on Auto, step down
     // through cheaper models. Only cheaper ones, so the reservation for the first model covers it.
-    const fallbacks = FALLBACK_MODELS.map(getModel).filter(
+    const fallbacks = FALLBACK_MODELS.filter((m) => !config.disabledModels.includes(m)).map(getModel).filter(
       (f) => f.id !== model.id && f.pricing.input <= model.pricing.input && f.pricing.output <= model.pricing.output,
     );
     for (;;) {
@@ -321,6 +331,7 @@ async function run(job: GenerateJob): Promise<void> {
         const next = fallbacks.shift();
         if (job.model !== "auto" || !UNAVAILABLE_ERRORS.includes(name) || !next) throw e;
         console.warn("model unavailable, falling back", { from: model.id, to: next.id, name });
+        fellBack = true;
         model = next;
         meter = new StreamMeter(model, inputEstimate, reserved - routerMicro);
         await send(job.connectionId, {
@@ -393,6 +404,7 @@ async function run(job: GenerateJob): Promise<void> {
   });
 
   if (streamError) {
+    await addStats({ model_errors: 1, [`model_${model.id}_errors`]: 1 });
     await fail(job, "MODEL_ERROR", "The AI model had a problem. You were only charged for what was generated.", result.balanceMicro);
     return;
   }
@@ -444,6 +456,9 @@ async function run(job: GenerateJob): Promise<void> {
       TableName: env.tableName,
       Item: {
         ...keys.generation(job.projectId, iso, job.generationId),
+        // Global, time-ordered listing per UTC day for the staff console (Agent monitoring).
+        GSI2PK: `GEN#${iso.slice(0, 10)}`,
+        GSI2SK: `${iso}#${job.generationId}`,
         type: "GENERATION",
         sub: job.sub,
         generationId: job.generationId,
@@ -471,6 +486,21 @@ async function run(job: GenerateJob): Promise<void> {
       },
     }),
   );
+
+  await addStats({
+    [`intent_${route.intent}`]: 1,
+    [`mode_${route.mode}`]: 1,
+    [`model_${model.id}_count`]: 1,
+    [`model_${model.id}_latencyMs`]: Date.now() - startedAt,
+    [`model_${model.id}_chargedMicro`]: result.chargedMicro,
+    [`model_${model.id}_outputTokens`]: billedUsage.outputTokens,
+    build_passed: checks?.build.status === "passed" ? 1 : 0,
+    build_failed: checks?.build.status === "failed" ? 1 : 0,
+    security_high: security?.summary.high ?? 0,
+    unverified_claims: unverifiedClaims(parsed.message).length ? 1 : 0,
+    fallbacks: fellBack ? 1 : 0,
+    [`stopped_${stopped ?? "none"}`]: stopped ? 1 : 0,
+  });
 
   if (!clientGone) {
     await send(job.connectionId, {

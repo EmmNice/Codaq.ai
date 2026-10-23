@@ -1,0 +1,379 @@
+/** Projects & deployments, billing, security, audit and platform settings for the staff console. */
+import { BedrockClient, GetFoundationModelAvailabilityCommand } from "@aws-sdk/client-bedrock";
+import { CloudWatchClient, DescribeAlarmsCommand } from "@aws-sdk/client-cloudwatch";
+import { CognitoIdentityProviderClient, ListUsersInGroupCommand } from "@aws-sdk/client-cognito-identity-provider";
+import { DeleteObjectsCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
+import { ListSubscriptionsByTopicCommand, SNSClient } from "@aws-sdk/client-sns";
+import { DeleteCommand, GetCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { FEATURES, MODELS, PLANS, SELECTABLE_MODELS, keys, normalizeConfig, type PlatformConfig } from "@codaq/core";
+import { z } from "zod";
+import { ddb, nowIso } from "../lib/db.js";
+import { env } from "../lib/env.js";
+import { HttpError } from "../lib/http.js";
+import { getProfile } from "../lib/ledger.js";
+import { platformConfig, savePlatformConfig, spendCaps } from "../lib/platform-config.js";
+import { appSecret } from "../lib/secrets.js";
+import { blockIp, unblockIp } from "../lib/waf.js";
+import { dailyCounters, globalCounters, gsi2Page, isDay, page, Reason, staffAudit } from "./common.js";
+import { ROLES, type Staff } from "./rbac.js";
+
+const s3 = new S3Client({});
+const cloudwatch = new CloudWatchClient({});
+const cognito = new CognitoIdentityProviderClient({});
+const sns = new SNSClient({});
+const bedrock = new BedrockClient({});
+
+// ───────────────────────── Projects & deployments ─────────────────────────
+
+export async function listProjects(cursor?: string) {
+  const res = await gsi2Page("PROJECTS", cursor, 50);
+  return {
+    projects: res.items.map((p) => ({
+      projectId: p.projectId,
+      sub: p.sub,
+      name: p.name,
+      version: p.version,
+      fileCount: p.fileCount,
+      publishedUrl: p.publishedUrl ?? null,
+      deployments: Object.keys(p.deployments ?? {}),
+      deleted: Boolean(p.deleted),
+      createdAt: p.createdAt,
+      updatedAt: p.updatedAt,
+    })),
+    cursor: res.cursor,
+  };
+}
+
+export async function projectDetail(sub: string, projectId: string) {
+  const [project, owner, gens, deploys, runs] = await Promise.all([
+    ddb.send(new GetCommand({ TableName: env.tableName, Key: keys.project(sub, projectId) })),
+    getProfile(sub),
+    page({ KeyConditionExpression: "PK = :pk AND begins_with(SK, :g)", ExpressionAttributeValues: { ":pk": `PROJECT#${projectId}`, ":g": "GEN#" }, ScanIndexForward: false, Limit: 25 }),
+    page({ KeyConditionExpression: "PK = :pk AND begins_with(SK, :d)", ExpressionAttributeValues: { ":pk": `PROJECT#${projectId}`, ":d": "DEPLOY#" }, ScanIndexForward: false, Limit: 25 }),
+    page({ KeyConditionExpression: "PK = :pk AND begins_with(SK, :r)", FilterExpression: "projectId = :p", ExpressionAttributeValues: { ":pk": `USER#${sub}`, ":r": "RUN#", ":p": projectId }, ScanIndexForward: false, Limit: 100 }),
+  ]);
+  const p = project.Item;
+  if (!p) throw new HttpError(404, "PROJECT_NOT_FOUND");
+  return {
+    project: {
+      projectId,
+      sub,
+      ownerEmail: owner?.email ?? null,
+      name: p.name,
+      version: p.version,
+      fileCount: p.fileCount,
+      publishedUrl: p.publishedUrl ?? null,
+      publishedAt: p.publishedAt ?? null,
+      deployments: p.deployments ?? {},
+      createdAt: p.createdAt,
+      updatedAt: p.updatedAt,
+    },
+    generations: gens.items.map((g) => ({ key: `${g.PK}|${g.SK}`, prompt: String(g.prompt ?? "").slice(0, 160), mode: g.mode, model: g.model, build: g.checks?.build?.status ?? null, files: (g.files ?? []).length, createdAt: g.createdAt })),
+    deploys: deploys.items.map(deploySummary),
+    runs: runs.items.map((r) => ({ runId: r.runId, language: r.language, status: r.status, minutes: r.minutes, stopReason: r.stopReason, startedAt: r.startedAt })),
+  };
+}
+
+const deploySummary = (d: Record<string, any>) => ({
+  projectId: d.projectId,
+  projectName: d.projectName,
+  sub: d.sub,
+  provider: d.provider,
+  status: d.status,
+  url: d.url ?? null,
+  mode: d.mode ?? null,
+  error: d.error ?? null,
+  createdAt: d.createdAt,
+});
+
+export async function listDeployments(cursor?: string) {
+  const [res, { total }] = await Promise.all([gsi2Page("DEPLOYS", cursor, 50), dailyCounters(30)]);
+  return { deployments: res.items.map(deploySummary), cursor: res.cursor, last30d: { total: total.deploys ?? 0, succeeded: total.deploys_succeeded ?? 0, failed: total.deploys_failed ?? 0 } };
+}
+
+export async function listPublished(cursor?: string) {
+  const res = await page({ KeyConditionExpression: "PK = :pk", ExpressionAttributeValues: { ":pk": "PUBLISHED" }, Limit: 100 }, cursor);
+  return { apps: res.items.map(({ PK, SK, type, ...a }) => a).sort((a, b) => String(b.publishedAt).localeCompare(String(a.publishedAt))), cursor: res.cursor };
+}
+
+/** Takes a published app offline (abuse, phishing, copyright). The project itself is kept. */
+export async function unpublish(staff: Staff, sub: string, projectId: string, reason: string) {
+  const res = await ddb.send(new GetCommand({ TableName: env.tableName, Key: keys.project(sub, projectId) }));
+  const slug = res.Item?.publishedSlug as string | undefined;
+  if (!slug) throw new HttpError(404, "NOT_PUBLISHED", "This project isn't published.");
+  const listed = await s3.send(new ListObjectsV2Command({ Bucket: env.appsBucketName, Prefix: `${slug}/` }));
+  const objects = (listed.Contents ?? []).map((o) => ({ Key: o.Key! }));
+  if (objects.length) await s3.send(new DeleteObjectsCommand({ Bucket: env.appsBucketName, Delete: { Objects: objects } }));
+  await ddb.send(
+    new UpdateCommand({
+      TableName: env.tableName,
+      Key: keys.project(sub, projectId),
+      UpdateExpression: "REMOVE publishedSlug, publishedUrl, publishedAt, publishedVersion SET takenDownAt = :now, takenDownReason = :r",
+      ExpressionAttributeValues: { ":now": nowIso(), ":r": reason },
+    }),
+  );
+  await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: { PK: "PUBLISHED", SK: projectId } }));
+  await staffAudit(staff, "UNPUBLISH", `${sub}/${projectId}`, { reason, slug, objects: objects.length });
+  return { ok: true, removedObjects: objects.length };
+}
+
+// ───────────────────────── Billing & credits ─────────────────────────
+
+/** Pages through every customer profile (bounded) to total balances and subscribers. */
+async function customerTotals() {
+  let cursor: Record<string, unknown> | undefined;
+  const byPlan: Record<string, number> = {};
+  const byStatus: Record<string, number> = {};
+  let balance = 0;
+  let reserved = 0;
+  let counted = 0;
+  let pages = 0;
+  do {
+    const res = await ddb.send(
+      new QueryCommand({
+        TableName: env.tableName,
+        IndexName: "GSI2",
+        KeyConditionExpression: "GSI2PK = :pk",
+        ExpressionAttributeValues: { ":pk": "USERS" },
+        ProjectionExpression: "#p, #s, balanceMicro, reservedMicro",
+        ExpressionAttributeNames: { "#p": "plan", "#s": "status" },
+        ExclusiveStartKey: cursor,
+      }),
+    );
+    for (const u of res.Items ?? []) {
+      counted++;
+      byPlan[u.plan] = (byPlan[u.plan] ?? 0) + 1;
+      byStatus[u.status] = (byStatus[u.status] ?? 0) + 1;
+      balance += Number(u.balanceMicro ?? 0);
+      reserved += Number(u.reservedMicro ?? 0);
+    }
+    cursor = res.LastEvaluatedKey;
+  } while (cursor && ++pages < 50);
+  return { counted, complete: !cursor, byPlan, byStatus, outstandingCreditMicro: balance, reservedMicro: reserved };
+}
+
+export async function billing(kind: string | undefined, cursor?: string) {
+  const [g, { daily, total }, customers, tx, s] = await Promise.all([
+    globalCounters(),
+    dailyCounters(30),
+    customerTotals(),
+    page(
+      {
+        IndexName: "GSI1",
+        KeyConditionExpression: "GSI1PK = :pk",
+        FilterExpression: kind ? "kind = :k" : undefined,
+        ExpressionAttributeValues: { ":pk": "LEDGER", ...(kind ? { ":k": kind } : {}) },
+        ScanIndexForward: false,
+        Limit: 100,
+      },
+      cursor,
+    ),
+    appSecret().catch(() => ({}) as { stripeSecretKey?: string }),
+  ]);
+  return {
+    paymentsEnabled: Boolean((s as { stripeSecretKey?: string }).stripeSecretKey),
+    plans: Object.values(PLANS).map((p) => ({ id: p.id, name: p.name, priceMicro: p.priceMicro, creditsMicro: p.creditsMicro, subscribers: customers.byPlan[p.id] ?? 0 })),
+    revenue: { totalMicro: g.revenueMicro ?? 0, last30dMicro: total.revenueMicro ?? 0, invoices30d: total.invoices_paid ?? 0, daily: daily.map((d) => ({ day: d.day, revenueMicro: d.revenueMicro ?? 0, chargedMicro: d.chargedMicro ?? 0 })) },
+    credits: { grantedFreeMicro: g.creditsGrantedMicro ?? 0, chargedMicro: g.chargedMicro ?? 0, ...customers },
+    transactions: tx.items.map((e) => ({
+      sub: e.sub,
+      kind: e.kind,
+      amountMicro: e.amountMicro,
+      paidMicro: e.paidMicro ?? null,
+      plan: e.plan ?? null,
+      modelId: e.modelId ?? null,
+      reason: e.reason ?? e.note ?? e.source ?? null,
+      createdAt: e.createdAt,
+    })),
+    cursor: tx.cursor,
+  };
+}
+
+// ───────────────────────── FraudShield & security ─────────────────────────
+
+export async function listFraud(status: string, cursor?: string) {
+  const all = status === "ALL";
+  const res = await page(
+    {
+      KeyConditionExpression: "PK = :pk",
+      FilterExpression: all ? undefined : "#s = :s",
+      ExpressionAttributeNames: all ? undefined : { "#s": "status" },
+      ExpressionAttributeValues: { ":pk": "FRAUD", ...(all ? {} : { ":s": status }) },
+      ScanIndexForward: false,
+      Limit: 100,
+    },
+    cursor,
+  );
+  return { alerts: res.items.map((a) => ({ id: a.SK, ...a })), cursor: res.cursor };
+}
+
+export async function resolveFraud(staff: Staff, alertId: string, reason: string) {
+  try {
+    await ddb.send(
+      new UpdateCommand({
+        TableName: env.tableName,
+        Key: { PK: "FRAUD", SK: alertId },
+        UpdateExpression: "SET #s = :r, resolvedBy = :by, resolvedAt = :now, resolution = :reason",
+        ConditionExpression: "attribute_exists(PK)",
+        ExpressionAttributeNames: { "#s": "status" },
+        ExpressionAttributeValues: { ":r": "RESOLVED", ":by": staff.email, ":now": nowIso(), ":reason": reason },
+      }),
+    );
+  } catch (e) {
+    if ((e as { name?: string }).name === "ConditionalCheckFailedException") throw new HttpError(404, "ALERT_NOT_FOUND");
+    throw e;
+  }
+  await staffAudit(staff, "RESOLVE_FRAUD", alertId, { reason });
+}
+
+export async function security() {
+  const [blocked, { total }] = await Promise.all([
+    page({ IndexName: "GSI1", KeyConditionExpression: "GSI1PK = :pk", ExpressionAttributeValues: { ":pk": "BLOCKIP" }, ScanIndexForward: false, Limit: 200 }),
+    dailyCounters(30),
+  ]);
+  const now = Date.now() / 1000;
+  return {
+    wafEnabled: Boolean(env.wafIpSet),
+    blockedIps: blocked.items.filter((b) => Number(b.ttl) > now).map((b) => ({ ip: b.ip, reason: b.reason, blockedAt: b.GSI1SK, expiresAt: new Date(Number(b.ttl) * 1000).toISOString(), blockedBy: b.blockedBy ?? "FraudShield" })),
+    last30d: { highSeverityFindings: total.security_high ?? 0, unverifiedClaims: total.unverified_claims ?? 0 },
+    protections: [
+      "Sign-up screening: disposable emails, one free credit per email, 3 sign-ups per IP per hour",
+      "Prompt rate limit: more than 10 prompts a minute pauses the account and opens an alert",
+      "Fix-loop breaker: the same error fixed 5 times in an hour is stopped",
+      "Static security scan and dependency vetting on every AI-written file",
+      "Code runs in isolated containers with no access to Codaq systems",
+      "Daily AI spend caps (global and free tier)",
+    ],
+  };
+}
+
+const IpBody = z.object({ ip: z.union([z.ipv4(), z.ipv6()]), reason: Reason });
+export const BlockIpBody = IpBody;
+
+export async function blockIpByStaff(staff: Staff, ip: string, reason: string) {
+  await blockIp(ip, `staff: ${reason}`, staff.email);
+  await staffAudit(staff, "BLOCK_IP", ip, { reason });
+}
+
+export async function unblockIpByStaff(staff: Staff, ip: string, reason: string) {
+  await unblockIp(ip);
+  await staffAudit(staff, "UNBLOCK_IP", ip, { reason });
+}
+
+// ───────────────────────── Audit ─────────────────────────
+
+export async function auditLog(day: string | undefined, actor: string | undefined, cursor?: string) {
+  if (actor) {
+    const res = await page({ IndexName: "GSI1", KeyConditionExpression: "GSI1PK = :pk", ExpressionAttributeValues: { ":pk": `ACTOR#${actor}` }, ScanIndexForward: false, Limit: 200 }, cursor);
+    return { day: null, actor, entries: res.items, cursor: res.cursor };
+  }
+  const d = isDay(day) ? day! : new Date().toISOString().slice(0, 10);
+  const res = await page({ KeyConditionExpression: "PK = :pk", ExpressionAttributeValues: { ":pk": `AUDIT#${d}` }, ScanIndexForward: false, Limit: 200 }, cursor);
+  return { day: d, actor: null, entries: res.items, cursor: res.cursor };
+}
+
+// ───────────────────────── Platform settings ─────────────────────────
+
+export const SettingsBody = z.object({
+  features: z.object(Object.fromEntries(Object.keys(FEATURES).map((f) => [f, z.boolean()])) as Record<keyof typeof FEATURES, z.ZodBoolean>),
+  disabledModels: z.array(z.enum(SELECTABLE_MODELS.map((m) => m.id) as [string, ...string[]])).max(10),
+  globalDailyRawCapUsd: z.number().min(0).max(100_000).nullable(),
+  freeDailyRawCapUsd: z.number().min(0).max(100_000).nullable(),
+  maintenanceMessage: z.string().trim().min(5).max(300),
+  reason: Reason,
+});
+
+export async function alarmStates() {
+  const res = await cloudwatch.send(new DescribeAlarmsCommand({ AlarmNamePrefix: `codaq-${env.stage}-`, MaxRecords: 50 })).catch((e) => {
+    console.warn("describe alarms failed", e);
+    return { MetricAlarms: [] };
+  });
+  return (res.MetricAlarms ?? []).map((a) => ({ name: a.AlarmName, state: a.StateValue, description: a.AlarmDescription ?? null, updatedAt: a.StateUpdatedTimestamp?.toISOString() ?? null }));
+}
+
+async function modelAccess() {
+  return Promise.all(
+    SELECTABLE_MODELS.map(async (m) => {
+      const id = m.bedrockModelId.replace(/^(us|global)\./, "");
+      try {
+        const r = await bedrock.send(new GetFoundationModelAvailabilityCommand({ modelId: id }));
+        return { id: m.id, label: m.label, access: r.authorizationStatus === "AUTHORIZED" && r.entitlementAvailability === "AVAILABLE" ? "available" : "not authorized" };
+      } catch (e) {
+        return { id: m.id, label: m.label, access: `unknown (${(e as { name?: string }).name ?? "error"})` };
+      }
+    }),
+  );
+}
+
+async function staffMembers() {
+  if (!process.env.STAFF_POOL_ID) return [];
+  const groups = await Promise.all(
+    ROLES.map(async (role) => {
+      const r = await cognito.send(new ListUsersInGroupCommand({ UserPoolId: process.env.STAFF_POOL_ID, GroupName: role, Limit: 60 }));
+      return (r.Users ?? []).map((u) => ({
+        email: u.Attributes?.find((a) => a.Name === "email")?.Value ?? u.Username,
+        role,
+        enabled: u.Enabled ?? true,
+        status: u.UserStatus,
+        createdAt: u.UserCreateDate?.toISOString() ?? null,
+      }));
+    }),
+  );
+  // Highest role wins if someone is in several groups.
+  const byEmail = new Map<string, (typeof groups)[number][number]>();
+  for (const u of groups.flat()) byEmail.set(String(u.email), u);
+  return [...byEmail.values()];
+}
+
+async function alertSubscriptions() {
+  const topic = process.env.ALERT_TOPIC_ARN;
+  if (!topic) return { configured: false, confirmed: 0 };
+  const r = await sns.send(new ListSubscriptionsByTopicCommand({ TopicArn: topic })).catch(() => ({ Subscriptions: [] }));
+  const subs = r.Subscriptions ?? [];
+  return { configured: subs.length > 0, confirmed: subs.filter((s) => s.SubscriptionArn && s.SubscriptionArn !== "PendingConfirmation").length };
+}
+
+export async function settings() {
+  const [config, caps, alarms, models, staff, alerts, s] = await Promise.all([
+    platformConfig(),
+    spendCaps(),
+    alarmStates(),
+    modelAccess(),
+    staffMembers(),
+    alertSubscriptions(),
+    appSecret().catch(() => ({}) as Record<string, string | undefined>),
+  ]);
+  const secrets = s as { stripeSecretKey?: string; stripeWebhookSecret?: string };
+  return {
+    config,
+    features: FEATURES,
+    selectableModels: SELECTABLE_MODELS.map((m) => ({ id: m.id, label: m.label })),
+    hardCaps: { globalDailyRawCapMicro: env.globalDailyRawCapMicro, freeDailyRawCapMicro: env.freeDailyRawCapMicro },
+    effectiveCaps: { globalDailyRawCapMicro: caps.globalMicro, freeDailyRawCapMicro: caps.freeMicro },
+    integrations: [
+      { name: "Amazon Bedrock (AI models)", status: models.every((m) => m.access === "available") ? "ok" : "attention", detail: models },
+      { name: "Stripe payments", status: secrets.stripeSecretKey && secrets.stripeWebhookSecret ? "ok" : "not configured", detail: { secretKey: Boolean(secrets.stripeSecretKey), webhookSecret: Boolean(secrets.stripeWebhookSecret) } },
+      { name: "Alert email (CloudWatch alarms)", status: alerts.confirmed > 0 ? "ok" : alerts.configured ? "pending confirmation" : "not configured", detail: alerts },
+      { name: "AWS WAF (edge IP blocking)", status: env.wafIpSet ? "ok" : "off on this stage", detail: null },
+    ],
+    alarms,
+    staff,
+    permissions: [
+      { action: "View dashboards, users, projects, logs", roles: ["VIEWER", "SUPPORT", "ADMIN"] },
+      { action: "Suspend/reactivate users, resolve fraud alerts, stop runs", roles: ["SUPPORT", "ADMIN"] },
+      { action: "Adjust credits", roles: ["SUPPORT (±$50)", "ADMIN (±$1,000)"] },
+      { action: "Ban users, change plans, unpublish apps, block/unblock IPs", roles: ["ADMIN"] },
+      { action: "Audit log, platform settings", roles: ["ADMIN"] },
+    ],
+    models: Object.keys(MODELS).length,
+  };
+}
+
+export async function updateSettings(staff: Staff, body: z.infer<typeof SettingsBody>) {
+  const before = await platformConfig();
+  const { reason, ...rest } = body;
+  const next = normalizeConfig({ ...before, ...rest } as Partial<PlatformConfig>);
+  const saved = await savePlatformConfig(next, staff.email);
+  await staffAudit(staff, "UPDATE_SETTINGS", "platform", { reason, before, after: saved });
+  return { config: saved };
+}

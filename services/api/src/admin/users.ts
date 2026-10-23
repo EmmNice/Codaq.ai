@@ -1,0 +1,235 @@
+/** User management: search, account detail, and account actions (status, credits, plan). */
+import {
+  AdminDisableUserCommand,
+  AdminEnableUserCommand,
+  AdminUserGlobalSignOutCommand,
+  CognitoIdentityProviderClient,
+} from "@aws-sdk/client-cognito-identity-provider";
+import { QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { canonicalEmail, keys, usd, type AccountStatus, type UserProfile } from "@codaq/core";
+import { z } from "zod";
+import { ddb, isConditionalFailure, nowIso, ttlIn } from "../lib/db.js";
+import { env } from "../lib/env.js";
+import { HttpError } from "../lib/http.js";
+import { adminAdjust, getProfile } from "../lib/ledger.js";
+import { encodeCursor, decodeCursor, Reason, staffAudit } from "./common.js";
+import { creditLimitFor, requireRole, type Staff } from "./rbac.js";
+
+const cognito = new CognitoIdentityProviderClient({});
+
+export const UserActionBody = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("SET_STATUS"), status: z.enum(["ACTIVE", "SUSPENDED", "BANNED"]), reason: Reason }),
+  z.object({ action: z.literal("ADJUST_CREDITS"), amountUsd: z.number().min(-1000).max(1000).refine((n) => n !== 0), reason: Reason }),
+  z.object({ action: z.literal("SET_PLAN"), plan: z.enum(["FREE", "PRO", "SCALE", "TEAM"]), reason: Reason }),
+]);
+export type UserAction = z.infer<typeof UserActionBody>;
+
+/** Fields of a customer profile the console is allowed to see. */
+export function toUserSummary(u: Record<string, unknown>) {
+  return {
+    sub: u.sub,
+    email: u.email,
+    name: u.name,
+    plan: u.plan,
+    status: u.status,
+    balanceMicro: u.balanceMicro,
+    reservedMicro: u.reservedMicro,
+    periodCreditsMicro: u.periodCreditsMicro,
+    lifetimeSpendMicro: u.lifetimeSpendMicro,
+    lifetimeRawCostMicro: u.lifetimeRawCostMicro,
+    promptCount: u.promptCount,
+    signupIp: u.signupIp,
+    flaggedReason: u.flaggedReason,
+    stripeCustomerId: u.stripeCustomerId,
+    stripeSubscriptionId: u.stripeSubscriptionId,
+    currentPeriodEnd: u.currentPeriodEnd,
+    createdAt: u.createdAt,
+    updatedAt: u.updatedAt,
+  };
+}
+
+export async function listUsers(q: string | undefined, status: string | undefined, plan: string | undefined, cursor?: string) {
+  if (q?.includes("@")) {
+    const res = await ddb.send(
+      new QueryCommand({
+        TableName: env.tableName,
+        IndexName: "GSI1",
+        KeyConditionExpression: "GSI1PK = :pk",
+        ExpressionAttributeValues: { ":pk": `EMAIL#${canonicalEmail(q)}` },
+      }),
+    );
+    const users = await Promise.all((res.Items ?? []).map((i) => getProfile(String(i.sub))));
+    return { users: users.filter(Boolean).map((u) => toUserSummary(u as unknown as Record<string, unknown>)), cursor: null };
+  }
+  if (q) {
+    const u = await getProfile(q);
+    return { users: u ? [toUserSummary(u as unknown as Record<string, unknown>)] : [], cursor: null };
+  }
+  const filters: string[] = [];
+  const names: Record<string, string> = {};
+  const values: Record<string, unknown> = { ":pk": "USERS" };
+  if (status) {
+    filters.push("#s = :status");
+    names["#s"] = "status";
+    values[":status"] = status;
+  }
+  if (plan) {
+    filters.push("#p = :plan");
+    names["#p"] = "plan";
+    values[":plan"] = plan;
+  }
+  const res = await ddb.send(
+    new QueryCommand({
+      TableName: env.tableName,
+      IndexName: "GSI2",
+      KeyConditionExpression: "GSI2PK = :pk",
+      FilterExpression: filters.length ? filters.join(" AND ") : undefined,
+      ExpressionAttributeNames: filters.length ? names : undefined,
+      ExpressionAttributeValues: values,
+      ScanIndexForward: false,
+      Limit: 50,
+      ExclusiveStartKey: decodeCursor(cursor),
+    }),
+  );
+  return { users: (res.Items ?? []).map(toUserSummary), cursor: encodeCursor(res.LastEvaluatedKey) };
+}
+
+export async function userDetail(sub: string) {
+  const profile = await getProfile(sub);
+  if (!profile) throw new HttpError(404, "USER_NOT_FOUND");
+  const userItems = (prefix: string, limit: number) =>
+    ddb.send(
+      new QueryCommand({
+        TableName: env.tableName,
+        KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)",
+        ExpressionAttributeValues: { ":pk": `USER#${sub}`, ":p": prefix },
+        ScanIndexForward: false,
+        Limit: limit,
+      }),
+    );
+  const [ledger, projects, runs, integrations, alerts] = await Promise.all([
+    userItems("LEDGER#", 100),
+    userItems("PROJECT#", 100),
+    userItems("RUN#", 25),
+    userItems("INTEGRATION#", 10),
+    ddb.send(
+      new QueryCommand({
+        TableName: env.tableName,
+        IndexName: "GSI1",
+        KeyConditionExpression: "GSI1PK = :pk AND begins_with(GSI1SK, :f)",
+        ExpressionAttributeValues: { ":pk": `USER#${sub}`, ":f": "FRAUD#" },
+        ScanIndexForward: false,
+        Limit: 50,
+      }),
+    ),
+  ]);
+  const ledgerItems = ledger.Items ?? [];
+  const usage = ledgerItems.filter((e) => e.kind === "USAGE");
+  return {
+    user: toUserSummary(profile as unknown as Record<string, unknown>),
+    usage: {
+      // From the latest 100 ledger entries; lifetime totals are on the profile.
+      recentGenerations: usage.filter((e) => e.modelId !== "code-runner").length,
+      recentRuns: usage.filter((e) => e.modelId === "code-runner").length,
+      recentChargedMicro: usage.reduce((s, e) => s - Number(e.amountMicro ?? 0), 0),
+    },
+    ledger: ledgerItems.map((e) => ({
+      kind: e.kind,
+      amountMicro: e.amountMicro,
+      modelId: e.modelId,
+      inputTokens: e.inputTokens,
+      outputTokens: e.outputTokens,
+      rawCostMicro: e.rawCostMicro,
+      note: e.note,
+      reason: e.reason,
+      adminSub: e.adminSub,
+      createdAt: e.createdAt,
+    })),
+    projects: (projects.Items ?? []).map((p) => ({
+      projectId: p.projectId,
+      name: p.name,
+      version: p.version,
+      fileCount: p.fileCount,
+      publishedUrl: p.publishedUrl,
+      deployments: Object.keys(p.deployments ?? {}),
+      updatedAt: p.updatedAt,
+    })),
+    runs: (runs.Items ?? []).map((r) => ({ runId: r.runId, projectId: r.projectId, language: r.language, status: r.status, minutes: r.minutes, chargedMicro: r.chargedMicro, stopReason: r.stopReason, startedAt: r.startedAt })),
+    // Connected providers only; tokens never leave the platform.
+    integrations: (integrations.Items ?? []).map((i) => ({ provider: i.provider, account: i.account, tokenHint: i.tokenHint, connectedAt: i.connectedAt })),
+    fraudAlerts: alerts.Items ?? [],
+  };
+}
+
+export async function userAction(staff: Staff, sub: string, body: UserAction, idempotencyKey?: string) {
+  if (sub === staff.sub) throw new HttpError(400, "CANNOT_CHANGE_SELF");
+  const profile = (await getProfile(sub)) as UserProfile | null;
+  if (!profile) throw new HttpError(404, "USER_NOT_FOUND");
+  // Staff and customer accounts are separate (different user pools, different IDs), even with the
+  // same email. A staff member may still not act on the customer account registered to their own
+  // email: that's a conflict of interest, so another staff member has to do it.
+  if (staff.email && canonicalEmail(staff.email) === profile.canonicalEmail) {
+    throw new HttpError(403, "OWN_CUSTOMER_ACCOUNT", "This customer account uses your own email. Ask another staff member to make this change.");
+  }
+
+  if (idempotencyKey) {
+    try {
+      await ddb.send(
+        new UpdateCommand({
+          TableName: env.tableName,
+          Key: { PK: `IDEMP#${staff.sub}#${idempotencyKey.slice(0, 100)}`, SK: "IDEMP" },
+          UpdateExpression: "SET createdAt = :now, #ttl = :ttl",
+          ConditionExpression: "attribute_not_exists(PK)",
+          ExpressionAttributeNames: { "#ttl": "ttl" },
+          ExpressionAttributeValues: { ":now": nowIso(), ":ttl": ttlIn(86_400) },
+        }),
+      );
+    } catch (e) {
+      if (isConditionalFailure(e)) return toUserSummary((await getProfile(sub)) as unknown as Record<string, unknown>);
+      throw e;
+    }
+  }
+
+  if (body.action === "SET_STATUS") {
+    if (body.status === "BANNED") requireRole(staff, "ADMIN");
+    await setStatus(profile, body.status);
+  } else if (body.action === "ADJUST_CREDITS") {
+    const limit = creditLimitFor(staff.role);
+    if (Math.abs(body.amountUsd) > limit) throw new HttpError(403, "OVER_LIMIT", `Your role can adjust at most $${limit} per action.`);
+    await adminAdjust({ sub, amountMicro: usd(body.amountUsd), adminSub: staff.sub, note: body.reason });
+  } else {
+    requireRole(staff, "ADMIN");
+    await ddb.send(
+      new UpdateCommand({
+        TableName: env.tableName,
+        Key: keys.user(sub),
+        UpdateExpression: "SET #p = :p, updatedAt = :now",
+        ExpressionAttributeNames: { "#p": "plan" },
+        ExpressionAttributeValues: { ":p": body.plan, ":now": nowIso() },
+      }),
+    );
+  }
+
+  await staffAudit(staff, body.action, sub, { ...body, before: { status: profile.status, plan: profile.plan, balanceMicro: profile.balanceMicro } });
+  return toUserSummary((await getProfile(sub)) as unknown as Record<string, unknown>);
+}
+
+/** Status changes are mirrored into the customer user pool so blocked users can't sign in. */
+async function setStatus(profile: UserProfile, status: AccountStatus) {
+  await ddb.send(
+    new UpdateCommand({
+      TableName: env.tableName,
+      Key: keys.user(profile.sub),
+      UpdateExpression: "SET #s = :s, updatedAt = :now REMOVE flaggedReason",
+      ExpressionAttributeNames: { "#s": "status" },
+      ExpressionAttributeValues: { ":s": status, ":now": nowIso() },
+    }),
+  );
+  const target = { UserPoolId: env.userPoolId, Username: profile.sub };
+  if (status === "ACTIVE") {
+    await cognito.send(new AdminEnableUserCommand(target));
+  } else {
+    await cognito.send(new AdminDisableUserCommand(target));
+    await cognito.send(new AdminUserGlobalSignOutCommand(target));
+  }
+}

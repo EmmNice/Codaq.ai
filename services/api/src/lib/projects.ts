@@ -82,6 +82,9 @@ export async function createProject(sub: string, name: string, description: stri
     ...keys.project(sub, projectId),
     GSI1PK: `PROJECT#${projectId}`,
     GSI1SK: "META",
+    // Global newest-first listing for the staff console (Projects & deployments).
+    GSI2PK: "PROJECTS",
+    GSI2SK: `${iso}#${projectId}`,
     type: "PROJECT",
     projectId,
     sub,

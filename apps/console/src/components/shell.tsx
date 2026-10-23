@@ -3,16 +3,23 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Activity, LogOut, Menu, ScrollText, ShieldAlert, Users, X } from "lucide-react";
+import { Activity, Bot, Boxes, Cpu, CreditCard, LogOut, Menu, ScrollText, Settings, ShieldAlert, Sparkles, Users, X } from "lucide-react";
 import { cn, LogoMark } from "@codaq/ui";
 import { can } from "@/lib/admin-api";
 import { useStaff } from "./staff-session";
+import { Pill } from "./ui";
 
 const NAV = [
-  { href: "/", label: "Overview", icon: Activity },
-  { href: "/users", label: "Users", icon: Users },
-  { href: "/fraud", label: "FraudShield", icon: ShieldAlert },
-  { href: "/audit", label: "Audit log", icon: ScrollText, adminOnly: true },
+  { href: "/", label: "Overview", icon: Activity, group: "Monitor" },
+  { href: "/users", label: "Users", icon: Users, group: "Monitor" },
+  { href: "/ai", label: "AI operations", icon: Sparkles, group: "AI" },
+  { href: "/agent", label: "Agent monitoring", icon: Bot, group: "AI" },
+  { href: "/runtime", label: "Runtime & previews", icon: Cpu, group: "Platform" },
+  { href: "/projects", label: "Projects & deployments", icon: Boxes, group: "Platform" },
+  { href: "/billing", label: "Billing & credits", icon: CreditCard, group: "Business" },
+  { href: "/security", label: "FraudShield & security", icon: ShieldAlert, group: "Business" },
+  { href: "/audit", label: "Audit log", icon: ScrollText, group: "Admin", adminOnly: true },
+  { href: "/settings", label: "Platform settings", icon: Settings, group: "Admin", adminOnly: true },
 ];
 
 export function Shell({ title, actions, children }: { title: string; actions?: React.ReactNode; children: React.ReactNode }) {
@@ -48,7 +55,7 @@ export function Shell({ title, actions, children }: { title: string; actions?: R
           <button type="button" onClick={() => setMenuOpen(true)} aria-label="Open menu" aria-expanded={menuOpen} className="-ml-1 rounded-md p-1.5 text-slate-2 hover:text-white">
             <Menu className="size-5" />
           </button>
-          <LogoMark className="size-6" glow={false} />
+          <LogoMark className="size-6" glow={false} tone="console" />
           <span className="font-wordmark text-sm font-extrabold text-white">Codaq Console</span>
           <EnvBadge prod={prod} stage={stage} className="ml-auto" />
         </div>
@@ -83,7 +90,7 @@ function SidebarContent({ prod, stage }: { prod: boolean; stage: string }) {
   return (
     <>
       <div className="flex items-center gap-2.5 px-5 py-5">
-        <LogoMark className="size-7" glow={false} />
+        <LogoMark className="size-7" glow={false} tone="console" />
         <div className="leading-tight">
           <p className="font-wordmark text-base font-extrabold text-white">Codaq</p>
           <p className="text-[10px] font-semibold tracking-[0.2em] text-slate uppercase">Console</p>
@@ -92,21 +99,24 @@ function SidebarContent({ prod, stage }: { prod: boolean; stage: string }) {
       <div className="px-4">
         <EnvBadge prod={prod} stage={stage} />
       </div>
-      <nav className="mt-5 flex-1 space-y-0.5 px-3" aria-label="Console">
-        {NAV.filter((n) => !n.adminOnly || can.audit(staff.role)).map(({ href, label, icon: Icon }) => {
+      <nav className="mt-4 flex-1 space-y-0.5 overflow-y-auto px-3 pb-3" aria-label="Console">
+        {NAV.filter((n) => !n.adminOnly || can.audit(staff.role)).map(({ href, label, icon: Icon, group }, i, list) => {
           const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
           return (
+            <div key={href}>
+            {group !== list[i - 1]?.group && <p className="px-3 pt-3 pb-1 text-[10px] font-semibold tracking-[0.14em] text-slate/70 uppercase">{group}</p>}
             <Link
               key={href}
               href={href}
               className={cn(
-                "flex items-center gap-2.5 rounded-lg px-3 py-2.5 transition",
-                active ? "bg-white/[0.06] text-white" : "text-slate-2 hover:bg-white/[0.04] hover:text-white",
+                "flex items-center gap-2.5 rounded-lg px-3 py-2 transition",
+                active ? "bg-accent/12 text-white" : "text-slate-2 hover:bg-white/[0.04] hover:text-white",
               )}
             >
-              <Icon className={cn("size-4", active ? "text-pink" : "text-slate")} />
+              <Icon className={cn("size-4", active ? "text-accent" : "text-slate")} />
               {label}
             </Link>
+            </div>
           );
         })}
       </nav>
@@ -121,34 +131,9 @@ function SidebarContent({ prod, stage }: { prod: boolean; stage: string }) {
   );
 }
 
-export function Card({ title, children, className, actions }: { title?: string; children: React.ReactNode; className?: string; actions?: React.ReactNode }) {
-  return (
-    <section className={cn("rounded-xl border border-line-soft bg-charcoal", className)}>
-      {title && (
-        <div className="flex items-center justify-between border-b border-line-soft px-4 py-3">
-          <h2 className="text-xs font-semibold tracking-wider text-slate uppercase">{title}</h2>
-          {actions}
-        </div>
-      )}
-      {children}
-    </section>
-  );
-}
-
-const STATUS_STYLE: Record<string, string> = {
-  ACTIVE: "border-success/40 text-success",
-  FLAGGED_FOR_FRAUD: "border-warning/50 text-warning",
-  PAUSED: "border-warning/50 text-warning",
-  SUSPENDED: "border-danger/40 text-danger",
-  BANNED: "border-danger/60 bg-danger/10 text-danger",
-  OPEN: "border-warning/50 text-warning",
-  RESOLVED: "border-line text-slate",
-};
+// Shared building blocks live in ./ui; re-exported here for older imports.
+export { Card } from "./ui";
 
 export function StatusPill({ value }: { value: string }) {
-  return (
-    <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-[11px] whitespace-nowrap", STATUS_STYLE[value] ?? "border-line text-slate-2")}>
-      {value.replace(/_/g, " ").toLowerCase()}
-    </span>
-  );
+  return <Pill value={value} />;
 }

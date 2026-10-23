@@ -8,6 +8,7 @@ import { getConfig } from "./config";
 export type Role = "VIEWER" | "SUPPORT" | "ADMIN";
 export type AccountStatus = "ACTIVE" | "PAUSED" | "FLAGGED_FOR_FRAUD" | "SUSPENDED" | "BANNED";
 export type Plan = "FREE" | "PRO" | "SCALE" | "TEAM";
+type Cursor = string | null;
 
 export interface Staff {
   sub: string;
@@ -15,29 +16,40 @@ export interface Staff {
   role: Role;
 }
 
-export interface Stats {
-  totalUsers: number;
-  generations: number;
-  rawCostMicro: number;
-  chargedMicro: number;
-  freeRawCostMicro: number;
-  shortfallMicro: number;
-  creditsGrantedMicro: number;
-  grossMarginPct: number;
-  daily: { day: string; rawCostMicro: number; chargedMicro: number; generations: number }[];
+export interface Overview {
+  users: { total: number; signups30d: number | null };
+  revenue: { totalMicro: number; last30dMicro: number; invoices30d: number };
+  ai: {
+    rawCostMicro: number;
+    chargedMicro: number;
+    last30dRawMicro: number;
+    last30dChargedMicro: number;
+    grossMarginPct: number | null;
+    shortfallMicro: number;
+    freeTierRawMicro: number;
+    creditsGrantedMicro: number;
+  };
+  agent: { requests30d: number; builds30d: number; buildSuccessPct: number | null; modelErrors30d: number };
+  health: {
+    stage: string;
+    generationPaused: boolean;
+    featuresOff: string[];
+    todayRawMicro: number;
+    globalCapMicro: number;
+    todayFreeRawMicro: number;
+    freeCapMicro: number;
+    activeRuns: number;
+    openFraudAlerts: number;
+    alarms: Alarm[];
+  };
+  daily: { day: string; rawCostMicro: number; chargedMicro: number; revenueMicro: number; generations: number; buildPassed: number; buildFailed: number }[];
 }
 
-export interface Health {
-  stage: string;
-  time: string;
-  spendCaps: {
-    globalDailyRawCapMicro: number;
-    globalDailyRawUsedMicro: number;
-    freeDailyRawCapMicro: number;
-    freeDailyRawUsedMicro: number;
-    generationPaused: boolean;
-    freeGenerationPaused: boolean;
-  };
+export interface Alarm {
+  name: string;
+  state: "OK" | "ALARM" | "INSUFFICIENT_DATA";
+  description: string | null;
+  updatedAt: string | null;
 }
 
 export interface UserSummary {
@@ -47,6 +59,7 @@ export interface UserSummary {
   plan: Plan;
   status: AccountStatus;
   balanceMicro: number;
+  reservedMicro?: number;
   periodCreditsMicro: number;
   lifetimeSpendMicro: number;
   lifetimeRawCostMicro: number;
@@ -54,6 +67,7 @@ export interface UserSummary {
   signupIp?: string;
   flaggedReason?: string;
   stripeCustomerId?: string;
+  stripeSubscriptionId?: string;
   currentPeriodEnd?: string;
   createdAt: string;
   updatedAt: string;
@@ -67,6 +81,7 @@ export interface LedgerEntry {
   outputTokens?: number;
   rawCostMicro?: number;
   note?: string;
+  reason?: string;
   adminSub?: string;
   createdAt: string;
 }
@@ -83,11 +98,195 @@ export interface FraudAlert {
   resolution?: string;
 }
 
+export interface RunSummary {
+  runId: string;
+  sub?: string;
+  projectId: string;
+  language: "python" | "node" | "go";
+  status: string;
+  startedAt: string;
+  lastActivityAt?: string;
+  maxEndsAt?: string;
+  stoppedAt?: string;
+  stopReason?: string;
+  minutes?: number;
+  chargedMicro?: number;
+}
+
 export interface UserDetail {
   user: UserSummary;
+  usage: { recentGenerations: number; recentRuns: number; recentChargedMicro: number };
   ledger: LedgerEntry[];
-  projects: { projectId: string; name: string; version: number; publishedUrl?: string; updatedAt: string }[];
+  projects: { projectId: string; name: string; version: number; fileCount?: number; publishedUrl?: string; deployments: string[]; updatedAt: string }[];
+  runs: RunSummary[];
+  integrations: { provider: string; account?: string; tokenHint?: string; connectedAt: string }[];
   fraudAlerts: FraudAlert[];
+}
+
+export interface ModelOps {
+  id: string;
+  label: string;
+  provider: string;
+  tier: string;
+  bedrockModelId: string;
+  selectable: boolean;
+  enabled: boolean;
+  inputUsdPerM: number;
+  outputUsdPerM: number;
+  maxOutputTokens: number;
+  requests30d: number;
+  avgLatencyMs: number | null;
+  chargedMicro30d: number;
+  outputTokens30d: number;
+  errors30d: number;
+}
+
+export interface AiOps {
+  models: ModelOps[];
+  routing: { intents: { intent: string; count: number }[]; chat: number; agent: number; fallbacks: number; routerModel: string; autoTable: string };
+  quality: { buildPassed: number; buildFailed: number; securityHighFindings: number; repliesWithUnverifiedClaims: number; stoppedForBalance: number; stoppedAtLengthLimit: number };
+}
+
+export interface EvalRun {
+  createdAt: string;
+  metrics: Record<string, string | number>;
+  results: { id: string; category: string; split: string; passed: boolean; failures: string[]; latencyMs: number; chargedMicro: number }[];
+}
+
+export interface GenerationRow {
+  key: string;
+  generationId: string;
+  projectId: string;
+  sub: string;
+  prompt: string;
+  intent?: string;
+  mode?: string;
+  model: string;
+  files: number;
+  build: "passed" | "failed" | "not-applicable" | null;
+  securityHigh: number;
+  claims: number;
+  stopped: string | null;
+  latencyMs: number | null;
+  chargedMicro: number;
+  createdAt: string;
+}
+
+export interface GenerationDetail {
+  generationId: string;
+  projectId: string;
+  sub: string;
+  prompt: string;
+  message: string;
+  plan: string[];
+  files: string[];
+  created: string[];
+  deletes: string[];
+  intent?: string;
+  mode?: string;
+  model: string;
+  routeReason?: string;
+  inputTokens: number;
+  outputTokens: number;
+  chargedMicro: number;
+  stopped?: string;
+  version?: number;
+  checks: { build: { status: string; errors: string[]; warnings: number }; skippedPaths?: string[] } | null;
+  security: { summary: { high: number; medium: number; low: number }; findings: { severity: string; file: string; line: number; message: string }[] } | null;
+  claims: string[];
+  latencyMs?: number;
+  createdAt: string;
+}
+
+export interface LogEvent {
+  time: string;
+  message: string;
+}
+
+export interface Runs {
+  runs: RunSummary[];
+  cursor: Cursor;
+  limits: { idleMinutes: number; maxSessionMinutes: number; dailyMinutes: Record<Plan, number>; concurrent: number; cpu: string; memory: string; architecture: string };
+  last30d: { finished: number; autoStopped: number; failed: number; minutes: number; byLanguage: Record<string, number> };
+}
+
+export interface ProjectRow {
+  projectId: string;
+  sub: string;
+  name: string;
+  version: number;
+  fileCount?: number;
+  publishedUrl: string | null;
+  deployments: string[];
+  deleted: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Deployment {
+  projectId: string;
+  projectName?: string;
+  sub: string;
+  provider: string;
+  status: "SUCCEEDED" | "FAILED";
+  url: string | null;
+  mode: string | null;
+  error: string | null;
+  createdAt: string;
+}
+
+export interface ProjectDetail {
+  project: {
+    projectId: string;
+    sub: string;
+    ownerEmail: string | null;
+    name: string;
+    version: number;
+    fileCount?: number;
+    publishedUrl: string | null;
+    publishedAt: string | null;
+    deployments: Record<string, { url?: string; mode?: string; deployedAt?: string }>;
+    createdAt: string;
+    updatedAt: string;
+  };
+  generations: { key: string; prompt: string; mode?: string; model: string; build: string | null; files: number; createdAt: string }[];
+  deploys: Deployment[];
+  runs: RunSummary[];
+}
+
+export interface PublishedApp {
+  sub: string;
+  projectId: string;
+  projectName?: string;
+  slug: string;
+  url: string;
+  publishedAt: string;
+  bytes?: number;
+}
+
+export interface Billing {
+  paymentsEnabled: boolean;
+  plans: { id: Plan; name: string; priceMicro: number; creditsMicro: number; subscribers: number }[];
+  revenue: { totalMicro: number; last30dMicro: number; invoices30d: number; daily: { day: string; revenueMicro: number; chargedMicro: number }[] };
+  credits: {
+    grantedFreeMicro: number;
+    chargedMicro: number;
+    counted: number;
+    complete: boolean;
+    byPlan: Record<string, number>;
+    byStatus: Record<string, number>;
+    outstandingCreditMicro: number;
+    reservedMicro: number;
+  };
+  transactions: { sub: string; kind: string; amountMicro: number; paidMicro: number | null; plan: string | null; modelId: string | null; reason: string | null; createdAt: string }[];
+  cursor: Cursor;
+}
+
+export interface Security {
+  wafEnabled: boolean;
+  blockedIps: { ip: string; reason: string; blockedAt: string; expiresAt: string; blockedBy: string }[];
+  last30d: { highSeverityFindings: number; unverifiedClaims: number };
+  protections: string[];
 }
 
 export interface AuditEntry {
@@ -97,6 +296,28 @@ export interface AuditEntry {
   target?: string;
   details?: Record<string, unknown>;
   createdAt: string;
+}
+
+export interface PlatformConfig {
+  features: Record<string, boolean>;
+  disabledModels: string[];
+  globalDailyRawCapUsd: number | null;
+  freeDailyRawCapUsd: number | null;
+  maintenanceMessage: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface Settings {
+  config: PlatformConfig;
+  features: Record<string, string>;
+  selectableModels: { id: string; label: string }[];
+  hardCaps: { globalDailyRawCapMicro: number; freeDailyRawCapMicro: number };
+  effectiveCaps: { globalDailyRawCapMicro: number; freeDailyRawCapMicro: number };
+  integrations: { name: string; status: string; detail: unknown }[];
+  alarms: Alarm[];
+  staff: { email: string; role: Role; enabled: boolean; status?: string; createdAt: string | null }[];
+  permissions: { action: string; roles: string[] }[];
 }
 
 export type UserAction =
@@ -114,7 +335,7 @@ export class AdminApiError extends Error {
   }
 }
 
-async function call<T>(path: string, init: { method?: "GET" | "POST"; body?: unknown; idempotencyKey?: string } = {}): Promise<T> {
+async function call<T>(path: string, init: { method?: "GET" | "POST" | "PUT"; body?: unknown; idempotencyKey?: string } = {}): Promise<T> {
   const [{ adminApiUrl }, token] = await Promise.all([getConfig(), idToken()]);
   if (!token) throw new AdminApiError(401, "UNAUTHORIZED", "Your session has ended. Sign in again.");
   const res = await fetch(`${adminApiUrl}${path}`, {
@@ -127,35 +348,72 @@ async function call<T>(path: string, init: { method?: "GET" | "POST"; body?: unk
     body: init.body ? JSON.stringify(init.body) : undefined,
   });
   const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
-  if (!res.ok) throw new AdminApiError(res.status, data.error ?? "ERROR", data.message ?? `Request failed (${res.status})`);
+  if (!res.ok) {
+    const message = res.status === 403 && data.error === "FORBIDDEN" ? "Your role doesn't allow this." : (data.message ?? `Request failed (${res.status})`);
+    throw new AdminApiError(res.status, data.error ?? "ERROR", message);
+  }
   return data as T;
 }
 
-const qs = (params: Record<string, string | undefined>) => {
-  const s = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => Boolean(e[1]))).toString();
+const qs = (params: Record<string, string | number | undefined | null>) => {
+  const s = new URLSearchParams(
+    Object.entries(params)
+      .filter(([, v]) => v !== undefined && v !== null && v !== "")
+      .map(([k, v]) => [k, String(v)]),
+  ).toString();
   return s ? `?${s}` : "";
 };
+const enc = encodeURIComponent;
 
 export const adminApi = {
   me: () => call<{ staff: Staff }>("/v1/me"),
-  stats: () => call<Stats>("/v1/stats"),
-  health: () => call<Health>("/v1/health"),
-  users: (p: { q?: string; status?: string; cursor?: string } = {}) =>
-    call<{ users: UserSummary[]; cursor: string | null }>(`/v1/users${qs(p)}`),
-  user: (sub: string) => call<UserDetail>(`/v1/users/${encodeURIComponent(sub)}`),
-  act: (sub: string, action: UserAction) =>
-    call<{ user: UserSummary }>(`/v1/users/${encodeURIComponent(sub)}/actions`, { body: action, idempotencyKey: crypto.randomUUID() }),
-  fraud: (p: { status?: "OPEN" | "RESOLVED" | "ALL"; cursor?: string } = {}) =>
-    call<{ alerts: FraudAlert[]; cursor: string | null }>(`/v1/fraud${qs(p)}`),
-  resolveFraud: (id: string, reason: string) => call<{ ok: true }>(`/v1/fraud/${encodeURIComponent(id)}/resolve`, { body: { reason } }),
-  audit: (p: { day?: string; cursor?: string } = {}) =>
-    call<{ day: string; entries: AuditEntry[]; cursor: string | null }>(`/v1/audit${qs(p)}`),
+  overview: () => call<Overview>("/v1/overview"),
+
+  users: (p: { q?: string; status?: string; plan?: string; cursor?: string | null } = {}) => call<{ users: UserSummary[]; cursor: Cursor }>(`/v1/users${qs(p)}`),
+  user: (sub: string) => call<UserDetail>(`/v1/users/${enc(sub)}`),
+  act: (sub: string, action: UserAction) => call<{ user: UserSummary }>(`/v1/users/${enc(sub)}/actions`, { body: action, idempotencyKey: crypto.randomUUID() }),
+
+  ai: () => call<AiOps>("/v1/ai"),
+  evals: () => call<{ runs: EvalRun[] }>("/v1/evals"),
+  generations: (p: { day?: string; cursor?: string | null } = {}) => call<{ day: string; generations: GenerationRow[]; cursor: Cursor }>(`/v1/generations${qs(p)}`),
+  generation: (key: string) => call<{ generation: GenerationDetail }>(`/v1/generations/detail${qs({ key })}`),
+  logs: (p: { fn?: string; level?: "error" | "warn" | "all"; hours?: number }) => call<{ function: string; functions: string[]; events: LogEvent[] }>(`/v1/logs${qs(p)}`),
+
+  runs: (p: { scope?: "active" | "recent"; cursor?: string | null } = {}) => call<Runs>(`/v1/runs${qs(p)}`),
+  runLogs: (sub: string, runId: string) => call<{ run: RunSummary; logs: LogEvent[] }>(`/v1/runs/${enc(sub)}/${enc(runId)}/logs`),
+  stopRun: (sub: string, runId: string, reason: string) => call<{ run: RunSummary }>(`/v1/runs/${enc(sub)}/${enc(runId)}/stop`, { body: { reason } }),
+
+  projects: (p: { cursor?: string | null } = {}) => call<{ projects: ProjectRow[]; cursor: Cursor }>(`/v1/projects${qs(p)}`),
+  project: (sub: string, projectId: string) => call<ProjectDetail>(`/v1/projects/${enc(sub)}/${enc(projectId)}`),
+  unpublish: (sub: string, projectId: string, reason: string) => call<{ ok: true; removedObjects: number }>(`/v1/projects/${enc(sub)}/${enc(projectId)}/unpublish`, { body: { reason } }),
+  deployments: (p: { cursor?: string | null } = {}) =>
+    call<{ deployments: Deployment[]; cursor: Cursor; last30d: { total: number; succeeded: number; failed: number } }>(`/v1/deployments${qs(p)}`),
+  published: (p: { cursor?: string | null } = {}) => call<{ apps: PublishedApp[]; cursor: Cursor }>(`/v1/published${qs(p)}`),
+
+  billing: (p: { kind?: string; cursor?: string | null } = {}) => call<Billing>(`/v1/billing${qs(p)}`),
+
+  fraud: (p: { status?: "OPEN" | "RESOLVED" | "ALL"; cursor?: string | null } = {}) => call<{ alerts: FraudAlert[]; cursor: Cursor }>(`/v1/fraud${qs(p)}`),
+  resolveFraud: (id: string, reason: string) => call<{ ok: true }>(`/v1/fraud/${enc(id)}/resolve`, { body: { reason } }),
+  security: () => call<Security>("/v1/security"),
+  blockIp: (ip: string, reason: string) => call<{ ok: true }>("/v1/security/block-ip", { body: { ip, reason } }),
+  unblockIp: (ip: string, reason: string) => call<{ ok: true }>("/v1/security/unblock-ip", { body: { ip, reason } }),
+
+  audit: (p: { day?: string; actor?: string; cursor?: string | null } = {}) =>
+    call<{ day: string | null; actor: string | null; entries: AuditEntry[]; cursor: Cursor }>(`/v1/audit${qs(p)}`),
+  settings: () => call<Settings>("/v1/settings"),
+  saveSettings: (body: Omit<PlatformConfig, "updatedAt" | "updatedBy"> & { reason: string }) => call<{ config: PlatformConfig }>("/v1/settings", { method: "PUT", body }),
 };
 
+/** UI-side mirror of the server's role rules (the server enforces them regardless). */
 export const can = {
   act: (role: Role) => role === "SUPPORT" || role === "ADMIN",
   ban: (role: Role) => role === "ADMIN",
   setPlan: (role: Role) => role === "ADMIN",
+  stopRun: (role: Role) => role === "SUPPORT" || role === "ADMIN",
+  readLogs: (role: Role) => role === "SUPPORT" || role === "ADMIN",
+  unpublish: (role: Role) => role === "ADMIN",
+  blockIp: (role: Role) => role === "ADMIN",
   audit: (role: Role) => role === "ADMIN",
+  settings: (role: Role) => role === "ADMIN",
   creditLimitUsd: (role: Role) => (role === "ADMIN" ? 1000 : role === "SUPPORT" ? 50 : 0),
 };

@@ -1,136 +1,112 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { AlertOctagon, CheckCircle2, RefreshCw } from "lucide-react";
-import { formatUsd } from "@codaq/core";
-import { Alert, cn, Spinner } from "@codaq/ui";
-import { Card, Shell } from "@/components/shell";
-import { adminApi, type Health, type Stats } from "@/lib/admin-api";
+import Link from "next/link";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
+import { cn } from "@codaq/ui";
+import { Shell } from "@/components/shell";
+import { Bars, Card, ErrorNote, Loading, Metric, MetricGrid, Pill, RefreshButton, num, pct, usd, useLoad } from "@/components/ui";
+import { adminApi } from "@/lib/admin-api";
 
-function Metric({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return (
-    <Card className="p-4">
-      <p className="text-xs text-slate">{label}</p>
-      <p className="mt-2 font-mono text-2xl text-white tabular-nums">{value}</p>
-      {hint && <p className="mt-1 text-[11px] text-slate">{hint}</p>}
-    </Card>
-  );
-}
-
-function CapBar({ label, used, cap, paused }: { label: string; used: number; cap: number; paused: boolean }) {
-  const pct = cap > 0 ? Math.min(100, (used / cap) * 100) : 0;
+function CapBar({ label, used, cap }: { label: string; used: number; cap: number }) {
+  const ratio = cap > 0 ? Math.min(100, (used / cap) * 100) : 0;
+  const hit = cap > 0 && used >= cap;
   return (
     <div>
-      <div className="flex items-center justify-between text-xs">
+      <div className="flex items-center justify-between gap-2 text-xs">
         <span className="text-slate-2">{label}</span>
         <span className="font-mono text-slate">
-          {formatUsd(used, { precision: 2 })} / {formatUsd(cap, { precision: 0 })}
+          {usd(used)} / {usd(cap, 0)}
         </span>
       </div>
       <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-line">
-        <div className={cn("h-full rounded-full", paused ? "bg-danger" : pct > 75 ? "bg-warning" : "bg-success")} style={{ width: `${pct}%` }} />
+        <div className={cn("h-full rounded-full", hit ? "bg-danger" : ratio > 75 ? "bg-warning" : "bg-success")} style={{ width: `${ratio}%` }} />
       </div>
-      {paused && <p className="mt-1 text-[11px] text-danger">Cap reached — generation is paused until 00:00 UTC.</p>}
+      {hit && <p className="mt-1 text-[11px] text-danger">Cap reached: AI generation is paused until 00:00 UTC.</p>}
     </div>
   );
 }
 
 export default function OverviewPage() {
-  const [stats, setStats] = useState<Stats | null>(null);
-  const [health, setHealth] = useState<Health | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [tick, setTick] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([adminApi.stats(), adminApi.health()])
-      .then(([s, h]) => {
-        if (cancelled) return;
-        setStats(s);
-        setHealth(h);
-        setError(null);
-      })
-      .catch((e) => !cancelled && setError((e as Error).message))
-      .finally(() => !cancelled && setLoading(false));
-    return () => {
-      cancelled = true;
-    };
-  }, [tick]);
-
-  // Live-ish dashboard: refresh every 60 seconds.
-  useEffect(() => {
-    const t = setInterval(() => setTick((n) => n + 1), 60_000);
-    return () => clearInterval(t);
-  }, []);
-
-  const max = Math.max(1, ...(stats?.daily ?? []).map((d) => d.chargedMicro));
-  const caps = health?.spendCaps;
+  const { data, error, loading, refresh } = useLoad(() => adminApi.overview(), [], 60_000);
+  const h = data?.health;
+  const alarmsFiring = h?.alarms.filter((a) => a.state === "ALARM") ?? [];
+  const healthy = h && !h.generationPaused && alarmsFiring.length === 0 && h.featuresOff.length === 0;
 
   return (
-    <Shell
-      title="Overview"
-      actions={
-        <button type="button" className="btn-ghost px-2.5 py-1.5 text-xs" onClick={() => setTick((n) => n + 1)}>
-          <RefreshCw className="size-3.5" /> Refresh
-        </button>
-      }
-    >
-      {error && <Alert>{error}</Alert>}
-      {loading && !stats ? (
-        <div className="flex justify-center py-24">
-          <Spinner className="size-7" />
-        </div>
-      ) : stats ? (
-        <div className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <Metric label="Total users" value={stats.totalUsers.toLocaleString()} hint={`${stats.generations.toLocaleString()} generations`} />
-            <Metric label="Raw AWS AI cost" value={formatUsd(stats.rawCostMicro, { precision: 2 })} hint={`Free tier: ${formatUsd(stats.freeRawCostMicro, { precision: 2 })}`} />
-            <Metric label="Credits charged" value={formatUsd(stats.chargedMicro, { precision: 2 })} hint={`Granted: ${formatUsd(stats.creditsGrantedMicro, { precision: 2 })}`} />
-            <Metric label="Gross margin" value={`${stats.grossMarginPct}%`} hint={stats.shortfallMicro ? `Shortfall: ${formatUsd(stats.shortfallMicro, { precision: 4 })}` : "No shortfall"} />
-          </div>
+    <Shell title="Overview" actions={<RefreshButton onClick={() => void refresh()} loading={loading} />}>
+      <ErrorNote error={error} />
+      <Loading show={!data && loading}>
+        {data && h && (
+          <div className="space-y-4 sm:space-y-6">
+            <Card className={cn("flex flex-wrap items-center gap-3 px-4 py-3", !healthy && "border-warning/40")}>
+              {healthy ? <CheckCircle2 className="size-5 text-success" /> : <AlertTriangle className="size-5 text-warning" />}
+              <div className="min-w-0 flex-1">
+                <p className="font-medium text-white">{healthy ? "All systems normal" : "Needs attention"}</p>
+                <p className="text-xs text-slate">
+                  {alarmsFiring.length ? `${alarmsFiring.length} alarm(s) firing · ` : ""}
+                  {h.featuresOff.length ? `Switched off: ${h.featuresOff.join(", ")} · ` : ""}
+                  {h.generationPaused ? "AI generation paused · " : ""}
+                  {num(h.activeRuns)} active run(s) · {num(h.openFraudAlerts)} open fraud alert(s)
+                </p>
+              </div>
+              {h.openFraudAlerts > 0 && (
+                <Link href="/security" className="btn-outline px-3 py-1.5 text-xs">
+                  Review alerts
+                </Link>
+              )}
+            </Card>
 
-          <div className="grid gap-4 xl:grid-cols-[1fr_340px]">
-            <Card title="Last 30 days">
-              <div className="p-4">
-                <div className="flex h-44 items-end gap-1" role="img" aria-label="Daily charged credits and raw cost">
-                  {stats.daily.map((d) => (
-                    <div key={d.day} className="group relative flex h-full flex-1 flex-col justify-end gap-px">
-                      <div className="rounded-t-sm bg-pink/80" style={{ height: `${(d.chargedMicro / max) * 100}%` }} />
-                      <div className="bg-slate/50" style={{ height: `${(d.rawCostMicro / max) * 100}%` }} />
-                      <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 rounded-md border border-line bg-obsidian px-2 py-1 text-[10px] whitespace-nowrap text-white group-hover:block">
-                        {d.day} · {d.generations} gen · {formatUsd(d.chargedMicro, { precision: 2 })} / raw {formatUsd(d.rawCostMicro, { precision: 2 })}
+            <MetricGrid>
+              <Metric label="Customers" value={num(data.users.total)} hint={data.users.signups30d != null ? `${num(data.users.signups30d)} new in 30 days` : undefined} />
+              <Metric label="Revenue (30 days)" value={usd(data.revenue.last30dMicro)} hint={`${num(data.revenue.invoices30d)} paid invoices · all time ${usd(data.revenue.totalMicro)}`} />
+              <Metric label="AI cost (30 days)" value={usd(data.ai.last30dRawMicro)} hint={`Charged ${usd(data.ai.last30dChargedMicro)} · free tier ${usd(data.ai.freeTierRawMicro)} all time`} />
+              <Metric
+                label="Build success (30 days)"
+                value={pct(data.agent.buildSuccessPct)}
+                tone={data.agent.buildSuccessPct == null ? undefined : data.agent.buildSuccessPct >= 90 ? "good" : data.agent.buildSuccessPct >= 75 ? "warn" : "bad"}
+                hint={`${num(data.agent.builds30d)} web builds · ${num(data.agent.requests30d)} AI requests`}
+              />
+              <Metric label="Gross margin (all time)" value={pct(data.ai.grossMarginPct)} hint={data.ai.shortfallMicro ? `Shortfall ${usd(data.ai.shortfallMicro, 4)}` : "No shortfall"} />
+              <Metric label="AI charged (all time)" value={usd(data.ai.chargedMicro)} hint={`Raw AWS cost ${usd(data.ai.rawCostMicro)}`} />
+              <Metric label="Free credit granted" value={usd(data.ai.creditsGrantedMicro)} hint="One-time $5 per verified email" />
+              <Metric label="Model errors (30 days)" value={num(data.agent.modelErrors30d)} tone={data.agent.modelErrors30d ? "warn" : undefined} />
+            </MetricGrid>
+
+            <div className="grid gap-4 xl:grid-cols-[1fr_360px]">
+              <Card title="Last 30 days: AI charged vs raw cost">
+                <Bars data={data.daily} a="chargedMicro" b="rawCostMicro" labelA="Charged" labelB="Raw AWS cost" format={(n) => usd(n, 4)} />
+              </Card>
+              <Card title="Spend safeguards (today, UTC)">
+                <div className="space-y-4 p-4">
+                  <CapBar label="All customers" used={h.todayRawMicro} cap={h.globalCapMicro} />
+                  <CapBar label="Free tier" used={h.todayFreeRawMicro} cap={h.freeCapMicro} />
+                  <p className="text-[11px] text-slate">Raw AWS AI spend. When a cap is reached, new generations are refused until midnight UTC. Caps can be lowered in Platform settings.</p>
+                </div>
+              </Card>
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <Card title="Daily web builds">
+                <Bars data={data.daily} a="buildPassed" b="buildFailed" labelA="Passed" labelB="Failed" format={(n) => num(n)} />
+              </Card>
+              <Card title={`Alarms (${h.alarms.length})`}>
+                <ul className="divide-y divide-line-soft">
+                  {h.alarms.length === 0 && <li className="px-4 py-6 text-center text-slate">No alarms found for this stage.</li>}
+                  {h.alarms.map((a) => (
+                    <li key={a.name} className="flex items-center gap-3 px-4 py-2.5">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-mono text-xs text-white">{a.name}</p>
+                        {a.description && <p className="truncate text-[11px] text-slate">{a.description}</p>}
                       </div>
-                    </div>
+                      <Pill value={a.state} />
+                    </li>
                   ))}
-                </div>
-                <div className="mt-3 flex gap-4 text-[11px] text-slate">
-                  <span className="flex items-center gap-1.5"><span className="size-2 rounded-sm bg-pink" /> Charged</span>
-                  <span className="flex items-center gap-1.5"><span className="size-2 rounded-sm bg-slate/50" /> Raw AWS cost</span>
-                </div>
-              </div>
-            </Card>
-
-            <Card title="Spend safeguards (today)">
-              <div className="space-y-4 p-4">
-                {caps ? (
-                  <>
-                    <div className={cn("flex items-center gap-2 text-xs", caps.generationPaused ? "text-danger" : "text-success")}>
-                      {caps.generationPaused ? <AlertOctagon className="size-4" /> : <CheckCircle2 className="size-4" />}
-                      {caps.generationPaused ? "Generation paused platform-wide" : "Generation running normally"}
-                    </div>
-                    <CapBar label="All users" used={caps.globalDailyRawUsedMicro} cap={caps.globalDailyRawCapMicro} paused={caps.generationPaused} />
-                    <CapBar label="Free users" used={caps.freeDailyRawUsedMicro} cap={caps.freeDailyRawCapMicro} paused={caps.freeGenerationPaused} />
-                    <p className="text-[11px] text-slate">Caps are configured per environment in infra/config/stages.ts.</p>
-                  </>
-                ) : (
-                  <Spinner />
-                )}
-              </div>
-            </Card>
+                </ul>
+              </Card>
+            </div>
           </div>
-        </div>
-      ) : null}
+        )}
+      </Loading>
     </Shell>
   );
 }

@@ -112,6 +112,9 @@ export class CodaqStack extends Stack {
       authorizer: platform.authorizer,
     });
 
+    const alerts = new sns.Topic(this, "Alerts", { topicName: resourceName(config, "alerts") });
+    if (config.alertEmail) alerts.addSubscription(new subs.EmailSubscription(config.alertEmail));
+
     const admin = new AdminApi(this, "Admin", {
       config,
       table: data.table,
@@ -119,6 +122,13 @@ export class CodaqStack extends Stack {
       staffClient: staff.consoleClient,
       customerPool: customers.userPool,
       allowedOrigins: [...(console_ ? [console_.url] : []), ...config.consoleOrigins],
+      runner,
+      appsBucket: apps.bucket,
+      appsBaseUrl: apps.baseUrl,
+      appSecret: data.appSecret,
+      alertTopic: alerts,
+      wafEnvironment: customers.wafEnvironment,
+      wafPolicy: customers.wafPolicy,
     });
 
     web.deploy(path.join(REPO_ROOT, "apps/web/out"), {
@@ -141,19 +151,20 @@ export class CodaqStack extends Stack {
     });
 
     // ── Health alarms ─────────────────────────────────────────────────────────
-    const alerts = new sns.Topic(this, "Alerts", { topicName: resourceName(config, "alerts") });
-    if (config.alertEmail) alerts.addSubscription(new subs.EmailSubscription(config.alertEmail));
-    const alarm = (id: string, metric: cw.IMetric, threshold: number) =>
+    // Named codaq-<stage>-… so the staff console can show their state (Platform settings).
+    const alarm = (id: string, metric: cw.IMetric, threshold: number, description: string) =>
       new cw.Alarm(this, id, {
+        alarmName: resourceName(config, id.replace(/[A-Z]/g, (c, i) => (i ? "-" : "") + c.toLowerCase())),
+        alarmDescription: description,
         metric,
         threshold,
         evaluationPeriods: 1,
         treatMissingData: cw.TreatMissingData.NOT_BREACHING,
         comparisonOperator: cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
       }).addAlarmAction(new cwActions.SnsAction(alerts));
-    alarm("WorkerErrors", platform.functions.worker.metricErrors({ period: Duration.minutes(5) }), 5);
-    alarm("WorkerThrottles", platform.functions.worker.metricThrottles({ period: Duration.minutes(5) }), 5);
-    alarm("AppErrors", platform.functions.app.metricErrors({ period: Duration.minutes(5) }), 10);
+    alarm("WorkerErrors", platform.functions.worker.metricErrors({ period: Duration.minutes(5) }), 5, "AI generation worker: 5+ errors in 5 minutes");
+    alarm("WorkerThrottles", platform.functions.worker.metricThrottles({ period: Duration.minutes(5) }), 5, "AI generation worker throttled (Lambda concurrency)");
+    alarm("AppErrors", platform.functions.app.metricErrors({ period: Duration.minutes(5) }), 10, "Customer API: 10+ errors in 5 minutes");
 
     // ── Outputs ───────────────────────────────────────────────────────────────
     const output = (key: string, value: string, description?: string) => new CfnOutput(this, key, { value, description });
