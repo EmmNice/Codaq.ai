@@ -5,6 +5,7 @@ import { cn } from "@codaq/ui";
 import { CreditMeter } from "./credit-meter";
 import { LivePreviewCard } from "./live-preview-card";
 import { RoutingGraphic } from "./routing-graphic";
+import { CodaqChat } from "./codaq-chat";
 
 function Label({ children }: { children: React.ReactNode }) {
   return <p className="font-mono text-xs tracking-[0.22em] uppercase opacity-80">{children}</p>;
@@ -93,44 +94,7 @@ export function MeetCodaq() {
             }
           />
 
-          <article data-reveal className="relative overflow-hidden rounded-[28px] text-white">
-            <Image
-              src="/images/chat-collaboration.jpg"
-              alt="Two people reviewing an app on a laptop"
-              fill
-              sizes="(min-width: 1152px) 1152px, 100vw"
-              className="object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/60 to-black/30" />
-            <div className="relative grid items-center gap-8 p-7 sm:p-10 lg:grid-cols-[0.8fr_1.2fr]">
-              <div className="max-w-md">
-                <Label>Codaq Chat</Label>
-                <h3 className="mt-4 text-3xl leading-[1.1] font-medium tracking-tight sm:text-[2.6rem]">Ask, and it gets built</h3>
-                <p className="mt-4 text-base leading-relaxed text-white/80 sm:text-lg">
-                  Describe what you want in your own words. Codaq plans the work, writes the code and tells you what changed.
-                </p>
-              </div>
-              <div className="ml-auto w-full max-w-sm space-y-3 py-4">
-                {[
-                  { who: "You", text: "I need a booking page for my salon." },
-                  { who: "Codaq", text: "Here's the plan: services, a calendar, and a confirmation email." },
-                  { who: "You", text: "Add a deposit at checkout." },
-                  { who: "Codaq", text: "Done. Customers now pay 20% when they book." },
-                ].map((m, i) => (
-                  <div
-                    key={i}
-                    className={cn(
-                      "w-fit max-w-[85%] rounded-2xl px-4 py-2.5 text-sm backdrop-blur-md",
-                      m.who === "You" ? "ml-auto bg-white/20" : "bg-black/45",
-                    )}
-                  >
-                    <p className="mb-0.5 text-[11px] text-white/60">{m.who}</p>
-                    {m.text}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </article>
+          <CodaqChat />
 
           <FeatureCard
             stacked
