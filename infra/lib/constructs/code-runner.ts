@@ -11,10 +11,10 @@ import {
   aws_iam as iam,
   aws_lambda as lambda,
   aws_logs as logs,
+  aws_s3 as s3,
   type aws_apigatewayv2_authorizers as authorizers,
   type aws_dynamodb as dynamodb,
   type aws_kms as kms,
-  type aws_s3 as s3,
 } from "aws-cdk-lib";
 import { Construct } from "constructs";
 import type { StageConfig } from "../../config/stages.js";
@@ -66,6 +66,18 @@ export class CodeRunner extends Construct {
       subnetConfiguration: [{ name: "public", subnetType: ec2.SubnetType.PUBLIC, cidrMask: 22 }],
       gatewayEndpoints: { dynamodb: { service: ec2.GatewayVpcEndpointAwsService.DYNAMODB } },
     }));
+
+    // Flow logs: a record of everything untrusted code (agent workspaces and Console runs) connects
+    // to. The audit found none; they're the detection layer under the egress controls still to come.
+    const flowLogs = new s3.Bucket(this, "FlowLogs", {
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      removalPolicy: config.retainData ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
+      autoDeleteObjects: !config.retainData,
+      lifecycleRules: [{ expiration: Duration.days(config.retainData ? 90 : 30), abortIncompleteMultipartUploadAfter: Duration.days(1) }],
+    });
+    vpc.addFlowLog("FlowLogsS3", { destination: ec2.FlowLogDestination.toS3(flowLogs), trafficType: ec2.FlowLogTrafficType.ALL });
 
     const proxySg = new ec2.SecurityGroup(this, "ProxySg", { vpc, description: "Codaq run preview proxy", allowAllOutbound: true });
     const taskSg = new ec2.SecurityGroup(this, "TaskSg", { vpc, description: "Codaq user containers", allowAllOutbound: true });
