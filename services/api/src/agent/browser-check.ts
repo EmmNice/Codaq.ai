@@ -14,8 +14,11 @@ import puppeteer, { type Page } from "puppeteer-core";
 
 export type BrowserAction =
   | { type: "click"; selector: string }
-  /** Click the first visible button/link/clickable element whose text matches (case-insensitive regex). */
-  | { type: "clickText"; text: string }
+  /**
+   * Click the first visible button/link/clickable element whose text matches (case-insensitive regex).
+   * optional: no error when nothing matches (e.g. "open the cart" when the app already opened it).
+   */
+  | { type: "clickText"; text: string; optional?: boolean }
   | { type: "fill"; selector: string; value: string }
   | { type: "press"; key: string }
   | { type: "wait"; ms: number };
@@ -141,7 +144,7 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
             hit.click();
             return true;
           }, a.text);
-          if (!clicked) throw new Error(`no visible element matching /${a.text}/`);
+          if (!clicked && !a.optional) throw new Error(`no visible element matching /${a.text}/`);
         }
         else if (a.type === "fill") await page.type(a.selector, a.value);
         else if (a.type === "press") await page.keyboard.press(a.key as never);

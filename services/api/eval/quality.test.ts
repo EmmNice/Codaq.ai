@@ -77,6 +77,19 @@ async function judge(prompt: string, shots: string[]) {
   return { scores, overall, weaknesses: (j.weaknesses ?? []).slice(0, 3), verdict: String(j.verdict ?? ""), judgeRawUsd };
 }
 
+/**
+ * Fingerprint of the code under test. Another session can redeploy the same stage; if the worker or
+ * browser-check code changes during a case, that case is marked invalid instead of silently mixed.
+ */
+async function codeFingerprint(): Promise<string> {
+  const { GetFunctionConfigurationCommand } = await import("@aws-sdk/client-lambda");
+  const prefix = STACK === "CodaqProd" ? "codaq-prod" : "codaq-dev";
+  const shas = await Promise.all(
+    ["worker", "browser-check"].map((n) => lambda.send(new GetFunctionConfigurationCommand({ FunctionName: `${prefix}-${n}` })).then((c) => (c.CodeSha256 ?? "").slice(0, 12))),
+  );
+  return shas.join("/");
+}
+
 async function generationRecord(projectId: string) {
   const r = await ddb.send(
     new QueryCommand({
@@ -100,6 +113,7 @@ afterAll(async () => h.teardown(), 120_000);
 describe(`build quality (${STACK}, ${selected.length} cases)`, () => {
   for (const c of selected) {
     it(`${c.id}: ${c.category}`, async () => {
+      const codeBefore = await codeFingerprint();
       const pid = await h.createProject(c.id);
       for (const turn of c.before ?? []) await h.generate(pid, turn, { model: c.model, timeoutMs: 600_000 });
       const r = await h.generate(pid, c.prompt, { model: c.model, timeoutMs: 1_000_000 });
@@ -129,8 +143,11 @@ describe(`build quality (${STACK}, ${selected.length} cases)`, () => {
         if (fr.screenshot) writeFileSync(`${SHOTS}/${c.id}-flow.png`, Buffer.from(fr.screenshot, "base64"));
       }
 
+      const codeAfter = await codeFingerprint();
       const result = {
         id: c.id,
+        code: codeBefore,
+        validRun: codeBefore === codeAfter, // false = the stage was redeployed mid-case; rerun it
         category: c.category,
         prompt: c.prompt,
         requestedModel: c.model ?? "auto",

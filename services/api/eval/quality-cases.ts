@@ -10,7 +10,7 @@ export interface QualityCase {
   model?: string;
   backendPath?: string;
   /** A real user flow to exercise a requested feature, and what must be visible afterwards. */
-  flow?: { actions: { type: "clickText"; text: string }[]; expect: string; reject?: string };
+  flow?: { actions: ({ type: "clickText"; text: string; optional?: boolean } | { type: "wait"; ms: number })[]; expect: string; reject?: string };
 }
 
 /**
@@ -24,7 +24,10 @@ const CART_FLOW = {
     { type: "clickText" as const, text: "[$£€]\\s?\\d" },
     { type: "clickText" as const, text: "^\\s*(xs|s|m|l|uk ?\\d{1,2}|eu ?\\d{2}|us ?\\d{1,2}|\\d{1,2}(\\.5)?|small|medium|one size)\\s*$" },
     { type: "clickText" as const, text: "add to (cart|bag)" },
-    { type: "clickText" as const, text: "^\\s*(\\d+\\s*)?(cart|bag|shopping bag|your bag|view (cart|bag))(\\s*\\(?\\d+\\)?)?\\s*$|cart|bag" },
+    { type: "wait" as const, ms: 900 }, // stores often open the drawer themselves on add — let it finish
+    // Open the bag — but never a "close cart"/"continue shopping" control (that would undo it).
+    { type: "clickText" as const, text: "^(?!.*\\b(close|continue|remove|clear)\\b).*\\b(cart|bag)\\b", optional: true },
+    { type: "wait" as const, ms: 900 },
   ],
   // The cart must actually contain the item: a subtotal/checkout line AND no "empty" message.
   expect: "subtotal|checkout",
