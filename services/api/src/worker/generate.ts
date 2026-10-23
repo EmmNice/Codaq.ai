@@ -57,6 +57,7 @@ import { resolveBilledUsage } from "./usage.js";
 import { runToolAgent } from "./agent-run.js";
 
 import { bedrock } from "../lib/bedrock.js";
+import { screenInput } from "../lib/guardrail.js";
 
 /** Smallest generation worth starting; below this the user gets the upgrade prompt. */
 const MIN_OUTPUT_TOKENS = 512;
@@ -203,6 +204,28 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   }
   if (profile.plan === "FREE" && (day.freeRawCostMicro ?? 0) >= caps.freeMicro) {
     return void (await fail(job, "FREE_CAPACITY", "Free capacity for today is used up. Upgrade for priority access."));
+  }
+
+  // Bedrock Guardrail (capability "guardrails"): block prompt attacks and abusive content before
+  // any model sees them; mask leaked credentials. Free for the user, fails open on errors.
+  if (!job.fix) {
+    const screening = await screenInput(job.prompt);
+    if (screening.action === "block") {
+      console.warn("guardrail blocked input", { generationId: job.generationId, reasons: screening.reasons });
+      return void (await fail(
+        job,
+        "CONTENT_BLOCKED",
+        "I can't help with that request. If you think this is a mistake, rephrase it or contact support.",
+      ));
+    }
+    if (screening.masked) {
+      await send(job.connectionId, {
+        type: "notice",
+        generationId: job.generationId,
+        message: "I removed what looked like a password, key or card number from your message. Never paste secrets into chat; use the project's environment variables instead.",
+      });
+      job = { ...job, prompt: screening.text };
+    }
   }
 
   const [project, files, history] = await Promise.all([
