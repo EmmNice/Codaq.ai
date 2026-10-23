@@ -266,6 +266,12 @@ describe(`Codaq E2E (${STACK})`, () => {
     const ref = computeCharge({ inputTokens: 1000, outputTokens: 500 }, getModel("claude-sonnet-4-6").pricing);
     expect(ref.userChargeMicro).toBe(Math.ceil((ref.rawCostNano * 3) / 1000));
 
+    // The per-task markup was captured and recorded on the generation, and the actual charge
+    // reconciles against the recorded raw cost × recorded markup (req: verify charged vs recorded).
+    expect(gen.markupX).toBe(3);
+    const reconciled = gen.chargedMicro / gen.rawCostMicro;
+    expect(Math.abs(reconciled - gen.markupX)).toBeLessThan(0.05);
+
     const project = await api("GET", `/projects/${projectId}`);
     expect(Object.keys(project.body.files).length).toBeGreaterThan(0);
   }, 600_000);
