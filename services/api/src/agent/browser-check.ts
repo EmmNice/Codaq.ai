@@ -14,6 +14,8 @@ import puppeteer, { type Page } from "puppeteer-core";
 
 export type BrowserAction =
   | { type: "click"; selector: string }
+  /** Click the first visible button/link/clickable element whose text matches (case-insensitive regex). */
+  | { type: "clickText"; text: string }
   | { type: "fill"; selector: string; value: string }
   | { type: "press"; key: string }
   | { type: "wait"; ms: number };
@@ -37,6 +39,10 @@ export interface BrowserReport {
   failedRequests: string[];
   rendered: boolean;
   text: string;
+  /** Only the text visible in the viewport after actions (closed drawers/modals excluded). */
+  visibleText?: string;
+  /** Route after actions, e.g. "/#/collection" — confirms navigation happened. */
+  route?: string;
   actionErrors: string[];
   horizontalOverflowPx: number;
   /** Visual-quality signals for the repair loop. */
@@ -50,6 +56,8 @@ export interface BrowserReport {
 }
 
 const MAX = 20;
+/** Synthetic origin the preview is served from inside the headless browser (never hits the network). */
+const PREVIEW_ORIGIN = "https://preview.codaq.local";
 
 export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport> {
   const started = Date.now();
@@ -82,7 +90,16 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
       if (r.status() >= 400 && failedRequests.length < MAX) failedRequests.push(`HTTP ${r.status()} ${r.url().slice(0, 200)}`);
     });
 
-    await page.setContent(previewDocument(build, { reportErrors: false }), { waitUntil: "load", timeout: 45_000 }).catch((e) => {
+    // Serve the preview from a real (intercepted) origin rather than setContent's about:blank, so
+    // client-side routing (HashRouter links, history) works exactly as for a user and multi-page
+    // apps can be exercised past their home page. Only this one URL is intercepted.
+    const html = previewDocument(build, { reportErrors: false });
+    await page.setRequestInterception(true);
+    page.on("request", (r) => {
+      if (r.url().startsWith(PREVIEW_ORIGIN)) void r.respond({ status: 200, contentType: "text/html; charset=utf-8", body: html });
+      else void r.continue();
+    });
+    await page.goto(`${PREVIEW_ORIGIN}/`, { waitUntil: "load", timeout: 45_000 }).catch((e) => {
       pageErrors.push(`Page did not finish loading: ${(e as Error).message}`);
     });
     // Packages load from the CDN after "load"; wait until the network goes quiet.
@@ -92,12 +109,46 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
     for (const a of (req.actions ?? []).slice(0, 20)) {
       try {
         if (a.type === "click") await page.click(a.selector, { timeout: 5000 } as never);
+        else if (a.type === "clickText") {
+          const clicked = await page.evaluate((pattern) => {
+            const re = new RegExp(pattern, "i");
+            // Anything a user can click: semantic controls, plus any element styled as clickable
+            // (React onClick handlers aren't attributes, but clickable cards set cursor:pointer).
+            const candidates = Array.from(document.querySelectorAll<HTMLElement>("body *")).filter(
+              (el) => el.matches("button, a, [role=button], [onclick], summary, label") || getComputedStyle(el).cursor === "pointer",
+            );
+            const visible = (el: HTMLElement) => {
+              const r = el.getBoundingClientRect();
+              const s = getComputedStyle(el);
+              return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none";
+            };
+            const label = (el: HTMLElement) => `${el.innerText ?? ""} ${el.getAttribute("aria-label") ?? ""} ${el.getAttribute("alt") ?? ""} ${el.getAttribute("title") ?? ""}`;
+            // Prefer the smallest matching element (the actual button, not a wrapper section), and
+            // skip elements covered by an overlay so we click what a user could click.
+            const onTop = (el: HTMLElement) => {
+              const r = el.getBoundingClientRect();
+              const x = Math.min(Math.max(r.left + r.width / 2, 0), window.innerWidth - 1);
+              const y = Math.min(Math.max(r.top + r.height / 2, 0), window.innerHeight - 1);
+              const top = r.top >= 0 && r.bottom <= window.innerHeight ? document.elementFromPoint(x, y) : el;
+              return !top || el.contains(top) || top.contains(el);
+            };
+            const hit = candidates
+              .filter((el) => visible(el) && re.test(label(el)))
+              .sort((x, y) => label(x).length - label(y).length)
+              .find((el) => onTop(el));
+            if (!hit) return false;
+            hit.scrollIntoView({ block: "center" });
+            hit.click();
+            return true;
+          }, a.text);
+          if (!clicked) throw new Error(`no visible element matching /${a.text}/`);
+        }
         else if (a.type === "fill") await page.type(a.selector, a.value);
         else if (a.type === "press") await page.keyboard.press(a.key as never);
-        else await new Promise((r) => setTimeout(r, Math.min(a.ms, 5000)));
-        await new Promise((r) => setTimeout(r, 300));
+        else if (a.type === "wait") await new Promise((r) => setTimeout(r, Math.min(a.ms, 5000)));
+        await new Promise((r) => setTimeout(r, 500));
       } catch (e) {
-        actionErrors.push(`${a.type} ${"selector" in a ? a.selector : ""}: ${(e as Error).message}`.slice(0, 300));
+        actionErrors.push(`${a.type} ${"selector" in a ? a.selector : "text" in a ? a.text : ""}: ${(e as Error).message}`.slice(0, 300));
       }
     }
 
@@ -107,9 +158,22 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
       // An <img> that finished loading with naturalWidth 0 failed (the "grey box" symptom).
       const imgs = Array.from(document.images);
       const broken = imgs.filter((i) => i.complete && i.naturalWidth === 0).map((i) => (i.currentSrc || i.getAttribute("src") || i.alt || "image").slice(0, 160));
+      // Text a user can actually see in the viewport (excludes closed drawers/modals moved off-screen).
+      const seen: string[] = [];
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n && seen.length < 600; n = walker.nextNode()) {
+        const t = (n.textContent ?? "").trim();
+        const el = n.parentElement;
+        if (!t || !el) continue;
+        const r = el.getBoundingClientRect();
+        const s = getComputedStyle(el);
+        if (r.width && r.height && r.bottom > 0 && r.right > 0 && r.top < window.innerHeight && r.left < window.innerWidth && s.visibility !== "hidden" && Number(s.opacity) > 0.05) seen.push(t);
+      }
       return {
         rendered: Boolean(root && root.children.length > 0 && (root.textContent ?? "").trim().length + root.querySelectorAll("img,svg,canvas,input,button").length > 0),
         text: (document.body.innerText ?? "").slice(0, 3000),
+        visibleText: seen.join(" ").slice(0, 3000),
+        url: location.href,
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         imageCount: imgs.length,
         brokenImages: broken.slice(0, 10),
@@ -125,7 +189,11 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
     const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
     const screenshot = req.screenshot ? ((await page.screenshot({ type: "png", encoding: "base64", fullPage: false }).catch(() => undefined)) as string | undefined) : undefined;
     const ok = pageErrors.length === 0 && consoleErrors.length === 0 && state.rendered && actionErrors.length === 0;
-    return { ok, buildErrors, pageErrors, consoleErrors, failedRequests, rendered: state.rendered, text: state.text, actionErrors, horizontalOverflowPx: Math.max(0, state.overflow), imageCount: state.imageCount, brokenImages: state.brokenImages, screenshot, pageHeight, durationMs: Date.now() - started };
+    return {
+      ok, buildErrors, pageErrors, consoleErrors, failedRequests, rendered: state.rendered, text: state.text, visibleText: state.visibleText,
+      route: state.url.replace(PREVIEW_ORIGIN, "") || "/",
+      actionErrors, horizontalOverflowPx: Math.max(0, state.overflow), imageCount: state.imageCount, brokenImages: state.brokenImages, screenshot, pageHeight, durationMs: Date.now() - started,
+    };
   } finally {
     for (const p of await browser.pages()) await p.close().catch(() => undefined);
     await browser.close().catch(() => undefined);

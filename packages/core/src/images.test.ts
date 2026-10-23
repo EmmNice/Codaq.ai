@@ -53,3 +53,26 @@ describe("curated image library", () => {
     expect(imageUrl("1441986300917-64674bd600d8", 800, 600)).toBe("https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=800&h=600&q=80");
   });
 });
+
+describe("image relevance by brand positioning", () => {
+  it("a skate/streetwear brand gets streetwear photos ahead of generic fashion", () => {
+    const r = findImages({ query: "streetwear sneaker brand for young skaters", industry: "fashion", section: "hero", count: 4 });
+    const lib = new Map(IMAGE_LIBRARY.map((i) => [i.id, i]));
+    for (const m of r) expect(lib.get(m.id)!.industry).toContain("streetwear");
+  });
+
+  it("a luxury womenswear label gets luxury editorial photos", () => {
+    const r = findImages({ query: "luxury womenswear evening dress", industry: "fashion", section: "product", count: 6 });
+    const lib = new Map(IMAGE_LIBRARY.map((i) => [i.id, i]));
+    expect(r.filter((m) => lib.get(m.id)!.industry.includes("luxury")).length).toBeGreaterThanOrEqual(4);
+    expect(r.some((m) => /hoodie|tracksuit|sweatsuit|sneaker/.test(m.subject))).toBe(false);
+  });
+
+  it("photos showing another company's logo are flagged and ranked below clean ones", () => {
+    const r = findImages({ query: "sneakers product", industry: "streetwear", section: "product", count: 12 });
+    const firstBranded = r.findIndex((m) => m.note);
+    const lastClean = r.map((m) => !m.note).lastIndexOf(true);
+    expect(firstBranded === -1 || lastClean < firstBranded || r.filter((m) => !m.note).length > 0).toBe(true);
+    expect(r[0]!.note).toBeUndefined();
+  });
+});

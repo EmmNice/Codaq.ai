@@ -49,8 +49,10 @@ Pick deliberately and make it coherent — intentional design decisions, never a
 Get photos ONLY from the find_images tool: call it per section (hero, products, team, features…)
 with the business's own words, e.g. find_images {query:"luxury evening gown", industry:"fashion",
 section:"product", count:6}. It returns verified URLs and says what each photo shows — pick ones that
-match the section's content and use each photo once. Never invent image URLs or use random-image
-services. If find_images has no relevant match, design an INTENTIONAL block (brand gradient + a
+match the section's content and use each photo once. Name and describe products after what their
+photo actually shows (a photo of a hoodie is sold as a hoodie, never as a "silk dress"). Skip photos
+marked as showing another brand's logo for a branded store. Never invent image URLs or use
+random-image services. If find_images has no relevant match, design an INTENTIONAL block (brand gradient + a
 relevant lucide icon, or a bold typographic panel) — never an empty grey placeholder div. Always set
 a descriptive alt and use object-cover with a fixed aspect ratio so nothing collapses or overflows.
 Dashboards and data apps usually need few or no photos — use charts, data and icons instead.
@@ -60,6 +62,11 @@ Dashboards and data apps usually need few or no photos — use charts, data and 
      overflow, broken/zero-size images and console errors — FIX these (broken images, overflow,
      blank or collapsed sections, missing content, unreadable contrast) and re-check. A page that
      merely renders is NOT done; it must look like a finished, professional product at both sizes.
+     Exercise every requested feature with actions — e.g. {type:"clickText",text:"add to cart"} then
+     check the cart shows the item; {type:"clickText",text:"cards"} to open a page from the nav. A
+     requested feature that can't be reached or doesn't respond is a failure to fix.
+   - The platform then has a product designer review screenshots of your result against the brief;
+     its findings come back to you as a repair round. Get it right the first time.
    - TypeScript: run_command "npx tsc --noEmit" (install typescript first if needed).
    - Node API: run_command "npm install" (in its folder), run its tests if any, start_server, then
      http_request every endpoint you built or changed.

@@ -1,0 +1,62 @@
+{
+  "id": "fintech",
+  "category": "fintech",
+  "prompt": "Build a fintech dashboard for Ledgerly, a business-banking startup: account balances, cash-flow charts, recent transactions with filters, and a cards page.",
+  "requestedModel": "auto",
+  "model": "claude-sonnet-4-6",
+  "ok": true,
+  "files": 10,
+  "latencyS": 433,
+  "modelCalls": 37,
+  "toolCalls": 36,
+  "repairRounds": 0,
+  "stopped": null,
+  "rawCostUsd": 0.722036,
+  "chargedUsd": 2.166066,
+  "costBreakdown": null,
+  "builderReview": null,
+  "rendered": true,
+  "images": 0,
+  "brokenImages": 0,
+  "usesLibraryImages": false,
+  "usesRandomImages": true,
+  "overflowDesktopPx": 0,
+  "overflowMobilePx": 0,
+  "consoleErrors": 0,
+  "pageHeightPx": 901,
+  "missingContent": [],
+  "backend": null,
+  "judge": {
+    "scores": {
+      "visual": 9,
+      "fit": 9,
+      "requirements": 8,
+      "responsive": 8,
+      "imagery": 7,
+      "distinctive": 8
+    },
+    "overall": 8.2,
+    "weaknesses": [
+      "Mobile stacks the four KPI cards vertically as full-width single items, losing the at-a-glance comparison benefit; a 2×2 grid would be more space-efficient and scannable on small screens",
+      "No visible transaction filter UI is shown in the screenshots — the brief explicitly requires filters on the transactions page, and there is no evidence of filter controls (dropdowns, date pickers, category chips) anywhere captured",
+      "The Cards page is listed in the sidebar but never shown in any screenshot, so it cannot be evaluated for completeness or design quality, leaving a required deliverable unverified"
+    ],
+    "verdict": "A polished, dark-mode fintech dashboard with strong visual hierarchy and brand coherence, let down by unverified Cards page delivery and missing transaction filter controls.",
+    "judgeRawUsd": 0.015384599999999998
+  },
+  "classes": [
+    "fixed",
+    "inset-0",
+    "z-20",
+    "bg-black/60",
+    "lg:hidden",
+    "lg-sidebar",
+    "lg-hide",
+    "main-offset",
+    "chart-grid",
+    "tx-grid",
+    "tx-row",
+    "cards-top"
+  ],
+  "createdAt": "2026-10-23T15:35:58.138Z"
+}
