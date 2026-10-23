@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useId, useState } from "react";
-import { Check, Sparkles } from "lucide-react";
+import { Check } from "lucide-react";
 import { ENTERPRISE_FEATURES, ENTERPRISE_RANGE, PLANS, toUsd, type Plan } from "@codaq/core";
 import { cn } from "@codaq/ui";
 
@@ -15,13 +15,13 @@ function PlanCard({ plan, cta, href }: { plan: Plan; cta: string; href: string }
       className={cn(
         "card relative flex flex-col p-7",
         plan.highlighted
-          ? "border-pink/70 bg-gradient-to-b from-pink/10 to-charcoal shadow-[0_0_0_1px_rgb(255_19_240/0.35),0_0_70px_-18px_rgb(255_19_240/0.7)]"
+          ? "border-pink bg-charcoal"
           : "card-hover",
       )}
     >
       {plan.highlighted && (
-        <span className="absolute -top-3 left-7 inline-flex items-center gap-1 rounded-full bg-pink px-3 py-1 text-xs font-semibold text-white shadow-glow">
-          <Sparkles className="size-3" /> Most popular
+        <span className="absolute -top-3 left-7 inline-flex items-center gap-1 rounded-full bg-pink px-3 py-1 text-xs font-semibold text-white">
+          Most popular
         </span>
       )}
       <h3 className="text-lg font-semibold text-white">{plan.name}</h3>
@@ -109,12 +109,9 @@ export function Pricing() {
       <div className="mx-auto max-w-7xl px-5 lg:px-8">
         <div data-reveal className="mx-auto max-w-2xl text-center">
           <p className="eyebrow">Pricing</p>
-          <h2 className="mt-4 text-4xl font-bold tracking-tight text-white sm:text-5xl">
-            Simple plans. Credits you can see.
-          </h2>
+          <h2 className="mt-4 text-4xl font-medium tracking-tight text-white sm:text-5xl">Plans and pricing</h2>
           <p className="mt-5 text-lg text-slate">
-            Every plan includes every model. Your subscription becomes AI credits, and the live counter in the editor
-            shows exactly what each generation costs.
+            Every plan includes every model. Your monthly fee becomes AI credit, and the editor shows what each change costs.
           </p>
         </div>
 

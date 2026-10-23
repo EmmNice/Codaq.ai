@@ -2,35 +2,32 @@
 
 import { useEffect, useState } from "react";
 
-/** Animated balance that drops as a generation "streams", then resets — mirrors the IDE counter. */
+const START = 5;
+
+/** Counts down like the balance in the editor does while code is being written. */
 export function CreditMeter() {
-  const start = 5;
-  const [balance, setBalance] = useState(start);
+  const [balance, setBalance] = useState(START);
 
   useEffect(() => {
     const t = setInterval(() => {
-      setBalance((b) => (b <= 4.62 ? start : Math.round((b - 0.0137) * 10_000) / 10_000));
+      setBalance((b) => (b <= 4.62 ? START : Math.round((b - 0.0137) * 10_000) / 10_000));
     }, 120);
     return () => clearInterval(t);
   }, []);
 
-  const pct = (balance / start) * 100;
   return (
-    <div className="rounded-xl border border-line-soft bg-obsidian p-4">
+    <div className="w-full max-w-sm">
       <div className="flex items-baseline justify-between">
-        <span className="text-xs text-slate">AI credit balance</span>
-        <span className="font-mono text-sm text-white tabular-nums">
-          <span className="text-pink">${balance.toFixed(2)}</span>
-          <span className="text-slate"> / $5.00</span>
+        <span className="font-mono text-xs tracking-[0.2em] text-white/70 uppercase">Credit</span>
+        <span className="font-mono text-2xl text-white tabular-nums">
+          ${balance.toFixed(2)}
+          <span className="text-base text-white/60"> / $5.00</span>
         </span>
       </div>
-      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-line">
-        <div
-          className="h-full rounded-full bg-gradient-to-r from-pink-600 to-pink shadow-[0_0_12px_rgb(255_19_240/0.8)] transition-[width] duration-150"
-          style={{ width: `${pct}%` }}
-        />
+      <div className="mt-3 h-2 overflow-hidden rounded-full bg-black/25">
+        <div className="h-full rounded-full bg-white transition-[width] duration-150" style={{ width: `${(balance / START) * 100}%` }} />
       </div>
-      <p className="mt-3 text-[11px] text-slate">Live cost per generation — you always see exactly what you spend.</p>
+      <p className="mt-3 text-sm text-white/75">You see the cost of every change as it happens.</p>
     </div>
   );
 }

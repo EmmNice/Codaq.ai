@@ -13,11 +13,11 @@ export const CATEGORIES = [
 ] as const;
 
 const DEFAULT_PLACEHOLDERS = [
-  "Build an e-commerce platform with Stripe checkout…",
-  "Create a SaaS billing dashboard with charts…",
-  "Build a CRM in React with a deals pipeline…",
-  "Make a booking app for a hair salon…",
-  "Generate an internal admin panel for my startup…",
+  "An online store with a cart and Stripe checkout…",
+  "A billing dashboard for my SaaS…",
+  "A CRM with a deals pipeline…",
+  "A booking page for a hair salon…",
+  "An internal admin panel for my team…",
 ];
 
 /** Typewriter that cycles through placeholder examples. Pauses when the user has typed. */
@@ -112,8 +112,8 @@ export function PromptBox({
         className={cn(
           "group relative rounded-2xl border bg-charcoal/90 p-3 text-left backdrop-blur transition-all duration-300",
           focused
-            ? "border-pink/70 shadow-[0_0_0_4px_rgb(255_19_240/0.12),0_0_60px_-12px_rgb(255_19_240/0.65)]"
-            : "border-line shadow-[0_0_40px_-20px_rgb(255_19_240/0.5)] hover:border-pink/40",
+            ? "border-pink/70 shadow-[0_0_0_4px_rgb(255_19_240/0.12)]"
+            : "border-line shadow-2xl shadow-black/40 hover:border-slate/50",
         )}
       >
         <label htmlFor="codaq-prompt" className="sr-only">
@@ -182,11 +182,11 @@ export function PromptBox({
               className={cn(
                 "inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm transition",
                 category === id
-                  ? "border-pink/70 bg-pink/10 text-white"
-                  : "border-line bg-charcoal/60 text-slate-2 hover:border-pink/40 hover:text-white",
+                  ? "border-white bg-white text-[#0B0B0E]"
+                  : "border-line text-slate-2 hover:border-slate hover:text-white",
               )}
             >
-              <Icon className="size-4 text-pink" />
+              <Icon className="size-4" strokeWidth={1.75} />
               {label}
             </button>
           ))}

@@ -1,12 +1,11 @@
-import { Bento } from "@/components/landing/bento";
 import { Footer, FinalCta } from "@/components/landing/footer";
 import { Hero } from "@/components/landing/hero";
-import { HowItWorks } from "@/components/landing/how-it-works";
-import { Infrastructure } from "@/components/landing/infrastructure";
+import { MeetCodaq } from "@/components/landing/meet-codaq";
 import { Navbar } from "@/components/landing/navbar";
+import { Platform } from "@/components/landing/platform";
 import { Pricing } from "@/components/landing/pricing";
 import { RevealOnScroll } from "@/components/landing/reveal";
-import { Security } from "@/components/landing/security";
+import { Templates } from "@/components/landing/templates";
 
 export default function LandingPage() {
   return (
@@ -14,11 +13,10 @@ export default function LandingPage() {
       <Navbar />
       <main>
         <Hero />
-        <HowItWorks />
-        <Bento />
-        <Infrastructure />
+        <MeetCodaq />
+        <Templates />
+        <Platform />
         <Pricing />
-        <Security />
         <FinalCta />
       </main>
       <Footer />

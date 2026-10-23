@@ -8,30 +8,14 @@ export function Hero() {
   const router = useRouter();
 
   return (
-    <section className="relative isolate overflow-hidden pt-36 pb-24 sm:pt-44 sm:pb-32">
-      {/* Ambient background */}
-      <div aria-hidden className="grid-bg absolute inset-0 -z-10 [mask-image:radial-gradient(ellipse_at_top,black_30%,transparent_70%)]" />
-      <div
-        aria-hidden
-        className="absolute top-[-18rem] left-1/2 -z-10 h-[36rem] w-[60rem] -translate-x-1/2 rounded-full bg-pink/25 blur-[140px]"
-      />
-      <div aria-hidden className="absolute top-40 left-[8%] -z-10 size-72 rounded-full bg-pink-600/10 blur-[100px]" />
+    <section className="relative isolate overflow-hidden pt-36 pb-20 sm:pt-44 sm:pb-28">
+      <div aria-hidden className="absolute inset-x-0 top-0 -z-10 h-[34rem] bg-[radial-gradient(60%_60%_at_50%_0%,rgba(255,19,240,0.16),transparent_70%)]" />
 
       <div className="mx-auto max-w-4xl px-5 text-center">
-        <a
-          href="#pricing"
-          className="mx-auto mb-8 inline-flex items-center gap-2 rounded-full border border-line bg-charcoal/70 py-1 pr-3 pl-1 text-xs text-slate-2 transition hover:border-pink/50"
-        >
-          <span className="rounded-full bg-pink px-2 py-0.5 text-[0.65rem] font-bold text-white">NEW</span>
-          Start free with $5 in AI credits — no card required
-        </a>
-
-        <h1 className="text-5xl font-bold tracking-tight text-balance text-white sm:text-6xl lg:text-7xl">
-          What will you <span className="text-gradient-pink">build</span> today?
-        </h1>
+        <p className="mb-7 font-mono text-xs tracking-[0.22em] text-slate uppercase">$5 of free credit when you sign up</p>
+        <h1 className="text-5xl leading-[1.04] font-medium tracking-tight text-balance text-white sm:text-7xl">What will you build?</h1>
         <p className="mx-auto mt-6 max-w-2xl text-lg text-pretty text-slate sm:text-xl">
-          Turn ideas into deployed cloud apps in seconds. Describe it, watch Codaq write the code, then publish it
-          with one click.
+          Describe an app in plain words. Codaq writes the code, shows it running, and puts it online when you&apos;re ready.
         </p>
 
         <div className="mx-auto mt-10 max-w-3xl">
