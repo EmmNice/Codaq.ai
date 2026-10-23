@@ -24,6 +24,7 @@ import {
   UNTITLED_PROJECT,
   type ChargeBreakdown,
   type Finding,
+  type ModelId,
   type ModelSpec,
 } from "@codaq/core";
 import { vetDependencies } from "../agent/packages.js";
@@ -53,8 +54,12 @@ const ROUTER_MAX_TOKENS = 8;
 const CHAT_MAX_OUTPUT_TOKENS = 1500;
 /** In chat mode the model sees at most this much project code (enough to answer questions about it). */
 const CHAT_CONTEXT_CHARS = 40_000;
-/** Used on "Auto" when the routed model is unavailable. Must be cheaper than every routed model. */
-const FALLBACK_MODEL = "nova-pro";
+/**
+ * Tried in order on "Auto" when the routed model is unavailable. Only models cheaper than the
+ * routed one are used, so the credit already reserved always covers the fallback.
+ */
+const FALLBACK_MODELS: ModelId[] = ["claude-haiku-4-5", "nova-pro"];
+const UNAVAILABLE_ERRORS = ["ResourceNotFoundException", "AccessDeniedException", "ServiceUnavailableException", "ModelNotReadyException"];
 const FLUSH_MS = 80;
 const CANCEL_CHECK_MS = 1500;
 
@@ -245,25 +250,30 @@ async function run(job: GenerateJob): Promise<void> {
         { abortSignal: abort.signal },
       );
     let res;
-    try {
-      res = await open(model, maxOut);
-    } catch (e) {
-      // Model unavailable (no access / regional outage) before any tokens: on Auto, fall back
-      // to a cheaper available model. The reservation (sized for the pricier model) still covers it.
-      const name = (e as { name?: string }).name ?? "";
-      const unavailable = ["ResourceNotFoundException", "AccessDeniedException", "ServiceUnavailableException", "ModelNotReadyException"];
-      if (job.model !== "auto" || !unavailable.includes(name) || model.id === FALLBACK_MODEL) throw e;
-      console.warn("model unavailable, falling back", { from: model.id, to: FALLBACK_MODEL, name });
-      model = getModel(FALLBACK_MODEL);
-      meter = new StreamMeter(model, inputEstimate, reserved - routerMicro);
-      await send(job.connectionId, {
-        type: "status",
-        generationId: job.generationId,
-        stage: "generating",
-        model: model.id,
-        modelLabel: model.label,
-      });
-      res = await open(model, Math.min(maxOut, model.maxOutputTokens));
+    // Model unavailable (no access / regional outage) before any tokens: on Auto, step down
+    // through cheaper models. Only cheaper ones, so the reservation for the first model covers it.
+    const fallbacks = FALLBACK_MODELS.map(getModel).filter(
+      (f) => f.id !== model.id && f.pricing.input <= model.pricing.input && f.pricing.output <= model.pricing.output,
+    );
+    for (;;) {
+      try {
+        res = await open(model, Math.min(maxOut, model.maxOutputTokens));
+        break;
+      } catch (e) {
+        const name = (e as { name?: string }).name ?? "";
+        const next = fallbacks.shift();
+        if (job.model !== "auto" || !UNAVAILABLE_ERRORS.includes(name) || !next) throw e;
+        console.warn("model unavailable, falling back", { from: model.id, to: next.id, name });
+        model = next;
+        meter = new StreamMeter(model, inputEstimate, reserved - routerMicro);
+        await send(job.connectionId, {
+          type: "status",
+          generationId: job.generationId,
+          stage: "generating",
+          model: model.id,
+          modelLabel: model.label,
+        });
+      }
     }
     for await (const ev of res.stream ?? []) {
       if (ev.contentBlockDelta?.delta?.text) {

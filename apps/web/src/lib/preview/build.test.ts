@@ -51,6 +51,21 @@ describe("preview builder", () => {
     expect(code).toContain("https://esm.sh/react-router-dom@6.30.1?");
   });
 
+  it("reports <Route> used outside <Routes> instead of failing with a bare 'Error' in the browser", () => {
+    const bad = {
+      "src/App.jsx": 'import { HashRouter as Router, Route } from "react-router-dom";\nexport default function App() { return <Router><Route path="/" element={<p />} /></Router>; }',
+    };
+    expect(buildApp(bad).errors.map((e) => e.file)).toEqual(["src/App.jsx"]);
+    // Correct v6 shapes pass, including routes split across files.
+    const good = {
+      "src/App.jsx": 'import { HashRouter, Routes } from "react-router-dom";\nimport { pages } from "./pages";\nexport default function App() { return <HashRouter><Routes>{pages}</Routes></HashRouter>; }',
+      "src/pages.jsx": 'import { Route } from "react-router-dom";\nexport const pages = [<Route key="a" path="/" element={<p />} />];',
+    };
+    expect(buildApp(good).errors).toEqual([]);
+    const objects = { "src/App.jsx": 'import { createHashRouter, createRoutesFromElements, Route } from "react-router-dom";\nexport default createHashRouter(createRoutesFromElements(<Route path="/" element={<p />} />));' };
+    expect(buildApp(objects).errors).toEqual([]);
+  });
+
   it("replaces missing images and stylesheets instead of failing", () => {
     const out = buildApp({ "src/main.jsx": 'import logo from "./logo.png";\nimport "./styles.css";\nexport default logo;' });
     expect(out.errors).toEqual([]);
