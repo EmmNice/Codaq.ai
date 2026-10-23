@@ -389,6 +389,7 @@ export const TOOLS = [
         .array(
           z.union([
             z.object({ type: z.literal("click"), selector: z.string().max(200) }),
+            z.object({ type: z.literal("clickText"), text: z.string().max(120) }),
             z.object({ type: z.literal("fill"), selector: z.string().max(200), value: z.string().max(500) }),
             z.object({ type: z.literal("press"), key: z.string().max(30) }),
             z.object({ type: z.literal("wait"), ms: z.number().int().max(5000) }),
@@ -403,10 +404,10 @@ export const TOOLS = [
         viewport: { type: "string", enum: ["desktop", "mobile"], description: "mobile = 390x844" },
         actions: {
           type: "array",
-          description: "Steps to run after load, e.g. [{type:'fill',selector:'input',value:'Milk'},{type:'click',selector:'button[type=submit]'}]",
+          description: "Steps to run after load, e.g. [{type:'clickText',text:'add to cart'},{type:'fill',selector:'input',value:'Milk'},{type:'click',selector:'button[type=submit]'}]. clickText clicks the visible button/link whose text matches (regex, case-insensitive).",
           items: {
             type: "object",
-            properties: { type: { type: "string", enum: ["click", "fill", "press", "wait"] }, selector: { type: "string" }, value: { type: "string" }, key: { type: "string" }, ms: { type: "integer" } },
+            properties: { type: { type: "string", enum: ["click", "clickText", "fill", "press", "wait"] }, selector: { type: "string" }, text: { type: "string" }, value: { type: "string" }, key: { type: "string" }, ms: { type: "integer" } },
             required: ["type"],
           },
         },
@@ -416,7 +417,9 @@ export const TOOLS = [
     handler: async ({ viewport, actions }, ctx) => {
       const r = await ctx.browser({ files: ctx.files, viewport: viewport === "mobile" ? { width: 390, height: 844 } : { width: 1280, height: 800 }, actions: actions as BrowserRequest["actions"] });
       if (r.ok) ctx.evidence.lastBrowserOk = ctx.evidence.seq;
-      return { ...r, text: r.text.slice(0, 1500) };
+      const { screenshot: _s, ...rest } = r;
+      // After actions, the model needs what is ON SCREEN (and where it navigated), not hidden DOM text.
+      return { ...rest, text: (actions?.length ? r.visibleText ?? r.text : r.text).slice(0, 1500), visibleText: undefined };
     },
   }),
 
@@ -487,7 +490,7 @@ export const TOOLS = [
       }
       return {
         ok: true,
-        matches: matches.map((m) => ({ url: m.url, shows: m.subject, orientation: m.orientation })),
+        matches: matches.map((m) => ({ url: m.url, shows: m.subject, orientation: m.orientation, ...(m.note ? { note: m.note } : {}) })),
         usage: "Use the url as-is in <img src>. Add a descriptive alt, object-cover and a fixed aspect ratio (e.g. aspect-[4/5] for products, aspect-[16/9] for heroes). Append &w=800 etc. to resize.",
       };
     },

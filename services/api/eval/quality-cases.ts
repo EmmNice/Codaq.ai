@@ -1,0 +1,104 @@
+/** Build-quality evaluation cases (shared by quality.test.ts and flow-rerun.ts). */
+export interface QualityCase {
+  id: string;
+  category: "saas" | "ecommerce" | "fintech" | "services" | "content" | "fullstack";
+  prompt: string;
+  /** Earlier turns sent first, in the same chat (the real "short brief → yes go ahead" path). */
+  before?: string[];
+  /** Words that must be visible on the rendered page (case-insensitive; any of each group). */
+  mustShow: string[][];
+  model?: string;
+  backendPath?: string;
+  /** A real user flow to exercise a requested feature, and what must be visible afterwards. */
+  flow?: { actions: { type: "clickText"; text: string }[]; expect: string; reject?: string };
+}
+
+/**
+ * Real shopper path: go to the shop/collection, open the first product (a clickable card with a
+ * price), pick a size, add to bag, open the bag. If the shop link isn't needed the first click is a
+ * no-op on a page that already lists products.
+ */
+const CART_FLOW = {
+  actions: [
+    { type: "clickText" as const, text: "^\\s*(shop( all| now| the collection)?|collection|view all( pieces| products)?|new arrivals)\\s*(→)?\\s*$" },
+    { type: "clickText" as const, text: "[$£€]\\s?\\d" },
+    { type: "clickText" as const, text: "^\\s*(xs|s|m|l|uk ?\\d{1,2}|eu ?\\d{2}|us ?\\d{1,2}|\\d{1,2}(\\.5)?|small|medium|one size)\\s*$" },
+    { type: "clickText" as const, text: "add to (cart|bag)" },
+    { type: "clickText" as const, text: "^\\s*(\\d+\\s*)?(cart|bag|shopping bag|your bag|view (cart|bag))(\\s*\\(?\\d+\\)?)?\\s*$|cart|bag" },
+  ],
+  // The cart must actually contain the item: a subtotal/checkout line AND no "empty" message.
+  expect: "subtotal|checkout",
+  reject: "(cart|bag) is empty|no items|cart \\(0\\)|bag \\(0\\)",
+};
+export { CART_FLOW };
+
+export const QUALITY_CASES: QualityCase[] = [
+  {
+    id: "saas",
+    category: "saas",
+    prompt: "Build a marketing website for Northwind, an enterprise workflow-automation SaaS for operations teams. Include a hero, product features, customer logos, pricing tiers and a demo request form.",
+    mustShow: [["northwind"], ["pricing", "plan"], ["demo"]],
+    flow: { actions: [{ type: "clickText", text: "(request|book|get) (a )?demo|demo" }], expect: "email" },
+  },
+  {
+    id: "fashion",
+    category: "ecommerce",
+    prompt: "Build an online store for Maison Ama, a luxury womenswear label. Show the new-season collection, a product grid with prices, a product detail view and a shopping cart.",
+    mustShow: [["maison ama", "maison"], ["$", "€", "£"], ["cart", "bag"]],
+    flow: CART_FLOW,
+  },
+  {
+    id: "fashion-streetwear",
+    category: "ecommerce",
+    prompt: "Build an online store for Rove, a streetwear and sneaker brand for young skaters. Show drops, a product grid with prices, a product detail view and a shopping cart.",
+    mustShow: [["rove"], ["$", "€", "£"], ["cart", "bag"]],
+    flow: CART_FLOW,
+  },
+  {
+    id: "fintech",
+    category: "fintech",
+    prompt: "Build a fintech dashboard for Ledgerly, a business-banking startup: account balances, cash-flow charts, recent transactions with filters, and a cards page.",
+    mustShow: [["ledgerly"], ["balance"], ["transaction"]],
+    flow: { actions: [{ type: "clickText", text: "^\\s*cards\\s*$|my cards|cards" }], expect: "card" },
+  },
+  {
+    id: "services",
+    category: "services",
+    prompt: "Build a website for Hartwell & Co., a corporate law firm in London: practice areas, attorneys, notable case results, and a consultation booking form.",
+    mustShow: [["hartwell"], ["practice"], ["consultation", "book"]],
+    flow: { actions: [{ type: "clickText", text: "(book|schedule|request).{0,20}consultation|consultation|book" }], expect: "email" },
+  },
+  {
+    id: "content",
+    category: "content",
+    prompt: "Build an online magazine called The Long Read covering technology and culture: a featured story, category sections, an article grid and a readable article page.",
+    mustShow: [["long read"], ["technology", "tech"], ["culture"]],
+    flow: { actions: [{ type: "clickText", text: "read (more|story|article)|min read" }], expect: "min read|minute|by " },
+  },
+  {
+    id: "fullstack",
+    category: "fullstack",
+    prompt:
+      "Build a full-stack team task manager called Taskforge: user sign-up and login with JWT, a Node.js Express API in server/ with SQLite persistence for projects and tasks, a GET /api/health endpoint, and a React frontend to create, assign and complete tasks.",
+    mustShow: [["taskforge"], ["task"], ["sign", "log in", "login"]],
+    flow: { actions: [{ type: "clickText", text: "sign up|create account|get started|register" }], expect: "password" },
+    backendPath: "/api/health",
+  },
+  // How real users talk: a short brief, Codaq asks/offers, the user says "yes go ahead".
+  {
+    id: "followup-fashion",
+    category: "ecommerce",
+    before: ["I want to build a website for my fashion brand DEEVA. We sell premium womenswear."],
+    prompt: "YES GO AHEAD",
+    mustShow: [["deeva"], ["$", "€", "£", "shop", "collection"]],
+    flow: CART_FLOW,
+  },
+  // Same brief, cheaper model: isolates what the model contributes vs the pipeline.
+  {
+    id: "fashion-sonnet",
+    category: "ecommerce",
+    prompt: "Build an online store for Maison Ama, a luxury womenswear label. Show the new-season collection, a product grid with prices, a product detail view and a shopping cart.",
+    mustShow: [["maison ama", "maison"], ["$", "€", "£"], ["cart", "bag"]],
+    model: "claude-sonnet-4-6",
+  },
+];

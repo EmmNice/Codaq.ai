@@ -12,9 +12,13 @@ import { ConverseCommand, type ContentBlock } from "@aws-sdk/client-bedrock-runt
 import { computeCharge, getModel, type MarkupRate } from "@codaq/core";
 import { bedrock } from "../lib/bedrock.js";
 
-export const REVIEW_MODEL = "claude-haiku-4-5" as const;
+/**
+ * Sonnet, not Haiku: in the quality eval Haiku scored builds 8.6–9.0 that an independent judge scored
+ * 7.0–7.8, so it never triggered a repair. Sonnet costs ~1.5¢ per review (a few % of a build).
+ */
+export const REVIEW_MODEL = "claude-sonnet-4-6" as const;
 /** A build passes the design review at or above this overall score (1-10). */
-export const REVIEW_PASS_SCORE = 7;
+export const REVIEW_PASS_SCORE = 7.5;
 
 export interface DesignReview {
   scores: { visualQuality: number; requirements: number; responsive: number; consistency: number; content: number };
@@ -34,6 +38,11 @@ Judge what you SEE, not what the code might do. Score each 1-10:
 - responsive: the mobile screenshot is a deliberate mobile layout (no clipped/overlapping/tiny content)
 - consistency: one coherent visual identity (palette, type, radii, components) suited to this business
 - content: real, specific content and imagery; no lorem ipsum, empty grey boxes, broken images or placeholder text
+Check especially (these are the common failures):
+- Does each photo match what it's labelled as? (a product called "Silk Midi Dress" must show a dress, not a hoodie)
+- Do photos fit the brand's positioning (luxury vs streetwear vs corporate)?
+- Is another company's logo visible on a product/photo (Nike swoosh, Gucci, Ray-Ban…)? That breaks the customer's brand.
+- Is the page generic (centered hero + 3 cards + footer) where the business needs something specific?
 Only list problems that a developer can fix and that matter to a real customer (max 6, each one sentence,
 concrete: say WHERE and WHAT). Do not nitpick taste. If it is genuinely good, return no problems.
 Reply with ONLY this JSON:
@@ -89,6 +98,6 @@ export async function reviewDesign(input: { request: string; desktopPng: string;
   const usage = { inputTokens: res.usage?.inputTokens ?? 0, outputTokens: res.usage?.outputTokens ?? 0 };
   const charge = computeCharge(usage, model.pricing, input.rate);
   const overall = overallScore(parsed.scores);
-  const passed = overall >= REVIEW_PASS_SCORE && parsed.scores.requirements >= 6 && parsed.scores.responsive >= 6;
+  const passed = overall >= REVIEW_PASS_SCORE && parsed.scores.requirements >= 7 && parsed.scores.responsive >= 6 && parsed.scores.content >= 6;
   return { ...parsed, overall, passed, problems: passed ? [] : parsed.problems, usage: { ...usage, chargeMicro: charge.userChargeMicro, rawMicro: charge.rawCostMicro } };
 }

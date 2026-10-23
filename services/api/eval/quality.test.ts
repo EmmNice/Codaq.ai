@@ -29,70 +29,7 @@ const SHOTS = `/projects/sandbox/.kiro/artifacts/screenshots/quality/${TAG}`;
 const BROWSER_FN = STACK === "CodaqProd" ? "codaq-prod-browser-check" : "codaq-dev-browser-check";
 const JUDGE_MODEL = "us.anthropic.claude-sonnet-4-6";
 
-export interface QualityCase {
-  id: string;
-  category: "saas" | "ecommerce" | "fintech" | "services" | "content" | "fullstack";
-  prompt: string;
-  /** Words that must be visible on the rendered page (case-insensitive; any of each group). */
-  mustShow: string[][];
-  model?: string;
-  backendPath?: string;
-}
-
-export const QUALITY_CASES: QualityCase[] = [
-  {
-    id: "saas",
-    category: "saas",
-    prompt: "Build a marketing website for Northwind, an enterprise workflow-automation SaaS for operations teams. Include a hero, product features, customer logos, pricing tiers and a demo request form.",
-    mustShow: [["northwind"], ["pricing", "plan"], ["demo"]],
-  },
-  {
-    id: "fashion",
-    category: "ecommerce",
-    prompt: "Build an online store for Maison Ama, a luxury womenswear label. Show the new-season collection, a product grid with prices, a product detail view and a shopping cart.",
-    mustShow: [["maison ama", "maison"], ["$", "€", "£"], ["cart", "bag"]],
-  },
-  {
-    id: "fashion-streetwear",
-    category: "ecommerce",
-    prompt: "Build an online store for Rove, a streetwear and sneaker brand for young skaters. Show drops, a product grid with prices, a product detail view and a shopping cart.",
-    mustShow: [["rove"], ["$", "€", "£"], ["cart", "bag"]],
-  },
-  {
-    id: "fintech",
-    category: "fintech",
-    prompt: "Build a fintech dashboard for Ledgerly, a business-banking startup: account balances, cash-flow charts, recent transactions with filters, and a cards page.",
-    mustShow: [["ledgerly"], ["balance"], ["transaction"]],
-  },
-  {
-    id: "services",
-    category: "services",
-    prompt: "Build a website for Hartwell & Co., a corporate law firm in London: practice areas, attorneys, notable case results, and a consultation booking form.",
-    mustShow: [["hartwell"], ["practice"], ["consultation", "book"]],
-  },
-  {
-    id: "content",
-    category: "content",
-    prompt: "Build an online magazine called The Long Read covering technology and culture: a featured story, category sections, an article grid and a readable article page.",
-    mustShow: [["long read"], ["technology", "tech"], ["culture"]],
-  },
-  {
-    id: "fullstack",
-    category: "fullstack",
-    prompt:
-      "Build a full-stack team task manager called Taskforge: user sign-up and login with JWT, a Node.js Express API in server/ with SQLite persistence for projects and tasks, a GET /api/health endpoint, and a React frontend to create, assign and complete tasks.",
-    mustShow: [["taskforge"], ["task"], ["sign", "log in", "login"]],
-    backendPath: "/api/health",
-  },
-  // Same brief, cheaper model: isolates what the model contributes vs the pipeline.
-  {
-    id: "fashion-sonnet",
-    category: "ecommerce",
-    prompt: "Build an online store for Maison Ama, a luxury womenswear label. Show the new-season collection, a product grid with prices, a product detail view and a shopping cart.",
-    mustShow: [["maison ama", "maison"], ["$", "€", "£"], ["cart", "bag"]],
-    model: "claude-sonnet-4-6",
-  },
-];
+import { QUALITY_CASES } from "./quality-cases.js";
 
 const JUDGE = `You are an independent senior product designer and QA lead grading an AI-built web app for a demanding client.
 You get the client's brief and screenshots: DESKTOP top of page, DESKTOP mid-page, MOBILE.
@@ -164,6 +101,7 @@ describe(`build quality (${STACK}, ${selected.length} cases)`, () => {
   for (const c of selected) {
     it(`${c.id}: ${c.category}`, async () => {
       const pid = await h.createProject(c.id);
+      for (const turn of c.before ?? []) await h.generate(pid, turn, { model: c.model, timeoutMs: 600_000 });
       const r = await h.generate(pid, c.prompt, { model: c.model, timeoutMs: 1_000_000 });
       const gen = await generationRecord(pid);
       const { files } = await h.project(pid);
@@ -180,6 +118,16 @@ describe(`build quality (${STACK}, ${selected.length} cases)`, () => {
       const missing = c.mustShow.filter((group) => !group.some((w) => visible.includes(w)));
       const judged = desktop.screenshot && mid.screenshot && mobile.screenshot ? await judge(c.prompt, [desktop.screenshot, mid.screenshot, mobile.screenshot]) : null;
       const backend = c.backendPath ? await h.runBackend(pid, c.backendPath) : null;
+
+      // Functional check: run a real user flow in the browser and confirm the expected UI appears.
+      let flow: { ok: boolean; actionErrors: string[]; matched: boolean } | null = null;
+      if (c.flow) {
+        const res = await lambda.send(new InvokeCommand({ FunctionName: BROWSER_FN, Payload: Buffer.from(JSON.stringify({ files, viewport: { width: 1280, height: 800 }, waitMs: 2500, actions: c.flow.actions, screenshot: true })) }));
+        const fr = JSON.parse(Buffer.from(res.Payload ?? []).toString()) as { actionErrors: string[]; text: string; visibleText?: string; route?: string; pageErrors: string[]; screenshot?: string };
+        const matched = new RegExp(c.flow.expect, "i").test((fr.visibleText ?? fr.text)) && !(c.flow.reject && new RegExp(c.flow.reject, "i").test(fr.visibleText ?? fr.text));
+        flow = { ok: fr.actionErrors.length === 0 && fr.pageErrors.length === 0 && matched, actionErrors: fr.actionErrors.slice(0, 3), matched, route: fr.route } as never;
+        if (fr.screenshot) writeFileSync(`${SHOTS}/${c.id}-flow.png`, Buffer.from(fr.screenshot, "base64"));
+      }
 
       const result = {
         id: c.id,
@@ -204,19 +152,23 @@ describe(`build quality (${STACK}, ${selected.length} cases)`, () => {
         images: desktop.imageCount,
         brokenImages: desktop.brokenImages.length + mobile.brokenImages.length,
         usesLibraryImages: /images\.unsplash\.com\/photo-/.test(code),
-        usesRandomImages: /picsum\.photos|source\.unsplash|placehold|placeholder\.com/.test(code),
+        // Random/placeholder image services (not the HTML placeholder="" attribute).
+        usesRandomImages: /picsum\.photos|source\.unsplash\.com|placehold\.co|via\.placeholder\.com|placeimg|loremflickr/.test(code),
+        imageHosts: [...new Set((code.match(/https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?=\/[^"'\s)]*\.(?:jpg|jpeg|png|webp)|\/photo-|\/seed\/|\/id\/|\/\d+\/\d+)/gi) ?? []).map((u) => u.replace("https://", "")))],
         overflowDesktopPx: desktop.horizontalOverflowPx,
         overflowMobilePx: mobile.horizontalOverflowPx,
         consoleErrors: desktop.consoleErrors.length + desktop.pageErrors.length,
         pageHeightPx: desktop.pageHeight ?? 0,
         missingContent: missing.map((g) => g.join("|")),
         backend: backend ? { ok: backend.ok, body: backend.body.slice(0, 200), error: backend.error } : null,
+        flow,
         judge: judged,
         // Class vocabulary for the originality comparison in the report.
         classes: [...new Set((code.match(/className="([^"]+)"/g) ?? []).flatMap((m) => m.slice(11, -1).split(/\s+/)))].slice(0, 4000),
         createdAt: new Date().toISOString(),
       };
       writeFileSync(`${RESULTS}/${c.id}.json`, JSON.stringify(result, null, 2));
+      writeFileSync(`${RESULTS}/${c.id}.files.json`, JSON.stringify(files)); // the generated app, for reproduction
       console.log("QUALITY " + JSON.stringify({ ...result, classes: result.classes.length, costBreakdown: undefined, prompt: undefined }));
 
       expect(result.ok, `build failed: ${result.error}`).toBe(true);

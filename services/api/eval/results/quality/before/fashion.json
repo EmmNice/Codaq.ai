@@ -1,0 +1,54 @@
+{
+  "id": "fashion",
+  "category": "ecommerce",
+  "prompt": "Build an online store for Maison Ama, a luxury womenswear label. Show the new-season collection, a product grid with prices, a product detail view and a shopping cart.",
+  "requestedModel": "auto",
+  "model": "claude-sonnet-4-6",
+  "ok": true,
+  "files": 13,
+  "latencyS": 310,
+  "modelCalls": 35,
+  "toolCalls": 34,
+  "repairRounds": 0,
+  "stopped": null,
+  "rawCostUsd": 0.691573,
+  "chargedUsd": 2.074684,
+  "costBreakdown": null,
+  "builderReview": null,
+  "rendered": true,
+  "images": 17,
+  "brokenImages": 0,
+  "usesLibraryImages": true,
+  "usesRandomImages": false,
+  "overflowDesktopPx": 0,
+  "overflowMobilePx": 0,
+  "consoleErrors": 0,
+  "pageHeightPx": 2548,
+  "missingContent": [
+    "cart|bag"
+  ],
+  "backend": null,
+  "judge": {
+    "scores": {
+      "visual": 7,
+      "fit": 5,
+      "requirements": 7,
+      "responsive": 7,
+      "imagery": 3,
+      "distinctive": 6
+    },
+    "overall": 5.8,
+    "weaknesses": [
+      "Hero image is completely wrong for a luxury womenswear brand — it shows a man operating what appears to be industrial/camera equipment, with no fashion content whatsoever, severely undermining brand credibility and luxury positioning",
+      "Product grid imagery is inconsistent and mismatched: a yellow streetwear tracksuit, a bomber jacket on a hanger, and casual street photography feel fast-fashion rather than luxury womenswear, clashing with the £1,850–£2,400 price points",
+      "No product detail view or shopping cart UI is visible in the screenshots, meaning two of the four core brief requirements (product detail and cart) are not evidenced"
+    ],
+    "verdict": "Typographically elegant shell with strong nav and layout bones, but fatally undermined by completely off-brand imagery that contradicts the luxury womenswear positioning at every turn.",
+    "judgeRawUsd": 0.0156684
+  },
+  "classes": [
+    "mobile-menu-btn",
+    "desktop-nav"
+  ],
+  "createdAt": "2026-10-23T15:19:55.582Z"
+}

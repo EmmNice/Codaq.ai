@@ -19,9 +19,14 @@ export interface LibraryImage {
   sections: ImageSection[];
   orientation: "landscape" | "portrait" | "square";
   tone: "light" | "dark" | "colorful";
+  /** Shows another company's logo (Nike, Gucci…). Down-ranked: it undermines the customer's own brand. */
+  branded?: boolean;
 }
 
-const I = (id: string, industry: string[], subject: string, tags: string[], sections: ImageSection[], orientation: LibraryImage["orientation"] = "landscape", tone: LibraryImage["tone"] = "light"): LibraryImage => ({ id, industry, subject, tags, sections, orientation, tone });
+const I = (id: string, industry: string[], subject: string, tags: string[], sections: ImageSection[], orientation: LibraryImage["orientation"] = "landscape", tone: LibraryImage["tone"] = "light", branded = false): LibraryImage => ({ id, industry, subject, tags, sections, orientation, tone, ...(branded ? { branded } : {}) });
+
+/** Photos (by id) whose visible third-party logo was confirmed on review. */
+const BRANDED = new Set(["1542291026-7eec264c27ff", "1572635196237-14b3f281503f", "1548036328-c9fa89d128fa", "1542272604-787c3835535d", "1576566588028-4147f3842f27"]);
 
 export const IMAGE_LIBRARY: LibraryImage[] = [
   // ── Fashion / retail / e-commerce ──
@@ -149,11 +154,52 @@ export const IMAGE_LIBRARY: LibraryImage[] = [
   I("1522335789203-aabd1fc54bc9", ["beauty", "cosmetics", "retail"], "makeup palette and compacts flat lay", ["makeup", "cosmetics", "beauty", "product"], ["product", "hero", "card"], "landscape", "light"),
   I("1596462502278-27bfdc403348", ["beauty", "cosmetics", "retail"], "makeup brushes and lipstick on peach", ["makeup", "lipstick", "brushes", "product"], ["product", "card", "hero"], "landscape", "colorful"),
   I("1560066984-138dadb4c035", ["beauty", "salon", "services"], "black-and-white hair salon interior", ["salon", "barber", "interior"], ["about", "hero", "background"], "landscape", "dark"),
-];
+
+  // ── Streetwear / skate / sneakers ──
+  I("1547447134-cd3f5c716030", ["fashion", "streetwear", "ecommerce"], "colourful skateboard leaning on a yellow wall", ["skate", "skateboard", "street", "youth", "culture"], ["hero", "feature", "gallery"], "portrait", "colorful"),
+  I("1564859228273-274232fdb516", ["fashion", "streetwear", "ecommerce"], "man from behind wearing a white graphic t-shirt", ["graphic tee", "t-shirt", "streetwear", "back print"], ["product", "card", "gallery"], "portrait", "light"),
+  I("1520975954732-35dd22299614", ["fashion", "streetwear", "ecommerce"], "man in a black leather jacket crouching by a brick wall", ["streetwear", "editorial", "leather", "urban", "campaign"], ["hero", "gallery"], "landscape", "colorful"),
+  I("1531565637446-32307b194362", ["fashion", "streetwear", "sports"], "red penny skateboard on a zebra crossing", ["skate", "skateboard", "street", "urban"], ["hero", "feature", "background"], "landscape", "dark"),
+  I("1552346154-21d32810aba3", ["fashion", "streetwear", "ecommerce"], "red and black high-top sneakers on asphalt", ["sneakers", "high-tops", "kicks", "drop"], ["product", "card", "hero"], "landscape", "dark", true),
+  I("1556906781-9a412961c28c", ["fashion", "streetwear", "ecommerce"], "close-up of legs wearing orange and black sneakers", ["sneakers", "kicks", "street", "drop"], ["product", "hero", "gallery"], "landscape", "colorful", true),
+  I("1600185365483-26d7a4cc7519", ["fashion", "streetwear", "ecommerce", "sports"], "white and orange running sneaker on grey", ["sneakers", "trainers", "product"], ["product", "card"], "square", "light", true),
+  I("1608231387042-66d1773070a5", ["fashion", "streetwear", "ecommerce"], "white low-top sneaker on black", ["sneakers", "white sneakers", "product", "minimal"], ["product", "card"], "square", "dark", true),
+  I("1549298916-b41d501d3772", ["fashion", "streetwear", "ecommerce"], "tan suede sneaker on mustard fabric", ["sneakers", "suede", "product"], ["product", "card", "feature"], "square", "colorful", true),
+  I("1560769629-975ec94e6a86", ["fashion", "streetwear", "ecommerce"], "pair of chunky multicolour sneakers on white", ["sneakers", "chunky", "dad shoes", "product"], ["product", "card"], "square", "light"),
+  I("1503342217505-b0a15ec3261c", ["fashion", "streetwear", "ecommerce"], "young woman in a skeleton-hand t-shirt against a pink wall", ["graphic tee", "streetwear", "youth", "model"], ["product", "gallery", "hero"], "portrait", "colorful"),
+  I("1529139574466-a303027c1d8b", ["fashion", "streetwear", "ecommerce"], "young woman in a red graphic sweatshirt and sunglasses", ["streetwear", "editorial", "youth", "bold"], ["hero", "gallery"], "portrait", "colorful", true),
+  I("1611312449408-fcece27cdbb7", ["fashion", "streetwear", "ecommerce"], "raw denim trucker jacket on black", ["denim", "jacket", "outerwear", "product"], ["product", "card"], "portrait", "dark"),
+  I("1578662996442-48f60103fc96", ["fashion", "streetwear", "content", "saas"], "dark grunge concrete texture", ["texture", "background", "dark", "grunge"], ["background"], "landscape", "dark"),
+  I("1512327428889-607eeb19efe8", ["fashion", "streetwear", "ecommerce"], "man in a plain black t-shirt and jeans", ["t-shirt", "basics", "menswear", "model"], ["product", "card"], "portrait", "dark"),
+  I("1622519407650-3df9883f76a5", ["fashion", "streetwear", "ecommerce"], "man in a black t-shirt with contrast piping", ["t-shirt", "menswear", "model", "product"], ["product", "card"], "portrait", "light"),
+  I("1562157873-818bc0726f68", ["fashion", "streetwear", "ecommerce"], "folded white, black and navy t-shirts", ["t-shirts", "basics", "folded", "product"], ["product", "feature", "card"], "landscape", "dark"),
+  I("1618354691373-d851c5c3a990", ["fashion", "streetwear", "ecommerce"], "black t-shirt with a small chest logo on a hanger", ["t-shirt", "merch", "product"], ["product", "card"], "square", "light"),
+  I("1556821840-3a63f95609a7", ["fashion", "streetwear", "ecommerce"], "person from behind in a grey hoodie", ["hoodie", "streetwear", "product"], ["product", "card", "gallery"], "portrait", "light"),
+
+  // ── Luxury / womenswear editorial ──
+  I("1490114538077-0a7f8cb49891", ["fashion", "luxury", "ecommerce"], "flat lay of a check scarf, leather shoes and accessories", ["menswear", "accessories", "flat lay", "heritage"], ["feature", "card"], "landscape", "dark", true),
+  I("1496747611176-843222e1e57c", ["fashion", "luxury", "ecommerce"], "woman in a floral wrap dress by the sea", ["dress", "floral", "summer", "womenswear"], ["product", "gallery", "hero"], "portrait", "light"),
+  I("1469334031218-e382a71b716b", ["fashion", "ecommerce"], "woman in sunglasses and a teal top against a yellow wall", ["summer", "womenswear", "playful", "model"], ["gallery", "hero"], "portrait", "colorful"),
+  I("1485968579580-b6d095142e6e", ["fashion", "luxury", "ecommerce"], "woman in a plaid coat walking down a city street", ["coat", "outerwear", "womenswear", "street style"], ["product", "gallery"], "portrait", "light"),
+  I("1485462537746-965f33f7f6a7", ["fashion", "luxury", "ecommerce"], "woman in a pale pink coat and silk scarf in an arcade", ["coat", "outerwear", "womenswear", "editorial", "elegant"], ["hero", "product", "gallery"], "portrait", "light"),
+  I("1492707892479-7bc8d5a4ee93", ["fashion", "luxury", "ecommerce", "beauty"], "flat lay of a watch, lipstick, rings and a handbag", ["accessories", "jewellery", "watch", "flat lay"], ["feature", "card"], "landscape", "light"),
+  I("1502716119720-b23a93e5fe1b", ["fashion", "luxury", "ecommerce"], "woman in a red polka-dot dress in a field", ["dress", "womenswear", "summer", "editorial"], ["product", "gallery", "hero"], "portrait", "colorful"),
+  I("1475180098004-ca77a66827be", ["fashion", "luxury", "ecommerce"], "two-tone knit sweater by the sea", ["knitwear", "sweater", "womenswear"], ["product", "card"], "portrait", "light"),
+  I("1495385794356-15371f348c31", ["fashion", "luxury", "ecommerce"], "woman in a teal halter jumpsuit", ["jumpsuit", "womenswear", "evening"], ["product", "gallery"], "portrait", "colorful"),
+  I("1550639525-c97d455acf70", ["fashion", "luxury", "ecommerce"], "black knit top with a gold chain necklace and plaid skirt", ["womenswear", "knitwear", "jewellery", "minimal"], ["product", "card"], "portrait", "dark"),
+  I("1566174053879-31528523f8ae", ["fashion", "luxury", "ecommerce"], "woman in a plum off-shoulder evening gown", ["evening gown", "dress", "luxury", "editorial"], ["product", "hero", "gallery"], "portrait", "colorful"),
+  I("1581044777550-4cfa60707c03", ["fashion", "luxury", "ecommerce"], "woman in a pink ruffled dress holding sunglasses", ["dress", "ruffles", "womenswear", "editorial"], ["product", "gallery", "hero"], "portrait", "colorful"),
+  I("1612336307429-8a898d10e223", ["fashion", "luxury", "ecommerce"], "woman in a red asymmetric draped dress on white", ["dress", "evening", "luxury", "womenswear"], ["product", "hero", "card"], "portrait", "light"),
+  I("1617137968427-85924c800a22", ["fashion", "luxury", "ecommerce"], "man in a tailored navy suit", ["suit", "tailoring", "menswear", "luxury"], ["product", "gallery", "hero"], "portrait", "light"),
+  I("1544441893-675973e31985", ["fashion", "ecommerce"], "flat lay of grey trousers, a black tee, sneakers and a watch", ["menswear", "flat lay", "outfit", "minimal"], ["feature", "card"], "landscape", "dark"),
+  I("1596783074918-c84cb06531ca", ["fashion", "luxury", "ecommerce"], "woman in a flowing salmon-pink maxi dress", ["dress", "maxi", "womenswear", "summer"], ["product", "gallery"], "portrait", "light"),
+].map((img) => (BRANDED.has(img.id) ? { ...img, branded: true } : img));
 
 /** Words that point to an industry (so "a store for Lumen" finds fashion/retail). */
 const INDUSTRY_ALIASES: Record<string, string[]> = {
-  fashion: ["fashion", "clothing", "apparel", "boutique", "luxury", "streetwear", "outfit", "wear", "garment"],
+  fashion: ["fashion", "clothing", "apparel", "boutique", "luxury", "streetwear", "outfit", "wear", "garment", "womenswear", "menswear"],
+  streetwear: ["streetwear", "skate", "skater", "skaters", "sneaker", "sneakers", "urban", "hype", "drops", "drop"],
+  luxury: ["luxury", "couture", "designer", "atelier", "maison", "quiet luxury", "premium womenswear", "high-end", "evening"],
   ecommerce: ["ecommerce", "e-commerce", "store", "shop", "marketplace", "checkout", "cart", "product"],
   saas: ["saas", "software", "platform", "startup", "b2b", "enterprise", "app", "product", "crm"],
   fintech: ["fintech", "finance", "bank", "banking", "payment", "payments", "invest", "investing", "trading", "crypto", "wallet", "ledger", "accounting", "budget"],
@@ -185,6 +231,7 @@ export interface ImageMatch {
   subject: string;
   score: number;
   orientation: LibraryImage["orientation"];
+  note?: string;
 }
 
 /** Builds a sized Unsplash URL that always crops to the requested shape. */
@@ -206,7 +253,11 @@ export function findImages(q: ImageQuery): ImageMatch[] {
 
   const scored = IMAGE_LIBRARY.filter((img) => !exclude.has(img.id)).map((img) => {
     let score = 0;
-    if (img.industry.some((i) => industries.has(i))) score += 5;
+    // Industry fit: the first match puts it on-topic; each extra (e.g. fashion + streetwear) makes it
+    // a more specific fit, so a skate brand gets skate photos ahead of generic fashion ones.
+    const hits = img.industry.filter((i) => industries.has(i)).length;
+    if (hits) score += 5 + (hits - 1) * 3;
+    if (img.branded) score -= 3; // another company's logo undermines the customer's brand
     const hay = new Set([...words(img.subject), ...img.tags.flatMap(words), ...img.industry]);
     for (const w of qWords) if (hay.has(w)) score += 2;
     if (q.section && img.sections.includes(q.section)) score += 2;
@@ -219,5 +270,5 @@ export function findImages(q: ImageQuery): ImageMatch[] {
     .filter((s) => s.score >= 5) // must be on-topic (industry or strong subject match)
     .sort((a, b) => b.score - a.score || a.img.id.localeCompare(b.img.id))
     .slice(0, Math.min(Math.max(q.count ?? 4, 1), 12))
-    .map(({ img, score }) => ({ id: img.id, url: imageUrl(img.id), subject: img.subject, score, orientation: img.orientation }));
+    .map(({ img, score }) => ({ id: img.id, url: imageUrl(img.id), subject: img.subject, score, orientation: img.orientation, ...(img.branded ? { note: "shows another brand's logo — avoid for a branded store" } : {}) }));
 }

@@ -1,0 +1,54 @@
+{
+  "id": "fashion-streetwear",
+  "category": "ecommerce",
+  "prompt": "Build an online store for Rove, a streetwear and sneaker brand for young skaters. Show drops, a product grid with prices, a product detail view and a shopping cart.",
+  "requestedModel": "auto",
+  "model": "claude-sonnet-4-6",
+  "ok": true,
+  "files": 17,
+  "latencyS": 307,
+  "modelCalls": 32,
+  "toolCalls": 31,
+  "repairRounds": 0,
+  "stopped": null,
+  "rawCostUsd": 0.824024,
+  "chargedUsd": 2.472034,
+  "costBreakdown": null,
+  "builderReview": null,
+  "rendered": true,
+  "images": 0,
+  "brokenImages": 0,
+  "usesLibraryImages": false,
+  "usesRandomImages": true,
+  "overflowDesktopPx": 0,
+  "overflowMobilePx": 0,
+  "consoleErrors": 0,
+  "pageHeightPx": 2617,
+  "missingContent": [
+    "cart|bag"
+  ],
+  "backend": null,
+  "judge": {
+    "scores": {
+      "visual": 8,
+      "fit": 9,
+      "requirements": 6,
+      "responsive": 8,
+      "imagery": 4,
+      "distinctive": 9
+    },
+    "overall": 7.3,
+    "weaknesses": [
+      "Product images are absent or nearly invisible — the product grid cards show only faint placeholder sketches on dark backgrounds, making it impossible to evaluate merchandise and undermining purchase intent",
+      "Prices are not visible in any of the screenshots; the brief explicitly requires a product grid with prices, and none are shown in the mid-page product cards",
+      "No product detail view or shopping cart UI is visible in the provided screenshots — two of the four core required features are unconfirmed, suggesting they may exist only behind navigation rather than being showcased"
+    ],
+    "verdict": "Visually striking and brand-authentic with a strong skate/streetwear identity, but critical e-commerce requirements — visible pricing, product imagery, detail view, and cart — are either missing or hidden from the captured screens.",
+    "judgeRawUsd": 0.0146223
+  },
+  "classes": [
+    "desktop-nav-link",
+    "mobile-menu-btn"
+  ],
+  "createdAt": "2026-10-23T15:25:27.658Z"
+}
