@@ -20,6 +20,7 @@ import {
   usd,
   workspaceChargeMicro,
   unverifiedClaims,
+  buildFailed,
   type Finding,
   type MarkupRate,
   type ModelSpec,
@@ -47,6 +48,7 @@ import { runAgentLoop, summaryText, type LoopEvent, type Verification } from "..
 import { TOOL_AGENT_SYSTEM_PROMPT } from "../agent/tool-prompt.js";
 import { redact, type ToolContext } from "../agent/tools.js";
 import { Workspace } from "../agent/sandbox.js";
+import { emailLinks, sendEmail } from "../lib/email.js";
 
 /** Cheaper models Auto steps down to if the routed model is unavailable. */
 const FALLBACK_MODELS = ["claude-haiku-4-5", "nova-pro"] as const;
@@ -223,6 +225,15 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
       message: "The build ran into a problem and was stopped. You were only charged for the work completed; the rest is refunded.",
       balanceMicro: settled.balanceMicro,
     });
+    // Branded failure email (best-effort; no-op unless SES is enabled for this stage).
+    const owner = await getProfile(job.sub).catch(() => null);
+    if (owner?.email) {
+      await sendEmail({
+        to: owner.email,
+        category: "support",
+        content: buildFailed({ projectName: project.name, reason: "The build ran into a problem and was stopped. You were only charged for completed work.", projectUrl: env.publicSiteUrl }, emailLinks()),
+      }).catch(() => undefined);
+    }
     return;
   }
 
