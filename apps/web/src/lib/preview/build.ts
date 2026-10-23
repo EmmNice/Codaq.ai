@@ -207,6 +207,24 @@ function exportsOf(code: string): { default: boolean; named: Set<string>; star: 
   return { default: /export\s+default\b/.test(code) || named.has("default"), named, star: /export\s*\*\s*from/.test(code) };
 }
 
+/**
+ * React Router v6 throws if a <Route> is rendered anywhere except inside <Routes>. The CDN build
+ * of the router strips its error messages, so in the browser this shows up as a bare "Error" with
+ * nothing useful for the user or the automatic fix. Catch it here, where we can name the file.
+ */
+function checkRouteNesting(files: FileMap, used: Set<string>): BuildIssue[] {
+  const routerSources = [...used].filter((p) => CODE_EXT.test(p) && /from\s*["']react-router(-dom)?["']/.test(files[p] ?? ""));
+  // Route objects (createXRouter / useRoutes / createRoutesFromElements) don't need <Routes>.
+  const usesRoutes = routerSources.some((p) => /<Routes\b|\buseRoutes\s*\(|createRoutesFromElements|create\w*Router\s*\(/.test(files[p]!));
+  if (usesRoutes) return [];
+  return routerSources
+    .filter((p) => /<Route\b/.test(files[p]!))
+    .map((file) => ({
+      file,
+      message: 'Every <Route> must be inside <Routes> (React Router v6). Import Routes from "react-router-dom" and wrap the <Route> elements in <Routes>…</Routes>.',
+    }));
+}
+
 interface ImportEdge {
   from: string;
   to: string;
@@ -352,6 +370,8 @@ export function buildApp(files: FileMap, target: BuildTarget = "preview", option
       if (!ex.named.has(n)) errors.push({ file: e.from, message: `"${e.to}" does not export "${n}".` });
     }
   }
+
+  errors.push(...checkRouteNesting(files, seen));
 
   const indexHtml = files["index.html"] ?? "";
   const title = indexHtml.match(/<title>([^<]*)<\/title>/i)?.[1]?.trim() || "App";
