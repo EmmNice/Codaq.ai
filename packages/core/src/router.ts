@@ -152,10 +152,17 @@ export function heuristicIntent(
 }
 
 // ── Model choice ────────────────────────────────────────────────────────────
+// Agent builds never use the cheapest model: a real build is a senior-engineer task. Complex,
+// full-stack/dashboard/commerce apps go to Opus; everything else builds on Sonnet. Only tiny
+// existing-file changes (change/debug sized "light") stay on Haiku for cost.
 const AUTO_MODEL: Record<Mode, Record<Complexity, ModelId>> = {
   chat: { light: "claude-haiku-4-5", standard: "claude-haiku-4-5", heavy: "claude-sonnet-4-6" },
-  agent: { light: "claude-haiku-4-5", standard: "claude-sonnet-4-6", heavy: "claude-sonnet-4-6" },
+  agent: { light: "claude-haiku-4-5", standard: "claude-sonnet-4-6", heavy: "claude-opus-4-6" },
 };
+
+/** Signals of a substantial build that deserves the strongest model (Opus). */
+const COMPLEX_BUILD =
+  /\b(dashboard|analytics|saas|admin|crm|erp|marketplace|fintech|bank(ing)?|e-?commerce|store|shop|booking|portal|platform|multi[- ]?page|multi[- ]?tenant|social|streaming|full[- ]?stack|backend|database|auth(entication)?|payments?|checkout|subscription)\b/i;
 
 /**
  * Follow-ups the classifier can get wrong, settled by what happened in the previous turn:
@@ -205,7 +212,19 @@ export function decideRoute(input: {
   // tool agent — handle it as a conversational refusal instead.
   if (PROMPT_INJECTION.test(input.prompt)) finalIntent = "conversation";
   const mode = INTENT_MODE[finalIntent];
+
+  // Right-size agent builds. The task's complexity is the PROJECT's complexity, not the length of
+  // the latest message — a build triggered by "yes go ahead" must be sized from what Codaq offered
+  // (the previous turn), and a build is never "light" (that would pick the cheapest model).
+  let effComplexity = complexity;
+  if (mode === "agent") {
+    const signal = `${input.prompt} ${CONFIRMATION.test(input.prompt.trim()) && input.previous ? input.previous.user : ""}`;
+    const complex = HEAVY.test(signal) || COMPLEX_BUILD.test(signal);
+    if (finalIntent === "build") effComplexity = complex ? "heavy" : effComplexity === "light" ? "standard" : effComplexity;
+    else if (complex && effComplexity === "light") effComplexity = "standard"; // substantial change/debug
+  }
+
   const model =
-    input.requestedModel && input.requestedModel !== "auto" ? (input.requestedModel as ModelId) : AUTO_MODEL[mode][complexity];
-  return { intent: finalIntent, mode, complexity, model, reason: classified ? "classifier" : "heuristic" };
+    input.requestedModel && input.requestedModel !== "auto" ? (input.requestedModel as ModelId) : AUTO_MODEL[mode][effComplexity];
+  return { intent: finalIntent, mode, complexity: effComplexity, model, reason: classified ? "classifier" : "heuristic" };
 }

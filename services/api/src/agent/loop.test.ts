@@ -49,7 +49,7 @@ function context(files: Record<string, string>, ws?: unknown): ToolContext {
       if (!ws) throw new Error("no workspace in this test");
       return ws as never;
     },
-    browser: async () => ({ ok: true, buildErrors: [], pageErrors: [], consoleErrors: [], failedRequests: [], rendered: true, text: "ok", actionErrors: [], horizontalOverflowPx: 0, durationMs: 1 }),
+    browser: async () => ({ ok: true, buildErrors: [], pageErrors: [], consoleErrors: [], failedRequests: [], rendered: true, text: "ok", actionErrors: [], horizontalOverflowPx: 0, imageCount: 0, brokenImages: [], durationMs: 1 }),
     changed: new Set(),
     deleted: new Set(),
     read: new Set(),
