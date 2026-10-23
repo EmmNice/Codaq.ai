@@ -20,6 +20,7 @@ import { DeleteCommand, DynamoDBDocumentClient, GetCommand, QueryCommand, Update
 import { computeCharge, FREE_SIGNUP_CREDIT, getModel, keys, usd } from "@codaq/core";
 import { AuthenticationDetails, CognitoUser, CognitoUserPool } from "amazon-cognito-identity-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { TestLock } from "../eval/test-lock.js";
 import { createStaff, deleteStaff, staffSignIn } from "./staff.js";
 
 const STACK = process.env.STACK ?? "CodaqDev";
@@ -128,19 +129,28 @@ async function ws(messages: object[], until: (m: any, all: any[]) => boolean, ti
   return received;
 }
 
+let lock: TestLock | null = null;
+
 beforeAll(async () => {
   out = await outputs();
+  // Shares the simulator account with the eval suites: wait for any other live suite to finish.
+  lock = new TestLock(out.TableName!, `e2e:${STACK}`);
+  await lock.acquire();
   await cleanup();
   await createStaff(out.StaffPoolId!, VIEWER_EMAIL, STAFF_PASSWORD, "VIEWER");
   await createStaff(out.StaffPoolId!, SUPPORT_EMAIL, STAFF_PASSWORD, "SUPPORT");
   await createStaff(out.StaffPoolId!, ADMIN_EMAIL, STAFF_PASSWORD, "ADMIN");
   await createStaff(out.StaffPoolId!, ADMIN2_EMAIL, STAFF_PASSWORD, "ADMIN");
   await deleteStaff(out.StaffPoolId!, INVITEE_EMAIL); // invited via the API in the RBAC test
-}, 60_000);
+}, 50 * 60_000);
 afterAll(async () => {
   if (!out) return;
-  await cleanup();
-  for (const e of [VIEWER_EMAIL, SUPPORT_EMAIL, ADMIN_EMAIL, ADMIN2_EMAIL, INVITEE_EMAIL]) await deleteStaff(out.StaffPoolId!, e);
+  try {
+    await cleanup();
+    for (const e of [VIEWER_EMAIL, SUPPORT_EMAIL, ADMIN_EMAIL, ADMIN2_EMAIL, INVITEE_EMAIL]) await deleteStaff(out.StaffPoolId!, e);
+  } finally {
+    await lock?.release();
+  }
 }, 60_000);
 
 /** Signs a staff member in, enrolling TOTP the first time and reusing the secret afterwards. */

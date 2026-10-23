@@ -28,7 +28,7 @@ async function shoot(files: Record<string, string>, vp: { width: number; height:
 beforeAll(async () => {
   mkdirSync(OUT, { recursive: true });
   await h.setup(25_000_000);
-}, 120_000);
+}, 50 * 60_000); // may wait for another live suite (eval/test-lock.ts)
 afterAll(async () => h.teardown(), 60_000);
 
 describe(`visual audit (${STACK})`, () => {

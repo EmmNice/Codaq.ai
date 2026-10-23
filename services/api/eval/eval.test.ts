@@ -46,7 +46,7 @@ const results: CaseResult[] = [];
 
 beforeAll(async () => {
   await h.setup(usd(25));
-}, 120_000);
+}, 50 * 60_000); // may wait for another live suite (eval/test-lock.ts)
 
 afterAll(async () => {
   const metrics = writeReport();

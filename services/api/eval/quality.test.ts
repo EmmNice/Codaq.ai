@@ -157,7 +157,7 @@ beforeAll(async () => {
   mkdirSync(RESULTS, { recursive: true });
   mkdirSync(SHOTS, { recursive: true });
   await h.setup(150_000_000); // test credit
-}, 120_000);
+}, 50 * 60_000); // may wait for another live suite (eval/test-lock.ts)
 afterAll(async () => h.teardown(), 120_000);
 
 describe(`build quality (${STACK}, ${selected.length} cases)`, () => {
