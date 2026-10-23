@@ -11,9 +11,28 @@ import { resourceName } from "../shared.js";
 export class PublishedApps extends Construct {
   readonly bucket: s3.Bucket;
   readonly baseUrl: string;
+  readonly distributionId: string;
 
   constructor(scope: Construct, id: string, config: StageConfig) {
     super(scope, id);
+
+    // Each published app is served with a CSP `sandbox` directive and NO allow-same-origin, so
+    // every app document gets its own opaque origin. One app can't read another's localStorage,
+    // cookies or DOM — the same isolation the editor preview uses. (Audit 2026-10-23: all apps
+    // previously shared one real origin.)
+    const headers = new cloudfront.ResponseHeadersPolicy(this, "Headers", {
+      responseHeadersPolicyName: resourceName(config, "apps-headers"),
+      securityHeadersBehavior: {
+        contentSecurityPolicy: {
+          contentSecurityPolicy: "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads",
+          override: true,
+        },
+        strictTransportSecurity: { accessControlMaxAge: Duration.days(730), includeSubdomains: true, preload: true, override: true },
+        contentTypeOptions: { override: true },
+        frameOptions: { frameOption: cloudfront.HeadersFrameOption.DENY, override: true },
+        referrerPolicy: { referrerPolicy: cloudfront.HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN, override: true },
+      },
+    });
 
     this.bucket = new s3.Bucket(this, "Bucket", {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
@@ -47,12 +66,14 @@ function handler(event) {
         origin: origins.S3BucketOrigin.withOriginAccessControl(this.bucket),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+        responseHeadersPolicy: headers,
         compress: true,
         functionAssociations: [{ function: router, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }],
       },
       errorResponses: [403, 404].map((httpStatus) => ({ httpStatus, responseHttpStatus: 404, responsePagePath: "/_codaq/404.html", ttl: Duration.minutes(1) })),
     });
     this.baseUrl = `https://${cdn.distributionDomainName}`;
+    this.distributionId = cdn.distributionId;
 
     new s3deploy.BucketDeployment(this, "NotFoundPage", {
       destinationBucket: this.bucket,

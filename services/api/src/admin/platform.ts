@@ -3,6 +3,7 @@ import { BedrockClient, GetFoundationModelAvailabilityCommand } from "@aws-sdk/c
 import { CloudWatchClient, DescribeAlarmsCommand } from "@aws-sdk/client-cloudwatch";
 import { CognitoIdentityProviderClient, ListUsersInGroupCommand } from "@aws-sdk/client-cognito-identity-provider";
 import { DeleteObjectsCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
+import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront";
 import { ListSubscriptionsByTopicCommand, SNSClient } from "@aws-sdk/client-sns";
 import { DeleteCommand, GetCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { FEATURES, MAX_MARKUP_X, MIN_MARKUP_X, MODELS, PLANS, SELECTABLE_MODELS, keys, normalizeConfig, type PlatformConfig } from "@codaq/core";
@@ -107,6 +108,12 @@ export async function unpublish(staff: Staff, sub: string, projectId: string, re
   const listed = await s3.send(new ListObjectsV2Command({ Bucket: env.appsBucketName, Prefix: `${slug}/` }));
   const objects = (listed.Contents ?? []).map((o) => ({ Key: o.Key! }));
   if (objects.length) await s3.send(new DeleteObjectsCommand({ Bucket: env.appsBucketName, Delete: { Objects: objects } }));
+  // Clear the CDN so the app stops serving promptly (objects are cached up to 60s otherwise).
+  if (env.appsDistributionIdOrNull) {
+    await new CloudFrontClient({})
+      .send(new CreateInvalidationCommand({ DistributionId: env.appsDistributionIdOrNull, InvalidationBatch: { CallerReference: `unpublish-${projectId}-${Date.now()}`, Paths: { Quantity: 1, Items: [`/${slug}/*`] } } }))
+      .catch((e) => console.warn("CDN invalidation failed (objects already deleted)", e));
+  }
   await ddb.send(
     new UpdateCommand({
       TableName: env.tableName,

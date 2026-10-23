@@ -64,6 +64,14 @@ export const env = {
   get runnerClusterOrNull(): string | null {
     return process.env.RUNNER_CLUSTER || null;
   },
+  /** Browser-check Lambda, when the function may invoke it (publish render check). */
+  get browserCheckFunctionOrNull(): string | null {
+    return process.env.BROWSER_CHECK_FUNCTION || null;
+  },
+  /** Published-apps CloudFront distribution id, for cache invalidation on takedown. */
+  get appsDistributionIdOrNull(): string | null {
+    return process.env.APPS_DISTRIBUTION_ID || null;
+  },
   get runnerCluster() {
     return required("RUNNER_CLUSTER");
   },

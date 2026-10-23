@@ -24,6 +24,7 @@ import { slugify } from "../deploy/slug.js";
 import { isValidEnvKey, requiredEnvVars } from "../deploy/env-vars.js";
 import { isProviderId, PROVIDERS, ProviderError, type ProviderId } from "../deploy/providers.js";
 import { requireFeature } from "../lib/platform-config.js";
+import { buildPublishArtifact, PublishValidationError } from "./publish-build.js";
 
 const MAX_VARS = 100;
 const integrationKey = (sub: string, provider: ProviderId) => ({ PK: `USER#${sub}`, SK: `INTEGRATION#${provider}` });
@@ -31,7 +32,6 @@ const envKey = (projectId: string) => ({ PK: `PROJECT#${projectId}`, SK: "ENV" }
 
 const TokenBody = z.object({ token: z.string().trim().min(10).max(500) });
 const EnvBody = z.object({ vars: z.record(z.string(), z.string().max(8000).nullable()) });
-const DeployBody = z.object({ html: z.string().min(50).max(5_000_000) });
 
 export const main = handler(async (event: AuthedEvent) => {
   const me = caller(event);
@@ -133,7 +133,6 @@ export const main = handler(async (event: AuthedEvent) => {
       const profile = await getProfile(me.sub);
       if (!profile || profile.status !== "ACTIVE") throw new HttpError(403, "ACCOUNT_BLOCKED");
       await requireFeature("deploy");
-      const { html } = parseBody(event, DeployBody);
       const project = await getProject(me.sub, projectId);
       const p = PROVIDERS[provider as ProviderId];
 
@@ -142,6 +141,14 @@ export const main = handler(async (event: AuthedEvent) => {
       const token = await decryptSecret(String(integration.token), { sub: me.sub, provider: p.id });
 
       const [files, vars] = await Promise.all([getFiles(me.sub, projectId), loadEnv(me.sub, projectId)]);
+      // Build the static artifact on the server from saved files — never trust client HTML.
+      let html: string;
+      try {
+        html = buildPublishArtifact(files).html;
+      } catch (e) {
+        if (e instanceof PublishValidationError) throw new HttpError(400, e.code, `${e.message}${e.details.length ? ` (${e.details.slice(0, 3).join("; ")})` : ""}`);
+        throw e;
+      }
       const missing = requiredEnvVars(files).filter((r) => r.source === ".env.example" && !(r.key in vars)).map((r) => r.key);
       if (missing.length) throw new HttpError(400, "MISSING_ENV", `Set these variables before deploying: ${missing.join(", ")}`);
 
