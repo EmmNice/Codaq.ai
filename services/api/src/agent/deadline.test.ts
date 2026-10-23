@@ -151,3 +151,30 @@ describe("workspace commands are clamped to the time left", () => {
     expect(clampTimeoutSec(ctx(), 120)).toBe(120);
   });
 });
+
+describe("Stop during a model call (E6)", () => {
+  it("reports an aborted call as a user stop when the user asked to stop", async () => {
+    let cancelled = false;
+    const converse: LoopDeps["converse"] = async () => {
+      cancelled = true; // the user pressed Stop while the model was answering
+      throw Object.assign(new Error("Request aborted"), { name: "AbortError" });
+    };
+    const r = await runAgentLoop({ system: "s", history: [], userText: "u" }, deps({ converse, ctx: ctx(), isCancelled: async () => cancelled, hardDeadline: Date.now() + 600_000 }));
+    expect(r.stopped).toBe("user");
+  });
+
+  it("stops before running further tools once the user has stopped", async () => {
+    let cancelled = false;
+    const ran: string[] = [];
+    const converse: LoopDeps["converse"] = async () => {
+      cancelled = true;
+      return reply("tool_use", [{ toolUse: { toolUseId: "t1", name: "list_files", input: {} } }]);
+    };
+    const r = await runAgentLoop(
+      { system: "s", history: [], userText: "u" },
+      deps({ converse, ctx: ctx(), isCancelled: async () => cancelled, onEvent: (e) => void (e.kind === "tool_start" && ran.push(e.tool ?? "")) }),
+    );
+    expect(ran).toEqual([]);
+    expect(r.stopped).toBe("user");
+  });
+});

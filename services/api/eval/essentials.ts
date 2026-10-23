@@ -68,7 +68,7 @@ try {
     await sleep(5_000);
     const after = await h.project(pid);
     console.log(JSON.stringify({ e6: { type: out?.type, stopped: out?.checks?.stopped ?? out?.stopped, latencyMs: r.latencyMs, v0, v1: after.version } }));
-    check("E6 the task ended promptly after Stop", r.latencyMs < 120_000, r.latencyMs);
+    check("E6 the task ended within 45s of Stop (Stop was sent at 15s)", r.latencyMs < 60_000, r.latencyMs);
     check("E6 it reports it was stopped by the user", out?.checks?.stopped === "user" || out?.stopped === "user", out?.checks?.stopped ?? out?.stopped);
     check("E6 nothing was saved (project version unchanged)", after.version === v0, { v0, v1: after.version });
     check("E6 no workspace left running", (await runningFor(out?.generationId ?? "")) === 0, "0 expected");
@@ -87,13 +87,15 @@ try {
     const end = await h.project(pid);
     console.log(JSON.stringify({ e5: { type: (r.done ?? r.error)?.type, conflicts: r.done?.checks?.mergeConflicts, files: Object.keys(end.files) } }));
     check("E5 the task finished", Boolean(r.done), (r.done ?? r.error)?.type);
-    check("E5 user's edit to a file the task didn't touch was kept", end.files["src/Notes.jsx"]?.includes("Watered the fern."), end.files["src/Notes.jsx"]);
+    check("E5 user's edit to a file the task didn't touch was kept", Boolean(end.files["src/Notes.jsx"]?.includes("Watered the fern.")), end.files["src/Notes.jsx"]);
     check("E5 user's new file was kept", end.files["notes/todo.txt"] === "buy soil", end.files["notes/todo.txt"]);
-    check("E5 a file both changed kept the user's version", end.files["src/App.jsx"]?.includes("edited by me"), end.files["src/App.jsx"]?.slice(0, 200));
+    check("E5 a file both changed kept the user's version", Boolean(end.files["src/App.jsx"]?.includes("edited by me")), end.files["src/App.jsx"]?.slice(0, 200));
     check("E5 that conflict was reported to the user", (r.done?.checks?.mergeConflicts ?? []).includes("src/App.jsx"), r.done?.checks?.mergeConflicts);
     check("E5 the task's non-conflicting change still applied (Footer.jsx)", "src/Footer.jsx" in end.files, Object.keys(end.files));
     const stale = await h.api("PUT", `/projects/${pid}/files`, { files: userFiles, baseVersion: start.version });
-    check("E5 an editor save based on an old version is refused (409), not applied", stale.status === 409 && stale.body.code === "VERSION_CONFLICT", { status: stale.status, code: stale.body.code });
+    const afterStale = await h.project(pid);
+    check("E5 an editor save based on an old version is refused (409 VERSION_CONFLICT)", stale.status === 409 && stale.body.error === "VERSION_CONFLICT", { status: stale.status, error: stale.body.error });
+    check("E5 …and nothing was overwritten", afterStale.version === end.version && "src/Footer.jsx" in afterStale.files, { before: end.version, after: afterStale.version });
   }
 
   // ── E3 + E4: backend verification and command output persistence ─────────

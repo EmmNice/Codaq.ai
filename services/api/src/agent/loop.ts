@@ -236,6 +236,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       }
     } catch (e) {
       const name = (e as { name?: string }).name ?? "";
+      if (name === "AbortError" && (await deps.isCancelled())) return done("user");
       if (Date.now() >= hard || name === "TimeoutError" || name === "AbortError") return done("time", "The task ran out of time during a model call.");
       // Still failing after retries: on the first call, step down to the next model (Auto).
       if (!anySuccess && (UNAVAILABLE.has(name) || TRANSIENT.has(name)) && modelIndex + 1 < deps.models.length) {
