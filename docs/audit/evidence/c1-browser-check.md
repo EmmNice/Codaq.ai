@@ -15,5 +15,14 @@ healthy app still ok: True
 ALL CHECKS PASSED
 ```
 
-## Remaining C1 work (not started)
-Egress control for agent workspaces and Console runs — private subnets, an allowlisting egress proxy (npm/PyPI/Go/apt + the CDNs), VPC interface/gateway endpoints, Route 53 DNS Firewall, and VPC flow logs. Designed in [../REMEDIATION_PLAN.md](../REMEDIATION_PLAN.md) (§C1), ~$33/mo per stage. Not built or deployed yet: it is a VPC migration with real blast radius (a wrong allowlist breaks every dependency install) and needs a go-ahead on the recurring cost plus a coordinated deploy window, especially given the second session redeploying this stack.
+## VPC flow logs — done (deployed)
+The runner VPC (hosts agent workspaces and Console runs) had no flow logs (audit finding). Now:
+```
+$ aws ec2 describe-flow-logs --filter Name=resource-id,Values=<runner-vpc> \
+    --query 'FlowLogs[].[FlowLogStatus,TrafficType,LogDestinationType]'
+ACTIVE   ALL   s3
+```
+Destination: a dedicated S3 bucket, 30-day lifecycle on dev (90 on prod).
+
+## Remaining C1 work — egress allowlisting (staged, not deployed)
+Private subnets + an allowlisting egress proxy + ECR/logs VPC endpoints + ECR pull-through cache + Route 53 DNS Firewall. This is the enforceable egress control (a DNS-firewall-only approach is bypassable via a direct resolver or raw IP). It is a VPC migration with real blast radius (a wrong allowlist breaks every dependency install) and must ship on a **separate branch in a coordinated window** — this branch is auto-deployed to CodaqDev ~every 23 minutes, so committing a partial migration here would break all builds within the hour. Step-by-step implementation + deploy/rollback runbook: [../REMEDIATION_PLAN.md](../REMEDIATION_PLAN.md) §C1. ~$33/mo per stage.
