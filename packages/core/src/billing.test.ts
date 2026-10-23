@@ -25,22 +25,22 @@ describe("money", () => {
   });
 });
 
-describe("billing: RawCost x 2.5", () => {
+describe("billing: RawCost x 3", () => {
   it("Claude Sonnet 4.6: 1k in + 1k out", () => {
     const c = computeCharge({ inputTokens: 1000, outputTokens: 1000 }, MODELS["claude-sonnet-4-6"].pricing);
     // raw = 1000*$3.30/M + 1000*$16.50/M = $0.0198
     expect(c.rawCostNano).toBe(19_800_000);
     expect(c.rawCostMicro).toBe(19_800);
-    // user = $0.0198 * 2.5 = $0.0495
-    expect(c.userChargeMicro).toBe(49_500);
+    // user = $0.0198 * 3 = $0.0594
+    expect(c.userChargeMicro).toBe(59_400);
   });
 
   it("Claude Haiku 4.5: 12,345 in + 6,789 out", () => {
     const c = computeCharge({ inputTokens: 12_345, outputTokens: 6_789 }, MODELS["claude-haiku-4-5"].pricing);
     // raw = 12345*1100 + 6789*5500 = 13,579,500 + 37,339,500 = 50,919,000 n$
     expect(c.rawCostNano).toBe(50_919_000);
-    // *2.5 = 127,297,500 n$ -> 127,298 µ$ (ceil)
-    expect(c.userChargeMicro).toBe(127_298);
+    // *3 = 152,757,000 n$ -> 152,757 µ$
+    expect(c.userChargeMicro).toBe(152_757);
   });
 
   it("Nova Micro: tiny calls still round up to at least 1 µ$", () => {
@@ -53,9 +53,9 @@ describe("billing: RawCost x 2.5", () => {
     expect(computeCharge({ inputTokens: 0, outputTokens: 0 }, MODELS["claude-opus-4-6"].pricing).userChargeMicro).toBe(0);
   });
 
-  it("multiplier is exactly 2.5x", () => {
-    expect(applyMultiplier(1_000_000_000)).toBe(usd(2.5));
-    expect(applyMultiplier(4_000)).toBe(10);
+  it("multiplier is exactly 3x", () => {
+    expect(applyMultiplier(1_000_000_000)).toBe(usd(3));
+    expect(applyMultiplier(4_000)).toBe(12);
   });
 
   it("rejects invalid token counts", () => {
@@ -68,8 +68,8 @@ describe("billing: RawCost x 2.5", () => {
 describe("reservations & affordability", () => {
   it("max charge covers the full output cap", () => {
     const sonnet = MODELS["claude-sonnet-4-6"];
-    // 2k in + 16k out = 2000*3300 + 16000*16500 = 270.6M n$ -> *2.5 = $0.6765
-    expect(maxChargeForCall(sonnet, 2000, sonnet.maxOutputTokens)).toBe(676_500);
+    // 2k in + 16k out = 2000*3300 + 16000*16500 = 270.6M n$ -> *3 = $0.8118
+    expect(maxChargeForCall(sonnet, 2000, sonnet.maxOutputTokens)).toBe(811_800);
   });
 
   it("shows why a $0.10 pre-check alone is insufficient", () => {
@@ -138,13 +138,13 @@ describe("model line-up", () => {
 });
 
 describe("code runner pricing", () => {
-  it("charges 2.5x the Fargate cost per started minute", async () => {
+  it("charges 3x the Fargate cost per started minute", async () => {
     const { runnerChargeMicro, RUNNER_RAW_MICRO_PER_MINUTE } = await import("./runner.js");
     // Fargate (0.25 vCPU × $0.03238 + 0.5 GB × $0.00356) + public IPv4 $0.005, per hour → per minute
     expect(RUNNER_RAW_MICRO_PER_MINUTE).toBe(Math.ceil(((0.25 * 0.03238 + 0.5 * 0.00356 + 0.005) * 1e6) / 60));
-    expect(runnerChargeMicro(1)).toEqual({ rawMicro: 248, chargeMicro: 620 });
-    expect(runnerChargeMicro(0.2).chargeMicro).toBe(620);
-    expect(runnerChargeMicro(30)).toEqual({ rawMicro: 7440, chargeMicro: 18600 });
+    expect(runnerChargeMicro(1)).toEqual({ rawMicro: 248, chargeMicro: 744 });
+    expect(runnerChargeMicro(0.2).chargeMicro).toBe(744);
+    expect(runnerChargeMicro(30)).toEqual({ rawMicro: 7440, chargeMicro: 22320 });
     expect(runnerChargeMicro(0)).toEqual({ rawMicro: 0, chargeMicro: 0 });
   });
 });

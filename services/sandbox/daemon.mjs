@@ -1,0 +1,288 @@
+#!/usr/bin/env node
+/**
+ * Codaq sandbox daemon: runs inside an isolated workspace container and executes the coding
+ * agent's tool calls. Zero dependencies, so it starts on any image with Node 18+.
+ *
+ * Security model: the container itself is the boundary (no AWS role, all Linux capabilities
+ * dropped, own VPC, reachable only from the relay Lambda). This daemon adds:
+ *   - a per-workspace bearer token,
+ *   - paths confined to /workspace,
+ *   - hard timeouts, output caps and a scrubbed environment for every command.
+ *
+ * API (JSON over HTTP on $DAEMON_PORT, default 7070):
+ *   GET  /health
+ *   POST /files/write   { files: { path: content }, deletes?: [path] }
+ *   POST /files/read    { path }                       → { content }
+ *   POST /files/snapshot { maxBytes? }                 → { files }  (tracked source files only)
+ *   POST /exec          { command, cwd?, timeoutSec? } → { exitCode, stdout, stderr, durationMs, timedOut }
+ *   POST /bg/start      { name, command, cwd? }        → { pid }
+ *   POST /bg/logs       { name, tail? }                → { running, exitCode, output }
+ *   POST /bg/stop       { name }
+ *   POST /http          { port, path, method?, body? } → { status, headers, body }   (inside the container)
+ */
+import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync, readdirSync, existsSync } from "node:fs";
+import { createServer } from "node:http";
+import { dirname, join, normalize, relative, resolve } from "node:path";
+
+const ROOT = resolve(process.env.WORKSPACE_DIR ?? "/workspace");
+const PORT = Number(process.env.DAEMON_PORT ?? 7070);
+const TOKEN = process.env.SANDBOX_TOKEN ?? "";
+const MAX_OUTPUT = 64 * 1024;
+const MAX_TIMEOUT_SEC = 300;
+/** The workspace shuts itself down if the worker disappears, so a crash can never leave it running. */
+const IDLE_EXIT_SEC = Number(process.env.IDLE_EXIT_SEC ?? 600);
+const MAX_LIFETIME_SEC = Number(process.env.MAX_LIFETIME_SEC ?? 1500);
+let lastRequestAt = Date.now();
+const bootedAt = Date.now();
+const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", ".next", "__pycache__", ".venv", "venv", ".cache", "coverage", ".pytest_cache", "target"]);
+
+if (!TOKEN || TOKEN.length < 24) {
+  console.error("SANDBOX_TOKEN missing; refusing to start");
+  process.exit(1);
+}
+mkdirSync(ROOT, { recursive: true });
+
+/** Only these variables reach user commands. Nothing from the daemon's own environment leaks. */
+function commandEnv() {
+  return {
+    PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
+    HOME: "/root",
+    LANG: "C.UTF-8",
+    CI: "1",
+    NODE_ENV: "development",
+    PYTHONUNBUFFERED: "1",
+    PIP_DISABLE_PIP_VERSION_CHECK: "1",
+    PIP_ROOT_USER_ACTION: "ignore",
+    NPM_CONFIG_UPDATE_NOTIFIER: "false",
+    NPM_CONFIG_FUND: "false",
+    NPM_CONFIG_AUDIT: "false",
+    GOPATH: "/root/go",
+    GOFLAGS: "-mod=mod",
+    PORT: "8080",
+    HOST: "0.0.0.0",
+    BROWSER: "none",
+    FORCE_COLOR: "0",
+  };
+}
+
+/** Resolves a workspace-relative path; anything escaping /workspace is rejected. */
+function safePath(p) {
+  if (typeof p !== "string" || !p || p.length > 300 || p.includes("\0")) throw httpError(400, "invalid path");
+  const full = resolve(ROOT, normalize(p).replace(/^(\.\.(\/|\\|$))+/, ""));
+  const rel = relative(ROOT, full);
+  if (rel.startsWith("..") || resolve(ROOT, rel) !== full) throw httpError(400, `path outside workspace: ${p}`);
+  return full;
+}
+
+function httpError(status, message) {
+  return Object.assign(new Error(message), { status });
+}
+
+/** Keeps the first and last parts of long output, which is where errors usually are. */
+function cap(text) {
+  if (text.length <= MAX_OUTPUT) return text;
+  const half = MAX_OUTPUT / 2;
+  return `${text.slice(0, half)}\n… [${text.length - MAX_OUTPUT} characters omitted] …\n${text.slice(-half)}`;
+}
+
+function run(command, cwd, timeoutSec) {
+  return new Promise((resolveRun) => {
+    const started = Date.now();
+    const child = spawn("/bin/sh", ["-c", command], { cwd, env: commandEnv(), detached: true });
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    const limit = Math.min(Math.max(Number(timeoutSec) || 60, 1), MAX_TIMEOUT_SEC) * 1000;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try {
+        process.kill(-child.pid, "SIGKILL"); // whole process group
+      } catch {}
+    }, limit);
+    child.stdout.on("data", (d) => (stdout = (stdout + d).slice(-MAX_OUTPUT * 2)));
+    child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-MAX_OUTPUT * 2)));
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolveRun({ exitCode: timedOut ? 124 : (code ?? 1), stdout: cap(stdout), stderr: cap(stderr), durationMs: Date.now() - started, timedOut });
+    });
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      resolveRun({ exitCode: 127, stdout: "", stderr: String(e.message), durationMs: Date.now() - started, timedOut: false });
+    });
+  });
+}
+
+/**
+ * The base image is node:22-slim (Node + npm only). Python and Go are installed on demand the
+ * first time a task needs them, so pure-JS tasks stay fast. Best effort: if install fails the
+ * command runs anyway and reports the real "not found" error.
+ */
+const runtimeReady = { python: false, go: false };
+const APT = "export DEBIAN_FRONTEND=noninteractive; apt-get update -qq";
+function ensureRuntime(command) {
+  const needsPy = /\b(python3?|pip3?|pytest|uvicorn|flask|gunicorn)\b/.test(command);
+  const needsGo = /\bgo\s+(run|build|test|mod|get)\b/.test(command);
+  return new Promise((resolve) => {
+    let install = "";
+    if (needsPy && !runtimeReady.python) install = `${APT} && apt-get install -y -qq python3 python3-pip python3-venv`;
+    else if (needsGo && !runtimeReady.go) install = `${APT} && apt-get install -y -qq golang-go`;
+    if (!install) return resolve();
+    const child = spawn("/bin/sh", ["-c", install], { env: commandEnv() });
+    child.on("close", (code) => {
+      if (code === 0) runtimeReady[needsPy ? "python" : "go"] = true;
+      resolve();
+    });
+    child.on("error", () => resolve());
+  });
+}
+
+/** Long-running processes (dev servers, APIs) started by the agent. */
+const background = new Map();
+
+function startBackground(name, command, cwd) {
+  stopBackground(name);
+  const child = spawn("/bin/sh", ["-c", command], { cwd, env: commandEnv(), detached: true });
+  const entry = { child, output: "", exitCode: null, startedAt: Date.now() };
+  const append = (d) => (entry.output = (entry.output + d).slice(-MAX_OUTPUT * 2));
+  child.stdout.on("data", append);
+  child.stderr.on("data", append);
+  child.on("close", (code) => (entry.exitCode = code ?? 1));
+  background.set(name, entry);
+  return child.pid;
+}
+
+function stopBackground(name) {
+  const e = background.get(name);
+  if (!e) return false;
+  try {
+    process.kill(-e.child.pid, "SIGKILL");
+  } catch {}
+  background.delete(name);
+  return true;
+}
+
+/** Source files for syncing back to Codaq (skips dependencies, build output and binaries). */
+function snapshot(maxBytes = 2_000_000) {
+  const files = {};
+  let total = 0;
+  const walk = (dir) => {
+    for (const name of readdirSync(dir)) {
+      if (SKIP_DIRS.has(name)) continue;
+      const full = join(dir, name);
+      const st = statSync(full);
+      if (st.isDirectory()) walk(full);
+      else if (st.size <= 200_000) {
+        const buf = readFileSync(full);
+        if (buf.includes(0)) continue; // binary
+        total += buf.length;
+        if (total > maxBytes) throw httpError(413, "workspace too large to snapshot");
+        files[relative(ROOT, full)] = buf.toString("utf8");
+      }
+    }
+  };
+  walk(ROOT);
+  return files;
+}
+
+async function readBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > 6_000_000) throw httpError(413, "request too large");
+    chunks.push(c);
+  }
+  return chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
+}
+
+const routes = {
+  "GET /health": async () => ({ ok: true, root: ROOT, node: process.version, background: [...background.keys()] }),
+
+  "POST /files/write": async ({ files = {}, deletes = [] }) => {
+    for (const p of deletes) rmSync(safePath(p), { force: true, recursive: false });
+    for (const [p, content] of Object.entries(files)) {
+      if (typeof content !== "string") throw httpError(400, `content for ${p} must be a string`);
+      const full = safePath(p);
+      mkdirSync(dirname(full), { recursive: true });
+      writeFileSync(full, content);
+    }
+    return { written: Object.keys(files).length, deleted: deletes.length };
+  },
+
+  "POST /files/read": async ({ path }) => {
+    const full = safePath(path);
+    if (!existsSync(full)) throw httpError(404, `no such file: ${path}`);
+    return { content: cap(readFileSync(full, "utf8")) };
+  },
+
+  "POST /files/snapshot": async ({ maxBytes }) => ({ files: snapshot(maxBytes) }),
+
+  "POST /exec": async ({ command, cwd = ".", timeoutSec = 60 }) => {
+    if (typeof command !== "string" || !command.trim()) throw httpError(400, "command required");
+    const dir = safePath(cwd);
+    mkdirSync(dir, { recursive: true });
+    await ensureRuntime(command);
+    return run(command, dir, timeoutSec);
+  },
+
+  "POST /bg/start": async ({ name, command, cwd = "." }) => {
+    if (!/^[\w-]{1,40}$/.test(name ?? "")) throw httpError(400, "name must be 1-40 letters, digits, - or _");
+    if (background.size >= 4 && !background.has(name)) throw httpError(429, "at most 4 background processes");
+    await ensureRuntime(command);
+    return { pid: startBackground(name, command, safePath(cwd)) };
+  },
+
+  "POST /bg/logs": async ({ name, tail = 8000 }) => {
+    const e = background.get(name);
+    if (!e) throw httpError(404, `no background process named ${name}`);
+    return { running: e.exitCode === null, exitCode: e.exitCode, uptimeSec: Math.round((Date.now() - e.startedAt) / 1000), output: e.output.slice(-Math.min(tail, MAX_OUTPUT)) };
+  },
+
+  "POST /bg/stop": async ({ name }) => ({ stopped: stopBackground(name) }),
+
+  "POST /http": async ({ port = 8080, path = "/", method = "GET", body, headers = {} }) => {
+    if (!Number.isInteger(port) || port < 1024 || port > 65535 || port === PORT) throw httpError(400, "invalid port");
+    if (typeof path !== "string" || !path.startsWith("/")) throw httpError(400, "path must start with /");
+    const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+      method,
+      headers: { "content-type": "application/json", ...headers },
+      body: body == null ? undefined : typeof body === "string" ? body : JSON.stringify(body),
+      signal: AbortSignal.timeout(15_000),
+    }).catch((e) => ({ error: e.cause?.code ?? e.message }));
+    if (res.error) return { status: 0, error: `connection failed: ${res.error}` };
+    const text = await res.text();
+    return { status: res.status, headers: Object.fromEntries(res.headers), body: cap(text) };
+  },
+};
+
+const server = createServer(async (req, res) => {
+  const send = (status, obj) => {
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(JSON.stringify(obj));
+  };
+  try {
+    if (req.headers.authorization !== `Bearer ${TOKEN}`) return send(401, { error: "unauthorized" });
+    lastRequestAt = Date.now();
+    const handler = routes[`${req.method} ${req.url?.split("?")[0]}`];
+    if (!handler) return send(404, { error: "not found" });
+    send(200, await handler(req.method === "GET" ? {} : await readBody(req)));
+  } catch (e) {
+    send(e.status ?? 500, { error: e.message ?? String(e) });
+  }
+});
+server.requestTimeout = (MAX_TIMEOUT_SEC + 30) * 1000;
+server.listen(PORT, "0.0.0.0", () => console.log(`codaq sandbox daemon on :${PORT}, workspace ${ROOT}`));
+setInterval(() => {
+  const idle = (Date.now() - lastRequestAt) / 1000;
+  const age = (Date.now() - bootedAt) / 1000;
+  if (idle > IDLE_EXIT_SEC || age > MAX_LIFETIME_SEC) {
+    console.log(`shutting down (idle ${Math.round(idle)}s, age ${Math.round(age)}s)`);
+    for (const name of background.keys()) stopBackground(name);
+    process.exit(0);
+  }
+}, 15_000).unref();
+for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => {
+  for (const name of background.keys()) stopBackground(name);
+  process.exit(0);
+});

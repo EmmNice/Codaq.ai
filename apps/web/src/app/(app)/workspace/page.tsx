@@ -382,8 +382,8 @@ function Workspace() {
           <button type="button" onClick={() => setCloudOpen(true)} className="btn-ghost px-3 py-2 text-sm" aria-label="Tools">
             <Wrench className="size-4" /> <span className="hidden sm:inline">Tools</span>
           </button>
-          <button type="button" onClick={() => setCloudOpen(true)} disabled={paths.length === 0} className="btn-primary px-3 py-2 text-sm sm:px-4" aria-label="Publish">
-            <Rocket className="size-4" /> <span className="hidden sm:inline">Publish</span>
+          <button type="button" onClick={() => setCloudOpen(true)} disabled={paths.length === 0} className="btn-primary px-3 py-2 text-sm sm:px-4" aria-label={project?.publishedUrl ? "Republish" : "Publish"}>
+            <Rocket className="size-4" /> <span className="hidden sm:inline">{project?.publishedUrl ? "Republish" : "Publish"}</span>
           </button>
         </div>
       </header>

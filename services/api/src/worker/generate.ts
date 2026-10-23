@@ -1,5 +1,4 @@
 import {
-  BedrockRuntimeClient,
   ConverseCommand,
   ConverseStreamCommand,
   type Message,
@@ -50,8 +49,9 @@ import { platformConfig, spendCaps } from "../lib/platform-config.js";
 import { getFiles, getProject, renameProject, saveVersion, validatePath } from "../lib/projects.js";
 import { send } from "../lib/ws.js";
 import { resolveBilledUsage } from "./usage.js";
+import { runToolAgent } from "./agent-run.js";
 
-const bedrock = new BedrockRuntimeClient({ maxAttempts: 2 });
+import { bedrock } from "../lib/bedrock.js";
 
 /** Smallest generation worth starting; below this the user gets the upgrade prompt. */
 const MIN_OUTPUT_TOKENS = 512;
@@ -203,6 +203,7 @@ async function run(job: GenerateJob): Promise<void> {
     }),
   ]);
   const previous = history.at(-1) ?? null;
+  const priorMessages = historyMessages(history);
 
   // 1) Route
   await send(job.connectionId, { type: "status", generationId: job.generationId, stage: "routing" });
@@ -222,11 +223,23 @@ async function run(job: GenerateJob): Promise<void> {
   }
   console.log(JSON.stringify({ generationId: job.generationId, intent: route.intent, mode: route.mode, model: model.id, reason: route.reason, classifier: c.text }));
 
+  // Agent-mode intents (build/change/debug/test/deploy) use the tool-using agent: it works in a
+  // real sandbox and the platform verifies the result before reporting done. Chat stays streaming.
+  if (!chat) {
+    await addStats({ router_micro: routerCharge?.userChargeMicro ?? 0 }).catch(() => undefined);
+    return runToolAgent(
+      { sub: job.sub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", balanceMicro: profile.balanceMicro },
+      route,
+      model,
+      priorMessages,
+      { disabledModels: config.disabledModels },
+    );
+  }
+
   // 2) Size the call to what the user can afford, then reserve the worst case atomically.
   const systemPrompt = chat ? CHAT_SYSTEM_PROMPT : AGENT_SYSTEM_PROMPT;
   const context = chat ? projectContext(files, route.intent === "question" ? CHAT_CONTEXT_CHARS : 0) : projectContext(files);
   const userText = `${context}\n\n---\nLatest message from the user:\n${job.prompt}`;
-  const priorMessages = historyMessages(history);
   const historyText = history.map((t) => t.user + t.assistant).join("");
   const inputEstimate = Math.ceil((estimateTokens(systemPrompt) + estimateTokens(userText) + estimateTokens(historyText)) * 1.15) + 50;
   const routerMicro = routerCharge?.userChargeMicro ?? 0;

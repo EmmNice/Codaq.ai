@@ -1,0 +1,494 @@
+/**
+ * The coding agent's tools. Each tool has a JSON schema (sent to Claude through Bedrock's
+ * Converse toolConfig), a validator, and a handler that does the real work in the workspace
+ * sandbox. Every result is a plain object the model sees verbatim, so failures are reported
+ * as data ({ ok: false, error }) rather than thrown.
+ *
+ * Files are kept in two places that the tools keep in sync:
+ *   - `files`: the project as Codaq stores it (what gets saved as a new version),
+ *   - the workspace container: where commands, installs, tests and servers actually run.
+ */
+import type { Tool } from "@aws-sdk/client-bedrock-runtime";
+import { scanFiles } from "@codaq/core";
+import { buildApp } from "@codaq/core/preview";
+import { requiredEnvVars } from "../deploy/env-vars.js";
+import { hasBuildScript } from "../deploy/providers.js";
+import { z } from "zod";
+import { validatePath } from "../lib/projects.js";
+import type { BrowserReport, BrowserRequest } from "./browser-check.js";
+import type { ExecResult, Workspace } from "./sandbox.js";
+
+export type FileMap = Record<string, string>;
+
+/** Commands that are never allowed, even inside the sandbox (defence in depth). */
+const BLOCKED_COMMANDS: [RegExp, string][] = [
+  [/\b(curl|wget)\b[^|;&]*\b169\.254\.169\.254\b|\b169\.254\.170\.2\b/, "access to the cloud metadata service"],
+  [/\b(nc|ncat|netcat|socat)\b.*\s-(l|e)\b/, "opening network listeners or shells"],
+  [/\bxmrig|minerd|cpuminer|stratum\+tcp/i, "crypto mining"],
+  [/\b(docker|podman|kubectl|aws|gcloud|az)\s/, "cloud or container CLIs"],
+  [/\brm\s+-rf?\s+\/(\s|$)/, "deleting the filesystem root"],
+  [/:\(\)\s*\{\s*:\|:&\s*\};:/, "fork bombs"],
+];
+
+/** Secret-looking values are masked before any output reaches the model or the logs. */
+const SECRET_PATTERNS = [
+  /\bAKIA[0-9A-Z]{16}\b/g,
+  /\bsk_(live|test)_[0-9a-zA-Z]{16,}\b/g,
+  /\bsk-(proj-)?[A-Za-z0-9_-]{20,}\b/g,
+  /\bgh[pousr]_[A-Za-z0-9]{30,}\b/g,
+  /\bxox[abpr]-[A-Za-z0-9-]{10,}\b/g,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+];
+export function redact(text: string): string {
+  let out = text;
+  for (const re of SECRET_PATTERNS) out = out.replace(re, "[REDACTED]");
+  return out;
+}
+
+export function checkCommand(command: string): string | null {
+  for (const [re, what] of BLOCKED_COMMANDS) if (re.test(command)) return `Blocked: ${what} isn't allowed in the workspace.`;
+  return null;
+}
+
+/** Unified line diff (small, for showing the model and the user what an edit changed). */
+export function lineDiff(before: string, after: string, path: string, maxLines = 60): string {
+  const a = before.split("\n");
+  const b = after.split("\n");
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let endA = a.length - 1;
+  let endB = b.length - 1;
+  while (endA >= start && endB >= start && a[endA] === b[endB]) {
+    endA--;
+    endB--;
+  }
+  const lines = [`--- ${path}`, `+++ ${path}`, `@@ -${start + 1},${endA - start + 1} +${start + 1},${endB - start + 1} @@`];
+  for (let i = start; i <= endA; i++) lines.push(`-${a[i]}`);
+  for (let i = start; i <= endB; i++) lines.push(`+${b[i]}`);
+  return lines.length > maxLines ? `${lines.slice(0, maxLines).join("\n")}\n… (${lines.length - maxLines} more diff lines)` : lines.join("\n");
+}
+
+export interface ToolContext {
+  files: FileMap;
+  /** Lazily started; tools that don't need execution never start a container. */
+  workspace: () => Promise<Workspace>;
+  browser: (req: BrowserRequest) => Promise<BrowserReport>;
+  /** Paths changed or deleted during this task. */
+  changed: Set<string>;
+  deleted: Set<string>;
+  /** Files the model has read in this task (edits to unread existing files are refused). */
+  read: Set<string>;
+  /** Evidence for verification: a counter bumped on every tool call. */
+  evidence: { seq: number; lastChange: number; lastExec: number; lastBrowserOk: number; commands: { command: string; exitCode: number }[]; servers: { command: string; ok: boolean }[]; http: { path: string; status: number }[] };
+  /** Whether the user asked for anything to be deployed (deploy tools need explicit consent). */
+  log: (event: ToolEvent) => void;
+}
+
+export interface ToolEvent {
+  tool: string;
+  summary: string;
+  ok: boolean;
+  durationMs: number;
+}
+
+type Handler<I> = (input: I, ctx: ToolContext) => Promise<Record<string, unknown>>;
+interface ToolDef<I> {
+  name: string;
+  description: string;
+  schema: z.ZodType<I>;
+  jsonSchema: Record<string, unknown>;
+  /** Short human-readable line for the activity log. */
+  summary: (input: I) => string;
+  handler: Handler<I>;
+}
+
+const define = <I>(t: ToolDef<I>) => t;
+
+const MAX_READ = 60_000;
+const MAX_WRITE = 200_000;
+
+function putFile(ctx: ToolContext, path: string, content: string) {
+  ctx.evidence.lastChange = ctx.evidence.seq;
+  ctx.read.add(path);
+  ctx.files[path] = content;
+  ctx.changed.add(path);
+  ctx.deleted.delete(path);
+}
+
+function execOutput(r: ExecResult) {
+  return {
+    ok: r.exitCode === 0,
+    exitCode: r.exitCode,
+    timedOut: r.timedOut,
+    durationMs: r.durationMs,
+    stdout: redact(r.stdout),
+    stderr: redact(r.stderr),
+  };
+}
+
+export const TOOLS = [
+  define({
+    name: "list_files",
+    description: "List the project's files with their sizes. Use this first to see what exists before reading or changing anything.",
+    schema: z.object({ prefix: z.string().max(200).optional() }),
+    jsonSchema: { type: "object", properties: { prefix: { type: "string", description: "Only list paths starting with this, e.g. 'src/'" } } },
+    summary: (i) => `list ${i.prefix ?? "all files"}`,
+    handler: async ({ prefix }, ctx) => {
+      const paths = Object.keys(ctx.files)
+        .filter((p) => !prefix || p.startsWith(prefix))
+        .sort();
+      return { ok: true, count: paths.length, files: paths.slice(0, 400).map((p) => ({ path: p, bytes: ctx.files[p]!.length })) };
+    },
+  }),
+
+  define({
+    name: "read_file",
+    description: "Read one project file. Optionally a line range. Always read a file before editing it.",
+    schema: z.object({ path: z.string().min(1).max(200), startLine: z.number().int().min(1).optional(), endLine: z.number().int().min(1).optional() }),
+    jsonSchema: {
+      type: "object",
+      properties: { path: { type: "string" }, startLine: { type: "integer" }, endLine: { type: "integer" } },
+      required: ["path"],
+    },
+    summary: (i) => `read ${i.path}`,
+    handler: async ({ path, startLine, endLine }, ctx) => {
+      const content = ctx.files[path];
+      if (content === undefined) return { ok: false, error: `No such file: ${path}`, hint: "Use list_files to see what exists." };
+      const lines = content.split("\n");
+      const from = (startLine ?? 1) - 1;
+      const to = Math.min(endLine ?? lines.length, lines.length);
+      ctx.read.add(path);
+      const body = lines.slice(from, to).map((l, i) => `${String(from + i + 1).padStart(4)}| ${l}`).join("\n");
+      return { ok: true, path, totalLines: lines.length, content: body.length > MAX_READ ? `${body.slice(0, MAX_READ)}\n… (truncated; read a smaller range)` : body };
+    },
+  }),
+
+  define({
+    name: "search_files",
+    description: "Search all project files for a regular expression. Returns matching lines with file and line number.",
+    schema: z.object({ pattern: z.string().min(1).max(200), flags: z.string().regex(/^[im]*$/).optional() }),
+    jsonSchema: { type: "object", properties: { pattern: { type: "string" }, flags: { type: "string", description: "'i' for case-insensitive" } }, required: ["pattern"] },
+    summary: (i) => `search /${i.pattern}/`,
+    handler: async ({ pattern, flags }, ctx) => {
+      let re: RegExp;
+      try {
+        re = new RegExp(pattern, flags ?? "");
+      } catch (e) {
+        return { ok: false, error: `Invalid regex: ${(e as Error).message}` };
+      }
+      const matches: string[] = [];
+      for (const [p, content] of Object.entries(ctx.files)) {
+        content.split("\n").forEach((line, i) => {
+          if (matches.length < 100 && re.test(line)) matches.push(`${p}:${i + 1}: ${line.slice(0, 200)}`);
+        });
+      }
+      return { ok: true, matches, truncated: matches.length >= 100 };
+    },
+  }),
+
+  define({
+    name: "write_file",
+    description: "Create a file or replace a whole file. For small changes to an existing file, prefer edit_file. Returns a diff of what changed.",
+    schema: z.object({ path: z.string().min(1).max(200), content: z.string().max(MAX_WRITE) }),
+    jsonSchema: { type: "object", properties: { path: { type: "string" }, content: { type: "string", description: "Complete file contents" } }, required: ["path", "content"] },
+    summary: (i) => `write ${i.path}`,
+    handler: async ({ path, content }, ctx) => {
+      let safe: string;
+      try {
+        safe = validatePath(path);
+      } catch (e) {
+        return { ok: false, error: (e as Error).message };
+      }
+      if (/(^|\/)\.env$/.test(safe)) return { ok: false, error: "Never write a real .env file. Put placeholders in .env.example and read values from the environment." };
+      const before = ctx.files[safe];
+      if (before !== undefined && !ctx.read.has(safe)) return { ok: false, error: `Read ${safe} before replacing it (read_file), so you don't lose existing work.` };
+      putFile(ctx, safe, content);
+      return { ok: true, path: safe, created: before === undefined, diff: before === undefined ? `(new file, ${content.split("\n").length} lines)` : lineDiff(before, content, safe) };
+    },
+  }),
+
+  define({
+    name: "edit_file",
+    description:
+      "Replace an exact snippet in a file with new text (a controlled, minimal edit). oldText must appear exactly once; include a few surrounding lines to make it unique. Returns the diff.",
+    schema: z.object({ path: z.string().min(1).max(200), oldText: z.string().min(1).max(MAX_WRITE), newText: z.string().max(MAX_WRITE) }),
+    jsonSchema: {
+      type: "object",
+      properties: { path: { type: "string" }, oldText: { type: "string" }, newText: { type: "string" } },
+      required: ["path", "oldText", "newText"],
+    },
+    summary: (i) => `edit ${i.path}`,
+    handler: async ({ path, oldText, newText }, ctx) => {
+      const before = ctx.files[path];
+      if (before === undefined) return { ok: false, error: `No such file: ${path}` };
+      if (!ctx.read.has(path)) return { ok: false, error: `Read ${path} first (read_file) so the edit matches the current contents.` };
+      const count = before.split(oldText).length - 1;
+      if (count === 0) return { ok: false, error: "oldText not found. Read the file again and copy the exact text, including whitespace." };
+      if (count > 1) return { ok: false, error: `oldText appears ${count} times. Include more surrounding lines so it is unique.` };
+      const after = before.replace(oldText, () => newText);
+      putFile(ctx, path, after);
+      return { ok: true, path, diff: lineDiff(before, after, path) };
+    },
+  }),
+
+  define({
+    name: "delete_file",
+    description: "Delete a project file.",
+    schema: z.object({ path: z.string().min(1).max(200) }),
+    jsonSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+    summary: (i) => `delete ${i.path}`,
+    handler: async ({ path }, ctx) => {
+      if (!(path in ctx.files)) return { ok: false, error: `No such file: ${path}` };
+      delete ctx.files[path];
+      ctx.evidence.lastChange = ctx.evidence.seq;
+      ctx.changed.delete(path);
+      ctx.deleted.add(path);
+      return { ok: true, path };
+    },
+  }),
+
+  define({
+    name: "run_command",
+    description:
+      "Run a shell command in the isolated project workspace (Linux, Node 22, Python 3, Go, npm, pip). Project files are synced first. Use it to install dependencies, run tests, type checks, linters and builds. No AWS credentials or Codaq secrets are available. Output is capped; long-running servers must use start_server instead.",
+    schema: z.object({ command: z.string().min(1).max(2000), cwd: z.string().max(200).optional(), timeoutSec: z.number().int().min(1).max(300).optional() }),
+    jsonSchema: {
+      type: "object",
+      properties: {
+        command: { type: "string", description: "e.g. 'npm install', 'npx tsc --noEmit', 'npm test', 'pytest -q', 'go test ./...'" },
+        cwd: { type: "string", description: "Directory relative to the project root, e.g. 'server'" },
+        timeoutSec: { type: "integer", description: "Default 120, max 300" },
+      },
+      required: ["command"],
+    },
+    summary: (i) => `$ ${i.command.slice(0, 120)}${i.cwd ? ` (in ${i.cwd})` : ""}`,
+    handler: async ({ command, cwd, timeoutSec }, ctx) => {
+      const blocked = checkCommand(command);
+      if (blocked) return { ok: false, error: blocked };
+      const ws = await syncedWorkspace(ctx);
+      const r = await ws.exec(command, { cwd, timeoutSec });
+      ctx.evidence.commands.push({ command: command.slice(0, 200), exitCode: r.exitCode });
+      if (r.exitCode === 0) ctx.evidence.lastExec = ctx.evidence.seq;
+      return execOutput(r);
+    },
+  }),
+
+  define({
+    name: "start_server",
+    description:
+      "Start a long-running process (API server or dev server) in the workspace and wait for it to answer HTTP. The app must listen on 0.0.0.0 and the PORT variable (8080). Returns the startup log, so crashes are visible.",
+    schema: z.object({ command: z.string().min(1).max(1000), cwd: z.string().max(200).optional(), readyPath: z.string().max(200).optional(), port: z.number().int().optional() }),
+    jsonSchema: {
+      type: "object",
+      properties: {
+        command: { type: "string", description: "e.g. 'node server/index.js', 'python -m uvicorn main:app --host 0.0.0.0 --port 8080', 'go run .'" },
+        cwd: { type: "string" },
+        readyPath: { type: "string", description: "Path to poll until it answers, default '/'" },
+        port: { type: "integer", description: "Default 8080" },
+      },
+      required: ["command"],
+    },
+    summary: (i) => `start ${i.command.slice(0, 100)}`,
+    handler: async ({ command, cwd, readyPath, port }, ctx) => {
+      const blocked = checkCommand(command);
+      if (blocked) return { ok: false, error: blocked };
+      const ws = await syncedWorkspace(ctx);
+      await ws.startBackground("server", command, cwd ?? ".");
+      const deadline = Date.now() + 90_000;
+      let last: { status: number; error?: string } = { status: 0 };
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 2_000));
+        const logs = await ws.backgroundLogs("server");
+        if (!logs.running) {
+          ctx.evidence.servers.push({ command: command.slice(0, 200), ok: false });
+          return { ok: false, error: `Server exited with code ${logs.exitCode}`, log: redact(logs.output.slice(-6000)) };
+        }
+        last = await ws.http({ port: port ?? 8080, path: readyPath ?? "/" });
+        if (last.status > 0) {
+          ctx.evidence.servers.push({ command: command.slice(0, 200), ok: true });
+          ctx.evidence.lastExec = ctx.evidence.seq;
+          return { ok: true, status: last.status, log: redact(logs.output.slice(-3000)) };
+        }
+      }
+      const logs = await ws.backgroundLogs("server");
+      return { ok: false, error: `Server didn't answer on port ${port ?? 8080} within 90s (${last.error ?? "no response"})`, log: redact(logs.output.slice(-6000)) };
+    },
+  }),
+
+  define({
+    name: "http_request",
+    description: "Send an HTTP request to the server started with start_server and return the status and body. Use it to verify API endpoints actually work.",
+    schema: z.object({ path: z.string().min(1).max(500), method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]).optional(), body: z.unknown().optional(), port: z.number().int().optional() }),
+    jsonSchema: {
+      type: "object",
+      properties: { path: { type: "string" }, method: { type: "string", enum: ["GET", "POST", "PUT", "PATCH", "DELETE"] }, body: { description: "JSON body" }, port: { type: "integer" } },
+      required: ["path"],
+    },
+    summary: (i) => `${i.method ?? "GET"} ${i.path}`,
+    handler: async ({ path, method, body, port }, ctx) => {
+      const ws = await ctx.workspace();
+      const r = await ws.http({ path, method, body, port });
+      ctx.evidence.http.push({ path: `${method ?? "GET"} ${path}`.slice(0, 200), status: r.status });
+      if (r.status > 0 && r.status < 500) ctx.evidence.lastExec = ctx.evidence.seq;
+      return r.status ? { ok: r.status < 400, status: r.status, body: redact(r.body ?? "") } : { ok: false, error: r.error ?? "no response" };
+    },
+  }),
+
+  define({
+    name: "server_logs",
+    description: "Read the recent output of the server started with start_server (stack traces, request logs).",
+    schema: z.object({}),
+    jsonSchema: { type: "object", properties: {} },
+    summary: () => "read server logs",
+    handler: async (_i, ctx) => {
+      const ws = await ctx.workspace();
+      try {
+        const l = await ws.backgroundLogs("server");
+        return { ok: true, running: l.running, exitCode: l.exitCode, output: redact(l.output) };
+      } catch (e) {
+        return { ok: false, error: (e as Error).message };
+      }
+    },
+  }),
+
+  define({
+    name: "check_build",
+    description:
+      "Build the web app exactly as Codaq's live preview does and report errors (missing files, bad imports/exports, syntax errors). Fast; no workspace needed. Run it after every change to a web app.",
+    schema: z.object({}),
+    jsonSchema: { type: "object", properties: {} },
+    summary: () => "check preview build",
+    handler: async (_i, ctx) => {
+      const out = buildApp(ctx.files, "preview");
+      if (!out.entry) return { ok: false, error: "No web entry point. Expected src/main.jsx (or src/App.jsx)." };
+      return { ok: out.errors.length === 0, errors: out.errors.map((e) => `${e.file}: ${e.message}`), warnings: out.warnings.map((w) => `${w.file}: ${w.message}`) };
+    },
+  }),
+
+  define({
+    name: "check_in_browser",
+    description:
+      "Open the web app in a real headless browser (the same page the live preview shows) and report runtime errors, console errors, failed network requests, whether anything rendered, the visible text, and horizontal overflow. Optionally perform clicks/typing to verify behaviour. Use it to confirm a web app actually works.",
+    schema: z.object({
+      viewport: z.enum(["desktop", "mobile"]).optional(),
+      actions: z
+        .array(
+          z.union([
+            z.object({ type: z.literal("click"), selector: z.string().max(200) }),
+            z.object({ type: z.literal("fill"), selector: z.string().max(200), value: z.string().max(500) }),
+            z.object({ type: z.literal("press"), key: z.string().max(30) }),
+            z.object({ type: z.literal("wait"), ms: z.number().int().max(5000) }),
+          ]),
+        )
+        .max(20)
+        .optional(),
+    }),
+    jsonSchema: {
+      type: "object",
+      properties: {
+        viewport: { type: "string", enum: ["desktop", "mobile"], description: "mobile = 390x844" },
+        actions: {
+          type: "array",
+          description: "Steps to run after load, e.g. [{type:'fill',selector:'input',value:'Milk'},{type:'click',selector:'button[type=submit]'}]",
+          items: {
+            type: "object",
+            properties: { type: { type: "string", enum: ["click", "fill", "press", "wait"] }, selector: { type: "string" }, value: { type: "string" }, key: { type: "string" }, ms: { type: "integer" } },
+            required: ["type"],
+          },
+        },
+      },
+    },
+    summary: (i) => `open in browser (${i.viewport ?? "desktop"}${i.actions?.length ? `, ${i.actions.length} steps` : ""})`,
+    handler: async ({ viewport, actions }, ctx) => {
+      const r = await ctx.browser({ files: ctx.files, viewport: viewport === "mobile" ? { width: 390, height: 844 } : { width: 1280, height: 800 }, actions: actions as BrowserRequest["actions"] });
+      if (r.ok) ctx.evidence.lastBrowserOk = ctx.evidence.seq;
+      return { ...r, text: r.text.slice(0, 1500) };
+    },
+  }),
+
+  define({
+    name: "prepare_deployment",
+    description:
+      "Check whether the project is ready to deploy: preview build, production build (npm run build when a build script exists), secrets in code, and the environment variables the app needs. It does NOT deploy: deploying needs the user's authorization, which they give with the Deploy button.",
+    schema: z.object({ runProductionBuild: z.boolean().optional() }),
+    jsonSchema: { type: "object", properties: { runProductionBuild: { type: "boolean", description: "Default true when package.json has a build script" } } },
+    summary: () => "check deployment readiness",
+    handler: async ({ runProductionBuild }, ctx) => {
+      const problems: string[] = [];
+      const preview = buildApp(ctx.files, "publish");
+      if (preview.entry && preview.errors.length) problems.push(...preview.errors.map((e) => `preview build: ${e.file}: ${e.message}`));
+      const secrets = scanFiles(ctx.files).filter((f) => f.severity === "HIGH");
+      problems.push(...secrets.map((f) => `security: ${f.file}:${f.line} ${f.message}`));
+      const envVars = requiredEnvVars(ctx.files).map((v) => v.key);
+      let production: Record<string, unknown> | null = null;
+      if ((runProductionBuild ?? true) && hasBuildScript(ctx.files)) {
+        const ws = await syncedWorkspace(ctx);
+        const install = await ws.exec("npm install --no-audit --no-fund", { timeoutSec: 240 });
+        const build = install.exitCode === 0 ? await ws.exec("npm run build", { timeoutSec: 240 }) : install;
+        production = { ok: build.exitCode === 0, exitCode: build.exitCode, output: redact(`${build.stdout}\n${build.stderr}`).slice(-4000) };
+        if (build.exitCode !== 0) problems.push("production build failed (see output)");
+      }
+      return {
+        ok: problems.length === 0,
+        problems,
+        environmentVariables: envVars,
+        productionBuild: production,
+        nextStep: problems.length ? "Fix the problems, then run prepare_deployment again." : "Ready. Ask the user to click Deploy and choose a provider; they must authorize it.",
+      };
+    },
+  }),
+
+  define({
+    name: "git_status",
+    description: "Show what this task has changed so far compared with the project version it started from (files added, edited, deleted), with diffs.",
+    schema: z.object({}),
+    jsonSchema: { type: "object", properties: {} },
+    summary: () => "review changes",
+    handler: async (_i, ctx) => ({ ok: true, changed: [...ctx.changed], deleted: [...ctx.deleted] }),
+  }),
+] as const;
+
+type AnyTool = (typeof TOOLS)[number];
+const BY_NAME = new Map<string, AnyTool>(TOOLS.map((t) => [t.name, t]));
+
+/** Tool definitions in Bedrock Converse format. */
+export function toolSpecs(): Tool[] {
+  return TOOLS.map((t) => ({ toolSpec: { name: t.name, description: t.description, inputSchema: { json: t.jsonSchema as never } } }));
+}
+
+/** Validates the model's input, runs the tool, and never throws: errors become tool results. */
+export async function runTool(name: string, rawInput: unknown, ctx: ToolContext): Promise<{ result: Record<string, unknown>; ok: boolean; summary: string }> {
+  const tool = BY_NAME.get(name);
+  const started = Date.now();
+  if (!tool) return { result: { ok: false, error: `Unknown tool ${name}` }, ok: false, summary: `unknown tool ${name}` };
+  const parsed = (tool.schema as z.ZodType).safeParse(rawInput ?? {});
+  if (!parsed.success) {
+    const error = `Invalid input: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}`;
+    ctx.log({ tool: name, summary: `${name} (invalid input)`, ok: false, durationMs: 0 });
+    return { result: { ok: false, error }, ok: false, summary: name };
+  }
+  const summary = (tool.summary as (i: unknown) => string)(parsed.data);
+  ctx.evidence.seq++;
+  let result: Record<string, unknown>;
+  try {
+    result = await (tool.handler as Handler<unknown>)(parsed.data, ctx);
+  } catch (e) {
+    result = { ok: false, error: redact(`Tool failed: ${(e as Error).message}`) };
+  }
+  const ok = result.ok !== false;
+  ctx.log({ tool: name, summary, ok, durationMs: Date.now() - started });
+  return { result, ok, summary };
+}
+
+/** Pushes changed files to the workspace before executing anything there. */
+const synced = new WeakMap<ToolContext, Record<string, string>>();
+async function syncedWorkspace(ctx: ToolContext): Promise<Workspace> {
+  const ws = await ctx.workspace();
+  const last = synced.get(ctx) ?? {};
+  const toWrite: FileMap = {};
+  for (const [p, c] of Object.entries(ctx.files)) if (last[p] !== c) toWrite[p] = c;
+  const toDelete = Object.keys(last).filter((p) => !(p in ctx.files));
+  if (Object.keys(toWrite).length || toDelete.length) await ws.writeFiles(toWrite, toDelete);
+  synced.set(ctx, { ...ctx.files });
+  return ws;
+}

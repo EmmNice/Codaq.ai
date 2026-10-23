@@ -24,7 +24,7 @@ export const CAPABILITIES: StackCapability[] = [
   { stack: "Node.js APIs (Express, Fastify, Koa, Hono)", write: true, preview: false, run: true, deploy: "Vercel (needs a build script); Railway setup only" },
   { stack: "Go APIs (net/http, Gin, Echo)", write: true, preview: false, run: true, deploy: "not yet — run it from the Console; Railway setup only" },
   { stack: "Next.js", write: true, preview: false, run: false, deploy: "Vercel (builds it there)" },
-  { stack: "Django, Vue, Java/Kotlin, Rust, Swift, React Native, Flutter", write: true, preview: false, run: false, deploy: "download only" },
+  { stack: "Django, Vue, Java/Kotlin, Rust", write: true, preview: false, run: false, deploy: "download only" },
 ];
 
 /** Things users ask for that Codaq does not do yet. Kept honest and short. */
@@ -33,6 +33,7 @@ export const NOT_YET_AVAILABLE = [
   "GitHub sync",
   "custom domains",
   "running automated test suites (the agent checks that web apps build; it does not run unit tests)",
+  "native mobile apps (React Native, Flutter, Swift/iOS, Kotlin/Android) — build a responsive web app that works on phones instead",
 ];
 
 /** Plain-language capability block injected into the agent and chat prompts. */

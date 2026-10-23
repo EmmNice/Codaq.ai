@@ -387,3 +387,5 @@ export function buildApp(files: FileMap, target: BuildTarget = "preview", option
     warnings,
   };
 }
+
+export { previewDocument } from "./html.js";

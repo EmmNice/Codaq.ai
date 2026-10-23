@@ -189,6 +189,12 @@ export interface GenerationDetail {
   inputTokens: number;
   outputTokens: number;
   chargedMicro: number;
+  estimateMicro: number | null;
+  rawCostMicro: number | null;
+  workspaceChargeMicro: number;
+  workspaceSeconds: number;
+  modelCalls: number | null;
+  modelsUsed: string[];
   stopped?: string;
   version?: number;
   checks: { build: { status: string; errors: string[]; warnings: number }; skippedPaths?: string[] } | null;

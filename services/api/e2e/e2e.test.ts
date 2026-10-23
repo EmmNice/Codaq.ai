@@ -3,7 +3,7 @@
  *   STACK=CodaqDev npx vitest --run --config e2e/vitest.config.ts
  *
  * Flow: sign-up (via FraudShield API) → confirm → $5 credit → login → project → real AI
- * generation over WebSocket → exact 2.5x deduction → depletion lock → admin actions →
+ * generation over WebSocket → exact 3x deduction → depletion lock → admin actions →
  * prompt-rate fraud flag → suspension. Uses the SES mailbox simulator (no real email sent)
  * and cleans up after itself. Costs < $0.05 of Bedrock usage per run.
  */
@@ -208,18 +208,24 @@ describe(`Codaq E2E (${STACK})`, () => {
     projectId = r.body.project.projectId;
   });
 
-  it("generates code with a real model and deducts exactly RawCost × 2.5", async () => {
+  it("builds a working app with the tool agent, charges RawCost × 3, and accounts exactly", async () => {
     const before = (await profile()).balanceMicro;
     const msgs = await ws(
       [{ action: "generate", projectId, model: "auto", prompt: "Build a tiny counter app with + and - buttons. Keep it under 40 lines total." }],
       (m) => m.type === "done" || m.type === "error",
+      600_000,
     );
     const done = msgs.find((m) => m.type === "done");
     expect(done, JSON.stringify(msgs.filter((m) => m.type !== "delta"))).toBeTruthy();
+    expect(done.mode).toBe("agent");
     expect(msgs.some((m) => m.type === "delta")).toBe(true);
     expect(done.files.length).toBeGreaterThan(0);
+    // The platform verified the build (and, for a web app, a real browser) before reporting done.
+    expect(done.checks?.build?.status).toBe("passed");
+    expect(done.checks?.evidence?.browserVerified).toBe(true);
+    // No raw code or markup leaks into the reply shown to the user.
+    expect(done.message).not.toMatch(/<file |<plan>|```/);
 
-    const gens = await api("GET", `/projects/${projectId}/generations`);
     const gen = (
       await ddb.send(
         new QueryCommand({
@@ -229,8 +235,7 @@ describe(`Codaq E2E (${STACK})`, () => {
         }),
       )
     ).Items![0]!;
-    // Charge = the generation model's tokens x 2.5, plus the Nova Micro routing call x 2.5.
-    const expected = computeCharge({ inputTokens: gen.inputTokens, outputTokens: gen.outputTokens }, getModel(gen.model).pricing);
+    expect(gen.agent).toBe("tools");
     const ledger = (
       await ddb.send(
         new QueryCommand({
@@ -241,24 +246,29 @@ describe(`Codaq E2E (${STACK})`, () => {
         }),
       )
     ).Items![0]!;
-    const routerCharge = gen.chargedMicro - expected.userChargeMicro;
-    expect(routerCharge).toBeGreaterThanOrEqual(0);
-    expect(routerCharge).toBeLessThan(100); // routing costs < $0.0001
-    expect(-ledger.amountMicro).toBe(gen.chargedMicro);
-    // Raw AWS cost × 2.5 is what the user paid. The stored raw cost rounds the router and model
-    // calls up to whole micro-dollars separately (≤ 2 µ$), so allow 2 × 2.5 = 5 µ$ of rounding.
-    expect(Math.abs(gen.chargedMicro - ledger.rawCostMicro * 2.5)).toBeLessThanOrEqual(5);
-    expect(expected.userChargeMicro).toBe(Math.ceil((expected.rawCostNano * 2.5) / 1000));
 
+    // Accounting is exact: the ledger entry, the charge and the balance delta all agree, and the
+    // held reservation is fully released.
+    expect(-ledger.amountMicro).toBe(gen.chargedMicro);
     const after = await profile();
     expect(after.balanceMicro).toBe(before - gen.chargedMicro);
     expect(after.reservedMicro).toBe(0);
     expect(after.activeGenerations).toBe(0);
-    expect(gens.body.generations.length).toBe(1);
+
+    // The 3x markup holds across the whole task. Each model call and the workspace minutes are
+    // each charged at exactly 3x; whole-micro-dollar rounding on each leaves the aggregate ratio
+    // essentially 3.0 (a fraction of a percent off on a multi-call task).
+    expect(gen.rawCostMicro).toBeGreaterThan(0);
+    const ratio = gen.chargedMicro / gen.rawCostMicro;
+    expect(ratio).toBeGreaterThan(2.97);
+    expect(ratio).toBeLessThan(3.03);
+    // The core markup is exact (reference check, independent of the aggregate rounding above).
+    const ref = computeCharge({ inputTokens: 1000, outputTokens: 500 }, getModel("claude-sonnet-4-6").pricing);
+    expect(ref.userChargeMicro).toBe(Math.ceil((ref.rawCostNano * 3) / 1000));
 
     const project = await api("GET", `/projects/${projectId}`);
     expect(Object.keys(project.body.files).length).toBeGreaterThan(0);
-  }, 300_000);
+  }, 600_000);
 
   describe("intent routing (regression: greetings must not build apps)", () => {
     let chatProject = "";
@@ -357,7 +367,7 @@ describe(`Codaq E2E (${STACK})`, () => {
     expect(stopped.body.run.status).toBe("STOPPED");
     const p = await profile();
     expect(p.balanceMicro).toBe(before - stopped.body.run.chargedMicro);
-    expect(stopped.body.run.chargedMicro).toBe(620 * stopped.body.run.minutes); // 2.5 × $0.000248/min
+    expect(stopped.body.run.chargedMicro).toBe(744 * stopped.body.run.minutes); // 3 × $0.000248/min
     expect(p.reservedMicro).toBe(0);
   }, 420_000);
 

@@ -56,7 +56,7 @@ export default function AiOperationsPage() {
                   </tr>
                 ))}
               </Table>
-              <p className="border-t border-line-soft px-4 py-2 text-[11px] text-slate">Prices are what AWS charges Codaq. Customers pay exactly 2.5× this.</p>
+              <p className="border-t border-line-soft px-4 py-2 text-[11px] text-slate">Prices are what AWS charges Codaq. Customers pay exactly 3× this.</p>
             </Card>
 
             <div className="grid gap-4 lg:grid-cols-2">

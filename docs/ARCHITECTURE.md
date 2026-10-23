@@ -36,7 +36,7 @@ nano-dollars per token. No floating point is used for money anywhere.
 5. **Reserve** the worst-case cost in one conditional DynamoDB transaction. The balance can never
    go negative and concurrent requests can't overspend.
 6. **Stream** from Bedrock; a live meter stops the stream if the reservation is used up.
-7. **Settle**: charge `RawCost × 2.5` from Bedrock's reported usage, refund the rest, append a
+7. **Settle**: charge `RawCost × 3` from Bedrock's reported usage, refund the rest, append a
    ledger entry. A request that fails before producing output costs $0. A crashed worker's
    reservation is settled by the sweeper (every 10 minutes) at the last metered amount.
 
@@ -87,7 +87,7 @@ fallback, and runs even when the user picks a model. Regression tests: `fraud-ro
 run in single-use Fargate tasks (0.25 vCPU / 512 MB) in their own VPC: no task IAM role, all Linux
 capabilities dropped, inbound only from the preview proxy on port 8080. Runs stop after 5 idle
 minutes or 30 minutes total; daily minutes per plan are in `RUNNER_LIMITS`. Cost is reserved up
-front and settled per started minute at 2.5x (`runnerChargeMicro`).
+front and settled per started minute at 3x (`runnerChargeMicro`).
 
 ## Bring-your-own-cloud deploys
 

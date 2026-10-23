@@ -9,7 +9,7 @@ import type { PlanId } from "./plans.js";
  *   Fargate ARM   $0.03238 per vCPU-hour, $0.00356 per GB-hour → $0.009875/hour
  *   Public IPv4   $0.005 per hour (the container needs internet to install packages)
  *   Total         $0.014875/hour ≈ 248 µ$ per minute.
- * Users pay the same 2.5x platform multiplier as AI usage.
+ * Users pay the same platform multiplier (3x) as AI usage.
  */
 export const RUNNER_TASK = { cpu: 256, memoryMiB: 512 } as const;
 
@@ -19,6 +19,18 @@ export const RUNNER_RAW_MICRO_PER_MINUTE = 248;
 export function runnerChargeMicro(minutes: number): { rawMicro: MicroUsd; chargeMicro: MicroUsd } {
   const m = Math.max(0, Math.ceil(minutes));
   const rawMicro = m * RUNNER_RAW_MICRO_PER_MINUTE;
+  return { rawMicro, chargeMicro: Math.ceil((rawMicro * PLATFORM_MULTIPLIER.numerator) / PLATFORM_MULTIPLIER.denominator) };
+}
+
+/**
+ * Agent workspace (1 vCPU / 2 GB ARM Fargate, used while the agent builds and tests):
+ * $0.03238/vCPU-h + 2 × $0.00356/GB-h ≈ $0.0395/h ≈ 660 µ$/min raw; customers pay the 3x markup.
+ */
+export const AGENT_WORKSPACE = { cpu: 1024, memoryMiB: 2048, rawMicroPerMinute: 660 } as const;
+
+export function workspaceChargeMicro(seconds: number): { rawMicro: MicroUsd; chargeMicro: MicroUsd } {
+  const minutes = Math.max(1, Math.ceil(seconds / 60));
+  const rawMicro = minutes * AGENT_WORKSPACE.rawMicroPerMinute;
   return { rawMicro, chargeMicro: Math.ceil((rawMicro * PLATFORM_MULTIPLIER.numerator) / PLATFORM_MULTIPLIER.denominator) };
 }
 

@@ -122,7 +122,7 @@ export function Preview({
 
         {streaming && (
           <div className="absolute top-3 right-3 flex items-center gap-2 rounded-full border border-pink/40 bg-charcoal/90 px-3 py-1 text-xs text-pink">
-            <span className="size-1.5 animate-pulse rounded-full bg-pink" /> Live — updating as each file is written
+            <span className="size-1.5 animate-pulse rounded-full bg-pink" /> Working — the preview refreshes when the build is ready
           </div>
         )}
       </div>

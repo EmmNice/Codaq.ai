@@ -72,7 +72,6 @@ describe("intent routing", () => {
 
   it.each([
     ["Make the header blue", true],
-    ["Fix the error in the cart", true],
     ["Remove the footer", true],
     ["Rename the app to Bloom", true],
   ])("changes code for %j", (prompt, hasFiles) => {
@@ -122,6 +121,24 @@ describe("intent routing", () => {
     expect(decideRoute({ classifierOutput: "change light", prompt: "Can you deploy this to Netlify?", fileCount: 4 }).intent).toBe("question");
     // A request that merely ends in a question mark still builds.
     expect(decideRoute({ classifierOutput: "build standard", prompt: "Can you build me a todo app?", fileCount: 0 }).intent).toBe("build");
+  });
+
+  it.each([
+    ["Fix the error in the cart", "debug"],
+    ["The page is blank after I click save", "debug"],
+    ["TypeError: cannot read properties of undefined", "debug"],
+    ["Add unit tests for the cart total", "test"],
+    ["Run the tests", "test"],
+    ["Deploy it to Vercel", "deploy"],
+    ["Make it production ready and publish it", "deploy"],
+  ])("on an existing project, %j is %s", (prompt, intent) => {
+    expect(intentOf(prompt, true)).toBe(intent);
+  });
+
+  it("never treats debug/test/deploy wording as file work on an empty project without a goal", () => {
+    expect(decideRoute({ classifierOutput: "deploy light", prompt: "deploy it", fileCount: 0 }).intent).toBe("clarify");
+    expect(decideRoute({ classifierOutput: "debug standard", prompt: "fix it", fileCount: 0 }).intent).toBe("build");
+    expect(decideRoute({ classifierOutput: "deploy light", prompt: "deploy it", fileCount: 5 })).toMatchObject({ intent: "deploy", mode: "agent" });
   });
 
   it("parses classifier output and tolerates noise", () => {
