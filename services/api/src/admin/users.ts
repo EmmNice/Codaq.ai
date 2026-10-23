@@ -6,12 +6,13 @@ import {
   CognitoIdentityProviderClient,
 } from "@aws-sdk/client-cognito-identity-provider";
 import { QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { canonicalEmail, keys, usd, type AccountStatus, type UserProfile } from "@codaq/core";
+import { canonicalEmail, keys, securityAlert, usd, type AccountStatus, type UserProfile } from "@codaq/core";
 import { z } from "zod";
 import { ddb, isConditionalFailure, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { HttpError } from "../lib/http.js";
 import { adminAdjust, getProfile } from "../lib/ledger.js";
+import { emailLinks, sendEmail } from "../lib/email.js";
 import { encodeCursor, decodeCursor, Reason, staffAudit } from "./common.js";
 import { creditLimitFor, requirePermission, type Staff } from "./rbac.js";
 
@@ -193,6 +194,21 @@ export async function userAction(staff: Staff, sub: string, body: UserAction, id
   if (body.action === "SET_STATUS") {
     if (body.status === "BANNED") requirePermission(staff, "users:ban");
     await setStatus(profile, body.status);
+    if ((body.status === "SUSPENDED" || body.status === "BANNED") && profile.email) {
+      // Branded account-security notice (best-effort; no-op unless SES is enabled for this stage).
+      await sendEmail({
+        to: profile.email,
+        category: "security",
+        content: securityAlert(
+          {
+            title: body.status === "BANNED" ? "Your Codaq account has been closed" : "Your Codaq account has been suspended",
+            detail: `An administrator ${body.status === "BANNED" ? "closed" : "suspended"} your account. If you believe this is a mistake, reply to this email or contact support.`,
+            actionUrl: env.publicSiteUrl,
+          },
+          emailLinks(),
+        ),
+      }).catch(() => undefined);
+    }
   } else if (body.action === "ADJUST_CREDITS") {
     const limit = creditLimitFor(staff);
     if (limit === 0) throw new HttpError(403, "FORBIDDEN", "Your role cannot adjust customer credit.");

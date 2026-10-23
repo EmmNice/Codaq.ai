@@ -20,6 +20,7 @@ import type { CodeRunner } from "./code-runner.js";
 export interface AdminApiProps {
   config: StageConfig;
   table: dynamodb.ITableV2;
+  email: import("./email.js").SesEmail;
   staffPool: cognito.IUserPool;
   staffClient: cognito.IUserPoolClient;
   /** Customer pool: the Admin API disables/enables customer sign-in. */
@@ -109,6 +110,9 @@ export class AdminApi extends Construct {
     allow(["sns:ListSubscriptionsByTopic"], [props.alertTopic.topicArn]);
     // Credit allocation: notify on-call staff that a request is pending/decided (best-effort).
     allow(["sns:Publish"], [props.alertTopic.topicArn]);
+    // Branded transactional email (e.g. credit-allocation notice to the recipient).
+    props.email.grantSend(handler);
+    for (const [k, v] of Object.entries(props.email.env(config))) handler.addEnvironment(k, v);
     allow(["cloudwatch:DescribeAlarms"], ["*"]);
     allow(["bedrock:GetFoundationModelAvailability"], ["*"]);
     if (props.wafPolicy) handler.addToRolePolicy(props.wafPolicy);

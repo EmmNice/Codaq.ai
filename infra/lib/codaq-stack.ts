@@ -19,6 +19,7 @@ import { AgentWorkspace } from "./constructs/agent-workspace.js";
 import { CodeRunner } from "./constructs/code-runner.js";
 import { CustomerAuth } from "./constructs/customer-auth.js";
 import { Data } from "./constructs/data.js";
+import { SesEmail } from "./constructs/email.js";
 import { PlatformApi } from "./constructs/platform-api.js";
 import { PublishedApps } from "./constructs/published-apps.js";
 import { StaffAuth } from "./constructs/staff-auth.js";
@@ -104,6 +105,13 @@ export class CodaqStack extends Stack {
       allowedOrigins: [web.url, ...config.extraPlatformOrigins],
     });
 
+    // Transactional email (SES). Sending stays disabled until the domain's DNS is verified.
+    const email = new SesEmail(this, "Email", { config });
+    for (const fn of [platform.functions.worker, platform.functions.app]) {
+      email.grantSend(fn);
+      for (const [k, v] of Object.entries(email.env(config))) fn.addEnvironment(k, v);
+    }
+
     const runner = new CodeRunner(this, "Runner", {
       config,
       table: data.table,
@@ -139,6 +147,7 @@ export class CodaqStack extends Stack {
       appsBaseUrl: apps.baseUrl,
       appSecret: data.appSecret,
       alertTopic: alerts,
+      email,
       wafEnvironment: customers.wafEnvironment,
       wafPolicy: customers.wafPolicy,
     });

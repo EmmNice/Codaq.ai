@@ -13,3 +13,4 @@ export * from "./claims.js";
 export * from "./platform-config.js";
 export * from "./credit-allocation.js";
 export * from "./admin-roles.js";
+export * from "./email/index.js";

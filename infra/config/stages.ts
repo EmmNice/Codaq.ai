@@ -30,13 +30,17 @@ export interface StageConfig {
   /** Keep data when the stack is deleted, and block accidental table/pool deletion. */
   retainData: boolean;
   logRetentionDays: 14 | 30 | 90;
+  /** Official email domain for SES (sender + support/security/billing/privacy reply-to aliases). */
+  emailDomain: string;
+  /** Turn on SES sending. Keep false until the domain's DNS (DKIM + MAIL FROM) is verified. */
+  emailEnabled: boolean;
 }
 
 export const STAGES: Record<StageConfig["stage"], StageConfig> = {
   dev: {
     stage: "dev",
-    publicSiteUrl: "https://codaq.com",
-    supportEmail: "support@codaq.com",
+    publicSiteUrl: "https://getcodaq.com",
+    supportEmail: "support@getcodaq.com",
     globalDailyRawCapUsd: 10,
     freeDailyRawCapUsd: 3,
     extraPlatformOrigins: ["http://localhost:3000"],
@@ -45,11 +49,15 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     enableWaf: false,
     retainData: false,
     logRetentionDays: 14,
+    // Environment-specific sending domain (SES identities are account/region-global, so dev and
+    // prod must not both own getcodaq.com). Dev sends from a subdomain.
+    emailDomain: "dev.getcodaq.com",
+    emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
   },
   prod: {
     stage: "prod",
-    publicSiteUrl: "https://codaq.com",
-    supportEmail: "support@codaq.com",
+    publicSiteUrl: "https://getcodaq.com",
+    supportEmail: "support@getcodaq.com",
     globalDailyRawCapUsd: 50,
     freeDailyRawCapUsd: 10,
     extraPlatformOrigins: [],
@@ -58,6 +66,8 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     enableWaf: true,
     retainData: true,
     logRetentionDays: 30,
+    emailDomain: "getcodaq.com",
+    emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
   },
 };
 
@@ -75,5 +85,8 @@ export function resolveStage(stage: StageConfig["stage"], context: (key: string)
     consoleOrigins: list(context("consoleOrigins")) ?? base.consoleOrigins,
     globalDailyRawCapUsd: num(context("globalDailyRawCapUsd")) ?? base.globalDailyRawCapUsd,
     freeDailyRawCapUsd: num(context("freeDailyRawCapUsd")) ?? base.freeDailyRawCapUsd,
+    emailDomain: (context("emailDomain") as string | undefined) ?? base.emailDomain,
+    // Enable sending once DNS is verified: npx cdk deploy CodaqProd -c emailEnabled=true
+    emailEnabled: context("emailEnabled") === "true" || context("emailEnabled") === true || base.emailEnabled,
   };
 }
