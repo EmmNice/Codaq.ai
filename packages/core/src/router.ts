@@ -196,6 +196,8 @@ export function decideRoute(input: {
   prompt: string;
   fileCount: number;
   previous?: PreviousTurn | null;
+  /** What the project already contains, so a short message on a big app is sized correctly. */
+  project?: { hasBackend?: boolean; totalChars?: number };
 }): RouteDecision {
   if (input.requestedModel && input.requestedModel !== "auto") {
     if (!isModelId(input.requestedModel) || !MODELS[input.requestedModel].selectable) {
@@ -220,8 +222,12 @@ export function decideRoute(input: {
   if (mode === "agent") {
     const signal = `${input.prompt} ${CONFIRMATION.test(input.prompt.trim()) && input.previous ? input.previous.user : ""}`;
     const complex = HEAVY.test(signal) || COMPLEX_BUILD.test(signal);
+    // The project itself is context: a full-stack app or a large codebase is not a "light" job.
+    const bigProject = Boolean(input.project?.hasBackend) || (input.project?.totalChars ?? 0) > 60_000 || input.fileCount > 15;
     if (finalIntent === "build") effComplexity = complex ? "heavy" : effComplexity === "light" ? "standard" : effComplexity;
-    else if (complex && effComplexity === "light") effComplexity = "standard"; // substantial change/debug
+    else if ((complex || bigProject) && effComplexity === "light") effComplexity = "standard"; // substantial change/debug
+    // Debugging a full-stack app needs the strongest reasoning.
+    if (finalIntent === "debug" && input.project?.hasBackend && effComplexity !== "light") effComplexity = "heavy";
   }
 
   const model =

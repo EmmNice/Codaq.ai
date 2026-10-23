@@ -142,7 +142,9 @@ export class PlatformApi extends Construct {
     route("/billing/webhook", apigw.HttpMethod.POST, new integrations.HttpLambdaIntegration("WebhookInt", webhook), true);
 
     // ── Generation worker ─────────────────────────────────────────────────────
-    const worker = fn("Worker", "worker/generate.ts", "main", { timeout: Duration.minutes(10), memorySize: 1024 })
+    // 15 min = Lambda's maximum. Agent deadlines (worker/agent-run.ts) stay well below it so a task
+    // always has time to verify, save its files and settle billing before the function is stopped.
+    const worker = fn("Worker", "worker/generate.ts", "main", { timeout: Duration.minutes(15), memorySize: 1024 })
       .addEnvironments({ ...capsEnv, BUCKET_NAME: props.projectsBucket.bucketName });
     props.projectsBucket.grantReadWrite(worker);
     // Never retry async generations: a retry would re-run (and re-bill) a model call.

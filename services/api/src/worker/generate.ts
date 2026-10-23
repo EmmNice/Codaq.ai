@@ -219,7 +219,18 @@ async function run(job: GenerateJob): Promise<void> {
   const fileCount = Object.keys(files).length;
   const c = job.fix ? { text: "change standard", charge: null } : await classify(job.prompt, fileCount > 0, previous, rate);
   const routerCharge: ChargeBreakdown | null = c.charge;
-  const route = decideRoute({ requestedModel: job.model, classifierOutput: c.text, prompt: job.prompt, fileCount, previous });
+  const paths = Object.keys(files);
+  const route = decideRoute({
+    requestedModel: job.model,
+    classifierOutput: c.text,
+    prompt: job.prompt,
+    fileCount,
+    previous,
+    project: {
+      hasBackend: paths.some((p) => /^(server|api|backend)\//.test(p) || /(^|\/)(requirements\.txt|go\.mod|main\.py|app\.py)$/.test(p)),
+      totalChars: Object.values(files).reduce((s, f) => s + f.length, 0),
+    },
+  });
   const chat = route.mode === "chat";
   let model: ModelSpec = getModel(route.model);
   // Auto never routes to a model staff switched off; it steps down to the next enabled one.

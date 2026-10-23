@@ -36,6 +36,7 @@ import {
   addStats,
   getProfile,
   InsufficientBalanceError,
+  recordMetered,
   reserve,
   settle,
   TooManyConcurrentError,
@@ -49,6 +50,7 @@ import { TOOL_AGENT_SYSTEM_PROMPT } from "../agent/tool-prompt.js";
 import { redact, type ToolContext } from "../agent/tools.js";
 import { Workspace } from "../agent/sandbox.js";
 import { emailLinks, sendEmail } from "../lib/email.js";
+import { REVIEW_MODEL, reviewDesign, type DesignReview } from "../agent/design-review.js";
 
 /** Cheaper models Auto steps down to if the routed model is unavailable. */
 const FALLBACK_MODELS = ["claude-haiku-4-5", "nova-pro"] as const;
@@ -60,8 +62,11 @@ const lambda = new LambdaClient({});
  * never cut short by a premature budget stop — standard runs on Sonnet, heavy on Opus.
  */
 const BUDGET_MICRO = { light: usd(0.75), standard: usd(3), heavy: usd(10) } as const;
-/** Wall-clock ceiling per task. */
-const DEADLINE_MS = { light: 4 * 60_000, standard: 10 * 60_000, heavy: 18 * 60_000 } as const;
+/**
+ * Wall-clock ceiling for starting new model turns. The worker Lambda is stopped at 15 minutes; the
+ * margin covers one in-flight model call (~3 min worst case), final verification and saving/settling.
+ */
+const DEADLINE_MS = { light: 4 * 60_000, standard: 8 * 60_000, heavy: 10.5 * 60_000 } as const;
 
 export interface AgentJob {
   sub: string;
@@ -145,6 +150,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     list_files: "Looking at the project", read_file: "Reading", search_files: "Searching the code", write_file: "Writing", edit_file: "Editing", delete_file: "Deleting",
     run_command: "Running", start_server: "Starting the server", http_request: "Testing an endpoint", server_logs: "Reading server logs",
     check_build: "Checking the build", check_in_browser: "Opening it in a browser", prepare_deployment: "Checking deployment readiness", git_status: "Reviewing changes",
+    find_images: "Choosing images",
   };
   const onEvent = async (e: LoopEvent) => {
     if (e.kind === "text" && e.text && !planStreamed) {
@@ -165,6 +171,11 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     }
   };
 
+  // Design review (vision model on real screenshots): cost tracked separately and added at settle.
+  const review = { chargeMicro: 0, rawMicro: 0, inputTokens: 0, outputTokens: 0, runs: 0, last: null as DesignReview | null };
+  // Only new UIs and visual changes get a design review; small edits and backend tasks don't.
+  const wantsDesignReview = route.intent === "build" || (route.intent === "change" && route.complexity !== "light");
+
   // Independent verification: build + real browser for web apps, security scan always.
   const verify = async (): Promise<Verification> => {
     const failures: string[] = [];
@@ -178,16 +189,37 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
           // Inspect at desktop AND mobile — a page that renders but has broken images or horizontal
           // overflow is not a finished product, so these feed the repair loop.
           const [b, mobile] = await Promise.all([
-            browserCheck({ files: ctx.files }),
-            browserCheck({ files: ctx.files, viewport: { width: 390, height: 844 } }).catch(() => null),
+            browserCheck({ files: ctx.files, screenshot: wantsDesignReview }),
+            browserCheck({ files: ctx.files, viewport: { width: 390, height: 844 }, screenshot: wantsDesignReview }).catch(() => null),
           ]);
           report.browser = { rendered: b.rendered, pageErrors: b.pageErrors, consoleErrors: b.consoleErrors, images: b.imageCount, brokenImages: b.brokenImages, desktopOverflowPx: b.horizontalOverflowPx, mobileOverflowPx: mobile?.horizontalOverflowPx ?? 0 };
           if (!b.rendered) failures.push("The app renders nothing in the browser (blank page).");
           failures.push(...b.pageErrors.slice(0, 5).map((e) => `runtime error: ${e.split("\n")[0]}`));
           failures.push(...b.consoleErrors.slice(0, 3).map((e) => `console error: ${e}`));
-          if (b.brokenImages.length) failures.push(`${b.brokenImages.length} image(s) failed to load (they show as blank/grey boxes) — use reliable image URLs (picsum.photos/seed/…) or an intentional gradient/icon block instead: ${b.brokenImages.slice(0, 3).join(", ")}`);
+          if (b.brokenImages.length) failures.push(`${b.brokenImages.length} image(s) failed to load (they show as blank/grey boxes) — replace them with photos from find_images or an intentional gradient/icon block: ${b.brokenImages.slice(0, 3).join(", ")}`);
           if (b.horizontalOverflowPx > 2) failures.push(`The desktop layout overflows horizontally by ${b.horizontalOverflowPx}px (content is wider than the screen).`);
           if (mobile && mobile.horizontalOverflowPx > 2) failures.push(`The mobile layout (390px) overflows horizontally by ${mobile.horizontalOverflowPx}px — make it responsive.`);
+
+          // Design review on the real screenshots — only once the mechanical checks are clean, and
+          // at most twice per task (initial + after one repair) to keep cost bounded.
+          if (failures.length === 0 && wantsDesignReview && review.runs < 2 && b.screenshot && mobile?.screenshot) {
+            review.runs++;
+            // Long pages: also show the reviewer the middle, so weak sections below the hero are caught.
+            const mid = (b.pageHeight ?? 0) > 1600 ? await browserCheck({ files: ctx.files, screenshot: true, scrollTo: 0.5 }).catch(() => null) : null;
+            const dr = await reviewDesign({ request: job.prompt, desktopPng: b.screenshot, mobilePng: mobile.screenshot, midPng: mid?.screenshot, rate }).catch((e) => {
+              console.warn("design review failed (not blocking)", e);
+              return null;
+            });
+            if (dr) {
+              review.last = dr;
+              review.chargeMicro += dr.usage.chargeMicro;
+              review.rawMicro += dr.usage.rawMicro;
+              review.inputTokens += dr.usage.inputTokens;
+              review.outputTokens += dr.usage.outputTokens;
+              report.designReview = { overall: dr.overall, scores: dr.scores, passed: dr.passed, summary: dr.summary };
+              failures.push(...dr.problems.map((p) => `design review (score ${dr.overall}/10): ${p}`));
+            }
+          }
         } catch (e) {
           report.browserError = (e as Error).message; // don't block on checker outage
         }
@@ -213,7 +245,11 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
         onEvent,
         isCancelled: async () => false,
         rate,
-        budgetMicro: () => reservedMicro - (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0) - usedMicro(),
+        // Crash-safe metering: if the function is stopped mid-task, the sweeper settles at this amount
+        // (model work so far + workspace time + design reviews) instead of $0.
+        onCharge: (modelCharge) =>
+          recordMetered(job.sub, job.generationId, Math.min(reservedMicro, modelCharge + review.chargeMicro + (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0))),
+        budgetMicro: () => reservedMicro - (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0) - review.chargeMicro - usedMicro(),
         deadline: startedAt + DEADLINE_MS[complexity],
       },
     );
@@ -227,7 +263,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     const ws = wsSec ? workspaceChargeMicro(wsSec, rate) : { chargeMicro: 0, rawMicro: 0 };
     const settled = await settle({
       sub: job.sub, generationId: job.generationId, reservedMicro,
-      chargeMicro: ws.chargeMicro, rawCostMicro: ws.rawMicro, modelId: model.id, projectId: job.projectId,
+      chargeMicro: ws.chargeMicro + review.chargeMicro, rawCostMicro: ws.rawMicro + review.rawMicro, modelId: model.id, projectId: job.projectId,
       inputTokens: 0, outputTokens: 0, plan: "FREE", reason: "agent-error",
     }).catch(() => ({ balanceMicro: undefined as number | undefined }));
     await addStats({ agent_errors: 1 }).catch(() => undefined);
@@ -252,12 +288,27 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
   const workspaceSeconds = workspaceStartedAt ? (Date.now() - workspaceStartedAt) / 1000 : 0;
   const wsCharge = workspaceSeconds ? workspaceChargeMicro(workspaceSeconds, rate) : { chargeMicro: 0, rawMicro: 0 };
   const profile = await getProfile(job.sub);
+  // Cost attribution by model and task type (raw AWS cost, µ$), stored on the generation so staff
+  // can manage the quality/cost tradeoff per model and intent.
+  const costBreakdown: Record<string, { calls: number; inputTokens: number; outputTokens: number; rawMicro: number; chargeMicro: number }> = {};
+  const addCost = (key: string, c: { inputTokens: number; outputTokens: number; rawMicro: number; chargeMicro: number }, calls = 1) => {
+    const e = (costBreakdown[key] ??= { calls: 0, inputTokens: 0, outputTokens: 0, rawMicro: 0, chargeMicro: 0 });
+    e.calls += calls;
+    e.inputTokens += c.inputTokens;
+    e.outputTokens += c.outputTokens;
+    e.rawMicro += c.rawMicro;
+    e.chargeMicro += c.chargeMicro;
+  };
+  for (const c of result.calls) addCost(`build:${c.model}`, { inputTokens: c.inputTokens + c.cacheReadTokens + c.cacheWriteTokens, outputTokens: c.outputTokens, rawMicro: c.rawMicro, chargeMicro: c.chargeMicro });
+  if (review.runs) addCost(`review:${REVIEW_MODEL}`, { inputTokens: review.inputTokens, outputTokens: review.outputTokens, rawMicro: review.rawMicro, chargeMicro: review.chargeMicro }, review.runs);
+  if (wsCharge.rawMicro) addCost("workspace:fargate", { inputTokens: 0, outputTokens: 0, rawMicro: wsCharge.rawMicro, chargeMicro: wsCharge.chargeMicro }, 1);
+
   const settled = await settle({
     sub: job.sub,
     generationId: job.generationId,
     reservedMicro,
-    chargeMicro: result.chargeMicro + wsCharge.chargeMicro,
-    rawCostMicro: result.rawMicro + wsCharge.rawMicro,
+    chargeMicro: result.chargeMicro + wsCharge.chargeMicro + review.chargeMicro,
+    rawCostMicro: result.rawMicro + wsCharge.rawMicro + review.rawMicro,
     modelId: result.modelsUsed[0] ?? model.id,
     projectId: job.projectId,
     inputTokens: result.calls.reduce((s, c) => s + c.inputTokens, 0),
@@ -298,6 +349,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     repairRounds: result.repairRounds,
     stopped: result.stopped,
     stopDetail: result.stopDetail,
+    designReview: review.last ? { overall: review.last.overall, passed: review.last.passed, summary: review.last.summary } : undefined,
   };
 
   const iso = nowIso();
@@ -328,8 +380,11 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
         outputTokens: result.calls.reduce((s, c) => s + c.outputTokens, 0),
         chargedMicro: settled.chargedMicro,
         estimateMicro: reservedMicro,
-        rawCostMicro: result.rawMicro + wsCharge.rawMicro,
+        rawCostMicro: result.rawMicro + wsCharge.rawMicro + review.rawMicro,
         markupX: multiplierOf(rate),
+        complexity: route.complexity,
+        costBreakdown,
+        designReview: review.last ? { overall: review.last.overall, scores: review.last.scores, passed: review.last.passed, summary: review.last.summary, runs: review.runs } : undefined,
         workspaceChargeMicro: wsCharge.chargeMicro,
         modelCalls: result.calls.length,
         workspaceSeconds: Math.round(workspaceSeconds),
@@ -360,6 +415,16 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     unverified_claims: unverifiedClaims(message).length ? 1 : 0,
     [`stopped_${result.stopped ?? "ok"}`]: 1,
     workspace_seconds: Math.round(workspaceSeconds),
+    // Cost by model and task type, for the AI-operations cost report.
+    ...Object.fromEntries(
+      Object.entries(costBreakdown).flatMap(([k, v]) => {
+        const key = k.replace(":", "_");
+        return [[`cost_${key}_rawMicro`, v.rawMicro], [`cost_${key}_calls`, v.calls]];
+      }),
+    ),
+    [`cost_intent_${route.intent}_${route.complexity}_rawMicro`]: result.rawMicro + wsCharge.rawMicro + review.rawMicro,
+    [`cost_intent_${route.intent}_${route.complexity}_count`]: 1,
+    ...(review.last ? { design_reviews: review.runs, design_review_passed: review.last.passed ? 1 : 0, design_review_score_x10: Math.round(review.last.overall * 10) } : {}),
   });
 
   await send(job.connectionId, {

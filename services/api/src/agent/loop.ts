@@ -69,6 +69,8 @@ export interface LoopDeps {
   maxOutputTokens?: number;
   /** Backoff base for transient-error retries (ms). Tests set this low. */
   retryBaseMs?: number;
+  /** Called after every billed model call with the running charge (for crash-safe metering). */
+  onCharge?: (chargeMicro: number) => void | Promise<void>;
 }
 
 export interface LoopResult {
@@ -227,6 +229,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
     const c = computeChargeDetailed(usage, model.pricing, rate);
     charge += c.userChargeMicro;
     raw += c.rawCostMicro;
+    await Promise.resolve(deps.onCharge?.(charge)).catch(() => undefined);
     calls.push({ model: model.id, ...usage, latencyMs: Date.now() - started, chargeMicro: c.userChargeMicro, rawMicro: c.rawCostMicro, stopReason: res.stopReason });
 
     const content = res.output?.message?.content ?? [];

@@ -9,7 +9,7 @@
  *   - the workspace container: where commands, installs, tests and servers actually run.
  */
 import type { Tool } from "@aws-sdk/client-bedrock-runtime";
-import { scanFiles } from "@codaq/core";
+import { findImages, scanFiles } from "@codaq/core";
 import { buildApp } from "@codaq/core/preview";
 import { requiredEnvVars } from "../deploy/env-vars.js";
 import { hasBuildScript } from "../deploy/providers.js";
@@ -434,6 +434,44 @@ export const TOOLS = [
         environmentVariables: envVars,
         productionBuild: production,
         nextStep: problems.length ? "Fix the problems, then run prepare_deployment again." : "Ready. Ask the user to click Deploy and choose a provider; they must authorize it.",
+      };
+    },
+  }),
+
+  define({
+    name: "find_images",
+    description:
+      "Find relevant, verified photos for a page section from Codaq's curated library (every URL is known to load). Describe the business and the section, e.g. query 'luxury womenswear evening dress', industry 'fashion', section 'hero'. Returns ready-to-use URLs with what each photo shows. Call it for every section that needs imagery; photos already used in this project are excluded automatically. If it returns no matches, design an intentional gradient/icon/typographic block instead — never an empty grey box or a guessed URL.",
+    schema: z.object({
+      query: z.string().min(2).max(200),
+      industry: z.string().max(40).optional(),
+      section: z.enum(["hero", "product", "gallery", "feature", "team", "avatar", "background", "card", "about"]).optional(),
+      orientation: z.enum(["landscape", "portrait", "square"]).optional(),
+      count: z.number().int().min(1).max(12).optional(),
+    }),
+    jsonSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "What the photo should show, in the business's terms" },
+        industry: { type: "string", description: "fashion, ecommerce, saas, fintech, services, content, food, health, realestate, travel, education, beauty, people" },
+        section: { type: "string", enum: ["hero", "product", "gallery", "feature", "team", "avatar", "background", "card", "about"] },
+        orientation: { type: "string", enum: ["landscape", "portrait", "square"] },
+        count: { type: "integer", description: "How many photos (default 4, max 12)" },
+      },
+      required: ["query"],
+    },
+    summary: (i) => `find images: ${i.query}${i.section ? ` (${i.section})` : ""}`,
+    handler: async (input, ctx) => {
+      const used = Object.values(ctx.files).join("\n").match(/photo-\d{10,}-[0-9a-f]{12}|photo-\d{10,}-[0-9a-f]{6,}/g)?.map((s) => s.slice(6)) ?? [];
+      let matches = findImages({ ...input, exclude: used });
+      if (matches.length === 0) matches = findImages({ ...input }); // all relevant ones already used: allow reuse
+      if (matches.length === 0) {
+        return { ok: true, matches: [], guidance: "No relevant photo in the library. Use an intentional brand gradient with a relevant lucide icon or a bold typographic panel for this section." };
+      }
+      return {
+        ok: true,
+        matches: matches.map((m) => ({ url: m.url, shows: m.subject, orientation: m.orientation })),
+        usage: "Use the url as-is in <img src>. Add a descriptive alt, object-cover and a fixed aspect ratio (e.g. aspect-[4/5] for products, aspect-[16/9] for heroes). Append &w=800 etc. to resize.",
       };
     },
   }),
