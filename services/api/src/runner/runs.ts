@@ -8,7 +8,7 @@
  */
 import { DescribeTasksCommand, ECSClient, StopTaskCommand, type Task } from "@aws-sdk/client-ecs";
 import { DeleteCommand, GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { runnerChargeMicro, type RunLanguage, type RunStatus } from "@codaq/core";
+import { runnerChargeMicro, safeRate, type RunLanguage, type RunStatus } from "@codaq/core";
 import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { addStats, getProfile, settle } from "../lib/ledger.js";
@@ -28,6 +28,9 @@ export interface RunRecord {
   taskArn: string;
   token: string;
   reservedMicro: number;
+  /** Markup rate captured when the run was reserved; the final charge uses this exact rate. */
+  rateNum?: number;
+  rateDen?: number;
   startedAt: string;
   lastActivityAt: string;
   /** The run is stopped at this time even if it's still in use. */
@@ -99,7 +102,8 @@ export async function finishRun(run: RunRecord, reason: string, task?: Task): Pr
   const startedMs = new Date(task?.startedAt ?? task?.createdAt ?? run.startedAt).getTime();
   const endMs = Math.min(task?.stoppedAt ? new Date(task.stoppedAt).getTime() : Date.now(), new Date(run.maxEndsAt).getTime() + 60_000);
   const minutes = Math.max(1, Math.ceil((endMs - startedMs) / 60_000));
-  const { rawMicro, chargeMicro } = runnerChargeMicro(minutes);
+  // Charge at the exact rate the run reserved at (falls back to 3× for older records).
+  const { rawMicro, chargeMicro } = runnerChargeMicro(minutes, safeRate({ numerator: run.rateNum, denominator: run.rateDen }));
   const profile = await getProfile(run.sub);
 
   const settled = await settle({

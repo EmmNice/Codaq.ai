@@ -181,6 +181,7 @@ export async function generationDetail(key: string) {
       chargedMicro: g.chargedMicro,
       estimateMicro: g.estimateMicro ?? null,
       rawCostMicro: g.rawCostMicro ?? null,
+      markupX: g.markupX ?? null,
       workspaceChargeMicro: g.workspaceChargeMicro ?? 0,
       workspaceSeconds: g.workspaceSeconds ?? 0,
       modelCalls: g.modelCalls ?? null,

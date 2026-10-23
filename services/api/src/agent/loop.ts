@@ -12,7 +12,7 @@
  * a scripted model (loop.test.ts) and runs against Bedrock in production.
  */
 import type { ContentBlock, ConverseCommandInput, ConverseCommandOutput, Message, SystemContentBlock } from "@aws-sdk/client-bedrock-runtime";
-import { computeChargeDetailed, type ModelSpec } from "@codaq/core";
+import { computeChargeDetailed, PLATFORM_MULTIPLIER, type MarkupRate, type ModelSpec } from "@codaq/core";
 import { runTool, toolSpecs, type ToolContext } from "./tools.js";
 
 export const MAX_REPAIR_ROUNDS = 2;
@@ -63,6 +63,8 @@ export interface LoopDeps {
   isCancelled: () => Promise<boolean>;
   /** Credit still available for model calls, in micro-USD (reservation minus other costs so far). */
   budgetMicro: () => number;
+  /** Markup rate this task reserved at; all model charges in the loop use it. Defaults to 3×. */
+  rate?: MarkupRate;
   deadline: number;
   maxOutputTokens?: number;
 }
@@ -161,13 +163,14 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
 
     const model = deps.models[modelIndex]!;
     const maxTokens = Math.min(deps.maxOutputTokens ?? 16_000, model.maxOutputTokens);
+    const rate = deps.rate ?? PLATFORM_MULTIPLIER;
     // Worst case for this call, priced as if nothing were cached.
-    const worst = computeChargeDetailed({ inputTokens: estTokens(chars(messages) + input.system.length + 12_000), outputTokens: maxTokens }, model.pricing).userChargeMicro;
+    const worst = computeChargeDetailed({ inputTokens: estTokens(chars(messages) + input.system.length + 12_000), outputTokens: maxTokens }, model.pricing, rate).userChargeMicro;
     let callMax = maxTokens;
     if (charge + worst > deps.budgetMicro()) {
       // Try a smaller answer before giving up.
       callMax = 2_048;
-      const small = computeChargeDetailed({ inputTokens: estTokens(chars(messages) + input.system.length + 12_000), outputTokens: callMax }, model.pricing).userChargeMicro;
+      const small = computeChargeDetailed({ inputTokens: estTokens(chars(messages) + input.system.length + 12_000), outputTokens: callMax }, model.pricing, rate).userChargeMicro;
       if (charge + small > deps.budgetMicro()) return done("budget", "The task used its credit budget.");
     }
 
@@ -200,7 +203,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       cacheReadTokens: (u as { cacheReadInputTokens?: number }).cacheReadInputTokens ?? 0,
       cacheWriteTokens: (u as { cacheWriteInputTokens?: number }).cacheWriteInputTokens ?? 0,
     };
-    const c = computeChargeDetailed(usage, model.pricing);
+    const c = computeChargeDetailed(usage, model.pricing, rate);
     charge += c.userChargeMicro;
     raw += c.rawCostMicro;
     calls.push({ model: model.id, ...usage, latencyMs: Date.now() - started, chargeMicro: c.userChargeMicro, rawMicro: c.rawCostMicro, stopReason: res.stopReason });

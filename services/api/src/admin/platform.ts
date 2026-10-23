@@ -5,7 +5,7 @@ import { CognitoIdentityProviderClient, ListUsersInGroupCommand } from "@aws-sdk
 import { DeleteObjectsCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
 import { ListSubscriptionsByTopicCommand, SNSClient } from "@aws-sdk/client-sns";
 import { DeleteCommand, GetCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { FEATURES, MODELS, PLANS, SELECTABLE_MODELS, keys, normalizeConfig, type PlatformConfig } from "@codaq/core";
+import { FEATURES, MAX_MARKUP_X, MIN_MARKUP_X, MODELS, PLANS, SELECTABLE_MODELS, keys, normalizeConfig, type PlatformConfig } from "@codaq/core";
 import { z } from "zod";
 import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
@@ -279,6 +279,9 @@ export const SettingsBody = z.object({
   disabledModels: z.array(z.enum(SELECTABLE_MODELS.map((m) => m.id) as [string, ...string[]])).max(10),
   globalDailyRawCapUsd: z.number().min(0).max(100_000).nullable(),
   freeDailyRawCapUsd: z.number().min(0).max(100_000).nullable(),
+  // Optional: when omitted, updateSettings merges over the existing config, so the current markup
+  // is preserved rather than reset. Supplying it changes the rate for tasks that START afterward.
+  markupX: z.number().min(MIN_MARKUP_X).max(MAX_MARKUP_X).optional(),
   maintenanceMessage: z.string().trim().min(5).max(300),
   reason: Reason,
 });
@@ -350,6 +353,7 @@ export async function settings() {
     selectableModels: SELECTABLE_MODELS.map((m) => ({ id: m.id, label: m.label })),
     hardCaps: { globalDailyRawCapMicro: env.globalDailyRawCapMicro, freeDailyRawCapMicro: env.freeDailyRawCapMicro },
     effectiveCaps: { globalDailyRawCapMicro: caps.globalMicro, freeDailyRawCapMicro: caps.freeMicro },
+    markupBounds: { min: MIN_MARKUP_X, max: MAX_MARKUP_X },
     integrations: [
       { name: "Amazon Bedrock (AI models)", status: models.every((m) => m.access === "available") ? "ok" : "attention", detail: models },
       { name: "Stripe payments", status: secrets.stripeSecretKey && secrets.stripeWebhookSecret ? "ok" : "not configured", detail: { secretKey: Boolean(secrets.stripeSecretKey), webhookSecret: Boolean(secrets.stripeWebhookSecret) } },

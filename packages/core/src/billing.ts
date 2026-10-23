@@ -15,8 +15,60 @@ import type { ModelPricing, ModelSpec } from "./models.js";
  */
 export const PLATFORM_MULTIPLIER = { numerator: 3, denominator: 1 } as const;
 
-/** Human-readable current markup, e.g. "3x", for display in the admin console. */
+/** Human-readable default markup, e.g. "3x", for display in the admin console. */
 export const MARKUP_LABEL = `${PLATFORM_MULTIPLIER.numerator / PLATFORM_MULTIPLIER.denominator}x`;
+
+/**
+ * A markup rate as an exact integer fraction (numerator/denominator) so all charge math stays
+ * in integers — no floating point ever touches a balance. The platform markup is configurable by
+ * staff, but a task CAPTURES its rate once at reserve time and carries that exact rate through
+ * metering and settlement; the live setting only affects tasks that start afterwards. This keeps
+ * the hard invariant that a reservation is always settled at the rate it was priced with, so a
+ * mid-flight rate change can never overcharge or undercharge an in-progress task.
+ */
+export interface MarkupRate {
+  numerator: number;
+  denominator: number;
+}
+
+/** Fixed denominator for staff-configured multipliers, giving 0.01× granularity (e.g. 2.5×). */
+export const MARKUP_DENOMINATOR = 100;
+/** The platform never sells below raw AWS cost. A saved setting below this floor is clamped up. */
+export const MIN_MARKUP_X = 1;
+/** Sanity ceiling so a fat-fingered setting (e.g. 500×) can't nuke a customer's balance. */
+export const MAX_MARKUP_X = 20;
+/** Default multiplier when none is configured (matches PLATFORM_MULTIPLIER = 3×). */
+export const DEFAULT_MARKUP_X = 3;
+
+/** Clamps a requested multiplier into the safe [MIN_MARKUP_X, MAX_MARKUP_X] range. */
+export function clampMarkupX(x: number | null | undefined): number {
+  if (typeof x !== "number" || !Number.isFinite(x)) return DEFAULT_MARKUP_X;
+  return Math.min(MAX_MARKUP_X, Math.max(MIN_MARKUP_X, x));
+}
+
+/** Builds an exact integer rate from a (possibly out-of-range) multiplier, clamped to the floor. */
+export function rateFromMultiplier(x: number | null | undefined): MarkupRate {
+  return { numerator: Math.round(clampMarkupX(x) * MARKUP_DENOMINATOR), denominator: MARKUP_DENOMINATOR };
+}
+
+/** The multiplier a stored rate represents (for display/analytics). */
+export function multiplierOf(rate: MarkupRate): number {
+  return rate.numerator / rate.denominator;
+}
+
+/**
+ * Validates a rate read back from a stored reservation. A rate that is missing or malformed (old
+ * reservation written before this field existed, or corrupt data) falls back to the default 3×,
+ * never to free — settlement must never charge zero markup because of a bad record.
+ */
+export function safeRate(rate: Partial<MarkupRate> | null | undefined): MarkupRate {
+  const n = rate?.numerator;
+  const d = rate?.denominator;
+  if (Number.isSafeInteger(n) && Number.isSafeInteger(d) && (n as number) > 0 && (d as number) > 0) {
+    return { numerator: n as number, denominator: d as number };
+  }
+  return { ...PLATFORM_MULTIPLIER };
+}
 
 /** Minimum balance required to start any generation. */
 export const MIN_BALANCE_TO_GENERATE: MicroUsd = usd(0.1);
@@ -48,19 +100,19 @@ export function rawCostNano(usage: TokenUsage, pricing: ModelPricing): NanoUsd {
   return cost;
 }
 
-export function applyMultiplier(rawNano: NanoUsd): MicroUsd {
-  const markedUpNano = Math.ceil((rawNano * PLATFORM_MULTIPLIER.numerator) / PLATFORM_MULTIPLIER.denominator);
+export function applyMultiplier(rawNano: NanoUsd, rate: MarkupRate = PLATFORM_MULTIPLIER): MicroUsd {
+  const markedUpNano = Math.ceil((rawNano * rate.numerator) / rate.denominator);
   return nanoToMicroCeil(markedUpNano);
 }
 
-export function computeCharge(usage: TokenUsage, pricing: ModelPricing): ChargeBreakdown {
+export function computeCharge(usage: TokenUsage, pricing: ModelPricing, rate: MarkupRate = PLATFORM_MULTIPLIER): ChargeBreakdown {
   const raw = rawCostNano(usage, pricing);
   return {
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,
     rawCostNano: raw,
     rawCostMicro: nanoToMicroCeil(raw),
-    userChargeMicro: applyMultiplier(raw),
+    userChargeMicro: applyMultiplier(raw, rate),
   };
 }
 
@@ -68,8 +120,8 @@ export function computeCharge(usage: TokenUsage, pricing: ModelPricing): ChargeB
  * Worst-case charge for a call, reserved atomically BEFORE invoking the model so that
  * concurrent requests can never overdraw a balance. Unused reservation is refunded on settle.
  */
-export function maxChargeForCall(model: ModelSpec, inputTokens: number, maxOutputTokens: number): MicroUsd {
-  return computeCharge({ inputTokens, outputTokens: maxOutputTokens }, model.pricing).userChargeMicro;
+export function maxChargeForCall(model: ModelSpec, inputTokens: number, maxOutputTokens: number, rate: MarkupRate = PLATFORM_MULTIPLIER): MicroUsd {
+  return computeCharge({ inputTokens, outputTokens: maxOutputTokens }, model.pricing, rate).userChargeMicro;
 }
 
 /**
@@ -77,14 +129,14 @@ export function maxChargeForCall(model: ModelSpec, inputTokens: number, maxOutpu
  * Used to shrink `maxTokens` so a generation stops cleanly at the user's balance rather than
  * overrunning it.
  */
-export function affordableOutputTokens(model: ModelSpec, inputTokens: number, availableMicro: MicroUsd): number {
-  const inputCharge = computeCharge({ inputTokens, outputTokens: 0 }, model.pricing).userChargeMicro;
+export function affordableOutputTokens(model: ModelSpec, inputTokens: number, availableMicro: MicroUsd, rate: MarkupRate = PLATFORM_MULTIPLIER): number {
+  const inputCharge = computeCharge({ inputTokens, outputTokens: 0 }, model.pricing, rate).userChargeMicro;
   const remaining = availableMicro - inputCharge;
   if (remaining <= 0) return 0;
   // userCharge(out) ≈ out * outputRate * MARKUP / 1000  (µ$). Solve conservatively and verify.
-  const perTokenMicro = (model.pricing.output * PLATFORM_MULTIPLIER.numerator) / PLATFORM_MULTIPLIER.denominator / 1000;
+  const perTokenMicro = (model.pricing.output * rate.numerator) / rate.denominator / 1000;
   let tokens = Math.floor(remaining / perTokenMicro);
-  while (tokens > 0 && computeCharge({ inputTokens, outputTokens: tokens }, model.pricing).userChargeMicro > availableMicro) {
+  while (tokens > 0 && computeCharge({ inputTokens, outputTokens: tokens }, model.pricing, rate).userChargeMicro > availableMicro) {
     tokens -= 1;
   }
   return Math.max(0, tokens);
@@ -105,6 +157,7 @@ export class StreamMeter {
     private readonly model: ModelSpec,
     private readonly inputTokens: number,
     private readonly budgetMicro: MicroUsd,
+    private readonly rate: MarkupRate = PLATFORM_MULTIPLIER,
   ) {}
 
   /** Returns false once the estimated cost of output so far reaches the budget. */
@@ -118,7 +171,7 @@ export class StreamMeter {
   }
 
   estimatedChargeMicro(): MicroUsd {
-    return computeCharge({ inputTokens: this.inputTokens, outputTokens: this.estimatedOutputTokens() }, this.model.pricing)
+    return computeCharge({ inputTokens: this.inputTokens, outputTokens: this.estimatedOutputTokens() }, this.model.pricing, this.rate)
       .userChargeMicro;
   }
 }
@@ -142,13 +195,13 @@ export function rawCostNanoDetailed(usage: DetailedUsage, pricing: ModelPricing)
   return base + Math.ceil((read * pricing.input) / 10) + Math.ceil((write * pricing.input * 5) / 4);
 }
 
-export function computeChargeDetailed(usage: DetailedUsage, pricing: ModelPricing): ChargeBreakdown {
+export function computeChargeDetailed(usage: DetailedUsage, pricing: ModelPricing, rate: MarkupRate = PLATFORM_MULTIPLIER): ChargeBreakdown {
   const raw = rawCostNanoDetailed(usage, pricing);
   return {
     inputTokens: usage.inputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0),
     outputTokens: usage.outputTokens,
     rawCostNano: raw,
     rawCostMicro: nanoToMicroCeil(raw),
-    userChargeMicro: applyMultiplier(raw),
+    userChargeMicro: applyMultiplier(raw, rate),
   };
 }

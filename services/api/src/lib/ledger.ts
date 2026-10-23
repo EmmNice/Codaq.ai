@@ -1,5 +1,5 @@
 import { GetCommand, PutCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { canonicalEmail, FREE_SIGNUP_CREDIT, keys, type LedgerKind, type UserProfile } from "@codaq/core";
+import { canonicalEmail, FREE_SIGNUP_CREDIT, keys, safeRate, type LedgerKind, type UserProfile } from "@codaq/core";
 import { ddb, isConditionalFailure, newId, nowIso, today, ttlIn } from "./db.js";
 import { env } from "./env.js";
 
@@ -153,8 +153,15 @@ export async function reserve(input: {
   generationId: string;
   projectId: string;
   modelId: string;
+  /**
+   * The exact markup rate this task was priced at. Stamped on the reservation so the sweeper
+   * back-derives raw cost at the same rate the task reserved, even if staff changed the platform
+   * markup while the task was running. Defaults to the deploy-time 3× when omitted.
+   */
+  rate?: { numerator: number; denominator: number };
 }): Promise<void> {
   const { sub, amountMicro } = input;
+  const rate = safeRate(input.rate);
   if (!Number.isSafeInteger(amountMicro) || amountMicro <= 0) throw new RangeError("Invalid reservation");
   try {
     await ddb.send(
@@ -191,6 +198,8 @@ export async function reserve(input: {
                 modelId: input.modelId,
                 amountMicro,
                 meteredMicro: 0,
+                rateNum: rate.numerator,
+                rateDen: rate.denominator,
                 createdAt: nowIso(),
                 GSI1PK: "RESV",
                 GSI1SK: nowIso(),

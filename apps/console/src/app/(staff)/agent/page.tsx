@@ -92,6 +92,7 @@ function GenerationPanel({ id, onClose }: { id: string; onClose: () => void }) {
                 ["Charged (actual)", usd(g.chargedMicro, 4)],
                 ["Estimate (reserved)", g.estimateMicro == null ? "—" : usd(g.estimateMicro, 4)],
                 ["Raw AWS cost", g.rawCostMicro == null ? "—" : usd(g.rawCostMicro, 4)],
+                ["Markup applied", g.markupX == null ? "—" : `${g.markupX}×`],
                 ["Margin", g.rawCostMicro ? `${usd(g.chargedMicro - g.rawCostMicro, 4)} (${Math.round(((g.chargedMicro - g.rawCostMicro) / g.chargedMicro) * 100)}%)` : "—"],
                 ["Model calls", g.modelCalls == null ? "—" : `${g.modelCalls} (${g.modelsUsed.join(", ")})`],
                 ["Sandbox time", g.workspaceSeconds ? `${g.workspaceSeconds}s = ${usd(g.workspaceChargeMicro, 4)}` : "none"],
