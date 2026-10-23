@@ -95,6 +95,8 @@ That comes to **≈ $33/mo per stage, ≈ $66/mo for dev + prod**. Workspaces an
 
 ## C3: Alert delivery
 
+**Status: verified on dev except the human email confirmation.** 16/16 alarms deliver to the topic (SQS-sink proof); the `monigrantour@gmail.com` subscription is still `PendingConfirmation`, so a person is not yet paged. Evidence: [evidence/c3-c4-verification.md](evidence/c3-c4-verification.md). Not yet on prod.
+
 **Design.**
 - **Email subscription.** I'll subscribe **monigrantour@gmail.com**, the AWS identity that granted this access, as the interim on-call address for both stages. Send me the real on-call list and I'll replace it. Someone has to click AWS's confirmation email; that click is the human step of the end-to-end test.
 - **SQS test sink.** A queue subscribed to each alert topic, used only by the automated delivery test (≈ $0).
@@ -110,6 +112,8 @@ That comes to **≈ $33/mo per stage, ≈ $66/mo for dev + prod**. Workspaces an
 3. A real error injected in dev (an invalid relay invocation) fires its alarm.
 
 ## C4: Task timeout and cost accounting
+
+**Status: verified on dev** (primary graceful-deadline path, 7/7 live checks); the abnormal-kill backstop is verified by deployed config + unit test, not a live kill (see note). Evidence: [evidence/c3-c4-verification.md](evidence/c3-c4-verification.md). Not yet on prod.
 
 **Design.** Deploy `1825452` (900 s worker, deadlines of 4/8/10.5 min, metering after each model call). On top of that:
 - the worker reads its **remaining Lambda time** and stops starting tools or turns when too little is left;
