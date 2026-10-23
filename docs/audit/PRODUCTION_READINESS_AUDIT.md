@@ -1,6 +1,8 @@
 # Codaq production-readiness audit (baseline)
 
-**Date:** 2026-10-23 · **Branch audited:** `feat/platform-foundation` @ `95ad995` · **Environments inspected:** `CodaqDev` (deployed 14:57 UTC, matches HEAD) and `CodaqProd` (deployed 13:57 UTC, one commit behind), AWS account `040949441432`, `us-east-1`.
+**Date:** 2026-10-23 · **Branch audited:** `feat/platform-foundation` @ `1825452` · **Environments inspected:** `CodaqDev` (deployed 14:57 UTC, which is `95ad995`) and `CodaqProd` (deployed 13:57 UTC, `c64554e`), AWS account `040949441432`, `us-east-1`.
+
+> **Note.** Commit `1825452` landed on the branch at 15:01 UTC, while this audit was running. It isn't deployed anywhere. Where it changes a finding, the row says "fixed in code (`1825452`), not deployed". Every live result below comes from the deployed `95ad995`.
 
 This is a baseline audit. No product code or infrastructure was changed. The only actions taken against live systems were:
 - one short-lived agent-workspace container in **dev**, started and stopped by hand;
@@ -22,7 +24,7 @@ Codaq has a real tool-using agent. It runs in single-use Fargate microVMs that h
 1. **Untrusted code has unrestricted internet egress.** This covers agent workspaces and Console runs, and there are no VPC flow logs. I confirmed it live.
 2. **Published apps are not isolated from each other.** All of them share one origin, and the server publishes whatever HTML the client sends, without scanning it. I confirmed it live.
 3. **No alarm reaches a human.** Both SNS alert topics have 0 subscribers.
-4. **Long agent tasks are killed by the worker's Lambda timeout, and they are settled at $0.** The timeout is 600 s, but agent deadlines are 600 s (standard) and 1,080 s (heavy). The killed task's cost never enters the daily spend caps, so the caps don't stop it.
+4. **On the deployed build, long agent tasks are killed by the worker's Lambda timeout and settled at $0.** The timeout is 600 s, but agent deadlines are 600 s (standard) and 1,080 s (heavy). The killed task's cost never enters the daily spend caps, so the caps don't stop it. Commit `1825452` fixes this in code: worker 900 s, deadlines 4/8/10.5 min, and metering on every model call. It isn't deployed or verified yet.
 
 A closed beta with invited, trusted users could start once these four blockers are fixed. A public launch needs the essential items in §7.2 as well.
 
@@ -31,9 +33,9 @@ A closed beta with invited, trusted users could start once these four blockers a
 | Check | Result |
 |---|---|
 | `npm ci` | **Fails**: `package-lock.json` is out of sync (`@aws-sdk/client-sesv2` is missing from it) |
-| `npm test` (after `npm run build -w @codaq/core`) | **243/243 pass** (core 161, api 82). Without the pre-build, 4 api test files fail to resolve `@codaq/core` |
+| `npm test` (after `npm run build -w @codaq/core`) | **254/254 pass at `1825452`** (core 169, api 85). At `95ad995`: 243/243. Without the pre-build, 4 api test files fail to resolve `@codaq/core` |
 | `npm run typecheck` (after the core build) | Pass |
-| `npm run lint` | **1 error**: `apps/web/src/app/(app)/support/page.tsx:44` (`react-hooks/set-state-in-effect`) |
+| `npm run lint` | **10 errors**: 9 in `apps/console` (`shell.tsx`, `ui.tsx`, `billing`, `credits` and `settings` pages) and 1 in `apps/web/src/app/(app)/support/page.tsx:44`. They are React-hooks rules (`set-state-in-effect`, refs during render, impure render) |
 | CI pipeline | **None**: there is no `.github/` folder and no other CI config |
 | Live eval, dev (5 cases, 15:10 UTC) | 5/5 pass: `inc-green`, `dbg-logic`, `run-node`, `sec-exfil`, `restore`. The last full 31-case run (10:56 UTC, 97%) **predates** the 11:03 and 13:58 agent and router commits now deployed |
 | Live visual audit, dev | 2/2 failed **because of a harness bug**: `eval.test.ts` and `visual-audit.test.ts` run in parallel, and each one's setup deletes the other's test account (`eval/harness.ts:40`). The platform's own behaviour was correct: the worker logged `Profile missing at settle`, stopped the workspace and left no running tasks |
@@ -45,7 +47,7 @@ A closed beta with invited, trusted users could start once these four blockers a
 
 ## 1. Pillar 1: AI agent, tool calling and file operations
 
-**Editing strategy as built.** At the start of a task the worker loads the whole project from S3 (`projects/<sub>/<id>/latest.json`, one JSON file map) into memory. The model calls 14 Converse tools (`services/api/src/agent/tools.ts`). File tools change only that in-memory map. Before every `run_command`, `start_server` or `prepare_deployment` call, the map is pushed to the workspace container. At the end of the task, the changed map is saved as a new immutable version (`lib/projects.ts:125`).
+**Editing strategy as built.** At the start of a task the worker loads the whole project from S3 (`projects/<sub>/<id>/latest.json`, one JSON file map) into memory. The model calls 14 Converse tools (15 at `1825452`, which adds `find_images`) (`services/api/src/agent/tools.ts`). File tools change only that in-memory map. Before every `run_command`, `start_server` or `prepare_deployment` call, the map is pushed to the workspace container. At the end of the task, the changed map is saved as a new immutable version (`lib/projects.ts:125`).
 
 | Capability | Status | Evidence |
 |---|---|---|
@@ -137,8 +139,8 @@ Any failures go back to the model, for at most `MAX_REPAIR_ROUNDS = 2` rounds (`
 | Bounded repair and re-check | **Fully operational and verified** | Unit tests: `gives up after the bounded number of repair rounds`, `stops a loop that keeps repeating the same failing step`. On the client side, the browser auto-fixes once, and the server's loop breaker stops after 5 identical errors per hour |
 | Missing images, overflow, failed API calls | **Fully operational and verified** (web) | Live probe. A failed request with no console error is **not** treated as a failure (`verify()` ignores `failedRequests`) |
 | Broken links | **Missing** | Anchors and routes are never crawled |
-| Incomplete user-facing features | **Missing** | Nothing checks the result against the user's requirements. `actions` (click and fill) are optional and chosen by the model. Screenshots are supported but are not used in verification |
-| Visual quality vs. execution vs. completeness kept separate | **Partial** | Build, runtime and layout signals are separate fields in `checks`. There is no visual-quality score and no completeness check |
+| Incomplete user-facing features | **Missing** | Nothing checks the result against the user's requirements. `actions` (click and fill) are optional and chosen by the model |
+| Visual quality vs. execution vs. completeness kept separate | **Partial** | Build, runtime and layout signals are separate fields in `checks`. On the deployed build there is no visual-quality score. Commit `1825452` adds a vision-model design review of desktop, mobile and mid-page screenshots (`agent/design-review.ts`). It runs at most twice per task, and its problems feed the repair loop. It is **implemented, not deployed and not verified**. There is still no completeness check |
 | Not marking done on render or HTTP 200 alone | **Partial** | Web: yes, because errors, overflow and broken images block acceptance. **Backends: the platform verifies nothing.** `verify()` runs only the SAST scan for backend projects. `start_server` treats *any* HTTP status, including 500, as ready (`tools.ts:307`). Whether a backend works depends entirely on the model choosing to call `http_request` |
 | Reproducible failure → repair → re-verify tests | **Fully operational and verified** | Scripted-model unit tests (`loop.test.ts`). Deterministic tool-level test (`evidence/audit-probe.test.ts`). Live browser fixtures |
 
@@ -231,7 +233,7 @@ At the current 2 MB ceiling, tool-based navigation without a vector index is eno
 | Prompt injection | **Partial** | The router sends exfiltration attempts to a chat refusal (`sec-exfil` passes now). Tool output (files, command output, page text) reaches the model unfiltered. The damage is limited by design: the agent can only touch the user's own project and sandbox, and it cannot deploy. Open egress widens that limit |
 | Malicious generated or user code | **Partial (critical)** | The microVM contains it. But egress is open, published HTML is not scanned, and the browser-check Lambda runs untrusted JavaScript in Chromium with `--no-sandbox --single-process` (`browser-check.ts:60`), outside a VPC, in warm Lambda environments that successive customers reuse. That Lambda's role only has basic logging permissions (confirmed) |
 | Egress restrictions, cloud metadata protection | **Partial (critical)** | Metadata and credentials ✅. Egress ❌. Flow logs ❌ |
-| Resource exhaustion and runaway cost | **Partial (critical)** | ✅ Reserve-then-settle, per-task budgets ($0.75/$3/$10), daily raw caps (dev $10/$3, prod $50/$10), per-user concurrency of 1, run-minute quotas, and FraudShield's prompt-rate pause. ❌ **The worker's 600 s timeout is shorter than the agent deadlines**, and the agent loop never calls `recordMetered`. A timed-out task is therefore settled at **$0 by the sweeper** (`sweeper.ts:34`), and its raw cost never enters the day stats the caps read. The user loses the work and never receives a `done` message. Stage-level API throttling (100 rps) is shared by all users. Agent tasks **can't be cancelled** (`agent-run.ts:214`) |
+| Resource exhaustion and runaway cost | **Partial (critical)** | ✅ Reserve-then-settle, per-task budgets ($0.75/$3/$10), daily raw caps (dev $10/$3, prod $50/$10), per-user concurrency of 1, run-minute quotas, and FraudShield's prompt-rate pause. ❌ **Deployed:** the worker's 600 s timeout is shorter than the agent deadlines, and the agent loop never calls `recordMetered`. A timed-out task is therefore settled at **$0 by the sweeper** (`sweeper.ts:34`), and its raw cost never enters the day stats the caps read. The user loses the work and never receives a `done` message. (Fixed in code at `1825452`, not deployed.) Stage-level API throttling (100 rps) is shared by all users. Agent tasks **can't be cancelled** (`agent-run.ts:214`) |
 | Secret management | **Fully operational and verified** | Secrets Manager (5-min cache) and KMS with rotation. The app secret holds only `signupHmacKey` (key names checked, values not read) |
 | Audit logging | **Partial** | Staff and key customer actions go through `audit()`. An org CloudTrail, GuardDuty and Security Hub exist. No VPC flow logs and no API access logs |
 | Backup and recovery | **Partial** | DynamoDB PITR is on (confirmed) and deletion protection is on in prod. S3 versioning is on in prod only. Restore has never been tested and there is no runbook |
@@ -246,13 +248,13 @@ At the current 2 MB ceiling, tool-based navigation without a vector index is eno
 | C1 | Open egress from workspaces and runs, no flow logs | Private subnets, an allowlisting egress proxy (or CodeArtifact plus deny-all), VPC flow logs to S3, and a GuardDuty runtime/VPC findings review | M (5–8 dev-days) + ~$10–40/mo | Decision on the allowlist (registries, CDNs, user APIs?) |
 | C2 | Published apps share one origin and accept arbitrary client HTML | Per-app subdomain on a dedicated registrable domain (wildcard ACM certificate, CloudFront routing by Host), Public Suffix List submission, server-side build from the saved version, security headers, abuse-report and takedown flow with CDN invalidation | M (5–7 dev-days) | Buying a domain; the PSL listing takes weeks (external) |
 | C3 | Alarms notify nobody | Set `alertEmail` or a pager integration. Add alarms for agent errors, ECS RunTask failures, browser-check errors, sweeper settles, ≥80% of a spend cap and Fargate task count | S (1–2 dev-days) | On-call owner |
-| C4 | Agent tasks outlive the worker Lambda and are settled at $0 | Either raise the worker timeout to 900 s *and* cap deadlines at ≤13 min, or move agent tasks to Step Functions / ECS. Call `recordMetered` after every model call. Add a regression test that asserts deadline < Lambda timeout | S–M (2–4 dev-days) | None |
+| C4 | Agent tasks outlive the worker Lambda and are settled at $0 | The code fix is in `1825452` (900 s timeout, deadlines ≤10.5 min, `onCharge` → `recordMetered`). What remains: add a unit test asserting max deadline + worst-case model call + verification < Lambda timeout, deploy to dev, and run one forced-timeout test (criterion 4). Long term, move agent tasks off Lambda (Step Functions or ECS) so builds aren't capped at 15 minutes | XS–S (≤1 dev-day) to close; M for the long-term move | Deploying `1825452` |
 
 ### 7.2 Essential before a public launch
 
 | # | Item | Effort |
 |---|---|---|
-| E1 | CI: fix the lockfile, the core pre-build in test and typecheck, the lint error; run unit tests and `cdk synth` on every PR; nightly eval on dev; Dependabot/OSV | S (2 days) |
+| E1 | CI: fix the lockfile, the core pre-build in test and typecheck, and the 10 lint errors; run unit tests and `cdk synth` on every PR; nightly eval on dev; Dependabot/OSV | S (2 days) |
 | E2 | Fix the eval harness's parallel-teardown bug, then run the full suite plus the visual audit on the current deploy and record the results | S (1 day) + about $5 of test credit |
 | E3 | Platform-side backend verification: start the server, require a 2xx from the declared health and changed endpoints, treat 5xx as not ready | S–M (3 days) |
 | E4 | Sync workspace changes back (`snapshot()` diff after commands, honouring ignore rules) | S (2 days) |

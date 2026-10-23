@@ -1,5 +1,7 @@
 # Audit evidence (2026-10-23)
 
+All live results come from the deployed build, which is `95ad995`.
+
 These are the raw outputs behind [PRODUCTION_READINESS_AUDIT.md](../PRODUCTION_READINESS_AUDIT.md). Secret values were never printed. The subnet, security-group and bucket IDs in the scripts belong to `CodaqDev`.
 
 ## 1. Repository checks
@@ -14,12 +16,13 @@ $ npm install && npm test           # without building @codaq/core first
  Error: Failed to resolve entry for package "@codaq/core"
 
 $ npm run build -w @codaq/core && npm test
- core: Test Files 10 passed (10)  Tests 161 passed (161)
- api:  Test Files  8 passed (8)   Tests  82 passed (82)
+ @95ad995   core: 10 files, 161 passed   api: 8 files, 82 passed
+ @1825452   core: 11 files, 169 passed   api: 9 files, 85 passed
 
-$ npm run typecheck                 # after the core build: all workspaces pass
-$ npm run lint
- apps/web/src/app/(app)/support/page.tsx 44:10 error react-hooks/set-state-in-effect   ✖ 1 problem
+$ npm run typecheck                 # after the core build: all workspaces pass (0 TS errors)
+$ npm run lint                      # @1825452
+ apps/console: ✖ 9 problems (billing/page.tsx:41, credits/page.tsx:123, settings/page.tsx:35, shell.tsx:38, ui.tsx:16,31,48,65,308)
+ apps/web:     ✖ 1 problem  (app/(app)/support/page.tsx:44 react-hooks/set-state-in-effect)
 ```
 
 ## 2. Live deployment facts (read-only AWS CLI)
