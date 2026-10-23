@@ -9,8 +9,8 @@ import {
   aws_cloudfront as cloudfront,
   aws_cloudwatch as cw,
   aws_cloudwatch_actions as cwActions,
+  aws_logs as logs,
   aws_sns as sns,
-  aws_sns_subscriptions as subs,
 } from "aws-cdk-lib";
 import type { Construct } from "constructs";
 import type { StageConfig } from "../config/stages.js";
@@ -18,6 +18,7 @@ import { AdminApi } from "./constructs/admin-api.js";
 import { AgentWorkspace } from "./constructs/agent-workspace.js";
 import { CodeRunner } from "./constructs/code-runner.js";
 import { CustomerAuth } from "./constructs/customer-auth.js";
+import { Monitoring } from "./constructs/monitoring.js";
 import { Data } from "./constructs/data.js";
 import { SesEmail } from "./constructs/email.js";
 import { PlatformApi } from "./constructs/platform-api.js";
@@ -122,7 +123,6 @@ export class CodaqStack extends Stack {
     });
 
     const alerts = new sns.Topic(this, "Alerts", { topicName: resourceName(config, "alerts") });
-    if (config.alertEmail) alerts.addSubscription(new subs.EmailSubscription(config.alertEmail));
     // New support tickets notify on-call staff.
     alerts.grantPublish(platform.functions.support);
     platform.functions.support.addEnvironment("ALERT_TOPIC_ARN", alerts.topicArn);
@@ -192,6 +192,30 @@ export class CodaqStack extends Stack {
     alarm("WorkerThrottles", platform.functions.worker.metricThrottles({ period: Duration.minutes(5) }), 5, "AI generation worker throttled (Lambda concurrency)");
     alarm("AppErrors", platform.functions.app.metricErrors({ period: Duration.minutes(5) }), 10, "Customer API: 10+ errors in 5 minutes");
 
+    // Alert delivery (email + automated delivery check) and the remaining alarms.
+    const workerLogs = platform.functions.worker.logGroup;
+    const monitoring = new Monitoring(this, "Monitoring", {
+      config,
+      alerts,
+      workerFailure: platform.functions.workerFailure,
+      erroring: {
+        Relay: agent.relay,
+        BrowserCheck: agent.browserCheck,
+        Publish: platform.functions.publish,
+        Deploy: platform.functions.deploy,
+        RunnerApi: runner.functions.api,
+        RunnerReaper: runner.functions.reaper,
+        Sweeper: platform.functions.sweeper,
+        WorkerFailure: platform.functions.workerFailure,
+      },
+      logAlarms: [
+        { id: "AgentCrashes", logGroup: workerLogs, pattern: logs.FilterPattern.anyTerm("agent run crashed", "generation crashed"), description: "A generation crashed and the user saw an error." },
+        { id: "SpendCapHit", logGroup: workerLogs, pattern: logs.FilterPattern.literal('"GLOBAL DAILY SPEND CAP HIT"'), description: "The global daily AI spend cap was reached; generation is paused until 00:00 UTC." },
+        { id: "RunStartFailures", logGroup: runner.functions.api.logGroup, pattern: logs.FilterPattern.literal('"run start failed"'), description: "Console runs failed to start (ECS RunTask)." },
+        { id: "OrphansSwept", logGroup: platform.functions.sweeper.logGroup, pattern: logs.FilterPattern.numberValue("$.settled", ">", 0), value: "$.settled", description: "The sweeper settled reservations whose worker died." },
+      ],
+    });
+
     // ── Outputs ───────────────────────────────────────────────────────────────
     const output = (key: string, value: string, description?: string) => new CfnOutput(this, key, { value, description });
     output("SiteUrl", web.url, "Customer web app");
@@ -207,5 +231,7 @@ export class CodaqStack extends Stack {
     output("StaffClientId", staff.consoleClient.userPoolClientId);
     output("TableName", data.table.tableName);
     output("AppSecretArn", data.appSecret.secretArn);
+    output("AlertsTopicArn", alerts.topicArn, "SNS topic for on-call alerts");
+    output("AlertsDeliveryCheckQueueUrl", monitoring.deliveryCheckQueue.queueUrl, "SQS queue subscribed to alerts (automated delivery test)");
   }
 }

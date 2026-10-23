@@ -51,7 +51,7 @@ export interface PlatformApiProps {
 export class PlatformApi extends Construct {
   readonly httpUrl: string;
   readonly wsUrl: string;
-  readonly functions: Record<"app" | "worker" | "support" | "workerFailure" | "sweeper", ServiceFunction>;
+  readonly functions: Record<"app" | "worker" | "support" | "workerFailure" | "sweeper" | "publish" | "deploy", ServiceFunction>;
   readonly http: apigw.HttpApi;
   readonly authorizer: authorizers.HttpUserPoolAuthorizer;
 
@@ -198,7 +198,7 @@ export class PlatformApi extends Construct {
 
     this.httpUrl = http.apiEndpoint;
     this.wsUrl = wsStage.url;
-    this.functions = { app, worker, support, workerFailure, sweeper };
+    this.functions = { app, worker, support, workerFailure, sweeper, publish, deploy };
     this.http = http;
     this.authorizer = jwt;
   }

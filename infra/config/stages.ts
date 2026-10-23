@@ -3,7 +3,7 @@
  * contacts — nothing environment-specific is hardcoded in the stack or the services.
  *
  * Values can be overridden at deploy time with CDK context, e.g.
- *   npx cdk deploy CodaqProd -c alertEmail=ops@codaq.com -c consoleOrigins=https://console.codaq.com
+ *   npx cdk deploy CodaqProd -c alertEmails=ops@codaq.com -c consoleOrigins=https://console.codaq.com
  */
 export interface StageConfig {
   stage: "dev" | "prod";
@@ -11,8 +11,11 @@ export interface StageConfig {
   publicSiteUrl: string;
   /** Shown to users in error messages ("contact …"). */
   supportEmail: string;
-  /** Receives CloudWatch alarm notifications. Optional. */
-  alertEmail?: string;
+  /**
+   * On-call recipients for CloudWatch alarms (each confirms an AWS email once).
+   * Override with -c alertEmails=a@x.com,b@y.com
+   */
+  alertEmails: string[];
   /** Hard daily caps on raw AWS Bedrock spend (USD). Generation pauses when reached. */
   globalDailyRawCapUsd: number;
   freeDailyRawCapUsd: number;
@@ -41,6 +44,8 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     stage: "dev",
     publicSiteUrl: "https://getcodaq.com",
     supportEmail: "support@getcodaq.com",
+    // Interim on-call: the AWS identity that operates this account. Replace with the on-call list.
+    alertEmails: ["monigrantour@gmail.com"],
     globalDailyRawCapUsd: 10,
     freeDailyRawCapUsd: 3,
     extraPlatformOrigins: ["http://localhost:3000"],
@@ -58,6 +63,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     stage: "prod",
     publicSiteUrl: "https://getcodaq.com",
     supportEmail: "support@getcodaq.com",
+    alertEmails: ["monigrantour@gmail.com"],
     globalDailyRawCapUsd: 50,
     freeDailyRawCapUsd: 10,
     extraPlatformOrigins: [],
@@ -79,7 +85,7 @@ export function resolveStage(stage: StageConfig["stage"], context: (key: string)
   const num = (v: unknown) => (v === undefined ? undefined : Number(v));
   return {
     ...base,
-    alertEmail: (context("alertEmail") as string | undefined) ?? base.alertEmail,
+    alertEmails: list(context("alertEmails")) ?? list(context("alertEmail")) ?? base.alertEmails,
     supportEmail: (context("supportEmail") as string | undefined) ?? base.supportEmail,
     publicSiteUrl: (context("publicSiteUrl") as string | undefined) ?? base.publicSiteUrl,
     consoleOrigins: list(context("consoleOrigins")) ?? base.consoleOrigins,
