@@ -513,12 +513,21 @@ describe(`Codaq E2E (${STACK})`, () => {
           disabledModels: config.disabledModels,
           globalDailyRawCapUsd: config.globalDailyRawCapUsd,
           freeDailyRawCapUsd: config.freeDailyRawCapUsd,
+          markupX: config.markupX,
           maintenanceMessage: config.maintenanceMessage,
           reason,
         },
         token,
       );
     expect((await save(original, "viewer try", viewer)).status).toBe(403);
+    // The pricing markup is a real, adjustable setting with a safe default and clamped range.
+    expect(typeof original.markupX).toBe("number");
+    expect(settings.markupBounds.min).toBeGreaterThanOrEqual(1);
+    const markupSave = await save({ ...original, markupX: 4 }, "e2e: change markup");
+    expect(markupSave.status).toBe(200);
+    expect(markupSave.body.config.markupX).toBe(4); // authoritative response, no cache
+    // An out-of-range markup is rejected by validation (never silently applied).
+    expect((await save({ ...original, markupX: 999 }, "e2e: markup too high")).status).toBe(400);
     expect((await save({ ...original, features: { ...original.features, runner: false }, disabledModels: ["claude-opus-4-6"] }, "e2e: settings take effect")).status).toBe(200);
     try {
       // The FraudShield test above paused this account; reactivate it so only the switch blocks it.

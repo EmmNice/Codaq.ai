@@ -14,12 +14,14 @@ import {
   getModel,
   keys,
   MIN_BALANCE_TO_GENERATE,
+  multiplierOf,
   scanFiles,
   summarizeFindings,
   usd,
   workspaceChargeMicro,
   unverifiedClaims,
   type Finding,
+  type MarkupRate,
   type ModelSpec,
   type RouteDecision,
 } from "@codaq/core";
@@ -78,7 +80,8 @@ async function browserCheck(req: BrowserRequest): Promise<BrowserReport> {
   return JSON.parse(Buffer.from(res.Payload ?? []).toString()) as BrowserReport;
 }
 
-export async function runToolAgent(job: AgentJob, route: RouteDecision, model: ModelSpec, history: Message[], config: { disabledModels: string[] }): Promise<void> {
+export async function runToolAgent(job: AgentJob, route: RouteDecision, model: ModelSpec, history: Message[], config: { disabledModels: string[]; rate: MarkupRate }): Promise<void> {
+  const rate = config.rate;
   const startedAt = Date.now();
   const complexity = route.complexity;
   const reservedMicro = Math.min(job.balanceMicro, BUDGET_MICRO[complexity]);
@@ -88,7 +91,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
   }
 
   try {
-    await reserve({ sub: job.sub, amountMicro: reservedMicro, minBalanceMicro: MIN_BALANCE_TO_GENERATE, generationId: job.generationId, projectId: job.projectId, modelId: model.id });
+    await reserve({ sub: job.sub, amountMicro: reservedMicro, minBalanceMicro: MIN_BALANCE_TO_GENERATE, generationId: job.generationId, projectId: job.projectId, modelId: model.id, rate });
   } catch (e) {
     if (e instanceof InsufficientBalanceError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "INSUFFICIENT_BALANCE", message: "You're out of credits.", balanceMicro: e.balanceMicro }));
     if (e instanceof TooManyConcurrentError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "TOO_MANY_CONCURRENT", message: "Another generation is still running. Wait for it to finish." }));
@@ -196,7 +199,8 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
         verify,
         onEvent,
         isCancelled: async () => false,
-        budgetMicro: () => reservedMicro - (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000).chargeMicro : 0) - usedMicro(),
+        rate,
+        budgetMicro: () => reservedMicro - (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0) - usedMicro(),
         deadline: startedAt + DEADLINE_MS[complexity],
       },
     );
@@ -207,7 +211,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     // Settle whatever the loop spent (plus workspace time), refund the rest, report cleanly.
     console.error("agent run crashed", { generationId: job.generationId, err });
     const wsSec = workspaceStartedAt ? (Date.now() - workspaceStartedAt) / 1000 : 0;
-    const ws = wsSec ? workspaceChargeMicro(wsSec) : { chargeMicro: 0, rawMicro: 0 };
+    const ws = wsSec ? workspaceChargeMicro(wsSec, rate) : { chargeMicro: 0, rawMicro: 0 };
     const settled = await settle({
       sub: job.sub, generationId: job.generationId, reservedMicro,
       chargeMicro: ws.chargeMicro, rawCostMicro: ws.rawMicro, modelId: model.id, projectId: job.projectId,
@@ -224,7 +228,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
 
   // Settle: model charge from real usage + workspace container minutes.
   const workspaceSeconds = workspaceStartedAt ? (Date.now() - workspaceStartedAt) / 1000 : 0;
-  const wsCharge = workspaceSeconds ? workspaceChargeMicro(workspaceSeconds) : { chargeMicro: 0, rawMicro: 0 };
+  const wsCharge = workspaceSeconds ? workspaceChargeMicro(workspaceSeconds, rate) : { chargeMicro: 0, rawMicro: 0 };
   const profile = await getProfile(job.sub);
   const settled = await settle({
     sub: job.sub,
@@ -303,6 +307,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
         chargedMicro: settled.chargedMicro,
         estimateMicro: reservedMicro,
         rawCostMicro: result.rawMicro + wsCharge.rawMicro,
+        markupX: multiplierOf(rate),
         workspaceChargeMicro: wsCharge.chargeMicro,
         modelCalls: result.calls.length,
         workspaceSeconds: Math.round(workspaceSeconds),

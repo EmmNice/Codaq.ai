@@ -2,11 +2,22 @@ import { describe, expect, it } from "vitest";
 import {
   affordableOutputTokens,
   applyMultiplier,
+  clampMarkupX,
   computeCharge,
+  computeChargeDetailed,
+  DEFAULT_MARKUP_X,
+  MARKUP_DENOMINATOR,
+  MAX_MARKUP_X,
   maxChargeForCall,
   MIN_BALANCE_TO_GENERATE,
+  MIN_MARKUP_X,
+  multiplierOf,
+  PLATFORM_MULTIPLIER,
+  rateFromMultiplier,
+  safeRate,
   StreamMeter,
 } from "./billing.js";
+import { configuredRate, DEFAULT_PLATFORM_CONFIG, normalizeConfig } from "./platform-config.js";
 import { formatUsd, ratePerMillion, usd } from "./money.js";
 import { MODELS } from "./models.js";
 import { FREE_SIGNUP_CREDIT, PAID_PLANS, PLANS } from "./plans.js";
@@ -134,6 +145,105 @@ describe("model line-up", () => {
       "nova-pro",
     ]);
     expect(MODELS["nova-micro"].selectable).toBe(false);
+  });
+});
+
+describe("configurable per-reservation markup", () => {
+  it("default rate matches the historical 3x", () => {
+    expect(DEFAULT_MARKUP_X).toBe(3);
+    expect(multiplierOf(PLATFORM_MULTIPLIER)).toBe(3);
+    expect(DEFAULT_PLATFORM_CONFIG.markupX).toBe(3);
+  });
+
+  it("clamps a requested multiplier to the safe floor and ceiling", () => {
+    expect(clampMarkupX(0.5)).toBe(MIN_MARKUP_X); // never sell below raw cost
+    expect(clampMarkupX(0)).toBe(MIN_MARKUP_X);
+    expect(clampMarkupX(-10)).toBe(MIN_MARKUP_X);
+    expect(clampMarkupX(999)).toBe(MAX_MARKUP_X);
+    expect(clampMarkupX(2.5)).toBe(2.5);
+    expect(clampMarkupX(NaN)).toBe(DEFAULT_MARKUP_X);
+    expect(clampMarkupX(undefined)).toBe(DEFAULT_MARKUP_X);
+  });
+
+  it("builds an exact integer rate with 0.01x granularity", () => {
+    expect(rateFromMultiplier(2.5)).toEqual({ numerator: 250, denominator: MARKUP_DENOMINATOR });
+    expect(rateFromMultiplier(3)).toEqual({ numerator: 300, denominator: 100 });
+    // out-of-range inputs are clamped before conversion
+    expect(rateFromMultiplier(1000)).toEqual({ numerator: MAX_MARKUP_X * 100, denominator: 100 });
+    expect(rateFromMultiplier(0.1)).toEqual({ numerator: MIN_MARKUP_X * 100, denominator: 100 });
+  });
+
+  it("3x via fraction {300,100} equals the hardcoded {3,1} to the micro-dollar", () => {
+    const usage = { inputTokens: 12_345, outputTokens: 6_789 };
+    const p = MODELS["claude-haiku-4-5"].pricing;
+    expect(computeCharge(usage, p, rateFromMultiplier(3)).userChargeMicro).toBe(computeCharge(usage, p, PLATFORM_MULTIPLIER).userChargeMicro);
+  });
+
+  it("applies a custom rate to the charge but never the raw cost", () => {
+    const usage = { inputTokens: 1000, outputTokens: 1000 };
+    const p = MODELS["claude-sonnet-4-6"].pricing;
+    const at2x = computeCharge(usage, p, rateFromMultiplier(2));
+    const at4x = computeCharge(usage, p, rateFromMultiplier(4));
+    expect(at2x.rawCostNano).toBe(at4x.rawCostNano); // raw AWS cost is independent of markup
+    expect(at2x.userChargeMicro).toBe(39_600); // $0.0198 * 2
+    expect(at4x.userChargeMicro).toBe(79_200); // $0.0198 * 4
+  });
+
+  it("floor rate (1x) still charges at least raw cost, never below", () => {
+    const usage = { inputTokens: 5000, outputTokens: 5000 };
+    const p = MODELS["claude-sonnet-4-6"].pricing;
+    const atFloor = computeCharge(usage, p, rateFromMultiplier(MIN_MARKUP_X));
+    expect(atFloor.userChargeMicro).toBeGreaterThanOrEqual(atFloor.rawCostMicro);
+  });
+
+  it("threads the rate through detailed (cache-aware) charges", () => {
+    const usage = { inputTokens: 1000, outputTokens: 1000, cacheReadTokens: 2000, cacheWriteTokens: 500 };
+    const p = MODELS["claude-sonnet-4-6"].pricing;
+    const a = computeChargeDetailed(usage, p, rateFromMultiplier(3));
+    const b = computeChargeDetailed(usage, p, rateFromMultiplier(6));
+    // ~2x apart (not exact: each rate rounds up to the micro-dollar independently).
+    expect(Math.abs(b.userChargeMicro - a.userChargeMicro * 2)).toBeLessThanOrEqual(1);
+    expect(a.rawCostNano).toBe(b.rawCostNano);
+  });
+
+  it("reservation sizing and metering both honour the task's rate", () => {
+    const sonnet = MODELS["claude-sonnet-4-6"];
+    const rate = rateFromMultiplier(5);
+    const reserve3 = maxChargeForCall(sonnet, 2000, sonnet.maxOutputTokens, rateFromMultiplier(3));
+    const reserve5 = maxChargeForCall(sonnet, 2000, sonnet.maxOutputTokens, rate);
+    expect(reserve5).toBe(Math.round((reserve3 / 3) * 5)); // proportional to the multiplier
+    // affordable output must respect the higher rate (fewer tokens affordable at 5x than 3x)
+    const budget = usd(1);
+    expect(affordableOutputTokens(sonnet, 1500, budget, rate)).toBeLessThan(affordableOutputTokens(sonnet, 1500, budget, rateFromMultiplier(3)));
+    // and the meter trips within the same budget priced at the task's rate
+    const meter = new StreamMeter(sonnet, 1000, usd(0.02), rate);
+    const under = computeCharge({ inputTokens: 1000, outputTokens: meter.estimatedOutputTokens() }, sonnet.pricing, rate);
+    expect(under.userChargeMicro).toBeLessThanOrEqual(usd(0.02));
+  });
+
+  it("safeRate falls back to 3x for missing/corrupt stored rates (never free)", () => {
+    expect(safeRate(undefined)).toEqual(PLATFORM_MULTIPLIER);
+    expect(safeRate(null)).toEqual(PLATFORM_MULTIPLIER);
+    expect(safeRate({ numerator: NaN, denominator: 100 })).toEqual(PLATFORM_MULTIPLIER);
+    expect(safeRate({ numerator: 0, denominator: 0 })).toEqual(PLATFORM_MULTIPLIER);
+    expect(safeRate({ numerator: -5, denominator: 100 })).toEqual(PLATFORM_MULTIPLIER);
+    expect(safeRate({ numerator: 250, denominator: 100 })).toEqual({ numerator: 250, denominator: 100 });
+  });
+
+  it("normalizeConfig clamps a saved markup and configuredRate converts it", () => {
+    expect(normalizeConfig({ markupX: 0.1 }).markupX).toBe(MIN_MARKUP_X);
+    expect(normalizeConfig({ markupX: 10_000 }).markupX).toBe(MAX_MARKUP_X);
+    expect(normalizeConfig({}).markupX).toBe(DEFAULT_MARKUP_X);
+    expect(configuredRate({ markupX: 2.5 })).toEqual({ numerator: 250, denominator: 100 });
+  });
+
+  it("the sweeper's raw back-derivation inverts the stored rate", () => {
+    // charged = ceil(raw * num/den)  ⇒  raw ≈ ceil(charged * den/num)
+    const rate = rateFromMultiplier(2.5);
+    const charged = applyMultiplier(10_000_000, rate); // 10,000 µ$ raw at 2.5x
+    const derivedRawMicro = Math.ceil((charged * rate.denominator) / rate.numerator);
+    expect(derivedRawMicro).toBeGreaterThanOrEqual(9_999);
+    expect(derivedRawMicro).toBeLessThanOrEqual(10_001);
   });
 });
 

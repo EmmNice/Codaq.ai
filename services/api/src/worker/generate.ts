@@ -8,12 +8,14 @@ import { buildApp, findEntry } from "@codaq/core/preview";
 import {
   affordableOutputTokens,
   computeCharge,
+  configuredRate,
   decideRoute,
   estimateTokens,
   getModel,
   keys,
   maxChargeForCall,
   MIN_BALANCE_TO_GENERATE,
+  multiplierOf,
   MODELS,
   ROUTER_MODEL,
   INTENT_SYSTEM_PROMPT,
@@ -24,6 +26,7 @@ import {
   UNTITLED_PROJECT,
   type ChargeBreakdown,
   type Finding,
+  type MarkupRate,
   type ModelId,
   type ModelSpec,
   type PreviousTurn,
@@ -134,6 +137,7 @@ async function classify(
   prompt: string,
   hasFiles: boolean,
   previous: PreviousTurn | null,
+  rate: MarkupRate,
 ): Promise<{ text: string | null; charge: ChargeBreakdown | null }> {
   const router = MODELS[ROUTER_MODEL];
   try {
@@ -149,7 +153,7 @@ async function classify(
     const usage = { inputTokens: res.usage?.inputTokens ?? 0, outputTokens: res.usage?.outputTokens ?? 0 };
     return {
       text: res.output?.message?.content?.[0]?.text ?? null,
-      charge: computeCharge(usage, router.pricing),
+      charge: computeCharge(usage, router.pricing, rate),
     };
   } catch (e) {
     console.warn("router failed, using heuristic", e);
@@ -186,6 +190,9 @@ async function run(job: GenerateJob): Promise<void> {
   // Platform kill-switches: hard daily caps on raw AWS spend protect against runaway cost.
   const [day, caps, config] = await Promise.all([getDayStats(), spendCaps(), platformConfig()]);
   if (!config.features.generation) return void (await fail(job, "FEATURE_DISABLED", config.maintenanceMessage));
+  // Capture the platform markup once, at the start of the task; the whole task is priced at this
+  // exact rate even if staff change the setting while it runs.
+  const rate = configuredRate(config);
   if ((day.rawCostMicro ?? 0) >= caps.globalMicro) {
     console.error("GLOBAL DAILY SPEND CAP HIT", day);
     return void (await fail(job, "CAPACITY", "Codaq is at capacity right now. Please try again later."));
@@ -210,7 +217,7 @@ async function run(job: GenerateJob): Promise<void> {
   // Intent is classified for every message (even with a pinned model): the model choice says
   // nothing about whether the user wants code written.
   const fileCount = Object.keys(files).length;
-  const c = job.fix ? { text: "change standard", charge: null } : await classify(job.prompt, fileCount > 0, previous);
+  const c = job.fix ? { text: "change standard", charge: null } : await classify(job.prompt, fileCount > 0, previous, rate);
   const routerCharge: ChargeBreakdown | null = c.charge;
   const route = decideRoute({ requestedModel: job.model, classifierOutput: c.text, prompt: job.prompt, fileCount, previous });
   const chat = route.mode === "chat";
@@ -232,7 +239,7 @@ async function run(job: GenerateJob): Promise<void> {
       route,
       model,
       priorMessages,
-      { disabledModels: config.disabledModels },
+      { disabledModels: config.disabledModels, rate },
     );
   }
 
@@ -246,7 +253,7 @@ async function run(job: GenerateJob): Promise<void> {
   const spendable = profile.balanceMicro - routerMicro;
   const outputCap = chat ? CHAT_MAX_OUTPUT_TOKENS : model.maxOutputTokens;
   const minOutput = chat ? 200 : MIN_OUTPUT_TOKENS;
-  const maxOut = Math.min(outputCap, affordableOutputTokens(model, inputEstimate, spendable));
+  const maxOut = Math.min(outputCap, affordableOutputTokens(model, inputEstimate, spendable, rate));
   if (maxOut < minOutput) {
     return void (await fail(
       job,
@@ -255,7 +262,7 @@ async function run(job: GenerateJob): Promise<void> {
       profile.balanceMicro,
     ));
   }
-  const reservedMicro = maxChargeForCall(model, inputEstimate, maxOut) + routerMicro;
+  const reservedMicro = maxChargeForCall(model, inputEstimate, maxOut, rate) + routerMicro;
 
   try {
     await reserve({
@@ -265,6 +272,7 @@ async function run(job: GenerateJob): Promise<void> {
       generationId: job.generationId,
       projectId: job.projectId,
       modelId: model.id,
+      rate,
     });
   } catch (e) {
     if (e instanceof InsufficientBalanceError) {
@@ -289,7 +297,7 @@ async function run(job: GenerateJob): Promise<void> {
 
   // 3) Stream with live metering and circuit breakers.
   const abort = new AbortController();
-  let meter = new StreamMeter(model, inputEstimate, reserved - routerMicro);
+  let meter = new StreamMeter(model, inputEstimate, reserved - routerMicro, rate);
   let output = "";
   let pending = "";
   let lastFlush = Date.now();
@@ -346,7 +354,7 @@ async function run(job: GenerateJob): Promise<void> {
         console.warn("model unavailable, falling back", { from: model.id, to: next.id, name });
         fellBack = true;
         model = next;
-        meter = new StreamMeter(model, inputEstimate, reserved - routerMicro);
+        meter = new StreamMeter(model, inputEstimate, reserved - routerMicro, rate);
         await send(job.connectionId, {
           type: "status",
           generationId: job.generationId,
@@ -401,7 +409,7 @@ async function run(job: GenerateJob): Promise<void> {
   if (usage && billedUsage !== usage) {
     console.error("implausible usage from Bedrock; billing estimate instead", { model: model.id, usage, billedUsage });
   }
-  const charge = computeCharge(billedUsage, model.pricing);
+  const charge = computeCharge(billedUsage, model.pricing, rate);
   const result = await settle({
     sub: job.sub,
     generationId: job.generationId,
@@ -488,6 +496,8 @@ async function run(job: GenerateJob): Promise<void> {
         inputTokens: billedUsage.inputTokens,
         outputTokens: billedUsage.outputTokens,
         chargedMicro: result.chargedMicro,
+        rawCostMicro: charge.rawCostMicro + (routerCharge?.rawCostMicro ?? 0),
+        markupX: multiplierOf(rate),
         stopped,
         version,
         security: security && { findings: security.findings, summary: security.summary },

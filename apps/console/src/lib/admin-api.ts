@@ -191,6 +191,7 @@ export interface GenerationDetail {
   chargedMicro: number;
   estimateMicro: number | null;
   rawCostMicro: number | null;
+  markupX: number | null;
   workspaceChargeMicro: number;
   workspaceSeconds: number;
   modelCalls: number | null;
@@ -309,6 +310,7 @@ export interface PlatformConfig {
   disabledModels: string[];
   globalDailyRawCapUsd: number | null;
   freeDailyRawCapUsd: number | null;
+  markupX: number;
   maintenanceMessage: string;
   updatedAt?: string;
   updatedBy?: string;
@@ -320,6 +322,7 @@ export interface Settings {
   selectableModels: { id: string; label: string }[];
   hardCaps: { globalDailyRawCapMicro: number; freeDailyRawCapMicro: number };
   effectiveCaps: { globalDailyRawCapMicro: number; freeDailyRawCapMicro: number };
+  markupBounds: { min: number; max: number };
   integrations: { name: string; status: string; detail: unknown }[];
   alarms: Alarm[];
   staff: { email: string; role: Role; enabled: boolean; status?: string; createdAt: string | null }[];

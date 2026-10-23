@@ -14,7 +14,7 @@ import { ECSClient, RunTaskCommand } from "@aws-sdk/client-ecs";
 import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { MIN_BALANCE_TO_GENERATE, RUNNER_LIMITS, runnerChargeMicro, type RunLanguage } from "@codaq/core";
+import { configuredRate, MIN_BALANCE_TO_GENERATE, RUNNER_LIMITS, runnerChargeMicro, type RunLanguage } from "@codaq/core";
 import { randomBytes } from "node:crypto";
 import { audit } from "../lib/audit.js";
 import { decryptSecret } from "../lib/crypto.js";
@@ -29,7 +29,7 @@ import { detectRunPlan, RUN_PORT } from "./detect.js";
 import { addStats } from "../lib/ledger.js";
 import { ACTIVE_RUNS, describeTask, finishRun, getRun, privateIpOf, RUNNER_MODEL_ID, runKey, tokenKey, touch, type RunRecord } from "./runs.js";
 import { tarGz } from "./tar.js";
-import { requireFeature } from "../lib/platform-config.js";
+import { platformConfig, requireFeature } from "../lib/platform-config.js";
 
 const ecs = new ECSClient({});
 const s3 = new S3Client({});
@@ -143,9 +143,12 @@ async function startRun(sub: string, projectId: string): Promise<RunRecord> {
   if ("error" in plan) throw new HttpError(400, "NOTHING_TO_RUN", plan.error);
 
   const runId = newId();
-  const reservedMicro = runnerChargeMicro(allowed).chargeMicro;
+  // Capture the platform markup once, at reservation. The final charge (in the reaper, possibly
+  // a different Lambda invocation long after a rate change) reads this exact rate off the run.
+  const rate = configuredRate(await platformConfig());
+  const reservedMicro = runnerChargeMicro(allowed, rate).chargeMicro;
   try {
-    await reserve({ sub, amountMicro: reservedMicro, minBalanceMicro: MIN_BALANCE_TO_GENERATE, generationId: runId, projectId, modelId: RUNNER_MODEL_ID });
+    await reserve({ sub, amountMicro: reservedMicro, minBalanceMicro: MIN_BALANCE_TO_GENERATE, generationId: runId, projectId, modelId: RUNNER_MODEL_ID, rate });
   } catch (e) {
     if (e instanceof InsufficientBalanceError) throw new HttpError(402, "INSUFFICIENT_BALANCE", "You're out of credit. Upgrade your plan to run code.");
     if (e instanceof TooManyConcurrentError) throw new HttpError(409, "TOO_MANY_CONCURRENT", "Something else is still running. Stop it first.");
@@ -205,6 +208,8 @@ async function startRun(sub: string, projectId: string): Promise<RunRecord> {
       taskArn,
       token,
       reservedMicro,
+      rateNum: rate.numerator,
+      rateDen: rate.denominator,
       startedAt: iso,
       lastActivityAt: iso,
       maxEndsAt: new Date(Date.now() + allowed * 60_000).toISOString(),

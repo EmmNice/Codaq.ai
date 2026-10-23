@@ -1,4 +1,4 @@
-import { PLATFORM_MULTIPLIER } from "./billing.js";
+import { PLATFORM_MULTIPLIER, type MarkupRate } from "./billing.js";
 import type { MicroUsd } from "./money.js";
 import type { PlanId } from "./plans.js";
 
@@ -16,10 +16,10 @@ export const RUNNER_TASK = { cpu: 256, memoryMiB: 512 } as const;
 /** Raw AWS cost per started minute, in micro-USD (rounded up). */
 export const RUNNER_RAW_MICRO_PER_MINUTE = 248;
 
-export function runnerChargeMicro(minutes: number): { rawMicro: MicroUsd; chargeMicro: MicroUsd } {
+export function runnerChargeMicro(minutes: number, rate: MarkupRate = PLATFORM_MULTIPLIER): { rawMicro: MicroUsd; chargeMicro: MicroUsd } {
   const m = Math.max(0, Math.ceil(minutes));
   const rawMicro = m * RUNNER_RAW_MICRO_PER_MINUTE;
-  return { rawMicro, chargeMicro: Math.ceil((rawMicro * PLATFORM_MULTIPLIER.numerator) / PLATFORM_MULTIPLIER.denominator) };
+  return { rawMicro, chargeMicro: Math.ceil((rawMicro * rate.numerator) / rate.denominator) };
 }
 
 /**
@@ -28,10 +28,10 @@ export function runnerChargeMicro(minutes: number): { rawMicro: MicroUsd; charge
  */
 export const AGENT_WORKSPACE = { cpu: 1024, memoryMiB: 2048, rawMicroPerMinute: 660 } as const;
 
-export function workspaceChargeMicro(seconds: number): { rawMicro: MicroUsd; chargeMicro: MicroUsd } {
+export function workspaceChargeMicro(seconds: number, rate: MarkupRate = PLATFORM_MULTIPLIER): { rawMicro: MicroUsd; chargeMicro: MicroUsd } {
   const minutes = Math.max(1, Math.ceil(seconds / 60));
   const rawMicro = minutes * AGENT_WORKSPACE.rawMicroPerMinute;
-  return { rawMicro, chargeMicro: Math.ceil((rawMicro * PLATFORM_MULTIPLIER.numerator) / PLATFORM_MULTIPLIER.denominator) };
+  return { rawMicro, chargeMicro: Math.ceil((rawMicro * rate.numerator) / rate.denominator) };
 }
 
 export const RUNNER_LIMITS = {

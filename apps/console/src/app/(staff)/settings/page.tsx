@@ -132,6 +132,41 @@ export default function SettingsPage() {
                   <p className="border-t border-line-soft px-4 py-2 text-[11px] text-slate">A switched-off model disappears from the model picker, and Auto routes around it.</p>
                 </Card>
 
+                <Card title="Pricing markup">
+                  <div className="space-y-3 p-4">
+                    <label className="block">
+                      <span className="text-xs font-medium text-slate-2">Markup multiplier on raw AWS cost</span>
+                      <div className="mt-1.5 flex items-center gap-2">
+                        <input
+                          type="number"
+                          min={data.markupBounds.min}
+                          max={data.markupBounds.max}
+                          step={0.1}
+                          value={draft.markupX}
+                          onChange={(e) =>
+                            setDraft(
+                              (d) =>
+                                d && {
+                                  ...d,
+                                  markupX: Math.min(
+                                    data.markupBounds.max,
+                                    Math.max(data.markupBounds.min, Number(e.target.value) || data.markupBounds.min),
+                                  ),
+                                },
+                            )
+                          }
+                          className={cn(inputClass, "font-mono w-28")}
+                        />
+                        <span className="text-slate">×</span>
+                      </div>
+                    </label>
+                    <p className="text-[11px] text-slate">
+                      Applied to AI tokens, sandbox and workspace time. Allowed range {data.markupBounds.min}×–{data.markupBounds.max}× (never below cost).
+                      A change only affects generations and runs that <span className="text-slate-2">start after</span> it is saved — tasks already running keep the rate they began with, so a customer is never re-priced mid-build.
+                    </p>
+                  </div>
+                </Card>
+
                 <Card title="Daily AI spend caps">
                   <div className="space-y-4 p-4">
                     {capInput("globalDailyRawCapUsd", data.hardCaps.globalDailyRawCapMicro, "All customers (raw AWS cost per UTC day)")}
