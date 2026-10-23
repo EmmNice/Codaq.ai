@@ -280,8 +280,18 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     result = await runAgentLoop(
       { system: TOOL_AGENT_SYSTEM_PROMPT, history, userText: job.prompt },
       {
-        converse: (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) =>
-          bedrock.send(new ConverseCommand({ modelId: m.bedrockModelId, ...input }), { abortSignal: signal }) as Promise<ConverseCommandOutput>,
+        converse: async (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => {
+          // E6: Stop also aborts the in-flight model call (a call can run for a minute), not just the next turn.
+          const stop = new AbortController();
+          const poll = setInterval(() => void isCancelled(job.generationId, job.sub).then((c) => c && stop.abort()).catch(() => undefined), 2_000);
+          try {
+            return (await bedrock.send(new ConverseCommand({ modelId: m.bedrockModelId, ...input }), {
+              abortSignal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal,
+            })) as ConverseCommandOutput;
+          } finally {
+            clearInterval(poll);
+          }
+        },
         models,
         ctx,
         verify,
