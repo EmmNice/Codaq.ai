@@ -33,7 +33,7 @@ import { buildApp } from "@codaq/core/preview";
 import type { Message } from "@aws-sdk/client-bedrock-runtime";
 import { bedrock } from "../lib/bedrock.js";
 import { ddb, nowIso, ttlIn } from "../lib/db.js";
-import { env } from "../lib/env.js";
+import { capability, env } from "../lib/env.js";
 import {
   AccountBlockedError,
   addStats,
@@ -260,6 +260,11 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
         budgetMicro: () => reservedMicro - (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0) - review.chargeMicro - usedMicro(),
         deadline: Math.min(startedAt + AGENT_DEADLINE_MS[complexity], hard),
         hardDeadline: hard,
+        // Heavy (full-stack/commerce/dashboard) builds were hitting the 40-step cap mid-build in the
+        // quality eval. Budget, deadline and hard deadline still bound cost and time.
+        ...(complexity === "heavy" ? { maxModelCalls: 70, maxToolCalls: 140 } : {}),
+        // Extended thinking for the planning turn of new heavy builds (capability flag; lab first).
+        thinkingBudget: capability("extendedThinking") && complexity === "heavy" && route.intent === "build" ? 4000 : 0,
       },
     );
    } finally {

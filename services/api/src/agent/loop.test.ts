@@ -93,6 +93,45 @@ describe("agent loop", () => {
     expect(r.stopped).toBeUndefined();
   });
 
+  it("uses extended thinking on the planning turn only, without a temperature", async () => {
+    const ctx = context({ "a.txt": "x" });
+    const sent: { thinking: unknown; temperature: unknown }[] = [];
+    const base = scripted([{ tools: [{ name: "list_files", input: {} }] }, { text: "<summary>Done.</summary>" }]);
+    const converse: LoopDeps["converse"] = async (m, input, signal) => {
+      sent.push({ thinking: (input.additionalModelRequestFields as { thinking?: unknown } | undefined)?.thinking, temperature: input.inferenceConfig?.temperature });
+      return base.converse(m, input, signal);
+    };
+    await runAgentLoop({ system: "s", history: [], userText: "go" }, deps({ converse, ctx, thinkingBudget: 4000 }));
+    expect(sent[0]!.thinking).toEqual({ type: "enabled", budget_tokens: 4000 });
+    expect(sent[0]!.temperature).toBeUndefined(); // thinking requires the default temperature
+    expect(sent[1]!.thinking).toBeUndefined(); // later turns: no thinking
+    expect(sent[1]!.temperature).toBe(0.2);
+  });
+
+  it("thinking is never sent to non-Anthropic models", async () => {
+    const ctx = context({ "a.txt": "x" });
+    let sentThinking: unknown = "unset";
+    const base = scripted([{ text: "<summary>Done.</summary>" }]);
+    const converse: LoopDeps["converse"] = async (m, input, signal) => {
+      sentThinking = (input.additionalModelRequestFields as { thinking?: unknown } | undefined)?.thinking;
+      return base.converse(m, input, signal);
+    };
+    await runAgentLoop({ system: "s", history: [], userText: "go" }, deps({ converse, ctx, models: [getModel("nova-pro")], thinkingBudget: 4000 }));
+    expect(sentThinking).toBeUndefined();
+  });
+
+  it("honours a raised step cap for heavy builds", async () => {
+    const ctx = context({ "a.txt": "x" });
+    const steps = Array.from({ length: 60 }, () => ({ tools: [{ name: "list_files", input: {} }] }));
+    const { converse } = scripted(steps);
+    const capped = await runAgentLoop({ system: "s", history: [], userText: "go" }, deps({ converse, ctx, budgetMicro: () => 1e12 }));
+    expect(capped.stopped).toBe("limit");
+    expect(capped.calls.length).toBe(40);
+    const { converse: c2 } = scripted(steps);
+    const raised = await runAgentLoop({ system: "s", history: [], userText: "go" }, deps({ converse: c2, ctx: context({ "a.txt": "x" }), budgetMicro: () => 1e12, maxModelCalls: 70, maxToolCalls: 140 }));
+    expect(raised.calls.length).toBeGreaterThan(40);
+  });
+
   it("reports the running charge after every model call (crash-safe metering)", async () => {
     const ctx = context({ "a.txt": "x" });
     const charges: number[] = [];
