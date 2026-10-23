@@ -119,22 +119,51 @@ function run(command, cwd, timeoutSec) {
  * command runs anyway and reports the real "not found" error.
  */
 const runtimeReady = { python: false, go: false };
+const runtimeInstalling = { python: null, go: null };
 const APT = "export DEBIAN_FRONTEND=noninteractive; apt-get update -qq";
-function ensureRuntime(command) {
-  const needsPy = /\b(python3?|pip3?|pytest|uvicorn|flask|gunicorn)\b/.test(command);
-  const needsGo = /\bgo\s+(run|build|test|mod|get)\b/.test(command);
-  return new Promise((resolve) => {
-    let install = "";
-    if (needsPy && !runtimeReady.python) install = `${APT} && apt-get install -y -qq python3 python3-pip python3-venv`;
-    else if (needsGo && !runtimeReady.go) install = `${APT} && apt-get install -y -qq golang-go`;
-    if (!install) return resolve();
-    const child = spawn("/bin/sh", ["-c", install], { env: commandEnv() });
+const RUNTIME_CMD = {
+  python: `${APT} && apt-get install -y -qq python3 python3-pip python3-venv`,
+  go: `${APT} && apt-get install -y -qq golang-go`,
+};
+
+/** Installs a runtime once. Concurrent callers (background preload + on-demand) share one install. */
+function installRuntime(which) {
+  if (runtimeReady[which]) return Promise.resolve();
+  if (runtimeInstalling[which]) return runtimeInstalling[which];
+  runtimeInstalling[which] = new Promise((resolve) => {
+    const child = spawn("/bin/sh", ["-c", RUNTIME_CMD[which]], { env: commandEnv() });
     child.on("close", (code) => {
-      if (code === 0) runtimeReady[needsPy ? "python" : "go"] = true;
+      if (code === 0) runtimeReady[which] = true;
+      runtimeInstalling[which] = null;
       resolve();
     });
-    child.on("error", () => resolve());
+    child.on("error", () => {
+      runtimeInstalling[which] = null;
+      resolve();
+    });
   });
+  return runtimeInstalling[which];
+}
+
+/** Which runtime a command needs, if any. */
+function runtimeFor(command) {
+  if (/\b(python3?|pip3?|pytest|uvicorn|flask|gunicorn)\b/.test(command)) return "python";
+  if (/\bgo\s+(run|build|test|mod|get)\b/.test(command)) return "go";
+  return null;
+}
+
+/** Blocks a command until its runtime is installed (on-demand path). */
+function ensureRuntime(command) {
+  const which = runtimeFor(command);
+  return which ? installRuntime(which) : Promise.resolve();
+}
+
+/** Starts installing the runtime a project implies, in the background, so it's ready by first use. */
+function preloadForFiles(paths) {
+  const hasPy = paths.some((p) => p.endsWith(".py") || p.endsWith("requirements.txt") || p.endsWith("pyproject.toml"));
+  const hasGo = paths.some((p) => p.endsWith("go.mod") || p.endsWith(".go"));
+  if (hasPy) void installRuntime("python");
+  if (hasGo) void installRuntime("go");
 }
 
 /** Long-running processes (dev servers, APIs) started by the agent. */
@@ -207,6 +236,7 @@ const routes = {
       mkdirSync(dirname(full), { recursive: true });
       writeFileSync(full, content);
     }
+    preloadForFiles(Object.keys(files));
     return { written: Object.keys(files).length, deleted: deletes.length };
   },
 
