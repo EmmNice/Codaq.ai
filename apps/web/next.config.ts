@@ -10,7 +10,7 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   trailingSlash: false,
   images: { unoptimized: true },
-  transpilePackages: ["@codaq/core"],
+  transpilePackages: ["@codaq/core", "@codaq/ui"],
 };
 
 export default nextConfig;

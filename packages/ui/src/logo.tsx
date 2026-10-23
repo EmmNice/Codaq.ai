@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "./cn";
 
 /**
  * Codaq mark: a chamfered ribbon "C" with folded inner facets and a four-point sparkle.

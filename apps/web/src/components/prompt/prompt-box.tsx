@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Code2, Globe, LayoutTemplate, Loader2, Paperclip, Smartphone } from "lucide-react";
 import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker";
-import { cn } from "@/lib/cn";
+import { cn } from "@codaq/ui";
 
 export const CATEGORIES = [
   { id: "fullstack", label: "Full-Stack", icon: Globe, example: "Build a CRM with contacts, deals pipeline and login" },

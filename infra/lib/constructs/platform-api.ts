@@ -1,0 +1,171 @@
+import {
+  Aws,
+  Duration,
+  aws_apigatewayv2 as apigw,
+  aws_apigatewayv2_authorizers as authorizers,
+  aws_apigatewayv2_integrations as integrations,
+  aws_events as events,
+  aws_events_targets as targets,
+  aws_iam as iam,
+  type aws_cognito as cognito,
+  type aws_dynamodb as dynamodb,
+  type aws_s3 as s3,
+  type aws_secretsmanager as secrets,
+} from "aws-cdk-lib";
+import { Construct } from "constructs";
+import type { StageConfig } from "../../config/stages.js";
+import { resourceName, ServiceFunction } from "../shared.js";
+
+/** Bedrock models the worker may invoke. Keep in sync with packages/core/src/models.ts. */
+const BEDROCK_MODELS = [
+  "anthropic.claude-opus-4-6-v1",
+  "anthropic.claude-sonnet-4-6",
+  "anthropic.claude-haiku-4-5-20251001-v1:0",
+  "meta.llama4-maverick-17b-instruct-v1:0",
+  "amazon.nova-pro-v1:0",
+  "amazon.nova-micro-v1:0",
+];
+
+export interface PlatformApiProps {
+  config: StageConfig;
+  table: dynamodb.ITableV2;
+  projectsBucket: s3.IBucket;
+  appsBucket: s3.IBucket;
+  appsBaseUrl: string;
+  appSecret: secrets.ISecret;
+  userPool: cognito.IUserPool;
+  webClient: cognito.IUserPoolClient;
+  wafEnvironment: Record<string, string>;
+  wafPolicy: iam.PolicyStatement | null;
+  allowedOrigins: string[];
+}
+
+/**
+ * Customer-facing backend: HTTP API (account, projects, publishing, billing), WebSocket API
+ * (live AI generation), the generation worker and scheduled maintenance.
+ */
+export class PlatformApi extends Construct {
+  readonly httpUrl: string;
+  readonly wsUrl: string;
+  readonly functions: Record<"app" | "worker", ServiceFunction>;
+
+  constructor(scope: Construct, id: string, props: PlatformApiProps) {
+    super(scope, id);
+    const { config, table } = props;
+    const fn = (name: string, entry: string, handler: string, extra: Partial<{ timeout: Duration; memorySize: number }> = {}) =>
+      new ServiceFunction(this, name, { config, table, entry, handler, ...extra });
+    const cognitoEnv = { USER_POOL_ID: props.userPool.userPoolId, USER_POOL_CLIENT_ID: props.webClient.userPoolClientId };
+    const capsEnv = {
+      GLOBAL_DAILY_RAW_CAP_USD: String(config.globalDailyRawCapUsd),
+      FREE_DAILY_RAW_CAP_USD: String(config.freeDailyRawCapUsd),
+    };
+
+    // ── HTTP API ──────────────────────────────────────────────────────────────
+    const http = new apigw.HttpApi(this, "Http", {
+      apiName: resourceName(config, "http"),
+      corsPreflight: {
+        allowOrigins: props.allowedOrigins,
+        allowMethods: [apigw.CorsHttpMethod.GET, apigw.CorsHttpMethod.POST, apigw.CorsHttpMethod.PUT, apigw.CorsHttpMethod.DELETE],
+        allowHeaders: ["authorization", "content-type"],
+        maxAge: Duration.hours(1),
+      },
+    });
+    (http.defaultStage!.node.defaultChild as apigw.CfnStage).defaultRouteSettings = { throttlingRateLimit: 100, throttlingBurstLimit: 200 };
+    const jwt = new authorizers.HttpUserPoolAuthorizer("Jwt", props.userPool, { userPoolClients: [props.webClient] });
+    const route = (path: string, method: apigw.HttpMethod, integration: apigw.HttpRouteIntegration, isPublic = false) =>
+      http.addRoutes({ path, methods: [method], integration, authorizer: isPublic ? undefined : jwt });
+
+    // Sign-up (public; FraudShield runs here before Cognito is called)
+    const signup = fn("Signup", "http/signup.ts", "main")
+      .addEnvironments({ ...cognitoEnv, ...props.wafEnvironment, APP_SECRET_ARN: props.appSecret.secretArn });
+    props.appSecret.grantRead(signup);
+    if (props.wafPolicy) signup.addToRolePolicy(props.wafPolicy);
+    signup.addToRolePolicy(new iam.PolicyStatement({ actions: ["cognito-idp:AdminGetUser"], resources: [props.userPool.userPoolArn] }));
+    route("/auth/signup", apigw.HttpMethod.POST, new integrations.HttpLambdaIntegration("SignupInt", signup), true);
+
+    // Account & projects
+    const app = fn("App", "http/app.ts", "main").addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName });
+    props.projectsBucket.grantReadWrite(app);
+    const appInt = new integrations.HttpLambdaIntegration("AppInt", app);
+    route("/me", apigw.HttpMethod.GET, appInt);
+    route("/me/ledger", apigw.HttpMethod.GET, appInt);
+    route("/projects", apigw.HttpMethod.GET, appInt);
+    route("/projects", apigw.HttpMethod.POST, appInt);
+    route("/projects/{projectId}", apigw.HttpMethod.GET, appInt);
+    route("/projects/{projectId}/files", apigw.HttpMethod.PUT, appInt);
+    route("/projects/{projectId}/generations", apigw.HttpMethod.GET, appInt);
+    route("/projects/{projectId}/restore/{version}", apigw.HttpMethod.POST, appInt);
+
+    // Publishing
+    const publish = fn("Publish", "http/publish.ts", "main", { memorySize: 1024 })
+      .addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName, APPS_BUCKET_NAME: props.appsBucket.bucketName, APPS_BASE_URL: props.appsBaseUrl });
+    props.appsBucket.grantPut(publish);
+    props.projectsBucket.grantRead(publish);
+    route("/projects/{projectId}/publish", apigw.HttpMethod.POST, new integrations.HttpLambdaIntegration("PublishInt", publish));
+
+    // Billing (Stripe). Disabled automatically until Stripe keys are in the app secret.
+    const billingEnv = { APP_SECRET_ARN: props.appSecret.secretArn, ALLOWED_ORIGINS: props.allowedOrigins.join(",") };
+    const billing = fn("Billing", "http/billing.ts", "main").addEnvironments(billingEnv);
+    const webhook = fn("StripeWebhook", "http/billing.ts", "webhook").addEnvironments(billingEnv);
+    props.appSecret.grantRead(billing);
+    props.appSecret.grantRead(webhook);
+    const billingInt = new integrations.HttpLambdaIntegration("BillingInt", billing);
+    route("/billing", apigw.HttpMethod.GET, billingInt);
+    route("/billing/checkout", apigw.HttpMethod.POST, billingInt);
+    route("/billing/portal", apigw.HttpMethod.POST, billingInt);
+    route("/billing/webhook", apigw.HttpMethod.POST, new integrations.HttpLambdaIntegration("WebhookInt", webhook), true);
+
+    // ── Generation worker ─────────────────────────────────────────────────────
+    const worker = fn("Worker", "worker/generate.ts", "main", { timeout: Duration.minutes(10), memorySize: 1024 })
+      .addEnvironments({ ...capsEnv, BUCKET_NAME: props.projectsBucket.bucketName });
+    props.projectsBucket.grantReadWrite(worker);
+    // Never retry async generations: a retry would re-run (and re-bill) a model call.
+    worker.configureAsyncInvoke({ retryAttempts: 0, maxEventAge: Duration.minutes(2) });
+    worker.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+        resources: [
+          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:*::foundation-model/${m}`),
+          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.${m}`),
+        ],
+      }),
+    );
+
+    // ── WebSocket API ─────────────────────────────────────────────────────────
+    const wsConnect = fn("WsConnect", "ws/handlers.ts", "connect").addEnvironments(cognitoEnv);
+    const wsDisconnect = fn("WsDisconnect", "ws/handlers.ts", "disconnect");
+    const wsMessage = fn("WsMessage", "ws/handlers.ts", "message")
+      .addEnvironments({ ...cognitoEnv, BUCKET_NAME: props.projectsBucket.bucketName, WORKER_FUNCTION_NAME: worker.functionName });
+    worker.grantInvoke(wsMessage);
+
+    const ws = new apigw.WebSocketApi(this, "Ws", {
+      apiName: resourceName(config, "ws"),
+      connectRouteOptions: { integration: new integrations.WebSocketLambdaIntegration("ConnInt", wsConnect) },
+      disconnectRouteOptions: { integration: new integrations.WebSocketLambdaIntegration("DiscInt", wsDisconnect) },
+      defaultRouteOptions: { integration: new integrations.WebSocketLambdaIntegration("MsgInt", wsMessage) },
+    });
+    const wsStage = new apigw.WebSocketStage(this, "WsStage", {
+      webSocketApi: ws,
+      stageName: "live",
+      autoDeploy: true,
+      throttle: { rateLimit: 50, burstLimit: 100 },
+    });
+    const callbackUrl = `https://${ws.apiId}.execute-api.${Aws.REGION}.amazonaws.com/${wsStage.stageName}`;
+    for (const f of [worker, wsMessage]) {
+      f.addEnvironment("WS_ENDPOINT", callbackUrl);
+      wsStage.grantManagementApiAccess(f);
+    }
+
+    // ── Maintenance: settle orphaned reservations, prune expired IP blocks ───
+    const sweeper = fn("Sweeper", "jobs/sweeper.ts", "main", { timeout: Duration.minutes(5) }).addEnvironments(props.wafEnvironment);
+    if (props.wafPolicy) sweeper.addToRolePolicy(props.wafPolicy);
+    new events.Rule(this, "SweepSchedule", {
+      schedule: events.Schedule.rate(Duration.minutes(10)),
+      targets: [new targets.LambdaFunction(sweeper, { retryAttempts: 1 })],
+    });
+
+    this.httpUrl = http.apiEndpoint;
+    this.wsUrl = wsStage.url;
+    this.functions = { app, worker };
+  }
+}

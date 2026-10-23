@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { cn } from "@/lib/cn";
+import { cn } from "@codaq/ui";
 
 const ROUTES = [
   { prompt: "Make the header sticky", model: 0 },

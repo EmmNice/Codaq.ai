@@ -1,6 +1,6 @@
 import { CheckCircle2, GitBranch, GitPullRequest, Globe2, Lock, Terminal } from "lucide-react";
 import { siteConfig } from "@/lib/site";
-import { cn } from "@/lib/cn";
+import { cn } from "@codaq/ui";
 import { CreditMeter } from "./credit-meter";
 import { LivePreviewCard } from "./live-preview-card";
 import { RoutingGraphic } from "./routing-graphic";

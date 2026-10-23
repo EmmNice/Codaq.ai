@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "synth": "cdk synth",
-    "deploy:dev": "cdk deploy CodaqDev --require-approval never",
-    "deploy:prod": "cdk deploy CodaqProd",
+    "prebuild": "npm run build -w @codaq/core --prefix .. && npm run build -w @codaq/web --prefix .. && npm run build -w @codaq/console --prefix ..",
+    "deploy:dev": "npm run prebuild && cdk deploy CodaqDev --require-approval never",
+    "deploy:prod": "npm run prebuild && cdk deploy CodaqProd",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

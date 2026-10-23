@@ -9,11 +9,24 @@ export const env = {
   get stage() {
     return process.env.STAGE ?? "dev";
   },
+  /** Shown to users in error messages. Set per stage in infra/config/stages.ts. */
+  get supportEmail() {
+    return process.env.SUPPORT_EMAIL ?? "support@codaq.com";
+  },
+  get publicSiteUrl() {
+    return (process.env.PUBLIC_SITE_URL ?? "https://codaq.com").replace(/\/$/, "");
+  },
   get tableName() {
     return required("TABLE_NAME");
   },
   get bucketName() {
     return required("BUCKET_NAME");
+  },
+  get appsBucketName() {
+    return required("APPS_BUCKET_NAME");
+  },
+  get appsBaseUrl() {
+    return required("APPS_BASE_URL").replace(/\/$/, "");
   },
   get userPoolId() {
     return required("USER_POOL_ID");

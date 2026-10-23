@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useId, useState } from "react";
 import { Check, Sparkles } from "lucide-react";
 import { ENTERPRISE_FEATURES, ENTERPRISE_RANGE, PLANS, toUsd, type Plan } from "@codaq/core";
-import { cn } from "@/lib/cn";
+import { cn } from "@codaq/ui";
 
 const money = (micro: number) =>
   `$${toUsd(micro).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;

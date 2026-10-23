@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Monitor, RefreshCw, Smartphone, Tablet } from "lucide-react";
-import { cn } from "@/lib/cn";
+import { cn } from "@codaq/ui";
 
 type Tok = [string, string];
 /** Pre-tokenized so the demo has syntax highlighting without shipping a highlighter. */
