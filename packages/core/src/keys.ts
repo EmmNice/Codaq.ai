@@ -52,7 +52,7 @@ export interface UserProfile {
   email: string;
   canonicalEmail: string;
   name?: string;
-  plan: "FREE" | "PRO" | "SCALE" | "ENTERPRISE";
+  plan: "FREE" | "PRO" | "SCALE" | "TEAM";
   status: AccountStatus;
   role: "USER" | "ADMIN";
   /** Spendable balance in micro-USD. Never negative (enforced by conditional writes). */
@@ -64,7 +64,6 @@ export interface UserProfile {
   promptCount: number;
   stripeCustomerId?: string;
   stripeSubscriptionId?: string;
-  enterprisePriceMicro?: number;
   currentPeriodEnd?: string;
   signupIp?: string;
   createdAt: string;

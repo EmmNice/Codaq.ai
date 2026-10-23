@@ -3,7 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { Check, ExternalLink, Loader2, Sparkles } from "lucide-react";
-import { ENTERPRISE_RANGE, formatUsd, PLANS, toUsd } from "@codaq/core";
+import { formatUsd, PAID_PLANS, PLANS, toUsd, type PaidPlanId } from "@codaq/core";
 import { useSession } from "@/components/app/session";
 import { AppShell } from "@/components/app/sidebar";
 import { Alert } from "@codaq/ui";
@@ -26,8 +26,6 @@ function BillingInner() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
-  const initialPrice = Number(params.get("price")) || 500;
-  const [enterpriseUsd, setEnterpriseUsd] = useState(Math.min(1000, Math.max(150, Math.round(initialPrice / 50) * 50)));
   const status = params.get("status");
 
   useEffect(() => {
@@ -41,11 +39,11 @@ function BillingInner() {
     }
   }, [refresh, status]);
 
-  async function checkout(plan: "PRO" | "SCALE" | "ENTERPRISE") {
+  async function checkout(plan: PaidPlanId) {
     setBusy(plan);
     setError(null);
     try {
-      const r = await api<{ url: string }>("/billing/checkout", { body: { plan, enterpriseUsd: plan === "ENTERPRISE" ? enterpriseUsd : undefined } });
+      const r = await api<{ url: string }>("/billing/checkout", { body: { plan } });
       window.location.assign(r.url);
     } catch (e) {
       setError((e as Error).message);
@@ -64,10 +62,7 @@ function BillingInner() {
     }
   }
 
-  const tiers = [
-    { plan: PLANS.PRO, id: "PRO" as const },
-    { plan: PLANS.SCALE, id: "SCALE" as const },
-  ];
+  const tiers = PAID_PLANS.map((id) => ({ id, plan: PLANS[id] }));
 
   return (
     <div className="mx-auto max-w-5xl px-5 pt-20 pb-16 lg:pt-12">
@@ -119,36 +114,6 @@ function BillingInner() {
           </div>
         ))}
 
-        <div className="card flex flex-col p-6">
-          <h2 className="font-semibold text-white">Enterprise</h2>
-          <p className="mt-3 text-3xl font-bold text-white tabular-nums">
-            ${enterpriseUsd}
-            <span className="text-sm font-normal text-slate">/mo</span>
-          </p>
-          <p className="mt-1 text-sm text-pink-300 tabular-nums">${enterpriseUsd}.00 AI credits / month</p>
-          <label htmlFor="ent" className="sr-only">
-            Monthly credits
-          </label>
-          <input
-            id="ent"
-            type="range"
-            min={toUsd(ENTERPRISE_RANGE.minMicro)}
-            max={toUsd(ENTERPRISE_RANGE.maxMicro)}
-            step={toUsd(ENTERPRISE_RANGE.stepMicro)}
-            value={enterpriseUsd}
-            onChange={(e) => setEnterpriseUsd(Number(e.target.value))}
-            className="mt-5 w-full accent-pink"
-          />
-          <div className="mt-1 flex justify-between text-xs text-slate">
-            <span>$150</span>
-            <span>$1,000</span>
-          </div>
-          <div className="flex-1" />
-          <button type="button" disabled={!enabled || busy !== null} onClick={() => void checkout("ENTERPRISE")} className="btn-outline mt-6 w-full">
-            {busy === "ENTERPRISE" && <Loader2 className="size-4 animate-spin" />}
-            Get Enterprise
-          </button>
-        </div>
       </div>
 
       {me.plan !== "FREE" && (

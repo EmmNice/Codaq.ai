@@ -35,7 +35,7 @@ export interface Me {
   sub: string;
   email: string;
   name?: string;
-  plan: "FREE" | "PRO" | "SCALE" | "ENTERPRISE";
+  plan: "FREE" | "PRO" | "SCALE" | "TEAM";
   status: string;
   balanceMicro: number;
   periodCreditsMicro: number;

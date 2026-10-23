@@ -9,7 +9,7 @@ import {
 } from "./billing.js";
 import { formatUsd, ratePerMillion, usd } from "./money.js";
 import { MODELS } from "./models.js";
-import { enterprisePlan, FREE_SIGNUP_CREDIT, PLANS } from "./plans.js";
+import { FREE_SIGNUP_CREDIT, PAID_PLANS, PLANS } from "./plans.js";
 
 describe("money", () => {
   it("converts per-million rates to integer nano-USD per token", () => {
@@ -114,14 +114,12 @@ describe("plans", () => {
   it("paid plan credits equal price", () => {
     expect(PLANS.PRO.creditsMicro).toBe(usd(20));
     expect(PLANS.SCALE.creditsMicro).toBe(usd(80));
-    expect(enterprisePlan(usd(450)).creditsMicro).toBe(usd(450));
+    expect(PLANS.TEAM.creditsMicro).toBe(usd(250));
   });
 
-  it("enterprise enforces range and step", () => {
-    expect(() => enterprisePlan(usd(100))).toThrow();
-    expect(() => enterprisePlan(usd(1050))).toThrow();
-    expect(() => enterprisePlan(usd(175))).toThrow();
-    expect(enterprisePlan(usd(1000)).priceMicro).toBe(usd(1000));
+  it("Team ($250) is the highest plan", () => {
+    expect(PAID_PLANS).toEqual(["PRO", "SCALE", "TEAM"]);
+    expect(Math.max(...PAID_PLANS.map((p) => PLANS[p].priceMicro))).toBe(usd(250));
   });
 });
 

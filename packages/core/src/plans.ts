@@ -1,6 +1,7 @@
 import { usd, type MicroUsd } from "./money.js";
 
-export type PlanId = "FREE" | "PRO" | "SCALE" | "ENTERPRISE";
+export type PlanId = "FREE" | "PRO" | "SCALE" | "TEAM";
+export type PaidPlanId = Exclude<PlanId, "FREE">;
 
 export interface Plan {
   id: PlanId;
@@ -18,7 +19,7 @@ export interface Plan {
 /** New accounts receive this once. There is no daily or monthly refill on the free plan. */
 export const FREE_SIGNUP_CREDIT: MicroUsd = usd(5);
 
-export const PLANS: Record<Exclude<PlanId, "ENTERPRISE">, Plan> = {
+export const PLANS: Record<PlanId, Plan> = {
   FREE: {
     id: "FREE",
     name: "Free",
@@ -56,47 +57,33 @@ export const PLANS: Record<Exclude<PlanId, "ENTERPRISE">, Plan> = {
     priceMicro: usd(80),
     creditsMicro: usd(80),
     recurring: true,
-    tagline: "For teams and heavy workloads.",
+    tagline: "For heavy builders and growing products.",
     features: [
       "$80.00 AI credits every month",
       "Everything in Pro",
-      "Team workspaces & collaboration",
       "Parallel builds",
+      "More backend running time",
       "Priority support",
+    ],
+  },
+  TEAM: {
+    id: "TEAM",
+    name: "Team",
+    priceMicro: usd(250),
+    creditsMicro: usd(250),
+    recurring: true,
+    tagline: "For teams and agencies building together.",
+    features: [
+      "$250.00 AI credits every month",
+      "Everything in Scale",
+      "Team workspaces & shared credits",
+      "SSO and audit logs",
+      "Dedicated support",
     ],
   },
 };
 
-export const ENTERPRISE_RANGE = {
-  minMicro: usd(150),
-  maxMicro: usd(1000),
-  stepMicro: usd(50),
-} as const;
-
-export const ENTERPRISE_FEATURES = [
-  "Custom monthly AI credits",
-  "Everything in Scale",
-  "SSO / SAML",
-  "Audit logs & admin controls",
-  "Dedicated support & SLA",
-];
-
-/** Enterprise credits equal the monthly price chosen on the slider. */
-export function enterprisePlan(priceMicro: MicroUsd): Plan {
-  const { minMicro, maxMicro, stepMicro } = ENTERPRISE_RANGE;
-  if (priceMicro < minMicro || priceMicro > maxMicro || (priceMicro - minMicro) % stepMicro !== 0) {
-    throw new RangeError("Enterprise price must be $150–$1,000 in $50 steps");
-  }
-  return {
-    id: "ENTERPRISE",
-    name: "Enterprise",
-    priceMicro,
-    creditsMicro: priceMicro,
-    recurring: true,
-    tagline: "For agencies and organizations at scale.",
-    features: ENTERPRISE_FEATURES,
-  };
-}
+export const PAID_PLANS: PaidPlanId[] = ["PRO", "SCALE", "TEAM"];
 
 export function isPaidPlan(id: PlanId): boolean {
   return id !== "FREE";

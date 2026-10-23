@@ -7,8 +7,8 @@ export function FinalCta() {
   return (
     <section className="px-5 pb-24 sm:pb-32">
       <div data-reveal className="relative mx-auto max-w-6xl overflow-hidden rounded-[28px]">
-        <Image src="/images/team-table.jpg" alt="A team building an app together" fill sizes="(min-width: 1152px) 1152px, 100vw" className="object-cover" />
-        <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/70 to-black/30" />
+        <Image src="/images/cta-laptop-glow.jpg" alt="A laptop glowing in a dark room" fill sizes="(min-width: 1152px) 1152px, 100vw" className="object-cover object-[70%_50%]" />
+        <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/55 to-transparent max-sm:bg-black/60" />
         <div className="relative max-w-xl px-7 py-16 sm:px-12 sm:py-24">
           <h2 className="text-4xl leading-[1.05] font-medium tracking-tight text-white sm:text-6xl">Start building today</h2>
           <p className="mt-5 text-lg text-white/80">Sign up and get $5 of AI credit. No card needed.</p>

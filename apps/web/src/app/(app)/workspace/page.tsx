@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, Code2, Download, Eye, Loader2, Rocket, TerminalSquare, Wrench } from "lucide-react";
+import { ArrowLeft, Check, Code2, Download, Eye, Loader2, MessageSquare, Rocket, TerminalSquare, Wrench } from "lucide-react";
 import { zipSync, strToU8 } from "fflate";
 import { cn, LogoMark, Spinner } from "@codaq/ui";
 import { CreditBadge } from "@/components/app/credit-badge";
@@ -24,6 +24,8 @@ import { CodaqSocket, type ServerMessage } from "@/lib/ws-client";
 
 type FileMap = Record<string, string>;
 type Tab = "preview" | "code" | "console";
+/** On phones only one panel is visible at a time; "chat" is the agent conversation. */
+type MobilePane = "chat" | Tab;
 
 const ERROR_MESSAGES: Record<string, Notice["kind"]> = {
   INSUFFICIENT_BALANCE: "upgrade",
@@ -45,6 +47,12 @@ function Workspace() {
   const [generations, setGenerations] = useState<Generation[]>([]);
   const [activeFile, setActiveFile] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("preview");
+  const [mobilePane, setMobilePane] = useState<MobilePane>("chat");
+  /** Switches the visible panel on both layouts (desktop tabs and the phone tab bar). */
+  const show = useCallback((pane: MobilePane) => {
+    setMobilePane(pane);
+    if (pane !== "chat") setTab(pane);
+  }, []);
   const [stream, setStream] = useState<StreamState | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -194,6 +202,7 @@ function Workspace() {
       };
       updateStream(s);
       setTab("preview");
+      setMobilePane("chat");
       try {
         await socket.current!.send({ action: "generate", projectId, prompt, model, fixError });
       } catch (e) {
@@ -351,17 +360,17 @@ function Workspace() {
   ];
 
   return (
-    <div className="flex h-dvh flex-col bg-obsidian">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line-soft px-3">
+    <div className="flex h-dvh flex-col overflow-hidden bg-obsidian">
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line-soft px-2 sm:gap-3 sm:px-3">
         <Link href="/home" className="btn-ghost p-2" aria-label="Back to home">
           <ArrowLeft className="size-4" />
         </Link>
-        <LogoMark className="size-6" glow={false} />
-        <div className="min-w-0">
+        <LogoMark className="hidden size-6 sm:block" glow={false} />
+        <div className="min-w-0 flex-1 sm:flex-none">
           <h1 className="truncate text-sm font-medium text-white">{project.name}</h1>
           <p className="text-[11px] text-slate">{status}</p>
         </div>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
           <CreditBadge balanceMicro={liveBalance} totalMicro={me.periodCreditsMicro} live={Boolean(stream)} className="hidden sm:inline-flex" />
           <button type="button" onClick={download} disabled={paths.length === 0} className="btn-ghost p-2" title="Download as ZIP" aria-label="Download as ZIP">
             <Download className="size-4" />
@@ -369,14 +378,19 @@ function Workspace() {
           <button type="button" onClick={() => setCloudOpen(true)} className="btn-ghost px-3 py-2 text-sm" aria-label="Tools">
             <Wrench className="size-4" /> <span className="hidden sm:inline">Tools</span>
           </button>
-          <button type="button" onClick={() => setCloudOpen(true)} disabled={paths.length === 0} className="btn-primary px-4 py-2 text-sm">
-            <Rocket className="size-4" /> Publish
+          <button type="button" onClick={() => setCloudOpen(true)} disabled={paths.length === 0} className="btn-primary px-3 py-2 text-sm sm:px-4" aria-label="Publish">
+            <Rocket className="size-4" /> <span className="hidden sm:inline">Publish</span>
           </button>
         </div>
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <aside className="flex w-[380px] shrink-0 flex-col border-r border-line-soft bg-charcoal xl:w-[420px]">
+        <aside
+          className={cn(
+            "min-w-0 flex-col border-line-soft bg-charcoal lg:flex lg:w-[380px] lg:shrink-0 lg:border-r xl:w-[420px]",
+            mobilePane === "chat" ? "flex w-full" : "hidden",
+          )}
+        >
           <AgentPanel
             generations={generations}
             stream={stream}
@@ -390,20 +404,20 @@ function Workspace() {
             onRestore={(i) => void restore(i)}
             onOpenFile={(f) => {
               setActiveFile(f);
-              setTab("code");
+              show("code");
             }}
           />
         </aside>
 
-        <section className="flex min-w-0 flex-1 flex-col">
-          <div className="flex h-11 shrink-0 items-center gap-1 border-b border-line-soft px-2" role="tablist" aria-label="Workspace">
+        <section className={cn("min-w-0 flex-1 flex-col lg:flex", mobilePane === "chat" ? "hidden" : "flex")}>
+          <div className="hidden h-11 shrink-0 items-center gap-1 border-b border-line-soft px-2 lg:flex" role="tablist" aria-label="Workspace">
             {TABS.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 type="button"
                 role="tab"
                 aria-selected={tab === id}
-                onClick={() => setTab(id)}
+                onClick={() => show(id)}
                 className={cn("flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition", tab === id ? "bg-white/[0.08] text-white" : "text-slate hover:text-white")}
               >
                 <Icon className="size-4" strokeWidth={1.75} /> {label}
@@ -423,13 +437,28 @@ function Workspace() {
             </div>
             {tab === "code" && (
               <div className="absolute inset-0 flex">
-                <div className="w-60 shrink-0 overflow-y-auto border-r border-line-soft bg-charcoal">
+                <div className="hidden w-60 shrink-0 overflow-y-auto border-r border-line-soft bg-charcoal md:block">
                   <p className="px-3 pt-3 pb-1 text-[11px] font-medium tracking-wider text-slate uppercase">Files</p>
                   <FileTree paths={paths} active={activeFile} onOpen={setActiveFile} changed={changed} writing={stream?.writing ?? null} />
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line-soft px-3 text-xs">
-                    <span className="truncate font-mono text-slate-2">{activeFile ?? "No file selected"}</span>
+                  <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line-soft px-3 text-xs">
+                    <label htmlFor="file-select" className="sr-only">
+                      File
+                    </label>
+                    <select
+                      id="file-select"
+                      value={activeFile ?? ""}
+                      onChange={(e) => setActiveFile(e.target.value)}
+                      className="min-w-0 flex-1 rounded-md border border-line bg-obsidian px-2 py-1.5 font-mono text-xs text-white md:hidden"
+                    >
+                      {paths.map((p) => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="hidden truncate font-mono text-slate-2 md:inline">{activeFile ?? "No file selected"}</span>
                     {stream?.writing === activeFile && activeFile && <span className="text-pink">writing…</span>}
                   </div>
                   <div className="min-h-0 flex-1">
@@ -450,6 +479,28 @@ function Workspace() {
           </div>
         </section>
       </div>
+
+      {/* Phone tab bar */}
+      <nav className="grid shrink-0 grid-cols-4 border-t border-line-soft bg-charcoal pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Workspace panels">
+        {([
+          ["chat", "Chat", MessageSquare],
+          ["preview", "Preview", Eye],
+          ["code", "Code", Code2],
+          ["console", "Console", TerminalSquare],
+        ] as const).map(([id, label, Icon]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => show(id)}
+            aria-current={mobilePane === id}
+            className={cn("relative flex flex-col items-center gap-1 py-2.5 text-[11px] transition", mobilePane === id ? "text-white" : "text-slate")}
+          >
+            <Icon className={cn("size-5", mobilePane === id && "text-pink")} strokeWidth={1.75} />
+            {label}
+            {id === "preview" && stream && mobilePane !== "preview" && <span className="absolute top-2 right-[30%] size-1.5 animate-pulse rounded-full bg-pink" />}
+          </button>
+        ))}
+      </nav>
 
       <CloudTools
         open={cloudOpen}
