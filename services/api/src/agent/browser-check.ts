@@ -62,6 +62,31 @@ const MAX = 20;
 /** Synthetic origin the preview is served from inside the headless browser (never hits the network). */
 const PREVIEW_ORIGIN = "https://preview.codaq.local";
 
+/**
+ * Blocks server-side request forgery from untrusted app code: cloud metadata, the Lambda runtime
+ * API and anything on a loopback, link-local or private address. data:/blob:/about: are allowed
+ * (the preview loads its modules from data: URLs); any other scheme is blocked.
+ */
+export function isBlockedDestination(url: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return true;
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return !["data:", "blob:", "about:"].includes(u.protocol);
+  const h = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (h === "localhost" || h.endsWith(".localhost") || h === "metadata.google.internal") return true;
+  if (h === "::1" || h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd")) return true; // IPv6 loopback/link-local/ULA
+  const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (m) {
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    if (a === 127 || a === 10 || a === 0 || (a === 169 && b === 254) || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || a >= 224) return true;
+  }
+  return false;
+}
+
 export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport> {
   const started = Date.now();
   const build = buildApp(req.files, "preview");
@@ -72,7 +97,11 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
   }
 
   const browser = await puppeteer.launch({
-    args: process.env.CHROMIUM_PATH ? ["--no-sandbox"] : [...chromium.args, "--disable-dev-shm-usage"],
+    // Keep web security ON: this renders untrusted app code, so it must not be able to read
+    // cross-origin responses. @sparticuz/chromium ships flags that weaken the sandbox — drop them.
+    args: (process.env.CHROMIUM_PATH ? ["--no-sandbox"] : [...chromium.args, "--disable-dev-shm-usage"]).filter(
+      (a) => !/disable-web-security|disable-site-isolation|IsolateOrigins|site-per-process/.test(a),
+    ),
     defaultViewport: req.viewport ?? { width: 1280, height: 800 },
     // Local runs (tests) can point at an installed Chromium; Lambda uses the bundled one.
     executablePath: process.env.CHROMIUM_PATH ?? (await chromium.executablePath()),
@@ -98,9 +127,14 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
     // apps can be exercised past their home page. Only this one URL is intercepted.
     const html = previewDocument(build, { reportErrors: false });
     await page.setRequestInterception(true);
+    let outbound = 0;
     page.on("request", (r) => {
-      if (r.url().startsWith(PREVIEW_ORIGIN)) void r.respond({ status: 200, contentType: "text/html; charset=utf-8", body: html });
-      else void r.continue();
+      const url = r.url();
+      if (url.startsWith(PREVIEW_ORIGIN)) return void r.respond({ status: 200, contentType: "text/html; charset=utf-8", body: html });
+      // Untrusted app code runs here: never let it reach cloud metadata, the Lambda runtime API,
+      // or any loopback/link-local/private address, and cap how many requests it can make.
+      if (isBlockedDestination(url) || ++outbound > 300) return void r.abort("blockedbyclient").catch(() => undefined);
+      void r.continue();
     });
     await page.goto(`${PREVIEW_ORIGIN}/`, { waitUntil: "load", timeout: 45_000 }).catch((e) => {
       pageErrors.push(`Page did not finish loading: ${(e as Error).message}`);
