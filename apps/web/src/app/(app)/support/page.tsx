@@ -41,6 +41,8 @@ export default function SupportPage() {
     }
   }, []);
   useEffect(() => {
+    // Intentional load on mount (loading/error state only; doesn't cascade).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
     // Deep link: /support?new=bug&project=<id> opens the form pre-filled (used by the editor).
     const q = new URLSearchParams(window.location.search);

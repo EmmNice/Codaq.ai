@@ -38,6 +38,8 @@ export default function BillingPage() {
     }
   }
   useEffect(() => {
+    // Intentional load on mount / kind change (loading starts true, so this doesn't cascade).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind]);

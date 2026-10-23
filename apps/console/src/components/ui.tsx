@@ -13,7 +13,10 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[], refreshMs?: 
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const loader = useRef(load);
-  loader.current = load;
+  // Keep the latest loader without resubscribing effects; a ref must be written after commit, not in render.
+  useEffect(() => {
+    loader.current = load;
+  });
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -28,6 +31,8 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[], refreshMs?: 
   }, []);
 
   useEffect(() => {
+    // Intentional load on mount / deps change (loading starts true, so this doesn't cascade).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh();
     if (!refreshMs) return;
     const t = setInterval(() => void refresh(), refreshMs);
@@ -45,7 +50,10 @@ export function usePaged<T>(load: (cursor: string | null) => Promise<{ items: T[
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const loader = useRef(load);
-  loader.current = load;
+  // Keep the latest loader without resubscribing effects; a ref must be written after commit, not in render.
+  useEffect(() => {
+    loader.current = load;
+  });
 
   const fetchPage = useCallback(async (from: string | null) => {
     setLoading(true);
@@ -62,6 +70,8 @@ export function usePaged<T>(load: (cursor: string | null) => Promise<{ items: T[
   }, []);
 
   useEffect(() => {
+    // Intentional load on mount / deps change (loading starts true, so this doesn't cascade).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchPage(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
@@ -304,10 +314,12 @@ export function ReasonDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    if (open) {
-      setReason("");
-      setError(null);
-    }
+    if (!open) return;
+    // Reset the form each time the dialog opens — intentional state sync to the `open` prop.
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setReason("");
+    setError(null);
+    /* eslint-enable react-hooks/set-state-in-effect */
   }, [open]);
   if (!open) return null;
   return (
