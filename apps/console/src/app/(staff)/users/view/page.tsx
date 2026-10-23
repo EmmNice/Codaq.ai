@@ -64,7 +64,9 @@ function UserView() {
   }
 
   const { user } = data;
-  const isSelf = user.sub === staff.sub;
+  // Staff and customer accounts are separate even with the same email, but staff may not change
+  // the customer account registered to their own email (the server enforces this too).
+  const isSelf = user.email.trim().toLowerCase() === staff.email.trim().toLowerCase();
   const reasonOk = reason.trim().length >= 3;
   const amountNum = Number(amount);
   const limit = can.creditLimitUsd(staff.role);
@@ -99,6 +101,9 @@ function UserView() {
                   ["Joined", new Date(user.createdAt).toLocaleString()],
                   ["User ID", user.sub],
                   ["Stripe customer", user.stripeCustomerId ?? "—"],
+                  ["Subscription", user.stripeSubscriptionId ?? "none"],
+                  ["Held for running jobs", formatUsd(user.reservedMicro ?? 0, { precision: 4 })],
+                  ["Recent AI requests", `${data.usage.recentGenerations} (${formatUsd(data.usage.recentChargedMicro, { precision: 4 })} incl. runs)`],
                   ["Period ends", user.currentPeriodEnd ? new Date(user.currentPeriodEnd).toLocaleDateString() : "—"],
                 ].map(([k, v]) => (
                   <div key={String(k)} className="bg-charcoal px-4 py-3">
@@ -146,16 +151,47 @@ function UserView() {
                 {data.projects.length === 0 && <li className="px-4 py-6 text-center text-slate">No projects.</li>}
                 {data.projects.map((p) => (
                   <li key={p.projectId} className="flex items-center gap-3 px-4 py-2.5">
-                    <span className="flex-1 truncate text-white">{p.name}</span>
+                    <Link href={`/projects/view?sub=${encodeURIComponent(user.sub)}&id=${encodeURIComponent(p.projectId)}`} className="flex-1 truncate text-white hover:text-accent-300">
+                      {p.name}
+                    </Link>
+                    {p.deployments.length > 0 && <span className="text-[11px] text-slate">{p.deployments.join(", ")}</span>}
                     <span className="text-xs text-slate">v{p.version}</span>
                     {p.publishedUrl && (
-                      <a href={p.publishedUrl} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-xs text-pink">
+                      <a href={p.publishedUrl} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-xs text-accent-300">
                         Live <ExternalLink className="size-3" />
                       </a>
                     )}
                   </li>
                 ))}
               </ul>
+            </Card>
+
+            <Card title={`Code runs (${data.runs.length})`}>
+              <ul className="divide-y divide-line-soft">
+                {data.runs.length === 0 && <li className="px-4 py-6 text-center text-slate">No runs.</li>}
+                {data.runs.map((r) => (
+                  <li key={r.runId} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-xs">
+                    <span className="font-mono text-white">{r.language}</span>
+                    <StatusPill value={r.status} />
+                    <span className="text-slate">{r.minutes ?? 0} min · {r.stopReason ?? "running"}</span>
+                    <span className="ml-auto text-slate">{new Date(r.startedAt).toLocaleString()}</span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+
+            <Card title={`Connected clouds (${data.integrations.length})`}>
+              <ul className="divide-y divide-line-soft">
+                {data.integrations.length === 0 && <li className="px-4 py-6 text-center text-slate">None connected.</li>}
+                {data.integrations.map((i) => (
+                  <li key={i.provider} className="flex items-center gap-3 px-4 py-2.5 text-xs">
+                    <span className="text-white capitalize">{i.provider}</span>
+                    <span className="text-slate">{i.account ?? ""}</span>
+                    <span className="ml-auto font-mono text-slate">{i.tokenHint}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="border-t border-line-soft px-4 py-2 text-[11px] text-slate">Tokens are encrypted with KMS and are never shown to staff.</p>
             </Card>
           </div>
 
@@ -164,7 +200,7 @@ function UserView() {
               {!can.act(staff.role) ? (
                 <p className="p-4 text-slate">Your role ({staff.role}) is read-only.</p>
               ) : isSelf ? (
-                <p className="p-4 text-slate">You can&apos;t act on your own account.</p>
+                <p className="p-4 text-slate">This customer account uses your own email. Ask another staff member to make changes to it.</p>
               ) : (
                 <div className="space-y-5 p-4">
                   <label className="block">
@@ -174,7 +210,7 @@ function UserView() {
                       onChange={(e) => setReason(e.target.value)}
                       rows={2}
                       maxLength={500}
-                      className="mt-1.5 block w-full rounded-lg border border-line bg-obsidian px-3 py-2 text-white outline-none focus:border-pink/60"
+                      className="mt-1.5 block w-full rounded-lg border border-line bg-obsidian px-3 py-2 text-white outline-none focus:border-accent/70"
                       placeholder="e.g. Ticket #1234 – refund for failed generation"
                     />
                   </label>
@@ -202,7 +238,7 @@ function UserView() {
                     <p className="text-xs font-medium text-slate-2">Credit adjustment (USD, max ±${limit})</p>
                     <div className="mt-2 flex gap-2">
                       <input type="number" step="0.01" min={-limit} max={limit} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="5.00"
-                        aria-label="Amount in USD" className="w-full rounded-lg border border-line bg-obsidian px-3 py-2 font-mono text-white outline-none focus:border-pink/60" />
+                        aria-label="Amount in USD" className="w-full rounded-lg border border-line bg-obsidian px-3 py-2 font-mono text-white outline-none focus:border-accent/70" />
                       <button type="button" disabled={!reasonOk || !amountNum || Math.abs(amountNum) > limit || busy !== null} className="btn-primary shrink-0 px-4 py-2 text-xs"
                         onClick={() => void run("credit", { action: "ADJUST_CREDITS", amountUsd: amountNum, reason }, `${amountNum > 0 ? "Add" : "Remove"} $${Math.abs(amountNum).toFixed(2)} ${amountNum > 0 ? "to" : "from"} ${user.email}?`)}>
                         {busy === "credit" && <Loader2 className="size-3.5 animate-spin" />} Apply
@@ -216,7 +252,7 @@ function UserView() {
                       <p className="text-xs font-medium text-slate-2">Plan override</p>
                       <div className="mt-2 flex gap-2">
                         <select value={plan} onChange={(e) => setPlan(e.target.value as Plan)} aria-label="Plan"
-                          className="w-full rounded-lg border border-line bg-obsidian px-3 py-2 text-white outline-none focus:border-pink/60">
+                          className="w-full rounded-lg border border-line bg-obsidian px-3 py-2 text-white outline-none focus:border-accent/70">
                           {(["FREE", "PRO", "SCALE", "TEAM"] as const).map((p) => <option key={p}>{p}</option>)}
                         </select>
                         <button type="button" disabled={!reasonOk || plan === user.plan || busy !== null} className="btn-outline shrink-0 px-4 py-2 text-xs"

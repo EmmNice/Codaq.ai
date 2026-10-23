@@ -47,6 +47,9 @@ export interface CodeRunnerProps {
  */
 export class CodeRunner extends Construct {
   readonly proxyUrl: string;
+  /** Exposed so the Admin API can stop runs and read their logs. */
+  readonly cluster: ecs.Cluster;
+  readonly logGroup: logs.LogGroup;
 
   constructor(scope: Construct, id: string, props: CodeRunnerProps) {
     super(scope, id);
@@ -64,12 +67,12 @@ export class CodeRunner extends Construct {
     const taskSg = new ec2.SecurityGroup(this, "TaskSg", { vpc, description: "Codaq user containers", allowAllOutbound: true });
     taskSg.addIngressRule(proxySg, ec2.Port.tcp(8080), "Preview proxy only");
 
-    const cluster = new ecs.Cluster(this, "Cluster", { clusterName: resourceName(config, "runner"), vpc, containerInsightsV2: ecs.ContainerInsights.DISABLED });
-    const logGroup = new logs.LogGroup(this, "Logs", {
+    const cluster = (this.cluster = new ecs.Cluster(this, "Cluster", { clusterName: resourceName(config, "runner"), vpc, containerInsightsV2: ecs.ContainerInsights.DISABLED }));
+    const logGroup = (this.logGroup = new logs.LogGroup(this, "Logs", {
       logGroupName: `/codaq/${config.stage}/runner`,
       retention: logs.RetentionDays.ONE_WEEK,
       removalPolicy: RemovalPolicy.DESTROY,
-    });
+    }));
 
     const taskDefinitions = Object.fromEntries(
       (Object.keys(IMAGES) as (keyof typeof IMAGES)[]).map((language) => {

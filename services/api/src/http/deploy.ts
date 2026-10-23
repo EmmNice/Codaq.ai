@@ -14,15 +14,16 @@ import { keys } from "@codaq/core";
 import { z } from "zod";
 import { audit } from "../lib/audit.js";
 import { decryptSecret, encryptSecret, maskSecret } from "../lib/crypto.js";
-import { ddb, nowIso } from "../lib/db.js";
+import { ddb, newId, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { caller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
-import { getProfile } from "../lib/ledger.js";
+import { addStats, getProfile } from "../lib/ledger.js";
 import { getFiles, getProject } from "../lib/projects.js";
 import { hit, HOUR, MINUTE } from "../lib/rate.js";
 import { slugify } from "../deploy/slug.js";
 import { isValidEnvKey, requiredEnvVars } from "../deploy/env-vars.js";
 import { isProviderId, PROVIDERS, ProviderError, type ProviderId } from "../deploy/providers.js";
+import { requireFeature } from "../lib/platform-config.js";
 
 const MAX_VARS = 100;
 const integrationKey = (sub: string, provider: ProviderId) => ({ PK: `USER#${sub}`, SK: `INTEGRATION#${provider}` });
@@ -131,6 +132,7 @@ export const main = handler(async (event: AuthedEvent) => {
       if ((await hit("DEPLOY", me.sub, HOUR)) > 20) throw new HttpError(429, "RATE_LIMITED", "Too many deploys. Try again later.");
       const profile = await getProfile(me.sub);
       if (!profile || profile.status !== "ACTIVE") throw new HttpError(403, "ACCOUNT_BLOCKED");
+      await requireFeature("deploy");
       const { html } = parseBody(event, DeployBody);
       const project = await getProject(me.sub, projectId);
       const p = PROVIDERS[provider as ProviderId];
@@ -153,7 +155,11 @@ export const main = handler(async (event: AuthedEvent) => {
           env: vars,
           existingId: deployments[p.id]?.providerProjectId,
         })
-        .catch(toHttp);
+        .catch(async (e: unknown) => {
+          await recordDeploy(me.sub, projectId, project.name, p.id, { status: "FAILED", error: String((e as Error).message ?? e).slice(0, 500) });
+          return toHttp(e);
+        });
+      await recordDeploy(me.sub, projectId, project.name, p.id, { status: "SUCCEEDED", url: result.url, mode: result.mode });
 
       await ddb.send(
         new UpdateCommand({
@@ -185,6 +191,33 @@ async function loadEnv(sub: string, projectId: string): Promise<Record<string, s
   const item = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: envKey(projectId) }))).Item;
   if (!item?.data) return {};
   return JSON.parse(await decryptSecret(String(item.data), { sub, projectId })) as Record<string, string>;
+}
+
+/** One item per deploy attempt, success or failure, listed globally in the staff console. */
+async function recordDeploy(sub: string, projectId: string, projectName: string, provider: string, outcome: Record<string, unknown>) {
+  const iso = nowIso();
+  const id = newId();
+  await ddb
+    .send(
+      new PutCommand({
+        TableName: env.tableName,
+        Item: {
+          ...keys.deployment(projectId, iso, id),
+          GSI2PK: "DEPLOYS",
+          GSI2SK: `${iso}#${id}`,
+          type: "DEPLOYMENT",
+          sub,
+          projectId,
+          projectName,
+          provider,
+          createdAt: iso,
+          ttl: ttlIn(365 * 86400),
+          ...outcome,
+        },
+      }),
+    )
+    .catch((e) => console.error("deploy record failed", e));
+  await addStats({ deploys: 1, [`deploys_${String(outcome.status).toLowerCase()}`]: 1 });
 }
 
 function toHttp(e: unknown): never {

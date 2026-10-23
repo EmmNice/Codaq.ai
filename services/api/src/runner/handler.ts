@@ -26,8 +26,10 @@ import { getFiles, getProject } from "../lib/projects.js";
 import { DAY, hit, MINUTE } from "../lib/rate.js";
 import { bootstrapCommand } from "./bootstrap.js";
 import { detectRunPlan, RUN_PORT } from "./detect.js";
+import { addStats } from "../lib/ledger.js";
 import { ACTIVE_RUNS, describeTask, finishRun, getRun, privateIpOf, RUNNER_MODEL_ID, runKey, tokenKey, touch, type RunRecord } from "./runs.js";
 import { tarGz } from "./tar.js";
+import { requireFeature } from "../lib/platform-config.js";
 
 const ecs = new ECSClient({});
 const s3 = new S3Client({});
@@ -128,6 +130,7 @@ async function minutesToday(sub: string) {
 async function startRun(sub: string, projectId: string): Promise<RunRecord> {
   const profile = await getProfile(sub);
   if (!profile || profile.status !== "ACTIVE") throw new HttpError(403, "ACCOUNT_BLOCKED", "Your account is paused.");
+  await requireFeature("runner");
 
   const { used, limit } = await minutesToday(sub);
   const allowed = Math.min(RUNNER_LIMITS.maxSessionMinutes, limit - used);
@@ -206,7 +209,7 @@ async function startRun(sub: string, projectId: string): Promise<RunRecord> {
       lastActivityAt: iso,
       maxEndsAt: new Date(Date.now() + allowed * 60_000).toISOString(),
     };
-    await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...run, type: "RUN", GSI1PK: ACTIVE_RUNS, GSI1SK: iso, ttl: ttlIn(30 * 86400) } }));
+    await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...run, type: "RUN", GSI1PK: ACTIVE_RUNS, GSI1SK: iso, GSI2PK: "RUNS", GSI2SK: `${iso}#${runId}`, ttl: ttlIn(30 * 86400) } }));
     await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...tokenKey(token), sub, runId, ttl: ttlIn(RUNNER_LIMITS.maxSessionMinutes * 60 + 3600) } }));
     await audit({ actor: sub, action: "RUN_START", target: projectId, details: { runId, language: plan.language, allowedMinutes: allowed } });
     return run;
@@ -218,6 +221,7 @@ async function startRun(sub: string, projectId: string): Promise<RunRecord> {
       projectId, inputTokens: 0, outputTokens: 0, plan: profile.plan, reason: "run:failed-to-start",
     }).catch((err) => console.error("failed to release run reservation", err));
     console.error("run start failed", e);
+    await addStats({ runs_start_failed: 1 });
     throw new HttpError(502, "RUN_START_FAILED", "Couldn't start the container. Please try again.");
   }
 }

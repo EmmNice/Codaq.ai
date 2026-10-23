@@ -10,3 +10,4 @@ export * from "./runner.js";
 export * from "./naming.js";
 export * from "./capabilities.js";
 export * from "./claims.js";
+export * from "./platform-config.js";

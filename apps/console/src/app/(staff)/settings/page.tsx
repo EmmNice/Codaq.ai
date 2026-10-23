@@ -1,0 +1,229 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Alert, cn } from "@codaq/ui";
+import { Shell } from "@/components/shell";
+import { useStaff } from "@/components/staff-session";
+import { Card, ErrorNote, inputClass, Loading, Pill, ReasonDialog, Table, Td, usd, useLoad, when } from "@/components/ui";
+import { adminApi, can, type PlatformConfig } from "@/lib/admin-api";
+
+function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+      className={cn("relative h-6 w-11 shrink-0 rounded-full transition disabled:opacity-50", on ? "bg-accent" : "bg-line")}
+    >
+      <span className={cn("absolute top-0.5 size-5 rounded-full bg-white transition", on ? "left-[22px]" : "left-0.5")} />
+    </button>
+  );
+}
+
+export default function SettingsPage() {
+  const { staff } = useStaff();
+  const allowed = can.settings(staff.role);
+  const { data, error, loading, refresh } = useLoad(() => (allowed ? adminApi.settings() : Promise.resolve(null)), [allowed]);
+  const [draft, setDraft] = useState<PlatformConfig | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (data) setDraft(data.config);
+  }, [data]);
+
+  if (!allowed) {
+    return (
+      <Shell title="Platform settings">
+        <Alert kind="info">Platform settings require the ADMIN role.</Alert>
+      </Shell>
+    );
+  }
+
+  const dirty = Boolean(data && draft && JSON.stringify(draft) !== JSON.stringify(data.config));
+  const capInput = (key: "globalDailyRawCapUsd" | "freeDailyRawCapUsd", hardMicro: number, label: string) => (
+    <label className="block">
+      <span className="text-xs font-medium text-slate-2">{label}</span>
+      <div className="mt-1.5 flex items-center gap-2">
+        <span className="text-slate">$</span>
+        <input
+          type="number"
+          min={0}
+          step={1}
+          max={hardMicro / 1e6}
+          value={draft?.[key] ?? ""}
+          placeholder={String(hardMicro / 1e6)}
+          onChange={(e) => setDraft((d) => d && { ...d, [key]: e.target.value === "" ? null : Number(e.target.value) })}
+          className={cn(inputClass, "font-mono")}
+        />
+      </div>
+      <span className="mt-1 block text-[11px] text-slate">Deployed hard cap {usd(hardMicro, 0)}/day. You can only lower it here; leave empty to use the hard cap.</span>
+    </label>
+  );
+
+  return (
+    <Shell
+      title="Platform settings"
+      actions={
+        dirty ? (
+          <div className="flex gap-2">
+            <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => setDraft(data!.config)}>
+              Discard
+            </button>
+            <button type="button" className="btn-primary px-3 py-1.5 text-xs" onClick={() => setConfirming(true)}>
+              Save changes
+            </button>
+          </div>
+        ) : undefined
+      }
+    >
+      <ErrorNote error={error} />
+      <Loading show={!data && loading}>
+        {data && draft && (
+          <div className="space-y-4 sm:space-y-6">
+            {notice && <Alert kind="success">{notice}</Alert>}
+            {draft.updatedAt && (
+              <p className="text-[11px] text-slate">
+                Last changed {when(draft.updatedAt)} by {draft.updatedBy}. Changes reach every server within about 15 seconds.
+              </p>
+            )}
+
+            <div className="grid gap-4 xl:grid-cols-2">
+              <Card title="Feature controls">
+                <ul className="divide-y divide-line-soft">
+                  {Object.entries(data.features).map(([key, name]) => (
+                    <li key={key} className="flex items-center gap-3 px-4 py-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-white">{name}</p>
+                        <p className="text-[11px] text-slate">{draft.features[key] ? "On for all customers" : "Off: customers see the maintenance message"}</p>
+                      </div>
+                      <Toggle label={name} on={draft.features[key] ?? true} onChange={(v) => setDraft({ ...draft, features: { ...draft.features, [key]: v } })} />
+                    </li>
+                  ))}
+                </ul>
+                <div className="border-t border-line-soft p-4">
+                  <label className="block">
+                    <span className="text-xs font-medium text-slate-2">Maintenance message</span>
+                    <input value={draft.maintenanceMessage} maxLength={300} onChange={(e) => setDraft({ ...draft, maintenanceMessage: e.target.value })} className={cn(inputClass, "mt-1.5")} />
+                  </label>
+                </div>
+              </Card>
+
+              <div className="space-y-4">
+                <Card title="AI models available to customers">
+                  <ul className="divide-y divide-line-soft">
+                    {data.selectableModels.map((m) => {
+                      const on = !draft.disabledModels.includes(m.id);
+                      return (
+                        <li key={m.id} className="flex items-center gap-3 px-4 py-3">
+                          <span className="flex-1 text-white">{m.label}</span>
+                          <Toggle
+                            label={m.label}
+                            on={on}
+                            onChange={(v) => setDraft({ ...draft, disabledModels: v ? draft.disabledModels.filter((x) => x !== m.id) : [...draft.disabledModels, m.id] })}
+                          />
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <p className="border-t border-line-soft px-4 py-2 text-[11px] text-slate">A switched-off model disappears from the model picker, and Auto routes around it.</p>
+                </Card>
+
+                <Card title="Daily AI spend caps">
+                  <div className="space-y-4 p-4">
+                    {capInput("globalDailyRawCapUsd", data.hardCaps.globalDailyRawCapMicro, "All customers (raw AWS cost per UTC day)")}
+                    {capInput("freeDailyRawCapUsd", data.hardCaps.freeDailyRawCapMicro, "Free tier (raw AWS cost per UTC day)")}
+                    <p className="text-[11px] text-slate">
+                      In force now: all customers {usd(data.effectiveCaps.globalDailyRawCapMicro, 0)} · free tier {usd(data.effectiveCaps.freeDailyRawCapMicro, 0)}
+                    </p>
+                  </div>
+                </Card>
+              </div>
+            </div>
+
+            <Card title="Integrations & service status" actions={<button type="button" className="text-xs text-accent-300 hover:underline" onClick={() => void refresh()}>Check again</button>}>
+              <ul className="divide-y divide-line-soft">
+                {data.integrations.map((i) => (
+                  <li key={i.name} className="px-4 py-3">
+                    <div className="flex items-center gap-3">
+                      <span className="flex-1 text-white">{i.name}</span>
+                      <Pill value={i.status} />
+                    </div>
+                    {Array.isArray(i.detail) && (
+                      <ul className="mt-2 flex flex-wrap gap-2">
+                        {(i.detail as { label: string; access: string }[]).map((d) => (
+                          <li key={d.label} className={cn("rounded-md border px-2 py-0.5 text-[11px]", d.access === "available" ? "border-success/30 text-success" : "border-warning/40 text-warning")}>
+                            {d.label}: {d.access}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                ))}
+                {data.alarms.map((a) => (
+                  <li key={a.name} className="flex items-center gap-3 px-4 py-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-mono text-xs text-white">{a.name}</p>
+                      <p className="truncate text-[11px] text-slate">{a.description}</p>
+                    </div>
+                    <Pill value={a.state} />
+                  </li>
+                ))}
+              </ul>
+            </Card>
+
+            <div className="grid gap-4 xl:grid-cols-2">
+              <Card title={`Staff accounts (${data.staff.length})`}>
+                <Table head={["Email", "Role", "Status", "Added"]} empty={data.staff.length === 0 && "No staff found."} minWidth={520}>
+                  {data.staff.map((s) => (
+                    <tr key={s.email}>
+                      <Td className="text-white">
+                        {s.email}
+                        {s.email === staff.email && <span className="ml-2 text-[11px] text-slate">(you)</span>}
+                      </Td>
+                      <Td className="text-xs">{s.role}</Td>
+                      <Td>
+                        <Pill value={s.enabled ? "active" : "off"} />
+                      </Td>
+                      <Td className="text-xs text-slate">{when(s.createdAt)}</Td>
+                    </tr>
+                  ))}
+                </Table>
+                <p className="border-t border-line-soft px-4 py-2 text-[11px] text-slate">
+                  Staff are invited by an AWS administrator (see docs/OPERATIONS.md) and must use an authenticator app. Staff accounts are separate from customer accounts.
+                </p>
+              </Card>
+              <Card title="Role permissions">
+                <ul className="divide-y divide-line-soft">
+                  {data.permissions.map((p) => (
+                    <li key={p.action} className="px-4 py-2.5">
+                      <p className="text-slate-2">{p.action}</p>
+                      <p className="mt-0.5 text-[11px] text-slate">{p.roles.join(" · ")}</p>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            </div>
+          </div>
+        )}
+      </Loading>
+
+      <ReasonDialog
+        open={confirming}
+        title="Save platform settings?"
+        description="These changes apply to every customer within about 15 seconds. The before and after values are saved to the audit log."
+        confirmLabel="Save"
+        onClose={() => setConfirming(false)}
+        onConfirm={async (reason) => {
+          const { updatedAt: _u, updatedBy: _b, ...config } = draft!;
+          await adminApi.saveSettings({ ...config, reason });
+          setNotice("Settings saved.");
+          await refresh();
+        }}
+      />
+    </Shell>
+  );
+}

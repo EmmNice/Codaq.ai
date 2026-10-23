@@ -12,4 +12,4 @@ cdk.out/
 npm-debug.log*
 .amplify/
 amplify_outputs.json
-eval/results/*.json
+services/api/eval/results/*.json

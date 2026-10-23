@@ -16,6 +16,7 @@ import {
   validateFiles,
 } from "../lib/projects.js";
 import { hit, MINUTE } from "../lib/rate.js";
+import { platformConfig } from "../lib/platform-config.js";
 
 const CreateProject = z.object({
   name: z.string().trim().min(1).max(80),
@@ -34,7 +35,7 @@ export const main = handler(async (event: AuthedEvent) => {
 
   switch (route) {
     case "GET /me": {
-      const p = await getProfile(me.sub);
+      const [p, { disabledModels }] = await Promise.all([getProfile(me.sub), platformConfig()]);
       if (!p) throw new HttpError(404, "PROFILE_NOT_FOUND", "Your account is still being set up. Refresh in a moment.");
       return json(200, {
         sub: p.sub,
@@ -46,7 +47,7 @@ export const main = handler(async (event: AuthedEvent) => {
         periodCreditsMicro: p.periodCreditsMicro,
         currentPeriodEnd: p.currentPeriodEnd,
         promptCount: p.promptCount,
-        models: SELECTABLE_MODELS.map((m) => ({ id: m.id, label: m.label, provider: m.provider, description: m.description, tier: m.tier })),
+        models: SELECTABLE_MODELS.filter((m) => !disabledModels.includes(m.id)).map((m) => ({ id: m.id, label: m.label, provider: m.provider, description: m.description, tier: m.tier })),
       });
     }
     case "GET /me/ledger": {

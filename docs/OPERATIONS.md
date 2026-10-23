@@ -21,6 +21,39 @@ Override per-environment settings without editing code:
 npx cdk deploy CodaqProd -c alertEmail=ops@codaq.com -c consoleOrigins=https://console.codaq.com
 ```
 
+## Staff console sections
+
+All sections read live data through the Admin API (`services/api/src/admin/`). Routes are
+declared once in `admin/routes.ts`; the Lambda and API Gateway both read that list.
+
+| Section | Data source | Changes allowed (role, always with a written reason, all audited) |
+|---|---|---|
+| Overview | STATS counters (daily + all-time), CloudWatch alarms, spend caps, active runs, open alerts | none |
+| Users | Profiles (GSI2 `USERS`), ledger, projects, runs, connected clouds | suspend/reactivate (SUPPORT), credits ±$50 (SUPPORT) / ±$1,000 (ADMIN), ban, plan (ADMIN) |
+| AI operations | Per-model counters written by the worker, eval runs (`EVAL#<stage>`) | enable/disable models in Settings |
+| Agent monitoring | Generations (GSI2 `GEN#<day>`), Lambda logs | none (logs need SUPPORT) |
+| Runtime & previews | Runs (GSI1 `RUN#ACTIVE`, GSI2 `RUNS`), runner logs | stop a run (SUPPORT) |
+| Projects & deployments | Projects (GSI2 `PROJECTS`), deploy attempts (GSI2 `DEPLOYS`), `PUBLISHED` pointers | take a published app offline (ADMIN) |
+| Billing & credits | Plans, revenue counters (Stripe `invoice.paid`), ledger (GSI1 `LEDGER`), customer balances | none |
+| FraudShield & security | Fraud alerts, blocked IPs, scan counters | resolve alerts (SUPPORT), block/unblock IPs (ADMIN) |
+| Audit log | `AUDIT#<day>`, GSI1 `ACTOR#<actor>` | none (ADMIN only) |
+| Platform settings | `CONFIG/PLATFORM` item, Bedrock access, Stripe/SNS/WAF status, staff pool | feature switches, models, lower spend caps, maintenance message (ADMIN) |
+
+Settings take effect on every Lambda within about 15 seconds. Spend caps set in the console
+can only **lower** the hard caps deployed in `infra/config/stages.ts`. If the settings item
+can't be read, the platform falls back to the defaults (everything on).
+
+After deploying the console expansion to a stage that already has data, run once:
+
+```bash
+cd services/api && TABLE=codaq-<stage>-main npx tsx scripts/backfill-admin-indexes.ts
+```
+
+**Staff and customer accounts are separate.** They live in different user pools, so the same
+email can have a staff account and a customer account with different IDs and passwords. A staff
+member can't change the customer account registered to their own email: the API returns
+`OWN_CUSTOMER_ACCOUNT`, and another staff member has to make the change.
+
 ## Staff accounts (Console)
 
 Staff are invited, never self-registered. They set a new password and enroll an authenticator app

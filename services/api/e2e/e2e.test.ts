@@ -382,7 +382,7 @@ describe(`Codaq E2E (${STACK})`, () => {
   }, 300_000);
 
   it("customer tokens cannot reach the Admin API", async () => {
-    const r = await fetch(`${out.AdminApiUrl}/v1/stats`, { headers: { authorization: `Bearer ${idToken}` } });
+    const r = await fetch(`${out.AdminApiUrl}/v1/overview`, { headers: { authorization: `Bearer ${idToken}` } });
     expect(r.status).toBe(401);
   });
 
@@ -393,11 +393,12 @@ describe(`Codaq E2E (${STACK})`, () => {
     expect(await staffToken(ADMIN_EMAIL, { fresh: true })).toBeTruthy();
 
     expect((await adminApi("GET", "/v1/me", admin.idToken)).body.staff.role).toBe("ADMIN");
-    const stats = await adminApi("GET", "/v1/stats", viewer.idToken);
-    expect(stats.status).toBe(200);
-    expect(stats.body.chargedMicro).toBeGreaterThan(stats.body.rawCostMicro);
-    expect(stats.body.grossMarginPct).toBeGreaterThan(55);
-    expect((await adminApi("GET", "/v1/health", viewer.idToken)).body.spendCaps.generationPaused).toBe(false);
+    const overview = await adminApi("GET", "/v1/overview", viewer.idToken);
+    expect(overview.status).toBe(200);
+    expect(overview.body.ai.chargedMicro).toBeGreaterThan(overview.body.ai.rawCostMicro);
+    expect(overview.body.ai.grossMarginPct).toBeGreaterThan(55);
+    expect(overview.body.health.generationPaused).toBe(false);
+    expect(overview.body.daily).toHaveLength(30);
 
     const search = await adminApi("GET", `/v1/users?q=${encodeURIComponent(EMAIL)}`, viewer.idToken);
     expect(search.body.users[0].sub).toBe(sub);
@@ -437,6 +438,110 @@ describe(`Codaq E2E (${STACK})`, () => {
     expect(alert).toBeTruthy();
     const resolved = await adminApi("POST", `/v1/fraud/${encodeURIComponent(alert.id)}/resolve`, { reason: "e2e reviewed" }, supportToken);
     expect(resolved.status).toBe(200);
+  }, 120_000);
+
+  it("every console section returns real data, and settings changes take effect", async () => {
+    const admin = await staffToken(ADMIN_EMAIL);
+    const viewer = await staffToken(VIEWER_EMAIL);
+    const support = await staffToken(SUPPORT_EMAIL);
+    const get = async (path: string, token = admin) => {
+      const r = await adminApi("GET", path, token);
+      expect(r.status, `${path}: ${JSON.stringify(r.body).slice(0, 300)}`).toBe(200);
+      return r.body;
+    };
+
+    // Overview, AI operations, agent monitoring: this run's generation must be visible.
+    expect((await get("/v1/overview")).users.total).toBeGreaterThan(0);
+    const ai = await get("/v1/ai", viewer);
+    expect(ai.models.length).toBe(6);
+    expect(ai.models.reduce((s: number, m: any) => s + m.requests30d, 0)).toBeGreaterThan(0);
+    const gens = await get(`/v1/generations?day=${new Date().toISOString().slice(0, 10)}`, viewer);
+    const mine = gens.generations.find((g: any) => g.sub === sub);
+    expect(mine).toBeTruthy();
+    const detail = await get(`/v1/generations/detail?key=${encodeURIComponent(mine.key)}`, viewer);
+    expect(detail.generation.prompt.length).toBeGreaterThan(0);
+    expect((await get("/v1/logs?fn=worker&level=error&hours=1", support)).function).toBe("worker");
+    expect((await adminApi("GET", "/v1/logs", viewer)).status).toBe(403);
+    await get("/v1/evals", viewer);
+
+    // Runtime, projects, deployments, published apps.
+    const runs = await get("/v1/runs?scope=recent", viewer);
+    expect(runs.runs.some((r: any) => r.sub === sub && r.status === "STOPPED")).toBe(true);
+    expect(runs.limits.idleMinutes).toBe(5);
+    await get("/v1/runs?scope=active", viewer);
+    const projects = await get("/v1/projects", viewer);
+    expect(projects.projects.some((p: any) => p.projectId === projectId)).toBe(true);
+    expect((await get(`/v1/projects/${sub}/${projectId}`, viewer)).project.ownerEmail).toBe(EMAIL);
+    await get("/v1/deployments", viewer);
+    await get("/v1/published", viewer);
+
+    // Billing: plans, counted customers, and this customer's free credit in the transactions.
+    const billing = await get("/v1/billing?kind=SIGNUP_CREDIT", viewer);
+    expect(billing.plans.map((p: any) => p.id)).toEqual(["FREE", "PRO", "SCALE", "TEAM"]);
+    expect(billing.credits.counted).toBeGreaterThan(0);
+    expect(billing.transactions.every((t: any) => t.kind === "SIGNUP_CREDIT")).toBe(true);
+
+    // Security: block and unblock a documentation-range IP.
+    const testIp = "203.0.113.77";
+    expect((await adminApi("POST", "/v1/security/block-ip", { ip: testIp, reason: "e2e block" }, support)).status).toBe(403);
+    expect((await adminApi("POST", "/v1/security/block-ip", { ip: testIp, reason: "e2e block" }, admin)).status).toBe(200);
+    expect((await get("/v1/security", viewer)).blockedIps.some((b: any) => b.ip === testIp)).toBe(true);
+    expect((await adminApi("POST", "/v1/security/unblock-ip", { ip: testIp, reason: "e2e cleanup" }, admin)).status).toBe(200);
+    expect((await get("/v1/security", viewer)).blockedIps.some((b: any) => b.ip === testIp)).toBe(false);
+
+    // Settings: ADMIN only; switching off a model and the runner reaches customers.
+    expect((await adminApi("GET", "/v1/settings", support)).status).toBe(403);
+    const settings = await get("/v1/settings");
+    expect(settings.integrations.length).toBeGreaterThanOrEqual(4);
+    const original = settings.config;
+    const save = (config: any, reason: string, token = admin) =>
+      adminApi(
+        "PUT",
+        "/v1/settings",
+        {
+          features: config.features,
+          disabledModels: config.disabledModels,
+          globalDailyRawCapUsd: config.globalDailyRawCapUsd,
+          freeDailyRawCapUsd: config.freeDailyRawCapUsd,
+          maintenanceMessage: config.maintenanceMessage,
+          reason,
+        },
+        token,
+      );
+    expect((await save(original, "viewer try", viewer)).status).toBe(403);
+    expect((await save({ ...original, features: { ...original.features, runner: false }, disabledModels: ["claude-opus-4-6"] }, "e2e: settings take effect")).status).toBe(200);
+    try {
+      // The FraudShield test above paused this account; reactivate it so only the switch blocks it.
+      expect((await adminApi("POST", `/v1/users/${sub}/actions`, { action: "SET_STATUS", status: "ACTIVE", reason: "e2e reactivate" }, admin)).status).toBe(200);
+      await new Promise((r) => setTimeout(r, 16_000)); // other Lambdas cache settings for 15s
+      const me = await api("GET", "/me");
+      expect(me.body.models.map((m: any) => m.id)).not.toContain("claude-opus-4-6");
+      const pid = (await api("POST", "/projects", { name: "Flag test" })).body.project.projectId;
+      const run = await api("POST", `/projects/${pid}/runs`);
+      expect(run.status).toBe(503);
+      expect(run.body.error).toBe("FEATURE_DISABLED");
+    } finally {
+      expect((await save(original, "e2e: restore settings")).status).toBe(200);
+    }
+    const audit = await get("/v1/audit");
+    expect(audit.entries.filter((e: any) => e.action === "STAFF_UPDATE_SETTINGS").length).toBeGreaterThanOrEqual(2);
+  }, 240_000);
+
+  it("a staff account and a customer account with the same email are separate, and staff can't change their own customer account", async () => {
+    // Same email as this test's customer, created in the STAFF pool.
+    await createStaff(out.StaffPoolId!, EMAIL, STAFF_PASSWORD, "ADMIN");
+    try {
+      const token = await staffToken(EMAIL);
+      const me = await adminApi("GET", "/v1/me", token);
+      expect(me.body.staff.sub).not.toBe(sub); // different identity
+      const r = await adminApi("POST", `/v1/users/${sub}/actions`, { action: "ADJUST_CREDITS", amountUsd: 10, reason: "credit for myself" }, token);
+      expect(r.status).toBe(403);
+      expect(r.body.error).toBe("OWN_CUSTOMER_ACCOUNT");
+      // The customer account is untouched and still signs in with its own password.
+      expect(await login()).toBeTruthy();
+    } finally {
+      await deleteStaff(out.StaffPoolId!, EMAIL);
+    }
   }, 120_000);
 
   it("staff can suspend a user, which signs them out of Cognito", async () => {

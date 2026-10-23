@@ -5,17 +5,26 @@ import { cn } from "./cn";
  * Codaq mark: a chamfered ribbon "C" with folded inner facets and a four-point sparkle.
  * Pure SVG so it stays crisp at every size and can be animated with CSS.
  */
+/** "brand" is the neon pink mark; "console" is the staff console's blue variant. */
+const TONES = {
+  brand: { light: "#FF5BE6", base: "#FF13F0", dark: "#D10FC4", fold: "#5A0057", star: "#FF9AF5" },
+  console: { light: "#7FB2FF", base: "#3B82F6", dark: "#1D4ED8", fold: "#0B1F4D", star: "#BFDBFE" },
+} as const;
+
 export function LogoMark({
   className,
   glow = true,
   animated = false,
   title = "Codaq",
+  tone = "brand",
 }: {
   className?: string;
   glow?: boolean;
   animated?: boolean;
   title?: string;
+  tone?: keyof typeof TONES;
 }) {
+  const c = TONES[tone];
   const id = useId().replace(/:/g, "");
   const face = `face-${id}`;
   const fold = `fold-${id}`;
@@ -26,18 +35,18 @@ export function LogoMark({
     <svg viewBox="0 0 100 100" role="img" aria-label={title} className={cn("shrink-0", className)}>
       <defs>
         <linearGradient id={face} x1="15" y1="10" x2="85" y2="90" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#FF5BE6" />
-          <stop offset="0.5" stopColor="#FF13F0" />
-          <stop offset="1" stopColor="#D10FC4" />
+          <stop offset="0" stopColor={c.light} />
+          <stop offset="0.5" stopColor={c.base} />
+          <stop offset="1" stopColor={c.dark} />
         </linearGradient>
         {/* Darker gradient on the inner diagonals reads as the ribbon folding over itself. */}
         <linearGradient id={fold} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#5A0057" stopOpacity="0.85" />
-          <stop offset="1" stopColor="#FF13F0" stopOpacity="0" />
+          <stop offset="0" stopColor={c.fold} stopOpacity="0.85" />
+          <stop offset="1" stopColor={c.base} stopOpacity="0" />
         </linearGradient>
         <radialGradient id={star} cx="0.5" cy="0.5" r="0.6">
-          <stop offset="0" stopColor="#FF9AF5" />
-          <stop offset="1" stopColor="#FF13F0" />
+          <stop offset="0" stopColor={c.star} />
+          <stop offset="1" stopColor={c.base} />
         </radialGradient>
         {glow && (
           <filter id={blur} x="-40%" y="-40%" width="180%" height="180%">

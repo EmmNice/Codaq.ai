@@ -11,7 +11,7 @@ import { DeleteCommand, GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb"
 import { runnerChargeMicro, type RunLanguage, type RunStatus } from "@codaq/core";
 import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
-import { getProfile, settle } from "../lib/ledger.js";
+import { addStats, getProfile, settle } from "../lib/ledger.js";
 import { DAY, hit } from "../lib/rate.js";
 
 export const RUNNER_MODEL_ID = "code-runner";
@@ -127,5 +127,7 @@ export async function finishRun(run: RunRecord, reason: string, task?: Task): Pr
     }),
   );
   await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: tokenKey(run.token) }));
+  const outcome = /crash|fail/i.test(reason) ? "failed" : /idle|time limit/i.test(reason) ? "auto_stopped" : "stopped";
+  await addStats({ runs_finished: 1, [`runs_${outcome}`]: 1, run_minutes: minutes, [`runs_${run.language}`]: 1 });
   return { ...run, status: "STOPPED", minutes, chargedMicro: settled.chargedMicro, stopReason: reason };
 }

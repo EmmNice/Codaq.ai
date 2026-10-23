@@ -1,5 +1,5 @@
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { isPaidPlan, keys } from "@codaq/core";
 import { z } from "zod";
 import { audit } from "../lib/audit.js";
@@ -10,6 +10,7 @@ import { getProfile } from "../lib/ledger.js";
 import { getProject } from "../lib/projects.js";
 import { hit, HOUR } from "../lib/rate.js";
 import { slugify } from "../deploy/slug.js";
+import { requireFeature } from "../lib/platform-config.js";
 
 const s3 = new S3Client({});
 const Body = z.object({ html: z.string().min(50).max(5_000_000) });
@@ -24,6 +25,7 @@ export const main = handler(async (event: AuthedEvent) => {
 
   const [profile, project] = await Promise.all([getProfile(me.sub), getProject(me.sub, projectId)]);
   if (!profile || profile.status !== "ACTIVE") throw new HttpError(403, "ACCOUNT_BLOCKED");
+  await requireFeature("publish");
 
   const p = project as typeof project & { publishedSlug?: string };
   if (!p.publishedSlug && !isPaidPlan(profile.plan)) {
@@ -58,6 +60,13 @@ export const main = handler(async (event: AuthedEvent) => {
       Key: keys.project(me.sub, projectId),
       UpdateExpression: "SET publishedSlug = :s, publishedUrl = :u, publishedAt = :now, publishedVersion = :v",
       ExpressionAttributeValues: { ":s": slug, ":u": url, ":now": nowIso(), ":v": project.version },
+    }),
+  );
+  // Pointer item so staff can list every published app (and take one down if needed).
+  await ddb.send(
+    new PutCommand({
+      TableName: env.tableName,
+      Item: { PK: "PUBLISHED", SK: projectId, type: "PUBLISHED", sub: me.sub, projectId, projectName: project.name, slug, url, publishedAt: nowIso(), bytes: html.length },
     }),
   );
   await audit({ actor: me.sub, action: "PUBLISH", target: projectId, details: { slug, bytes: html.length } });
