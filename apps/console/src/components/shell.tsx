@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Activity, Bot, Boxes, Cpu, CreditCard, HandCoins, LogOut, Menu, ScrollText, Settings, ShieldAlert, ShieldCheck, Sparkles, Users, X } from "lucide-react";
+import { Activity, Bot, Boxes, Cpu, CreditCard, HandCoins, LifeBuoy, LogOut, Menu, ScrollText, Settings, ShieldAlert, ShieldCheck, Sparkles, Users, X } from "lucide-react";
 import { cn, LogoMark } from "@codaq/ui";
 import { can } from "@/lib/admin-api";
 import { useStaff } from "./staff-session";
@@ -15,6 +15,7 @@ import type { Permission } from "@codaq/core";
 const NAV: { href: string; label: string; icon: typeof Activity; group: string; perm: Permission | Permission[] }[] = [
   { href: "/", label: "Overview", icon: Activity, group: "Monitor", perm: "analytics:read" },
   { href: "/users", label: "Users", icon: Users, group: "Monitor", perm: "users:read" },
+  { href: "/support", label: "Support inbox", icon: LifeBuoy, group: "Monitor", perm: "support:read" },
   { href: "/ai", label: "AI operations", icon: Sparkles, group: "AI", perm: "ai:read" },
   { href: "/agent", label: "Agent monitoring", icon: Bot, group: "AI", perm: "ai:read" },
   { href: "/runtime", label: "Runtime & previews", icon: Cpu, group: "Platform", perm: "runtime:read" },

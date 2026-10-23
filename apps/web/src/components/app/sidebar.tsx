@@ -10,6 +10,7 @@ import {
   Download,
   FileText,
   Layers,
+  LifeBuoy,
   Library,
   Lightbulb,
   Menu,
@@ -40,6 +41,7 @@ const PRIMARY = [
 
 const MORE = [
   { href: "/billing", label: "Plans & billing", icon: CreditCard },
+  { href: "/support", label: "Help & support", icon: LifeBuoy },
   { href: "/settings", label: "Settings", icon: Settings },
   { href: "/docs", label: "Documentation", icon: FileText },
 ];

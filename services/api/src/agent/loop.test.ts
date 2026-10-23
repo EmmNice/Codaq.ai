@@ -93,6 +93,26 @@ describe("agent loop", () => {
     expect(r.stopped).toBeUndefined();
   });
 
+  it("retries a transient Bedrock error instead of ending the task", async () => {
+    const ctx = context({ "a.txt": "x" });
+    const { converse, seen } = scripted([{ error: "ServiceUnavailableException" }, { error: "ThrottlingException" }, { text: "<summary>Done.</summary>" }]);
+    const r = await runAgentLoop({ system: "s", history: [], userText: "go" }, deps({ converse, ctx, retryBaseMs: 1 }));
+    expect(r.stopped).toBeUndefined(); // recovered, not model_error
+    expect(seen.length).toBe(3);
+    expect(seen.every((s) => s.model === sonnet.id)).toBe(true); // same model, retried
+  });
+
+  it("falls back to the next model when transient errors persist on the first call", async () => {
+    const ctx = context({ "a.txt": "x" });
+    const { converse, seen } = scripted([
+      ...Array.from({ length: 4 }, () => ({ error: "ServiceUnavailableException" })),
+      { text: "<summary>Done on fallback.</summary>" },
+    ]);
+    const r = await runAgentLoop({ system: "s", history: [], userText: "go" }, deps({ converse, ctx, models: [sonnet, haiku], retryBaseMs: 1 }));
+    expect(r.stopped).toBeUndefined();
+    expect(seen.at(-1)!.model).toBe(haiku.id);
+  });
+
   it("runs a repair round when the platform check fails, then accepts the fix", async () => {
     const ctx = context({ "src/App.jsx": "broken" });
     let checks = 0;

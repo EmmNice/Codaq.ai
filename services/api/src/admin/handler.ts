@@ -36,6 +36,7 @@ import type { Permission } from "@codaq/core";
 import type { ADMIN_ROUTES } from "./routes.js";
 import { changeStaffRole, inviteAdmin, InviteBody, listStaffAndInvites, revokeAdmin, RoleChangeBody, StaffActionBody } from "./staff-mgmt.js";
 import { assertSessionActive } from "./session.js";
+import { inbox as supportInbox, StaffReplyBody, staffReply, ticketDetail, TicketUpdateBody, updateTicket } from "./support.js";
 import { listUsers, userAction, UserActionBody, userDetail } from "./users.js";
 import {
   approveCreditRequest,
@@ -122,6 +123,12 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
   "POST /v1/credit-requests/{id}/approve": ["credit:approve", ({ staff, event, p }) => approveCreditRequest(staff, p.id!, parseBody(event, DecisionBody).reason)],
   "POST /v1/credit-requests/{id}/reject": ["credit:approve", ({ staff, event, p }) => rejectCreditRequest(staff, p.id!, parseBody(event, DecisionBody).reason)],
   "POST /v1/credit-requests/{id}/revoke": ["credit:approve", ({ staff, event, p }) => revokeCreditAllocation(staff, p.id!, parseBody(event, DecisionBody).reason)],
+
+  // Support inbox: customers' bug reports and questions.
+  "GET /v1/support/tickets": ["support:read", ({ q }) => supportInbox(q.status, q.cursor)],
+  "GET /v1/support/tickets/{ticketId}": ["support:read", ({ p }) => ticketDetail(p.ticketId!)],
+  "POST /v1/support/tickets/{ticketId}/reply": ["support:write", ({ staff, event, p }) => staffReply(staff, p.ticketId!, parseBody(event, StaffReplyBody))],
+  "POST /v1/support/tickets/{ticketId}/update": ["support:write", ({ staff, event, p }) => updateTicket(staff, p.ticketId!, parseBody(event, TicketUpdateBody))],
 
   // Staff & access management — SUPER_ADMIN only (staff:manage). Invite, assign/change roles,
   // enable/disable and revoke access. The privilege-escalation boundary.

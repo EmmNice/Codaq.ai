@@ -47,6 +47,9 @@ export const keys = {
   creditGrant: (sub: string, id: string) => ({ PK: `USER#${sub}`, SK: `CREDITGRANT#${id}` }),
   /** A staff invitation record (audit/listing metadata; the Cognito temp password is the token). */
   staffInvite: (id: string) => ({ PK: `STAFFINVITE#${id}`, SK: "INVITE" }),
+  /** Support ticket (header) and its messages share a partition. */
+  ticket: (id: string) => ({ PK: `TICKET#${id}`, SK: "META" }),
+  ticketMessage: (id: string, iso: string, msgId: string) => ({ PK: `TICKET#${id}`, SK: `MSG#${iso}#${msgId}` }),
 } as const;
 
 export type AccountStatus = "ACTIVE" | "PAUSED" | "FLAGGED_FOR_FRAUD" | "SUSPENDED" | "BANNED";

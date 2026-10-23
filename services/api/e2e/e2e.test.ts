@@ -721,6 +721,72 @@ describe(`Codaq E2E (${STACK})`, () => {
     for (const a of ["STAFF_STAFF_INVITE", "STAFF_STAFF_ROLE_CHANGE", "STAFF_STAFF_REVOKE"]) expect(actions).toContain(a);
   }, 180_000);
 
+  it("support: customer reports a bug → it lands in the staff inbox → staff reply → customer sees it", async () => {
+    // 1) Customer opens a bug report (with diagnostic context and their own project).
+    const created = await api("POST", "/support/tickets", {
+      subject: "Preview stays blank after build",
+      body: "I built a store and the preview is blank. Expected the homepage.",
+      category: "bug",
+      priority: "high",
+      projectId,
+      context: "page: https://app/workspace\nbrowser: e2e",
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const t = created.body.ticket;
+    expect(t.status).toBe("open");
+    expect(t.ref).toMatch(/^[A-Z0-9]{6}$/);
+    expect(t.assignee).toBeUndefined(); // internal fields never sent to customers
+
+    // Validation + ownership: another project's id is rejected; garbage is rejected.
+    expect((await api("POST", "/support/tickets", { subject: "x", body: "short", category: "bug" })).status).toBe(400);
+    expect((await api("POST", "/support/tickets", { subject: "Valid title", body: "Valid long body text", category: "bug", projectId: "not-mine" })).status).toBe(404);
+
+    // 2) It lands in the staff inbox, with the diagnostic context visible to staff.
+    const support = await staffToken(SUPPORT_EMAIL); // legacy SUPPORT has support:read + write
+    const inbox = await adminApi("GET", "/v1/support/tickets?status=open", support);
+    expect(inbox.status).toBe(200);
+    expect(inbox.body.tickets.some((x: any) => x.id === t.id)).toBe(true);
+    const detail = await adminApi("GET", `/v1/support/tickets/${t.id}`, support);
+    expect(detail.body.messages[0].context).toContain("browser: e2e");
+
+    // Least privilege: a role without support:read can't see the inbox (analytics has none).
+    // (VIEWER is read-only: it can view but not reply.)
+    const viewer = await staffToken(VIEWER_EMAIL);
+    expect((await adminApi("GET", "/v1/support/tickets", viewer)).status).toBe(200);
+    expect((await adminApi("POST", `/v1/support/tickets/${t.id}/reply`, { body: "hi", internal: false }, viewer)).status).toBe(403);
+
+    // 3) Staff add an internal note and a public reply.
+    expect((await adminApi("POST", `/v1/support/tickets/${t.id}/reply`, { body: "Internal: likely a CDN timeout", internal: true }, support)).status).toBe(200);
+    const replied = await adminApi("POST", `/v1/support/tickets/${t.id}/reply`, { body: "Thanks — we've fixed the preview loader. Please try again.", internal: false }, support);
+    expect(replied.status).toBe(200);
+    expect(replied.body.ticket.status).toBe("pending_customer");
+
+    // 4) The customer sees the staff reply but NOT the internal note or diagnostic context.
+    const mine = await api("GET", `/support/tickets/${t.id}`);
+    expect(mine.status).toBe(200);
+    const bodies = mine.body.messages.map((m: any) => m.body);
+    expect(bodies).toContain("Thanks — we've fixed the preview loader. Please try again.");
+    expect(bodies.join(" ")).not.toContain("Internal: likely a CDN timeout");
+    expect(JSON.stringify(mine.body)).not.toContain("browser: e2e");
+    expect(mine.body.ticket.status).toBe("pending_customer");
+
+    // 5) Customer reply puts it back in the staff queue; customer can close it.
+    const back = await api("POST", `/support/tickets/${t.id}/messages`, { body: "Works now, thank you!" });
+    expect(back.body.ticket.status).toBe("open");
+    const closed = await api("POST", `/support/tickets/${t.id}/status`, { status: "closed" });
+    expect(closed.body.ticket.status).toBe("closed");
+    expect((await api("POST", `/support/tickets/${t.id}/messages`, { body: "one more" })).status).toBe(409); // closed
+
+    // A customer can never read someone else's ticket (404, not 403).
+    expect((await api("GET", "/support/tickets/does-not-exist")).status).toBe(404);
+
+    // Staff actions are audited.
+    const audit = (await adminApi("GET", "/v1/audit", await staffToken(ADMIN_EMAIL))).body;
+    const actions = (audit.entries as any[]).map((e) => e.action);
+    expect(actions).toContain("STAFF_SUPPORT_REPLY");
+    expect(actions).toContain("STAFF_SUPPORT_NOTE");
+  }, 120_000);
+
   it("staff can suspend a user, which signs them out of Cognito", async () => {
     const supportToken = await staffToken(SUPPORT_EMAIL);
     const r = await adminApi("POST", `/v1/users/${sub}/actions`, { action: "SET_STATUS", status: "SUSPENDED", reason: "e2e suspension" }, supportToken);

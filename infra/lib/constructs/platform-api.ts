@@ -49,7 +49,7 @@ export interface PlatformApiProps {
 export class PlatformApi extends Construct {
   readonly httpUrl: string;
   readonly wsUrl: string;
-  readonly functions: Record<"app" | "worker", ServiceFunction>;
+  readonly functions: Record<"app" | "worker" | "support", ServiceFunction>;
   readonly http: apigw.HttpApi;
   readonly authorizer: authorizers.HttpUserPoolAuthorizer;
 
@@ -99,6 +99,15 @@ export class PlatformApi extends Construct {
     route("/projects/{projectId}/files", apigw.HttpMethod.PUT, appInt);
     route("/projects/{projectId}/generations", apigw.HttpMethod.GET, appInt);
     route("/projects/{projectId}/restore/{version}", apigw.HttpMethod.POST, appInt);
+
+    // Customer support (bug reports, questions) → staff console Support inbox.
+    const support = fn("Support", "http/support.ts", "main");
+    const supportInt = new integrations.HttpLambdaIntegration("SupportInt", support);
+    route("/support/tickets", apigw.HttpMethod.GET, supportInt);
+    route("/support/tickets", apigw.HttpMethod.POST, supportInt);
+    route("/support/tickets/{ticketId}", apigw.HttpMethod.GET, supportInt);
+    route("/support/tickets/{ticketId}/messages", apigw.HttpMethod.POST, supportInt);
+    route("/support/tickets/{ticketId}/status", apigw.HttpMethod.POST, supportInt);
 
     // Publishing
     const publish = fn("Publish", "http/publish.ts", "main", { memorySize: 1024 })
@@ -183,7 +192,7 @@ export class PlatformApi extends Construct {
 
     this.httpUrl = http.apiEndpoint;
     this.wsUrl = wsStage.url;
-    this.functions = { app, worker };
+    this.functions = { app, worker, support };
     this.http = http;
     this.authorizer = jwt;
   }
