@@ -24,7 +24,7 @@ Effort is in engineer-days for one person who knows the codebase. Running costs 
 | 7 | **E5** Don't overwrite user edits (optimistic concurrency and merge) | | – | 1 | $0 |
 | 8 | **E6** Agent task cancellation (owner-checked) | | – | 0.5 | $0 |
 | 9 | **E3** Platform-side backend health check | | 4 | 1 | $0 |
-| 10 | **E1** 10 lint errors and CI (GitHub Actions: `npm ci`, build, test, typecheck, lint, `cdk synth`) | | 0 | 1 | $0 (public-repo minutes) |
+| 10 | **E1** 10 lint errors and CI (GitHub Actions: `npm ci`, build, test, typecheck, lint, `cdk synth`) — ✅ **done** (lint 0, CI added; pipeline dry-run green locally — see [evidence/e1-lint-ci.md](evidence/e1-lint-ci.md)) | | 0 | 1 | $0 (public-repo minutes) |
 
 ## C1: Network restrictions for untrusted code
 
