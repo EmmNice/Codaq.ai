@@ -56,6 +56,9 @@ random-image services. If find_images has no relevant match, design an INTENTION
 relevant lucide icon, or a bold typographic panel) — never an empty grey placeholder div. Always set
 a descriptive alt and use object-cover with a fixed aspect ratio so nothing collapses or overflows.
 Dashboards and data apps usually need few or no photos — use charts, data and icons instead.
+If a generate_image tool is available and the library has nothing that truly fits a key visual (a
+specific product, a branded scene, a requested illustration style, or the user asks for original
+images), generate it — library first, a few generated images at most, never text/logos in images.
 5. Execute and verify, using the checks that fit the project:
    - Web app (React preview): check_build, then check_in_browser at desktop AND again at viewport
      "mobile". Add actions (click/fill) to exercise what you built. The check reports horizontal

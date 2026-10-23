@@ -84,6 +84,15 @@ export interface ToolContext {
   log: (event: ToolEvent) => void;
   /** Milliseconds left before the task's hard deadline. Workspace commands are clamped to it. */
   timeLeftMs?: () => number;
+  /** Paid media tools; present only on stages with the matching capability. */
+  media?: MediaTools;
+}
+
+export interface MediaTools {
+  /** Generates and stores one image; returns its permanent URL. Throws with a user-safe message. */
+  generateImage?: (req: { prompt: string; negativePrompt?: string; aspectRatio: string }) => Promise<{ url: string }>;
+  /** Images still allowed in this task. */
+  imagesLeft?: () => number;
 }
 
 export interface ToolEvent {
@@ -102,6 +111,8 @@ interface ToolDef<I> {
   /** Short human-readable line for the activity log. */
   summary: (input: I) => string;
   handler: Handler<I>;
+  /** Optional tools are offered only when this returns true (capability-gated, paid tools). */
+  available?: (ctx: ToolContext) => boolean;
 }
 
 const define = <I>(t: ToolDef<I>) => t;
@@ -497,6 +508,51 @@ export const TOOLS = [
   }),
 
   define({
+    name: "generate_image",
+    description:
+      "Create an ORIGINAL photo or illustration with an image model when the curated library (find_images) has nothing that fits — e.g. a specific product, a branded scene, a custom illustration style. Costs the user credit and is capped per task, so use find_images first and generate only the images that matter most (usually the hero). Image models cannot write text: never ask for logos, signs, labels or words — build those in code (SVG/CSS). Returns a permanent URL.",
+    schema: z.object({
+      prompt: z.string().min(10).max(1500),
+      aspectRatio: z.enum(["16:9", "21:9", "3:2", "5:4", "1:1", "4:5", "2:3", "9:16"]),
+      avoid: z.string().max(300).optional(),
+      section: z.string().max(40).optional(),
+    }),
+    jsonSchema: {
+      type: "object",
+      properties: {
+        prompt: { type: "string", description: "Concrete visual description: subject, setting, lighting, composition, style (e.g. 'editorial photo of a linen summer dress on a model walking a sunlit Lisbon street, soft morning light, shallow depth of field'). No text in the image." },
+        aspectRatio: { type: "string", enum: ["16:9", "21:9", "3:2", "5:4", "1:1", "4:5", "2:3", "9:16"], description: "16:9 or 21:9 for heroes, 4:5 for products, 1:1 for cards" },
+        avoid: { type: "string", description: "Things to keep out of the image" },
+        section: { type: "string", description: "Where it will be used, e.g. hero" },
+      },
+      required: ["prompt", "aspectRatio"],
+    },
+    summary: (i) => `generate image${i.section ? ` (${i.section})` : ""}: ${i.prompt.slice(0, 60)}`,
+    available: (ctx) => Boolean(ctx.media?.generateImage),
+    handler: async (input, ctx) => {
+      const left = ctx.media?.imagesLeft?.() ?? 0;
+      if (!ctx.media?.generateImage || left <= 0) {
+        return { ok: false, error: "No image generations left for this task. Use find_images or an intentional gradient/illustration block in code." };
+      }
+      if (/\b(logo|wordmark|text|lettering|typography|sign that says|written|caption)\b/i.test(input.prompt)) {
+        return { ok: false, error: "Image models garble text. Build logos, wordmarks and any lettering in code (inline SVG/CSS), and generate only the photo/illustration without text." };
+      }
+      try {
+        const img = await ctx.media.generateImage({ prompt: input.prompt, negativePrompt: input.avoid, aspectRatio: input.aspectRatio });
+        return {
+          ok: true,
+          url: img.url,
+          aspectRatio: input.aspectRatio,
+          imagesLeft: ctx.media.imagesLeft?.() ?? 0,
+          usage: `Use the url as-is in <img src> with a descriptive alt, object-cover and aspect-[${input.aspectRatio.replace(":", "/")}]. It is permanent; don't re-generate the same image.`,
+        };
+      } catch (e) {
+        return { ok: false, error: `${(e as Error).message} Rephrase the prompt, or use find_images / a designed block instead.` };
+      }
+    },
+  }),
+
+  define({
     name: "git_status",
     description: "Show what this task has changed so far compared with the project version it started from (files added, edited, deleted), with diffs.",
     schema: z.object({}),
@@ -509,16 +565,16 @@ export const TOOLS = [
 type AnyTool = (typeof TOOLS)[number];
 const BY_NAME = new Map<string, AnyTool>(TOOLS.map((t) => [t.name, t]));
 
-/** Tool definitions in Bedrock Converse format. */
-export function toolSpecs(): Tool[] {
-  return TOOLS.map((t) => ({ toolSpec: { name: t.name, description: t.description, inputSchema: { json: t.jsonSchema as never } } }));
+/** Tool definitions in Bedrock Converse format (optional tools only when available in ctx). */
+export function toolSpecs(ctx?: ToolContext): Tool[] {
+  return TOOLS.filter((t) => !("available" in t) || !t.available || (ctx ? t.available(ctx) : false)).map((t) => ({ toolSpec: { name: t.name, description: t.description, inputSchema: { json: t.jsonSchema as never } } }));
 }
 
 /** Validates the model's input, runs the tool, and never throws: errors become tool results. */
 export async function runTool(name: string, rawInput: unknown, ctx: ToolContext): Promise<{ result: Record<string, unknown>; ok: boolean; summary: string }> {
   const tool = BY_NAME.get(name);
   const started = Date.now();
-  if (!tool) return { result: { ok: false, error: `Unknown tool ${name}` }, ok: false, summary: `unknown tool ${name}` };
+  if (!tool || (tool.available && !tool.available(ctx))) return { result: { ok: false, error: `Unknown tool ${name}` }, ok: false, summary: `unknown tool ${name}` };
   const parsed = (tool.schema as z.ZodType).safeParse(rawInput ?? {});
   if (!parsed.success) {
     const error = `Invalid input: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}`;

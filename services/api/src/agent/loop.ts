@@ -149,7 +149,7 @@ function withCachePoints(messages: Message[], system: SystemContentBlock[], cach
 export async function runAgentLoop(input: { system: string; history: Message[]; userText: string }, deps: LoopDeps): Promise<LoopResult> {
   const system: SystemContentBlock[] = [{ text: input.system }];
   const messages: Message[] = [...input.history, { role: "user", content: [{ text: input.userText }] }];
-  const tools = toolSpecs();
+  const tools = toolSpecs(deps.ctx);
   const calls: ModelCall[] = [];
   const failures = new Map<string, number>();
   let modelIndex = 0;
