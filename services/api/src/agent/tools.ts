@@ -389,7 +389,7 @@ export const TOOLS = [
         .array(
           z.union([
             z.object({ type: z.literal("click"), selector: z.string().max(200) }),
-            z.object({ type: z.literal("clickText"), text: z.string().max(120) }),
+            z.object({ type: z.literal("clickText"), text: z.string().max(120), optional: z.boolean().optional() }),
             z.object({ type: z.literal("fill"), selector: z.string().max(200), value: z.string().max(500) }),
             z.object({ type: z.literal("press"), key: z.string().max(30) }),
             z.object({ type: z.literal("wait"), ms: z.number().int().max(5000) }),

@@ -58,9 +58,10 @@
   "missingContent": [],
   "backend": null,
   "flow": {
-    "ok": false,
+    "ok": true,
     "actionErrors": [],
-    "matched": false
+    "matched": true,
+    "route": "/"
   },
   "judge": {
     "scores": {

@@ -60,7 +60,8 @@
   "flow": {
     "ok": true,
     "actionErrors": [],
-    "matched": true
+    "matched": true,
+    "route": "/#demo"
   },
   "judge": {
     "scores": {
