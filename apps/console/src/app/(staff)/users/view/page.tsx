@@ -215,7 +215,7 @@ function UserView() {
                       <div className="mt-2 flex gap-2">
                         <select value={plan} onChange={(e) => setPlan(e.target.value as Plan)} aria-label="Plan"
                           className="w-full rounded-lg border border-line bg-obsidian px-3 py-2 text-white outline-none focus:border-pink/60">
-                          {(["FREE", "PRO", "SCALE", "ENTERPRISE"] as const).map((p) => <option key={p}>{p}</option>)}
+                          {(["FREE", "PRO", "SCALE", "TEAM"] as const).map((p) => <option key={p}>{p}</option>)}
                         </select>
                         <button type="button" disabled={!reasonOk || plan === user.plan || busy !== null} className="btn-outline shrink-0 px-4 py-2 text-xs"
                           onClick={() => void run("plan", { action: "SET_PLAN", plan, reason }, `Change ${user.email} to ${plan}?`)}>

@@ -39,7 +39,7 @@ const SECTIONS = [
     body: [
       "Each generation is billed by the tokens it uses. The live counter in the editor shows the cost as it streams.",
       "Generation needs at least $0.10 of credit. If credit runs out mid-generation, Codaq stops and keeps the files that were completed.",
-      "Paid plans add monthly credits: Pro $20, Scale $80, Enterprise $150–$1,000. Monthly credits don't roll over.",
+      "Paid plans add monthly credits: Pro $20, Scale $80, Team $250. Monthly credits don't roll over.",
     ],
   },
   {

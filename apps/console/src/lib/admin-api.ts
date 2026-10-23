@@ -7,7 +7,7 @@ import { getConfig } from "./config";
 
 export type Role = "VIEWER" | "SUPPORT" | "ADMIN";
 export type AccountStatus = "ACTIVE" | "PAUSED" | "FLAGGED_FOR_FRAUD" | "SUSPENDED" | "BANNED";
-export type Plan = "FREE" | "PRO" | "SCALE" | "ENTERPRISE";
+export type Plan = "FREE" | "PRO" | "SCALE" | "TEAM";
 
 export interface Staff {
   sub: string;

@@ -15,7 +15,7 @@ export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTML
           ref={ref}
           id={inputId}
           className={cn(
-            "block w-full rounded-xl border border-line bg-obsidian px-3.5 py-2.5 text-sm text-white placeholder:text-slate/70 transition outline-none focus:border-pink/70 focus:shadow-[0_0_0_3px_rgb(255_19_240/0.15)]",
+            "block w-full rounded-xl border border-line bg-obsidian px-3.5 py-2.5 text-base text-white sm:text-sm placeholder:text-slate/70 transition outline-none focus:border-pink/70 focus:shadow-[0_0_0_3px_rgb(255_19_240/0.15)]",
             className,
           )}
           {...props}

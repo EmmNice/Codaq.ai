@@ -1,9 +1,6 @@
-"use client";
-
 import Link from "next/link";
-import { useId, useState } from "react";
 import { Check } from "lucide-react";
-import { ENTERPRISE_FEATURES, ENTERPRISE_RANGE, PLANS, toUsd, type Plan } from "@codaq/core";
+import { PLANS, toUsd, type Plan } from "@codaq/core";
 import { cn } from "@codaq/ui";
 
 const money = (micro: number) =>
@@ -48,61 +45,6 @@ function PlanCard({ plan, cta, href }: { plan: Plan; cta: string; href: string }
   );
 }
 
-function EnterpriseCard() {
-  const { minMicro, maxMicro, stepMicro } = ENTERPRISE_RANGE;
-  const [price, setPrice] = useState(500_000_000);
-  const id = useId();
-  const pct = ((price - minMicro) / (maxMicro - minMicro)) * 100;
-
-  return (
-    <div className="card card-hover relative flex flex-col p-7">
-      <h3 className="text-lg font-semibold text-white">Enterprise</h3>
-      <p className="mt-1 text-sm text-slate">For agencies and organizations at scale.</p>
-      <p className="mt-6 flex items-baseline gap-1">
-        <span className="text-5xl font-bold tracking-tight text-white tabular-nums">{money(price)}</span>
-        <span className="text-sm text-slate">/month</span>
-      </p>
-      <p className="mt-2 text-sm text-pink-300 tabular-nums">{money(price)} AI credits / month</p>
-
-      <div className="mt-6">
-        <label htmlFor={id} className="sr-only">
-          Monthly credits
-        </label>
-        <input
-          id={id}
-          type="range"
-          min={minMicro}
-          max={maxMicro}
-          step={stepMicro}
-          value={price}
-          onChange={(e) => setPrice(Number(e.target.value))}
-          aria-valuetext={`${money(price)} per month`}
-          className="h-2 w-full cursor-pointer appearance-none rounded-full bg-line accent-pink [&::-moz-range-thumb]:size-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-pink [&::-webkit-slider-thumb]:size-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-pink [&::-webkit-slider-thumb]:shadow-[0_0_14px_rgb(255_19_240/0.9)]"
-          style={{
-            background: `linear-gradient(to right, #FF13F0 0%, #FF13F0 ${pct}%, #2A2A36 ${pct}%, #2A2A36 100%)`,
-          }}
-        />
-        <div className="mt-2 flex justify-between text-xs text-slate">
-          <span>{money(minMicro)}</span>
-          <span>{money(maxMicro)}</span>
-        </div>
-      </div>
-
-      <Link href={`/signup?plan=ENTERPRISE&price=${toUsd(price)}`} className="btn-outline mt-6 w-full">
-        Get Enterprise
-      </Link>
-      <ul className="mt-7 space-y-3 text-sm">
-        {ENTERPRISE_FEATURES.map((f) => (
-          <li key={f} className="flex gap-2.5 text-slate-2">
-            <Check className="mt-0.5 size-4 shrink-0 text-pink" />
-            {f}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 export function Pricing() {
   return (
     <section id="pricing" className="relative scroll-mt-20 py-24 sm:py-32">
@@ -119,7 +61,7 @@ export function Pricing() {
           <PlanCard plan={PLANS.FREE} cta="Start free" href="/signup" />
           <PlanCard plan={PLANS.PRO} cta="Get Pro" href="/signup?plan=PRO" />
           <PlanCard plan={PLANS.SCALE} cta="Get Scale" href="/signup?plan=SCALE" />
-          <EnterpriseCard />
+          <PlanCard plan={PLANS.TEAM} cta="Get Team" href="/signup?plan=TEAM" />
         </div>
 
         <p className="mt-8 text-center text-xs text-slate">

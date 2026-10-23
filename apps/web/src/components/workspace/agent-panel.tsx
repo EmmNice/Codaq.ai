@@ -208,7 +208,7 @@ export function AgentPanel({
               }
             }}
             placeholder={generations.length ? "Ask for a change…" : "Describe your app…"}
-            className="block w-full resize-none bg-transparent px-1.5 py-1 text-[15px] text-white outline-none placeholder:text-slate focus-visible:outline-none"
+            className="block w-full resize-none bg-transparent px-1.5 py-1 text-base text-white sm:text-[15px] outline-none placeholder:text-slate focus-visible:outline-none"
           />
           <div className="mt-1.5 flex items-center justify-between">
             <ModelPicker value={model} onChange={setModel} direction="up" />

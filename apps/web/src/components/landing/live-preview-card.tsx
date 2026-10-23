@@ -74,11 +74,11 @@ export function LivePreviewCard() {
           <span className="ml-2 font-mono text-slate-2">src/App.jsx</span>
           <span className={cn("ml-auto", done ? "text-success" : "text-pink")}>{done ? "Saved" : "Writing…"}</span>
         </div>
-        <pre className="min-h-[300px] overflow-hidden p-4 font-mono text-[12px] leading-[1.75]">
+        <pre className="min-h-[300px] overflow-hidden p-4 font-mono text-[11px] leading-[1.75] sm:text-[12px]">
           {CODE.slice(0, shown).map((line, i) => (
             <div key={i} className={cn("flex rounded-sm", i === shown - 1 && !done && "bg-pink/10")}>
               <span className="mr-4 w-4 shrink-0 text-right text-slate/40 select-none">{i + 1}</span>
-              <span className="whitespace-pre">
+              <span className="break-all whitespace-pre-wrap sm:break-normal sm:whitespace-pre">
                 {line.map(([cls, text], j) => (
                   <span key={j} className={cls}>
                     {text}

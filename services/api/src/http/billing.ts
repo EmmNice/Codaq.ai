@@ -1,5 +1,5 @@
 import { GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { enterprisePlan, keys, PLANS, usd, type Plan, type PlanId } from "@codaq/core";
+import { keys, PAID_PLANS, PLANS, type PaidPlanId } from "@codaq/core";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { z } from "zod";
 import { audit } from "../lib/audit.js";
@@ -10,22 +10,7 @@ import { getProfile, grantPlanCredits } from "../lib/ledger.js";
 import { appSecret } from "../lib/secrets.js";
 import { Stripe, verifyStripeSignature } from "../lib/stripe.js";
 
-const Checkout = z.object({
-  plan: z.enum(["PRO", "SCALE", "ENTERPRISE"]),
-  enterpriseUsd: z.number().int().min(150).max(1000).optional(),
-});
-
-function resolvePlan(plan: Exclude<PlanId, "FREE">, enterpriseUsd?: number): Plan {
-  if (plan === "ENTERPRISE") {
-    if (!enterpriseUsd) throw new HttpError(400, "ENTERPRISE_PRICE_REQUIRED");
-    try {
-      return enterprisePlan(usd(enterpriseUsd));
-    } catch (e) {
-      throw new HttpError(400, "INVALID_ENTERPRISE_PRICE", (e as Error).message);
-    }
-  }
-  return PLANS[plan];
-}
+const Checkout = z.object({ plan: z.enum(PAID_PLANS as [PaidPlanId, ...PaidPlanId[]]) });
 
 async function stripe(): Promise<{ client: Stripe; webhookSecret?: string }> {
   const s = await appSecret();
@@ -45,7 +30,7 @@ export const main = handler(async (event: AuthedEvent) => {
     }
     case "POST /billing/checkout": {
       const body = parseBody(event, Checkout);
-      const plan = resolvePlan(body.plan, body.enterpriseUsd);
+      const plan = PLANS[body.plan];
       const profile = await getProfile(me.sub);
       if (!profile) throw new HttpError(404, "PROFILE_NOT_FOUND");
       if (profile.status !== "ACTIVE") throw new HttpError(403, "ACCOUNT_BLOCKED");
@@ -60,7 +45,7 @@ export const main = handler(async (event: AuthedEvent) => {
         "line_items[0][price_data][currency]": "usd",
         "line_items[0][price_data][unit_amount]": String(Math.round(plan.priceMicro / 10_000)),
         "line_items[0][price_data][recurring][interval]": "month",
-        "line_items[0][price_data][product_data][name]": `Codaq ${plan.name}${plan.id === "ENTERPRISE" ? ` ($${plan.priceMicro / 1_000_000}/mo)` : ""}`,
+        "line_items[0][price_data][product_data][name]": `Codaq ${plan.name}`,
         allow_promotion_codes: "true",
         ...Object.fromEntries(Object.entries(metadata).flatMap(([k, v]) => [[`metadata[${k}]`, v], [`subscription_data[metadata][${k}]`, v]])),
       };
@@ -130,7 +115,7 @@ async function processEvent(client: Stripe, evt: { id: string; type: string; dat
     const subscription = await client.request("GET", `/subscriptions/${subscriptionId}`);
     const md = subscription.metadata as { sub?: string; plan?: string; priceMicro?: string };
     if (!md?.sub || !md.plan) throw new Error(`Subscription ${subscriptionId} missing metadata`);
-    const plan = md.plan === "ENTERPRISE" ? enterprisePlan(Number(md.priceMicro)) : PLANS[md.plan as "PRO" | "SCALE"];
+    const plan = (PAID_PLANS as string[]).includes(md.plan) ? PLANS[md.plan as PaidPlanId] : null;
     if (!plan) throw new Error(`Unknown plan ${md.plan}`);
     // Never grant more credit than was actually paid (protects against coupons/tampering).
     const paidMicro = Number(obj.amount_paid ?? 0) * 10_000;
@@ -149,8 +134,8 @@ async function processEvent(client: Stripe, evt: { id: string; type: string; dat
       new UpdateCommand({
         TableName: env.tableName,
         Key: keys.user(md.sub),
-        UpdateExpression: "SET stripeCustomerId = :c, stripeSubscriptionId = :s, enterprisePriceMicro = :e",
-        ExpressionAttributeValues: { ":c": obj.customer, ":s": subscriptionId, ":e": plan.id === "ENTERPRISE" ? plan.priceMicro : null },
+        UpdateExpression: "SET stripeCustomerId = :c, stripeSubscriptionId = :s",
+        ExpressionAttributeValues: { ":c": obj.customer, ":s": subscriptionId },
       }),
     );
     await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...keys.stripeCustomer(String(obj.customer)), sub: md.sub } }));

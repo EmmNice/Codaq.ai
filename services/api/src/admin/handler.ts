@@ -28,7 +28,7 @@ const Reason = z.string().trim().min(3, "A reason is required").max(500);
 const Action = z.discriminatedUnion("action", [
   z.object({ action: z.literal("SET_STATUS"), status: z.enum(["ACTIVE", "SUSPENDED", "BANNED"]), reason: Reason }),
   z.object({ action: z.literal("ADJUST_CREDITS"), amountUsd: z.number().min(-1000).max(1000).refine((n) => n !== 0), reason: Reason }),
-  z.object({ action: z.literal("SET_PLAN"), plan: z.enum(["FREE", "PRO", "SCALE", "ENTERPRISE"]), reason: Reason }),
+  z.object({ action: z.literal("SET_PLAN"), plan: z.enum(["FREE", "PRO", "SCALE", "TEAM"]), reason: Reason }),
 ]);
 
 /** Fields of a customer profile the console is allowed to see. */
