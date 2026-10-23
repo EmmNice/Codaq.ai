@@ -86,12 +86,8 @@ export interface GenerateJob {
   fix?: boolean;
 }
 
-export const cancelKey = (generationId: string) => ({ PK: `CANCEL#${generationId}`, SK: "CANCEL" });
-
-async function isCancelled(generationId: string): Promise<boolean> {
-  const r = await ddb.send(new GetCommand({ TableName: env.tableName, Key: cancelKey(generationId) }));
-  return Boolean(r.Item);
-}
+export { cancelKey } from "../lib/cancel.js";
+import { isCancelled } from "../lib/cancel.js";
 
 /** How many earlier turns the model sees. Enough for follow-ups, small enough to keep cost flat. */
 const HISTORY_TURNS = 4;
@@ -417,7 +413,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
         if (Date.now() - lastCancelCheck > CANCEL_CHECK_MS) {
           lastCancelCheck = Date.now();
           void recordMetered(job.sub, job.generationId, meter.estimatedChargeMicro() + routerMicro);
-          if (await isCancelled(job.generationId)) {
+          if (await isCancelled(job.generationId, job.sub)) {
             stopped = "user";
             abort.abort();
             break;

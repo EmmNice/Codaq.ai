@@ -13,6 +13,7 @@ import {
   LIMITS,
   listProjects,
   saveVersion,
+  VersionConflictError,
   validateFiles,
 } from "../lib/projects.js";
 import { hit, MINUTE } from "../lib/rate.js";
@@ -22,7 +23,11 @@ const CreateProject = z.object({
   name: z.string().trim().min(1).max(80),
   description: z.string().trim().max(500).optional(),
 });
-const SaveFiles = z.object({ files: z.record(z.string(), z.string()) });
+const SaveFiles = z.object({
+  files: z.record(z.string(), z.string()),
+  /** The project version the editor's files are based on. When set, a newer save is never overwritten. */
+  baseVersion: z.number().int().min(0).optional(),
+});
 
 /** Authenticated user API: profile, balance, projects and files. */
 export const main = handler(async (event: AuthedEvent) => {
@@ -85,9 +90,16 @@ export const main = handler(async (event: AuthedEvent) => {
     }
     case "PUT /projects/{projectId}/files": {
       await getProject(me.sub, id!);
-      const { files } = parseBody(event, SaveFiles);
-      const version = await saveVersion(me.sub, id!, validateFiles(files));
-      return json(200, { version });
+      const { files, baseVersion } = parseBody(event, SaveFiles);
+      try {
+        const version = await saveVersion(me.sub, id!, validateFiles(files), { expectedVersion: baseVersion });
+        return json(200, { version });
+      } catch (e) {
+        if (e instanceof VersionConflictError) {
+          throw new HttpError(409, "VERSION_CONFLICT", "This project changed somewhere else (another tab or a Codaq task). Reload to get the latest version, then reapply your edit.");
+        }
+        throw e;
+      }
     }
     case "GET /projects/{projectId}/generations": {
       await getProject(me.sub, id!);

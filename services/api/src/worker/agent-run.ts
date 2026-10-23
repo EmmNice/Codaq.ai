@@ -44,13 +44,16 @@ import {
   settle,
   TooManyConcurrentError,
 } from "../lib/ledger.js";
-import { getProject, renameProject, saveVersion, type FileMap } from "../lib/projects.js";
+import { getFiles, getProject, LIMITS, renameProject, saveVersion, VersionConflictError, type FileMap } from "../lib/projects.js";
+import { isCancelled } from "../lib/cancel.js";
+import { mergeTaskChanges } from "../lib/merge.js";
+import { checkBackend } from "../agent/backend-check.js";
 import { send } from "../lib/ws.js";
 import { vetDependencies } from "../agent/packages.js";
 import type { BrowserReport, BrowserRequest } from "../agent/browser-check.js";
 import { runAgentLoop, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
 import { TOOL_AGENT_SYSTEM_PROMPT } from "../agent/tool-prompt.js";
-import { redact, type ToolContext } from "../agent/tools.js";
+import { redact, syncBack, syncWorkspace, type ToolContext } from "../agent/tools.js";
 import { Workspace } from "../agent/sandbox.js";
 import { emailLinks, sendEmail } from "../lib/email.js";
 import { REVIEW_MODEL, reviewDesign, type DesignReview } from "../agent/design-review.js";
@@ -255,6 +258,14 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
         }
       }
     }
+    // E3: a backend the task changed must actually start and answer a 2xx health route.
+    try {
+      const backend = await checkBackend(ctx.files, ctx.changed, () => syncWorkspace(ctx), { timeLeftSec: () => (hard + 90_000 - Date.now()) / 1000 });
+      if (backend.ran) report.backend = backend;
+      failures.push(...backend.failures);
+    } catch (e) {
+      report.backendError = (e as Error).message; // a workspace outage doesn't block the task
+    }
     const high = scanFiles(ctx.files).filter((f) => f.severity === "HIGH");
     report.security = high.map((f) => `${f.file}:${f.line} ${f.message}`);
     failures.push(...(report.security as string[]).map((s) => `security: ${s}`));
@@ -263,6 +274,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
 
   const usedMicro = () => media.chargeMicro; // model spend is tracked by the loop's own accounting
   let result;
+  let syncResult: ReturnType<typeof syncBack> | null = null;
   try {
    try {
     result = await runAgentLoop(
@@ -274,7 +286,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
         ctx,
         verify,
         onEvent,
-        isCancelled: async () => false,
+        isCancelled: () => isCancelled(job.generationId, job.sub),
         rate,
         // Crash-safe metering: if the function is stopped mid-task, the sweeper settles at this amount
         // (model work so far + workspace time + design reviews) instead of $0.
@@ -291,7 +303,18 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
       },
     );
    } finally {
-    if (workspace) await workspace.stop("agent task finished");
+    if (workspace) {
+      // E4: keep files that commands created or changed in the workspace (lockfiles, migrations…).
+      if (ctx.evidence.commands.length) {
+        try {
+          const snap = await workspace.snapshot();
+          syncResult = syncBack(ctx, snap.files, LIMITS);
+        } catch (e) {
+          console.warn("workspace sync-back failed", e);
+        }
+      }
+      await workspace.stop("agent task finished");
+    }
    }
   } catch (err) {
     // Settle whatever the loop spent (plus workspace time), refund the rest, report cleanly.
@@ -362,17 +385,44 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
   Object.assign(ctx.files, deps.patched);
   const security = { findings: [...deps.findings, ...scanFiles(ctx.files)].slice(0, 50), ...{ summary: summarizeFindings([...deps.findings, ...scanFiles(ctx.files)]) } };
   let version: number | undefined;
-  if (changed.length || ctx.deleted.size || Object.keys(deps.patched).length) {
-    version = await saveVersion(job.sub, job.projectId, ctx.files, { model: result.modelsUsed[0] ?? model.id });
+  let mergeConflicts: string[] = [];
+  const userStopped = result.stopped === "user";
+  if (!userStopped && (changed.length || ctx.deleted.size || Object.keys(deps.patched).length)) {
+    // E5: save only onto the version this task started from. If the user saved in the meantime,
+    // replay this task's changes onto their latest files instead of overwriting them.
+    let expected = project.version;
+    let toSave: FileMap = ctx.files;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        version = await saveVersion(job.sub, job.projectId, toSave, { model: result.modelsUsed[0] ?? model.id, expectedVersion: expected });
+        break;
+      } catch (e) {
+        if (!(e instanceof VersionConflictError) || attempt >= 3) throw e;
+        const [latest, theirs] = await Promise.all([getProject(job.sub, job.projectId), getFiles(job.sub, job.projectId)]);
+        const merged = mergeTaskChanges(startFiles, ctx.files, theirs);
+        expected = latest.version;
+        toSave = merged.files;
+        mergeConflicts = merged.conflicts;
+      }
+    }
+    if (toSave !== ctx.files) Object.assign(ctx, { files: toSave });
     if (project.name === "Untitled project" && Object.keys(startFiles).length === 0) {
       const { projectNameFromPrompt } = await import("@codaq/core");
       await renameProject(job.sub, job.projectId, projectNameFromPrompt(job.prompt));
     }
   }
 
-  const message = summaryText(result.finalText) || "Done.";
+  const notes = [
+    userStopped ? "You stopped this task, so none of its changes were saved. Your project is unchanged." : "",
+    mergeConflicts.length ? `You edited ${mergeConflicts.join(", ")} while this task ran. Your version was kept and ${mergeConflicts.length === 1 ? "Codaq's change to it was" : "Codaq's changes to them were"} not applied — ask again if you still want it.` : "",
+  ].filter(Boolean);
+  const message = [summaryText(result.finalText) || (userStopped ? "Stopped." : "Done."), ...notes].join("\n\n");
   const web = hasWebEntry(ctx.files);
   const checks = {
+    ...(mergeConflicts.length ? { mergeConflicts } : {}),
+    ...(syncResult && (syncResult.added.length || syncResult.updated.length || syncResult.skipped.length) ? { workspaceSync: syncResult } : {}),
+    ...(userStopped ? { savedFiles: false } : {}),
+    ...(result.verification?.report.backend ? { backend: result.verification.report.backend } : {}),
     build: web
       ? { status: (result.verification?.report.build as string[] | undefined)?.length ? ("failed" as const) : ("passed" as const), errors: ((result.verification?.report.build as string[]) ?? []).slice(0, 10), warnings: 0 }
       : { status: "not-applicable" as const, errors: [], warnings: 0 },

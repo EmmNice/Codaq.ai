@@ -276,6 +276,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       for (const u2 of uses) {
         const { toolUseId, name, input: toolInput } = u2.toolUse!;
         toolCalls++;
+        if (await deps.isCancelled()) return done("user");
         if (Date.now() >= hard) {
           results.push({ toolResult: { toolUseId, status: "error", content: [{ text: JSON.stringify({ ok: false, error: "Out of time: this step was not run. Finish now with a <summary> of what is done and what isn't." }) }] } });
           continue;
