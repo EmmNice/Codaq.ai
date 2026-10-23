@@ -13,6 +13,7 @@ import { CloudFormationClient, DescribeStacksCommand } from "@aws-sdk/client-clo
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DeleteCommand, DynamoDBDocumentClient, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { AuthenticationDetails, CognitoUser, CognitoUserPool } from "amazon-cognito-identity-js";
+import { TestLock } from "./test-lock.js";
 
 export type FileMap = Record<string, string>;
 
@@ -30,6 +31,7 @@ export class Harness {
   private email = `success+eval${Date.now().toString(36)}@simulator.amazonses.com`;
   private password = `Ev4l-${Math.random().toString(36).slice(2)}Aa1`;
   private lastPrompt = 0;
+  private lock: TestLock | null = null;
 
   constructor(private stack: string) {}
 
@@ -37,6 +39,9 @@ export class Harness {
     const cf = new CloudFormationClient({});
     const s = await cf.send(new DescribeStacksCommand({ StackName: this.stack }));
     this.out = Object.fromEntries((s.Stacks?.[0]?.Outputs ?? []).map((o) => [o.OutputKey!, o.OutputValue!]));
+    // Never clean up while another live suite is using the shared simulator account.
+    this.lock = new TestLock(this.out.TableName!, `eval:${this.stack}`);
+    await this.lock.acquire();
     await this.removeStaleTestAccounts();
     await this.resetSignupCounters();
     const r = await this.api("POST", "/auth/signup", { email: this.email, password: this.password, name: "Eval" }, "");
@@ -70,6 +75,14 @@ export class Harness {
   }
 
   async teardown() {
+    try {
+      await this.cleanupOwnAccount();
+    } finally {
+      await this.lock?.release();
+    }
+  }
+
+  private async cleanupOwnAccount() {
     if (!this.out.UserPoolId) return;
     const users = await cognito.send(new ListUsersCommand({ UserPoolId: this.out.UserPoolId, Filter: `email = "${this.email}"` }));
     for (const u of users.Users ?? []) await cognito.send(new AdminDeleteUserCommand({ UserPoolId: this.out.UserPoolId, Username: u.Username! }));
