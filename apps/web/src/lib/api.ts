@@ -71,7 +71,15 @@ export interface Generation {
   /** Project version produced by this generation (restorable checkpoint). */
   version?: number;
   security?: SecurityReport;
+  /** Platform-verified checks run after the reply (not claims made by the model). */
+  checks?: BuildChecks;
+  intent?: string;
   createdAt: string;
+}
+
+export interface BuildChecks {
+  build: { status: "passed" | "failed" | "not-applicable"; errors: string[]; warnings: number };
+  skippedPaths?: string[];
 }
 
 export interface SecurityFinding {

@@ -79,6 +79,51 @@ describe("intent routing", () => {
     expect(intentOf(prompt, hasFiles)).toBe("change");
   });
 
+  it.each([
+    ["Can you build Django apps?", false],
+    ["Do you support Go?", false],
+    ["Can you deploy to Railway?", true],
+    ["Is it possible to run Python here?", false],
+  ])("treats capability question %j as a question", (prompt, hasFiles) => {
+    expect(intentOf(prompt, hasFiles)).toBe("question");
+  });
+
+  it.each([
+    ["Can you build me a Flask API?", false],
+    ["Can you make me a todo app?", false],
+  ])("still builds for a concrete request phrased as a question: %j", (prompt, hasFiles) => {
+    expect(intentOf(prompt, hasFiles)).toBe("build");
+  });
+
+  it.each([["make an app"], ["build something"], ["change it"], ["Create a website"]])("asks a clarifying question for %j", (prompt) => {
+    expect(intentOf(prompt, false)).toBe("clarify");
+  });
+
+  it("resolves a confirmation from the previous turn", () => {
+    const offer = { user: "I need a site for my bakery", assistant: "I can build a one-page bakery site with a menu and opening hours. Want me to go ahead?" };
+    expect(heuristicIntent("yes please", false, offer).intent).toBe("build");
+    expect(heuristicIntent("go ahead", true, offer).intent).toBe("change");
+    // Without an offer, "ok" is just conversation.
+    expect(heuristicIntent("ok", false, { user: "thanks", assistant: "You're welcome!" }).intent).toBe("conversation");
+    expect(heuristicIntent("ok", false).intent).toBe("conversation");
+  });
+
+  it("never asks twice: an answer to a clarifying question builds, even if the classifier says clarify", () => {
+    const asked = { user: "make an app", assistant: "Happy to! What is it for, and who will use it?", intent: "clarify" as const };
+    expect(decideRoute({ classifierOutput: "clarify light", prompt: "A habit tracker for daily habits. Keep it simple.", fileCount: 0, previous: asked })).toMatchObject({ intent: "build", mode: "agent" });
+    // A real question after a clarifying question is still a question.
+    expect(decideRoute({ classifierOutput: "question light", prompt: "What do you mean by 'who will use it'?", fileCount: 0, previous: asked }).intent).toBe("question");
+    const offer = { user: "ideas for a yoga site?", assistant: "I'd build a hero, class schedule and pricing. Want me to build it?", intent: "question" as const };
+    expect(decideRoute({ classifierOutput: "conversation light", prompt: "Sounds good, go ahead and build it.", fileCount: 0, previous: offer }).intent).toBe("build");
+  });
+
+  it("answers platform questions even when the classifier calls them builds", () => {
+    expect(decideRoute({ classifierOutput: "build standard", prompt: "If you build me a Python API, can Codaq deploy it to Vercel for me?", fileCount: 0 }).intent).toBe("question");
+    expect(decideRoute({ classifierOutput: "change light", prompt: "Can you deploy this to Netlify?", fileCount: 4 }).intent).toBe("question");
+    // A request that merely ends in a question mark still builds.
+    expect(decideRoute({ classifierOutput: "build standard", prompt: "Can you build me a todo app?", fileCount: 0 }).intent).toBe("build");
+  });
+
   it("parses classifier output and tolerates noise", () => {
     expect(parseIntentOutput("conversation light")).toEqual({ intent: "conversation", complexity: "light" });
     expect(parseIntentOutput(" Build, heavy.")).toEqual({ intent: "build", complexity: "heavy" });

@@ -188,6 +188,10 @@ async function loadEnv(sub: string, projectId: string): Promise<Record<string, s
 }
 
 function toHttp(e: unknown): never {
-  if (e instanceof ProviderError) throw new HttpError(e.status === 401 ? 400 : 502, "PROVIDER_ERROR", e.message);
+  // A rejected token (401/403 from the provider) is the user's input, not an outage.
+  if (e instanceof ProviderError) {
+    const rejected = e.status === 401 || e.status === 403;
+    throw new HttpError(rejected ? 400 : 502, rejected ? "TOKEN_REJECTED" : "PROVIDER_ERROR", e.message);
+  }
   throw e;
 }

@@ -54,7 +54,8 @@ export default function AuditPage() {
     >
       {error && <Alert>{error}</Alert>}
       <Card>
-        <table className="w-full text-left">
+        <div className="overflow-x-auto">
+        <table className="min-w-[560px] w-full text-left">
           <thead className="text-xs text-slate">
             <tr className="border-b border-line-soft">
               <th className="px-4 py-2.5 font-medium">Time (UTC)</th>
@@ -85,6 +86,7 @@ export default function AuditPage() {
             ))}
           </tbody>
         </table>
+        </div>
         <div className="flex justify-center border-t border-line-soft p-3">
           {loading ? <Spinner /> : cursor ? <button type="button" className="btn-ghost text-xs" onClick={() => void load(day, cursor)}>Load more</button> : <span className="text-xs text-slate">{entries.length} events</span>}
         </div>

@@ -111,7 +111,8 @@ function UserView() {
 
             <Card title={`Credit ledger (${data.ledger.length})`}>
               <div className="max-h-96 overflow-y-auto">
-                <table className="w-full text-left text-xs">
+                <div className="overflow-x-auto">
+                <table className="min-w-[560px] w-full text-left text-xs">
                   <thead className="sticky top-0 bg-charcoal text-slate">
                     <tr className="border-b border-line-soft">
                       <th className="px-4 py-2 font-medium">When</th>
@@ -136,6 +137,7 @@ function UserView() {
                     ))}
                   </tbody>
                 </table>
+        </div>
               </div>
             </Card>
 

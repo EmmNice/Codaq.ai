@@ -71,7 +71,8 @@ export default function FraudPage() {
             <Spinner />
           </div>
         ) : (
-          <table className="w-full text-left">
+          <div className="overflow-x-auto">
+          <table className="min-w-[560px] w-full text-left">
             <thead className="text-xs text-slate">
               <tr className="border-b border-line-soft">
                 <th className="px-4 py-2.5 font-medium">When</th>
@@ -120,6 +121,7 @@ export default function FraudPage() {
               ))}
             </tbody>
           </table>
+        </div>
         )}
       </Card>
     </Shell>

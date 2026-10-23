@@ -6,7 +6,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest --run",
-    "e2e": "vitest --run --config e2e/vitest.config.ts"
+    "e2e": "vitest --run --config e2e/vitest.config.ts",
+    "eval": "vitest --run --config eval/vitest.config.ts"
   },
   "dependencies": {
     "@aws-sdk/client-apigatewaymanagementapi": "^3.1156.0",

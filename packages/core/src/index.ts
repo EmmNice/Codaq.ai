@@ -8,3 +8,5 @@ export * from "./keys.js";
 export * from "./security.js";
 export * from "./runner.js";
 export * from "./naming.js";
+export * from "./capabilities.js";
+export * from "./claims.js";

@@ -6,7 +6,9 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
+  CircleCheck,
   CircleStop,
+  CircleX,
   FilePen,
   FilePlus2,
   Loader2,
@@ -18,7 +20,8 @@ import {
 import { formatUsd } from "@codaq/core";
 import { cn, LogoMark } from "@codaq/ui";
 import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker";
-import type { Generation, SecurityReport } from "@/lib/api";
+import type { BuildChecks, Generation, SecurityReport } from "@/lib/api";
+import { Markdown } from "./markdown";
 
 export interface StreamState {
   generationId: string | null;
@@ -105,6 +108,7 @@ export function AgentPanel({
               writing={null}
               message={g.message || (g.files.length ? "" : "No changes were made.")}
               security={g.security}
+              checks={g.checks}
               onOpenFile={onOpenFile}
               footer={
                 <>
@@ -233,10 +237,15 @@ export function AgentPanel({
   );
 }
 
+/** One exchange: the user's message on the right, Codaq's reply on the left. */
 function Turn({ prompt, children }: { prompt: string; children: React.ReactNode }) {
   return (
-    <div className="space-y-3">
-      <div className="ml-8 rounded-2xl rounded-tr-md bg-white/[0.07] px-4 py-2.5 text-[15px] whitespace-pre-wrap text-white">{prompt}</div>
+    <div className="space-y-4">
+      <div className="flex justify-end">
+        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-pink/[0.16] px-4 py-2.5 text-[15px] break-words whitespace-pre-wrap text-white ring-1 ring-pink/25">
+          {prompt}
+        </div>
+      </div>
       {children}
     </div>
   );
@@ -252,6 +261,7 @@ function AgentReply({
   writing,
   message,
   security,
+  checks,
   footer,
   onOpenFile,
 }: {
@@ -264,14 +274,16 @@ function AgentReply({
   writing: string | null;
   message: string;
   security?: SecurityReport;
+  checks?: BuildChecks;
   footer: React.ReactNode;
   onOpenFile: (path: string) => void;
 }) {
   const [showFiles, setShowFiles] = useState(true);
   return (
-    <div className="flex gap-3">
-      <LogoMark className={cn("mt-0.5 size-6 shrink-0", live && "animate-logo-pulse")} glow={false} />
-      <div className="min-w-0 flex-1 space-y-3">
+    <div className="flex items-start gap-2.5">
+      <LogoMark className={cn("mt-1 size-6 shrink-0", live && "animate-logo-pulse")} glow={false} />
+      <div className="min-w-0 max-w-[92%] space-y-2">
+      <div className="space-y-3 rounded-2xl rounded-tl-md border border-line-soft bg-white/[0.035] px-4 py-3">
         {live && status && (
           <p className="flex items-center gap-2 text-sm text-pink">
             <Loader2 className="size-3.5 animate-spin" /> {status}
@@ -326,12 +338,46 @@ function AgentReply({
           </div>
         )}
 
-        {message && <p className="text-[15px] leading-relaxed whitespace-pre-wrap text-slate-2">{message}</p>}
+        {message && <Markdown text={message} className="space-y-2.5 text-[15px] leading-relaxed break-words text-slate-2" />}
 
+        {checks && <BuildCheckBadge checks={checks} />}
         {security && <SecurityBadge report={security} />}
-
-        <div className="flex items-center gap-3 text-[11px] text-slate">{footer}</div>
       </div>
+        <div className="flex items-center gap-3 px-1 text-[11px] text-slate">{footer}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Result of the server-side build check: whether the saved project builds for the preview. */
+function BuildCheckBadge({ checks }: { checks: BuildChecks }) {
+  const [open, setOpen] = useState(false);
+  const { status, errors } = checks.build;
+  const skipped = checks.skippedPaths ?? [];
+  if (status === "not-applicable" && !skipped.length) return null;
+  return (
+    <div className="space-y-1.5">
+      {status === "passed" && (
+        <p className="inline-flex items-center gap-1.5 text-xs text-success">
+          <CircleCheck className="size-3.5" /> Build check passed
+        </p>
+      )}
+      {status === "failed" && (
+        <div className="rounded-lg border border-danger/30 bg-danger/[0.06]">
+          <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-xs text-danger">
+            <CircleX className="size-3.5" /> Build check failed: {errors.length} problem{errors.length === 1 ? "" : "s"}
+            <ChevronDown className={cn("ml-auto size-3.5 transition", open && "rotate-180")} />
+          </button>
+          {open && (
+            <ul className="space-y-1 border-t border-danger/20 px-2.5 py-2 font-mono text-[11px] text-slate-2">
+              {errors.map((e, i) => (
+                <li key={i} className="break-words">{e}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {skipped.length > 0 && <p className="text-xs text-warning">Skipped invalid file paths: {skipped.join(", ")}</p>}
     </div>
   );
 }

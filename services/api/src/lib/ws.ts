@@ -21,6 +21,9 @@ export type ServerMessage =
       mode?: "chat" | "agent";
       message?: string;
       security?: { findings: Finding[]; summary: { high: number; medium: number; low: number } };
+      /** Verified by the platform after the reply (build check), never claimed by the model. */
+      checks?: { build: { status: "passed" | "failed" | "not-applicable"; errors: string[]; warnings: number }; skippedPaths?: string[] };
+      intent?: string;
     }
   | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number }
   | { type: "balance"; balanceMicro: number };

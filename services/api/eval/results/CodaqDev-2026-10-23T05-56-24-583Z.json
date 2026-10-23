@@ -1,0 +1,32 @@
+{
+  "metrics": {
+    "stack": "CodaqDev",
+    "split": "all",
+    "cases": 1,
+    "taskSuccess": "100%",
+    "buildPassRate": "n/a (0 web builds)",
+    "unnecessaryFileChanges": 0,
+    "casesWithUnverifiedClaims": 0,
+    "latencyP50s": 0,
+    "latencyP90s": 0,
+    "chargedTotal": "$0.0000",
+    "rawAwsCostTotal": "$0.0000",
+    "avgChargedPerTask": "$0.0000"
+  },
+  "results": [
+    {
+      "id": "deploy-bad-token",
+      "category": "deploy",
+      "split": "holdout",
+      "title": "An invalid provider token is rejected, not stored",
+      "passed": true,
+      "failures": [],
+      "changedFiles": [],
+      "unnecessaryChanges": [],
+      "claims": [],
+      "latencyMs": 0,
+      "chargedMicro": 0,
+      "message": ""
+    }
+  ]
+}

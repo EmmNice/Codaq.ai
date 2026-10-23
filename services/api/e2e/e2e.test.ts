@@ -298,7 +298,8 @@ describe(`Codaq E2E (${STACK})`, () => {
 
     it("modifies existing files for a change request", async () => {
       const before = (await api("GET", `/projects/${chatProject}`)).body.project.version;
-      const done = (await send("Make the plus button green.")).find((m) => m.type === "done");
+      // Ask for something that cannot already be true (the build may have made the button green).
+      const done = (await send("Change the plus button label to say Add one.")).find((m) => m.type === "done");
       expect(done.mode).toBe("agent");
       expect(done.files.length).toBeGreaterThan(0);
       expect((await api("GET", `/projects/${chatProject}`)).body.project.version).toBeGreaterThan(before);
