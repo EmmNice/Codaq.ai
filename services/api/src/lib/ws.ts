@@ -35,7 +35,9 @@ export type ServerMessage =
       intent?: string;
     }
   | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number }
-  | { type: "balance"; balanceMicro: number };
+  | { type: "balance"; balanceMicro: number }
+  /** Informational message shown above the conversation (e.g. a secret was masked). */
+  | { type: "notice"; generationId: string; message: string };
 
 /** Returns false if the client is gone (closed tab) so the caller can stop paying for tokens. */
 export async function send(connectionId: string, msg: ServerMessage): Promise<boolean> {

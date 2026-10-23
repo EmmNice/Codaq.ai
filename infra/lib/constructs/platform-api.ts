@@ -4,6 +4,7 @@ import {
   aws_apigatewayv2 as apigw,
   aws_apigatewayv2_authorizers as authorizers,
   aws_apigatewayv2_integrations as integrations,
+  aws_bedrock as bedrock,
   aws_events as events,
   aws_events_targets as targets,
   aws_iam as iam,
@@ -162,6 +163,49 @@ export class PlatformApi extends Construct {
         ],
       }),
     );
+
+    // ── Bedrock Guardrail on agent input (capability "guardrails") ───────────
+    // Blocks prompt attacks and abusive content, masks leaked credentials before they reach a
+    // model. Ordinary PII (emails, names) is allowed: users legitimately put it in their apps.
+    // The worker fails open if the guardrail errors; the regex injection guard still applies.
+    if (config.capabilities?.guardrails) {
+      const filter = (type: string, input = "HIGH") => ({ type, inputStrength: input, outputStrength: "NONE" });
+      const guardrail = new bedrock.CfnGuardrail(this, "InputGuardrail", {
+        name: resourceName(config, "input-guardrail"),
+        description: "Screens Codaq build requests before they reach a model.",
+        blockedInputMessaging: "This request can't be processed because it looks like an attempt to override the assistant's instructions or contains harmful content.",
+        blockedOutputsMessaging: "Blocked.",
+        contentPolicyConfig: {
+          filtersConfig: [
+            filter("PROMPT_ATTACK"),
+            filter("HATE"),
+            filter("INSULTS", "MEDIUM"),
+            // MEDIUM, not HIGH: HIGH blocked "a lingerie e-commerce store" in live tests.
+            filter("SEXUAL", "MEDIUM"),
+            filter("VIOLENCE", "MEDIUM"),
+            filter("MISCONDUCT", "MEDIUM"),
+          ],
+        },
+        sensitiveInformationPolicyConfig: {
+          // inputAction/inputEnabled must be explicit: without them nothing was masked on INPUT.
+          piiEntitiesConfig: ["AWS_ACCESS_KEY", "AWS_SECRET_KEY", "PASSWORD", "CREDIT_DEBIT_CARD_NUMBER", "CREDIT_DEBIT_CARD_CVV"].map((type) => ({
+            type,
+            action: "ANONYMIZE",
+            inputAction: "ANONYMIZE",
+            inputEnabled: true,
+            outputEnabled: false,
+          })),
+          regexesConfig: [{ name: "aws-access-key-id", pattern: "(AKIA|ASIA)[0-9A-Z]{16}", action: "ANONYMIZE" }],
+        },
+      });
+      const version = new bedrock.CfnGuardrailVersion(this, "InputGuardrailVersion", {
+        guardrailIdentifier: guardrail.attrGuardrailId,
+        // Changing the description forces a new immutable version when the policy changes.
+        description: "v2",
+      });
+      worker.addEnvironments({ GUARDRAIL_ID: guardrail.attrGuardrailId, GUARDRAIL_VERSION: version.attrVersion });
+      worker.addToRolePolicy(new iam.PolicyStatement({ actions: ["bedrock:ApplyGuardrail"], resources: [guardrail.attrGuardrailArn] }));
+    }
 
     // ── WebSocket API ─────────────────────────────────────────────────────────
     const wsConnect = fn("WsConnect", "ws/handlers.ts", "connect").addEnvironments(cognitoEnv);

@@ -20,7 +20,8 @@ export type ServerMessage =
       checks?: BuildChecks;
       intent?: string;
     }
-  | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number };
+  | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number }
+  | { type: "notice"; generationId: string; message: string };
 
 /** Single shared, auto-reconnecting WebSocket to the Codaq generation API. */
 export class CodaqSocket {

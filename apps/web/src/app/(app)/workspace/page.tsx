@@ -101,6 +101,10 @@ function Workspace() {
       if (!cur) return;
       if (cur.generationId && m.type !== "error" && m.generationId !== cur.generationId) return;
 
+      if (m.type === "notice") {
+        setNotice({ kind: "info", text: m.message });
+        return;
+      }
       if (m.type === "status") {
         updateStream({ ...cur, generationId: m.generationId, stage: m.stage, mode: m.mode ?? cur.mode, modelLabel: m.modelLabel ?? cur.modelLabel });
         return;
