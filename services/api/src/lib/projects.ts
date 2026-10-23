@@ -121,19 +121,43 @@ async function putFiles(sub: string, projectId: string, files: FileMap, version:
   );
 }
 
-/** Saves a new immutable version (every AI change is a restorable checkpoint). */
-export async function saveVersion(sub: string, projectId: string, files: FileMap, meta: { model?: string } = {}) {
+/** Someone else saved the project since `expectedVersion` was read. */
+export class VersionConflictError extends Error {
+  constructor(readonly expectedVersion: number) {
+    super(`Project changed since version ${expectedVersion}`);
+  }
+}
+
+/**
+ * Saves a new immutable version (every AI change is a restorable checkpoint).
+ * With `expectedVersion`, the save only succeeds if the project is still at that version
+ * (optimistic concurrency); otherwise it throws VersionConflictError and nothing is written.
+ */
+export async function saveVersion(sub: string, projectId: string, files: FileMap, meta: { model?: string; expectedVersion?: number } = {}) {
   const clean = validateFiles(files);
-  const res = await ddb.send(
-    new UpdateCommand({
-      TableName: env.tableName,
-      Key: keys.project(sub, projectId),
-      UpdateExpression: "SET version = version + :one, fileCount = :fc, updatedAt = :now, lastModel = :m",
-      ConditionExpression: "attribute_exists(PK)",
-      ExpressionAttributeValues: { ":one": 1, ":fc": Object.keys(clean).length, ":now": nowIso(), ":m": meta.model ?? null },
-      ReturnValues: "UPDATED_NEW",
-    }),
-  );
+  const guarded = meta.expectedVersion !== undefined;
+  let res;
+  try {
+    res = await ddb.send(
+      new UpdateCommand({
+        TableName: env.tableName,
+        Key: keys.project(sub, projectId),
+        UpdateExpression: "SET version = version + :one, fileCount = :fc, updatedAt = :now, lastModel = :m",
+        ConditionExpression: guarded ? "attribute_exists(PK) AND version = :ev" : "attribute_exists(PK)",
+        ExpressionAttributeValues: {
+          ":one": 1,
+          ":fc": Object.keys(clean).length,
+          ":now": nowIso(),
+          ":m": meta.model ?? null,
+          ...(guarded ? { ":ev": meta.expectedVersion } : {}),
+        },
+        ReturnValues: "UPDATED_NEW",
+      }),
+    );
+  } catch (e) {
+    if (guarded && (e as { name?: string }).name === "ConditionalCheckFailedException") throw new VersionConflictError(meta.expectedVersion!);
+    throw e;
+  }
   const version = Number(res.Attributes?.version);
   await putFiles(sub, projectId, clean, version);
   return version;

@@ -272,8 +272,10 @@ function Workspace() {
     saveTimer.current = setTimeout(async () => {
       setSaveState("saving");
       try {
-        await api(`/projects/${projectId}/files`, { method: "PUT", body: { files: next } });
+        // baseVersion: the server refuses to overwrite a newer save (another tab, a Codaq task).
+        const r = await api<{ version: number }>(`/projects/${projectId}/files`, { method: "PUT", body: { files: next, baseVersion: project?.version } });
         baseFiles.current = next;
+        setProject((p) => (p ? { ...p, version: r.version } : p));
         setSaveState("saved");
       } catch (e) {
         setSaveState("dirty");

@@ -329,14 +329,17 @@ export const TOOLS = [
           return { ok: false, error: `Server exited with code ${logs.exitCode}`, log: redact(logs.output.slice(-6000)) };
         }
         last = await ws.http({ port: port ?? 8080, path: readyPath ?? "/" });
-        if (last.status > 0) {
+        // Listening but answering 5xx is not "ready": keep polling, and report it if it never recovers.
+        if (last.status > 0 && last.status < 500) {
           ctx.evidence.servers.push({ command: command.slice(0, 200), ok: true });
           ctx.evidence.lastExec = ctx.evidence.seq;
           return { ok: true, status: last.status, log: redact(logs.output.slice(-3000)) };
         }
       }
       const logs = await ws.backgroundLogs("server");
-      return { ok: false, error: `Server didn't answer on port ${port ?? 8080} within ${waitSec}s (${last.error ?? "no response"})`, log: redact(logs.output.slice(-6000)) };
+      ctx.evidence.servers.push({ command: command.slice(0, 200), ok: false });
+      const why = last.status >= 500 ? `kept answering HTTP ${last.status} on ${readyPath ?? "/"}` : `didn't answer on port ${port ?? 8080} (${last.error ?? "no response"})`;
+      return { ok: false, error: `Server ${why} within ${waitSec}s`, log: redact(logs.output.slice(-6000)) };
     },
   }),
 
@@ -605,4 +608,56 @@ async function syncedWorkspace(ctx: ToolContext): Promise<Workspace> {
   if (Object.keys(toWrite).length || toDelete.length) await ws.writeFiles(toWrite, toDelete);
   synced.set(ctx, { ...ctx.files });
   return ws;
+}
+
+/** Pushes the task's current files to the workspace (used by platform checks outside tool calls). */
+export function syncWorkspace(ctx: ToolContext): Promise<Workspace> {
+  return syncedWorkspace(ctx);
+}
+
+/** The files as last pushed to the workspace, or null if nothing was ever pushed. */
+export function lastSynced(ctx: ToolContext): Record<string, string> | null {
+  return synced.get(ctx) ?? null;
+}
+
+/**
+ * Files that commands created or changed inside the workspace (lockfiles, migrations, codegen,
+ * formatter output) are copied back into the project (E4). A file counts only if the workspace
+ * differs from what was last pushed AND the model hasn't edited it since — so a stale workspace
+ * copy never overwrites newer work. Deletions inside the workspace are not applied (snapshots skip
+ * build/dependency folders, so a missing file there isn't proof it was deleted). Files that would
+ * break project limits (size, count, path rules, real .env) are skipped and reported.
+ */
+export function syncBack(
+  ctx: ToolContext,
+  snapshot: Record<string, string>,
+  limits: { maxFiles: number; maxFileBytes: number; maxProjectBytes: number },
+): { added: string[]; updated: string[]; skipped: string[] } {
+  const pushed = lastSynced(ctx) ?? {};
+  const added: string[] = [];
+  const updated: string[] = [];
+  const skipped: string[] = [];
+  let total = Object.values(ctx.files).reduce((n, c) => n + Buffer.byteLength(c), 0);
+  for (const [raw, content] of Object.entries(snapshot).sort(([a], [b]) => a.localeCompare(b))) {
+    if (pushed[raw] === content) continue; // unchanged by commands
+    if (raw in ctx.files && ctx.files[raw] !== pushed[raw]) continue; // the model edited it since the push
+    let path: string;
+    try {
+      path = validatePath(raw);
+    } catch {
+      skipped.push(raw);
+      continue;
+    }
+    const bytes = Buffer.byteLength(content);
+    const isNew = !(path in ctx.files);
+    const grow = bytes - (isNew ? 0 : Buffer.byteLength(ctx.files[path]!));
+    if (/(^|\/)\.env$/.test(path) || bytes > limits.maxFileBytes || total + grow > limits.maxProjectBytes || (isNew && Object.keys(ctx.files).length >= limits.maxFiles)) {
+      skipped.push(path);
+      continue;
+    }
+    total += grow;
+    putFile(ctx, path, content);
+    (isNew ? added : updated).push(path);
+  }
+  return { added, updated, skipped };
 }
