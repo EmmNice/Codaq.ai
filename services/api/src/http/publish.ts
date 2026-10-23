@@ -1,26 +1,51 @@
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { isPaidPlan, keys } from "@codaq/core";
-import { z } from "zod";
 import { audit } from "../lib/audit.js";
 import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
-import { caller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
+import { caller, handler, HttpError, json, type AuthedEvent } from "../lib/http.js";
 import { getProfile } from "../lib/ledger.js";
-import { getProject } from "../lib/projects.js";
+import { getFiles, getProject } from "../lib/projects.js";
 import { hit, HOUR } from "../lib/rate.js";
 import { slugify } from "../deploy/slug.js";
 import { requireFeature } from "../lib/platform-config.js";
+import { buildPublishArtifact, PublishValidationError } from "./publish-build.js";
+import type { BrowserReport } from "../agent/browser-check.js";
 
 const s3 = new S3Client({});
-const Body = z.object({ html: z.string().min(50).max(5_000_000) });
+const lambda = new LambdaClient({});
 const FREE_PUBLISH_LIMIT = 3;
 
-/** POST /projects/{projectId}/publish — uploads the built single-file app to the apps CDN. */
+/** Maps a server-side build/validation failure to a 400 the editor can show. */
+function validationError(e: unknown): never {
+  if (e instanceof PublishValidationError) throw new HttpError(400, e.code, `${e.message}${e.details.length ? ` (${e.details.slice(0, 3).join("; ")})` : ""}`);
+  throw e;
+}
+
+/**
+ * Independently renders the built app in the browser-check Lambda. Fatal only on a clear
+ * failure (nothing rendered, or a runtime error); a checker outage never blocks publishing.
+ */
+async function assertRenders(html: string, files: Record<string, string>): Promise<void> {
+  if (!env.browserCheckFunctionOrNull) return;
+  let report: BrowserReport;
+  try {
+    const res = await lambda.send(new InvokeCommand({ FunctionName: env.browserCheckFunctionOrNull, Payload: Buffer.from(JSON.stringify({ files })) }));
+    if (res.FunctionError) return; // checker problem, not the app's fault
+    report = JSON.parse(Buffer.from(res.Payload ?? []).toString()) as BrowserReport;
+  } catch {
+    return;
+  }
+  if (!report.rendered) throw new HttpError(400, "DOES_NOT_RENDER", "The app renders a blank page in the browser, so it wasn't published. Open it in the editor preview and fix the errors.");
+  if (report.pageErrors.length) throw new HttpError(400, "RUNTIME_ERROR", `The app throws an error when it loads, so it wasn't published: ${report.pageErrors[0]!.split("\n")[0]}`);
+}
+
+/** POST /projects/{projectId}/publish — server-builds the project and uploads it to the apps CDN. */
 export const main = handler(async (event: AuthedEvent) => {
   const me = caller(event);
   const projectId = event.pathParameters?.projectId ?? "";
-  const { html } = parseBody(event, Body);
   if ((await hit("PUBLISH", me.sub, HOUR)) > 20) throw new HttpError(429, "RATE_LIMITED", "Too many publishes. Try again later.");
 
   const [profile, project] = await Promise.all([getProfile(me.sub), getProject(me.sub, projectId)]);
@@ -41,6 +66,17 @@ export const main = handler(async (event: AuthedEvent) => {
       throw new HttpError(403, "PUBLISH_LIMIT", `Free accounts can publish up to ${FREE_PUBLISH_LIMIT} apps. Upgrade to publish more.`);
     }
   }
+
+  // Build the single-file app on the server from the saved project — never trust client HTML.
+  const files = await getFiles(me.sub, projectId);
+  const { html } = (() => {
+    try {
+      return buildPublishArtifact(files);
+    } catch (e) {
+      return validationError(e);
+    }
+  })();
+  await assertRenders(html, files);
 
   const slug = p.publishedSlug ?? `${slugify(project.name)}-${projectId.slice(0, 6)}`;
   await s3.send(
@@ -66,9 +102,9 @@ export const main = handler(async (event: AuthedEvent) => {
   await ddb.send(
     new PutCommand({
       TableName: env.tableName,
-      Item: { PK: "PUBLISHED", SK: projectId, type: "PUBLISHED", sub: me.sub, projectId, projectName: project.name, slug, url, publishedAt: nowIso(), bytes: html.length },
+      Item: { PK: "PUBLISHED", SK: projectId, type: "PUBLISHED", sub: me.sub, projectId, projectName: project.name, slug, url, publishedAt: nowIso(), bytes: html.length, version: project.version },
     }),
   );
-  await audit({ actor: me.sub, action: "PUBLISH", target: projectId, details: { slug, bytes: html.length } });
+  await audit({ actor: me.sub, action: "PUBLISH", target: projectId, details: { slug, bytes: html.length, version: project.version } });
   return json(200, { url, slug });
 });

@@ -136,6 +136,9 @@ export class CodaqStack extends Stack {
       cluster: runner.cluster,
     });
     agent.grantWorker(platform.functions.worker);
+    // Publish renders the built app in the browser-check Lambda before going live.
+    agent.browserCheck.grantInvoke(platform.functions.publish);
+    platform.functions.publish.addEnvironment("BROWSER_CHECK_FUNCTION", agent.browserCheck.functionName);
     agent.grantStopWorkspaces(platform.functions.workerFailure);
     agent.grantStopWorkspaces(platform.functions.sweeper);
     data.projectsBucket.grantRead(platform.functions.worker);
@@ -150,6 +153,7 @@ export class CodaqStack extends Stack {
       runner,
       appsBucket: apps.bucket,
       appsBaseUrl: apps.baseUrl,
+      appsDistributionId: apps.distributionId,
       appSecret: data.appSecret,
       alertTopic: alerts,
       email,

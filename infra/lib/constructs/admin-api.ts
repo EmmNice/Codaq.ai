@@ -29,6 +29,7 @@ export interface AdminApiProps {
   runner: CodeRunner;
   appsBucket: s3.IBucket;
   appsBaseUrl: string;
+  appsDistributionId: string;
   appSecret: secrets.ISecret;
   alertTopic: sns.ITopic;
   wafEnvironment: Record<string, string>;
@@ -72,6 +73,7 @@ export class AdminApi extends Construct {
         RUNNER_LOG_GROUP: props.runner.logGroup.logGroupName,
         APPS_BUCKET_NAME: props.appsBucket.bucketName,
         APPS_BASE_URL: props.appsBaseUrl,
+        APPS_DISTRIBUTION_ID: props.appsDistributionId,
         APP_SECRET_ARN: props.appSecret.secretArn,
         ALERT_TOPIC_ARN: props.alertTopic.topicArn,
         ...props.wafEnvironment,
@@ -105,6 +107,8 @@ export class AdminApi extends Construct {
     // Projects: take published apps down.
     props.appsBucket.grantRead(handler);
     props.appsBucket.grantDelete(handler);
+    // Invalidate the CDN cache when an app is taken down, so it 404s promptly.
+    allow(["cloudfront:CreateInvalidation"], [`arn:aws:cloudfront::${Aws.ACCOUNT_ID}:distribution/${props.appsDistributionId}`]);
     // Settings: integration status (secret values are only checked for presence, never returned).
     props.appSecret.grantRead(handler);
     allow(["sns:ListSubscriptionsByTopic"], [props.alertTopic.topicArn]);
