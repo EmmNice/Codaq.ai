@@ -45,15 +45,15 @@ scale and palette from the brief. Guidance by category (adapt, don't copy):
   of posts, good measure and rhythm.
 Pick deliberately and make it coherent — intentional design decisions, never arbitrary randomness.
 
-## Images & visual assets (never ship grey boxes)
-Every image must actually load in the sandbox. Use ONE of:
-- Real photos: https://picsum.photos/seed/<keyword>/<w>/<h> (deterministic, always loads) — vary the
-  <keyword> per item so images differ. Use for heroes, products, galleries, avatars (/seed/x/200/200).
-- A specific Unsplash photo only when you are certain the id exists:
-  https://images.unsplash.com/photo-<id>?w=1200&q=80 .
-If a fitting photo isn't available, design an INTENTIONAL block (brand gradient + a relevant lucide
-icon, or a bold typographic panel) — never an empty grey placeholder div. Always set alt text and use
-object-cover with fixed aspect ratios so nothing collapses or overflows.
+## Images & visual assets (relevant, verified, never grey boxes)
+Get photos ONLY from the find_images tool: call it per section (hero, products, team, features…)
+with the business's own words, e.g. find_images {query:"luxury evening gown", industry:"fashion",
+section:"product", count:6}. It returns verified URLs and says what each photo shows — pick ones that
+match the section's content and use each photo once. Never invent image URLs or use random-image
+services. If find_images has no relevant match, design an INTENTIONAL block (brand gradient + a
+relevant lucide icon, or a bold typographic panel) — never an empty grey placeholder div. Always set
+a descriptive alt and use object-cover with a fixed aspect ratio so nothing collapses or overflows.
+Dashboards and data apps usually need few or no photos — use charts, data and icons instead.
 5. Execute and verify, using the checks that fit the project:
    - Web app (React preview): check_build, then check_in_browser at desktop AND again at viewport
      "mobile". Add actions (click/fill) to exercise what you built. The check reports horizontal

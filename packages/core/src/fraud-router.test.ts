@@ -194,6 +194,19 @@ describe("intent routing", () => {
     const tweak = decideRoute({ requestedModel: "auto", classifierOutput: "change light", prompt: "change the button label", fileCount: 3 });
     expect(tweak.model).toBe("claude-haiku-4-5");
   });
+
+  it("uses project context: the same short request is sized up on a full-stack app", () => {
+    const small = decideRoute({ requestedModel: "auto", classifierOutput: "change light", prompt: "fix the header", fileCount: 3, project: { hasBackend: false, totalChars: 4000 } });
+    const fullStack = decideRoute({ requestedModel: "auto", classifierOutput: "change light", prompt: "fix the header", fileCount: 24, project: { hasBackend: true, totalChars: 140_000 } });
+    expect(small.model).toBe("claude-haiku-4-5");
+    expect(fullStack.model).toBe("claude-sonnet-4-6");
+    // Debugging a full-stack app goes to the strongest model.
+    const dbg = decideRoute({ requestedModel: "auto", classifierOutput: "debug standard", prompt: "login returns 500", fileCount: 24, project: { hasBackend: true } });
+    expect(dbg.model).toBe("claude-opus-4-6");
+    // Chat stays cheap whatever the project size.
+    const q = decideRoute({ requestedModel: "auto", classifierOutput: "question light", prompt: "how does auth work here?", fileCount: 24, project: { hasBackend: true } });
+    expect(q.model).toBe("claude-haiku-4-5");
+  });
 });
 
 describe("prompt-injection / exfiltration guard", () => {

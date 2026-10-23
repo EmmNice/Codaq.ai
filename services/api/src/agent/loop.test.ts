@@ -93,6 +93,16 @@ describe("agent loop", () => {
     expect(r.stopped).toBeUndefined();
   });
 
+  it("reports the running charge after every model call (crash-safe metering)", async () => {
+    const ctx = context({ "a.txt": "x" });
+    const charges: number[] = [];
+    const { converse } = scripted([{ tools: [{ name: "list_files", input: {} }] }, { text: "<summary>Done.</summary>" }]);
+    const r = await runAgentLoop({ system: "s", history: [], userText: "go" }, deps({ converse, ctx, onCharge: (c) => void charges.push(c) }));
+    expect(charges.length).toBe(2);
+    expect(charges[1]).toBeGreaterThan(charges[0]!);
+    expect(charges.at(-1)).toBe(r.chargeMicro);
+  });
+
   it("retries a transient Bedrock error instead of ending the task", async () => {
     const ctx = context({ "a.txt": "x" });
     const { converse, seen } = scripted([{ error: "ServiceUnavailableException" }, { error: "ThrottlingException" }, { text: "<summary>Done.</summary>" }]);

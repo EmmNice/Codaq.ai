@@ -25,6 +25,8 @@ export interface BrowserRequest {
   actions?: BrowserAction[];
   /** Return a base64 PNG screenshot of the rendered page. */
   screenshot?: boolean;
+  /** Scroll to this fraction of the page height (0-1) before the screenshot, to see mid-page sections. */
+  scrollTo?: number;
 }
 
 export interface BrowserReport {
@@ -42,6 +44,8 @@ export interface BrowserReport {
   brokenImages: string[];
   /** base64 PNG, only when requested. */
   screenshot?: string;
+  /** Total page height in px (how much content there is). */
+  pageHeight?: number;
   durationMs: number;
 }
 
@@ -113,9 +117,15 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
       };
     });
     if (state.errorPanel) pageErrors.push(state.errorPanel);
+    if (req.screenshot && req.scrollTo) {
+      const f = Math.min(Math.max(req.scrollTo, 0), 1);
+      await page.evaluate((frac) => window.scrollTo(0, (document.documentElement.scrollHeight - window.innerHeight) * frac), f);
+      await new Promise((r) => setTimeout(r, 900)); // lazy images / scroll animations
+    }
+    const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
     const screenshot = req.screenshot ? ((await page.screenshot({ type: "png", encoding: "base64", fullPage: false }).catch(() => undefined)) as string | undefined) : undefined;
     const ok = pageErrors.length === 0 && consoleErrors.length === 0 && state.rendered && actionErrors.length === 0;
-    return { ok, buildErrors, pageErrors, consoleErrors, failedRequests, rendered: state.rendered, text: state.text, actionErrors, horizontalOverflowPx: Math.max(0, state.overflow), imageCount: state.imageCount, brokenImages: state.brokenImages, screenshot, durationMs: Date.now() - started };
+    return { ok, buildErrors, pageErrors, consoleErrors, failedRequests, rendered: state.rendered, text: state.text, actionErrors, horizontalOverflowPx: Math.max(0, state.overflow), imageCount: state.imageCount, brokenImages: state.brokenImages, screenshot, pageHeight, durationMs: Date.now() - started };
   } finally {
     for (const p of await browser.pages()) await p.close().catch(() => undefined);
     await browser.close().catch(() => undefined);
