@@ -165,6 +165,10 @@ export class CodeRunner extends Construct {
       const cfn = def.node.defaultChild as ecs.CfnTaskDefinition;
       cfn.addPropertyOverride("ContainerDefinitions.0.LinuxParameters.Capabilities", { Drop: ["ALL"] });
       cfn.addPropertyOverride("ContainerDefinitions.0.Privileged", false);
+      // CDK always creates a task role; remove it so user code has no AWS identity at all
+      // (no credentials endpoint is exposed inside the container).
+      cfn.addPropertyDeletionOverride("TaskRoleArn");
+      def.taskRole.node.tryRemoveChild("DefaultPolicy");
     }
   }
 }

@@ -313,6 +313,53 @@ describe(`Codaq E2E (${STACK})`, () => {
     }, 120_000);
   });
 
+  it("runs a Python backend in a container, serves it through the proxy, and bills per minute", async () => {
+    const pid = (await api("POST", "/projects", { name: "Runner test" })).body.project.projectId;
+    await api("PUT", `/projects/${pid}/files`, {
+      files: {
+        "main.py": 'from fastapi import FastAPI\napp = FastAPI()\n\n@app.get("/")\ndef root():\n    return {"hello": "from codaq"}\n',
+        "requirements.txt": "fastapi==0.115.0\nuvicorn==0.30.6\n",
+      },
+    });
+    const before = (await profile()).balanceMicro;
+    const started = await api("POST", `/projects/${pid}/runs`);
+    expect(started.status, JSON.stringify(started.body)).toBe(201);
+    const runId = started.body.run.runId;
+
+    let run = started.body.run;
+    const logs: string[] = [];
+    let token: string | undefined;
+    for (let i = 0; i < 60 && run.status !== "RUNNING"; i++) {
+      await new Promise((r) => setTimeout(r, 4000));
+      const r = await api("GET", `/projects/${pid}/runs/${runId}${token ? `?logToken=${encodeURIComponent(token)}` : ""}`);
+      run = r.body.run;
+      token = r.body.logToken;
+      logs.push(...r.body.logs);
+      expect(["STARTING", "RUNNING"], logs.join("\n")).toContain(run.status);
+    }
+    expect(run.status).toBe("RUNNING");
+
+    // Open link → cookie → app response (uvicorn may still be installing: retry for a while).
+    const open = await fetch(run.previewUrl, { redirect: "manual" });
+    expect(open.status).toBe(302);
+    const cookie = open.headers.getSetCookie()[0]!.split(";")[0]!;
+    const base = new URL(run.previewUrl).origin;
+    let body = "";
+    for (let i = 0; i < 40 && !body.includes("from codaq"); i++) {
+      body = await (await fetch(`${base}/`, { headers: { cookie } })).text();
+      if (!body.includes("from codaq")) await new Promise((r) => setTimeout(r, 4000));
+    }
+    expect(body, logs.join("\n")).toContain('"hello":"from codaq"');
+    expect((await fetch(`${base}/`)).status).toBe(401); // no cookie → private
+
+    const stopped = await api("POST", `/projects/${pid}/runs/${runId}/stop`);
+    expect(stopped.body.run.status).toBe("STOPPED");
+    const p = await profile();
+    expect(p.balanceMicro).toBe(before - stopped.body.run.chargedMicro);
+    expect(stopped.body.run.chargedMicro).toBe(620 * stopped.body.run.minutes); // 2.5 × $0.000248/min
+    expect(p.reservedMicro).toBe(0);
+  }, 420_000);
+
   it("blocks generation below $0.10 with an upgrade error", async () => {
     await setBalance(usd(0.05));
     const msgs = await ws([{ action: "generate", projectId, model: "claude-haiku-4-5", prompt: "Add a reset button" }], (m) => m.type === "error" || m.type === "done");
