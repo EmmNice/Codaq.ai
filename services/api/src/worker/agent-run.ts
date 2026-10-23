@@ -55,10 +55,13 @@ const FALLBACK_MODELS = ["claude-haiku-4-5", "nova-pro"] as const;
 
 const lambda = new LambdaClient({});
 
-/** Credit reserved up front per complexity. The loop never spends past this; unused credit is refunded. */
-const BUDGET_MICRO = { light: usd(0.75), standard: usd(2), heavy: usd(4) } as const;
+/**
+ * Credit reserved up front per complexity (unused credit is refunded). Sized so a quality build is
+ * never cut short by a premature budget stop — standard runs on Sonnet, heavy on Opus.
+ */
+const BUDGET_MICRO = { light: usd(0.75), standard: usd(3), heavy: usd(10) } as const;
 /** Wall-clock ceiling per task. */
-const DEADLINE_MS = { light: 4 * 60_000, standard: 8 * 60_000, heavy: 12 * 60_000 } as const;
+const DEADLINE_MS = { light: 4 * 60_000, standard: 10 * 60_000, heavy: 18 * 60_000 } as const;
 
 export interface AgentJob {
   sub: string;
@@ -172,11 +175,19 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
       failures.push(...(report.build as string[]));
       if (build.errors.length === 0) {
         try {
-          const b = await browserCheck({ files: ctx.files });
-          report.browser = { rendered: b.rendered, pageErrors: b.pageErrors, consoleErrors: b.consoleErrors };
+          // Inspect at desktop AND mobile — a page that renders but has broken images or horizontal
+          // overflow is not a finished product, so these feed the repair loop.
+          const [b, mobile] = await Promise.all([
+            browserCheck({ files: ctx.files }),
+            browserCheck({ files: ctx.files, viewport: { width: 390, height: 844 } }).catch(() => null),
+          ]);
+          report.browser = { rendered: b.rendered, pageErrors: b.pageErrors, consoleErrors: b.consoleErrors, images: b.imageCount, brokenImages: b.brokenImages, desktopOverflowPx: b.horizontalOverflowPx, mobileOverflowPx: mobile?.horizontalOverflowPx ?? 0 };
           if (!b.rendered) failures.push("The app renders nothing in the browser (blank page).");
           failures.push(...b.pageErrors.slice(0, 5).map((e) => `runtime error: ${e.split("\n")[0]}`));
           failures.push(...b.consoleErrors.slice(0, 3).map((e) => `console error: ${e}`));
+          if (b.brokenImages.length) failures.push(`${b.brokenImages.length} image(s) failed to load (they show as blank/grey boxes) — use reliable image URLs (picsum.photos/seed/…) or an intentional gradient/icon block instead: ${b.brokenImages.slice(0, 3).join(", ")}`);
+          if (b.horizontalOverflowPx > 2) failures.push(`The desktop layout overflows horizontally by ${b.horizontalOverflowPx}px (content is wider than the screen).`);
+          if (mobile && mobile.horizontalOverflowPx > 2) failures.push(`The mobile layout (390px) overflows horizontally by ${mobile.horizontalOverflowPx}px — make it responsive.`);
         } catch (e) {
           report.browserError = (e as Error).message; // don't block on checker outage
         }

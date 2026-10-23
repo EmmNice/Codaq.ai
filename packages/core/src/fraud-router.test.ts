@@ -163,11 +163,36 @@ describe("intent routing", () => {
     });
     // A change request to an empty project is a build.
     expect(decideRoute({ requestedModel: "auto", classifierOutput: "change light", prompt: "make it blue", fileCount: 0 }).intent).toBe("build");
+    // A complex full-stack build (auth + payments + CRM) routes to the strongest model (Opus).
     expect(decideRoute({ requestedModel: "auto", prompt: "Build a CRM with auth and payments", fileCount: 0 })).toMatchObject({
       mode: "agent",
-      model: "claude-sonnet-4-6",
+      complexity: "heavy",
+      model: "claude-opus-4-6",
     });
     expect(() => decideRoute({ requestedModel: "nova-micro", prompt: "x", fileCount: 1 })).toThrow();
+  });
+
+  it("right-sizes agent builds: never Haiku, sized by the project not the message", () => {
+    // A short build request must not be sized 'light' into the cheapest model.
+    const store = decideRoute({ requestedModel: "auto", classifierOutput: "build light", prompt: "build a fashion store", fileCount: 0 });
+    expect(store.mode).toBe("agent");
+    expect(store.model).toBe("claude-opus-4-6"); // "store" is a commerce build → Opus
+    // A plain landing page (no complexity signals) builds on Sonnet, never Haiku.
+    const landing = decideRoute({ requestedModel: "auto", classifierOutput: "build light", prompt: "a landing page for my cafe", fileCount: 0 });
+    expect(landing.model).toBe("claude-sonnet-4-6");
+    // A build triggered by "yes go ahead" inherits the complexity of what was offered.
+    const confirmed = decideRoute({
+      requestedModel: "auto",
+      classifierOutput: "conversation light",
+      prompt: "yes go ahead",
+      fileCount: 0,
+      previous: { user: "build me an analytics dashboard with charts and auth", assistant: "Want me to build that dashboard?", intent: "clarify" },
+    });
+    expect(confirmed.intent).toBe("build");
+    expect(confirmed.model).toBe("claude-opus-4-6"); // sized from the offer, not the word "yes"
+    // A tiny change to an existing file still uses the cheap model.
+    const tweak = decideRoute({ requestedModel: "auto", classifierOutput: "change light", prompt: "change the button label", fileCount: 3 });
+    expect(tweak.model).toBe("claude-haiku-4-5");
   });
 });
 

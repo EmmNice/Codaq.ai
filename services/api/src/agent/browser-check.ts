@@ -23,6 +23,8 @@ export interface BrowserRequest {
   viewport?: { width: number; height: number };
   waitMs?: number;
   actions?: BrowserAction[];
+  /** Return a base64 PNG screenshot of the rendered page. */
+  screenshot?: boolean;
 }
 
 export interface BrowserReport {
@@ -35,6 +37,11 @@ export interface BrowserReport {
   text: string;
   actionErrors: string[];
   horizontalOverflowPx: number;
+  /** Visual-quality signals for the repair loop. */
+  imageCount: number;
+  brokenImages: string[];
+  /** base64 PNG, only when requested. */
+  screenshot?: string;
   durationMs: number;
 }
 
@@ -44,7 +51,7 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
   const started = Date.now();
   const build = buildApp(req.files, "preview");
   const buildErrors = build.errors.map((e) => `${e.file}: ${e.message}`);
-  const empty = { pageErrors: [], consoleErrors: [], failedRequests: [], rendered: false, text: "", actionErrors: [], horizontalOverflowPx: 0 };
+  const empty = { pageErrors: [], consoleErrors: [], failedRequests: [], rendered: false, text: "", actionErrors: [], horizontalOverflowPx: 0, imageCount: 0, brokenImages: [] };
   if (buildErrors.length || !build.entry) {
     return { ok: false, buildErrors: buildErrors.length ? buildErrors : ["No web entry point (src/main.jsx or src/App.jsx) found."], ...empty, durationMs: Date.now() - started };
   }
@@ -93,16 +100,22 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
     const state = await page.evaluate(() => {
       const root = document.getElementById("root");
       const errorPanel = document.getElementById("__codaq_error");
+      // An <img> that finished loading with naturalWidth 0 failed (the "grey box" symptom).
+      const imgs = Array.from(document.images);
+      const broken = imgs.filter((i) => i.complete && i.naturalWidth === 0).map((i) => (i.currentSrc || i.getAttribute("src") || i.alt || "image").slice(0, 160));
       return {
         rendered: Boolean(root && root.children.length > 0 && (root.textContent ?? "").trim().length + root.querySelectorAll("img,svg,canvas,input,button").length > 0),
         text: (document.body.innerText ?? "").slice(0, 3000),
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        imageCount: imgs.length,
+        brokenImages: broken.slice(0, 10),
         errorPanel: errorPanel && getComputedStyle(errorPanel).display !== "none" ? (errorPanel.querySelector("pre")?.textContent ?? "").slice(0, 600) : null,
       };
     });
     if (state.errorPanel) pageErrors.push(state.errorPanel);
+    const screenshot = req.screenshot ? ((await page.screenshot({ type: "png", encoding: "base64", fullPage: false }).catch(() => undefined)) as string | undefined) : undefined;
     const ok = pageErrors.length === 0 && consoleErrors.length === 0 && state.rendered && actionErrors.length === 0;
-    return { ok, buildErrors, pageErrors, consoleErrors, failedRequests, rendered: state.rendered, text: state.text, actionErrors, horizontalOverflowPx: Math.max(0, state.overflow), durationMs: Date.now() - started };
+    return { ok, buildErrors, pageErrors, consoleErrors, failedRequests, rendered: state.rendered, text: state.text, actionErrors, horizontalOverflowPx: Math.max(0, state.overflow), imageCount: state.imageCount, brokenImages: state.brokenImages, screenshot, durationMs: Date.now() - started };
   } finally {
     for (const p of await browser.pages()) await p.close().catch(() => undefined);
     await browser.close().catch(() => undefined);
