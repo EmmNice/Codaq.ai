@@ -1,14 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { Activity, Check, Copy, Database, ExternalLink, Globe, Loader2, Rocket, X } from "lucide-react";
+import { Activity, Check, Cloud, Copy, Database, ExternalLink, Globe, Loader2, Rocket, X } from "lucide-react";
 import { formatUsd } from "@codaq/core";
 import { Alert } from "@codaq/ui";
 import type { Generation, Project } from "@/lib/api";
+import { DeployPanel } from "./deploy-panel";
 import { cn } from "@codaq/ui";
 
 const TABS = [
   { id: "publish", label: "Publishing", icon: Rocket },
+  { id: "deploy", label: "Your cloud", icon: Cloud },
   { id: "domains", label: "Domains", icon: Globe },
   { id: "monitoring", label: "Monitoring", icon: Activity },
   { id: "database", label: "Database", icon: Database },
@@ -22,6 +24,7 @@ export function CloudTools({
   publishing,
   publishError,
   onPublish,
+  buildHtml,
 }: {
   open: boolean;
   onClose: () => void;
@@ -30,6 +33,8 @@ export function CloudTools({
   publishing: boolean;
   publishError: string | null;
   onPublish: () => void;
+  /** Builds the static single-file version of the app (used by external deploys). */
+  buildHtml: () => string;
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("publish");
   const [copied, setCopied] = useState(false);
@@ -99,6 +104,7 @@ export function CloudTools({
               <p className="text-xs text-slate">Published apps are public. Free SSL is included.</p>
             </div>
           )}
+          {tab === "deploy" && <DeployPanel projectId={project.projectId} buildHtml={buildHtml} />}
           {tab === "domains" && (
             <ComingSoon title="Custom domains" body="Connect your own domain (like app.yourcompany.com) with automatic SSL. Available on Pro and above soon." />
           )}

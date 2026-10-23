@@ -245,9 +245,9 @@ describe(`Codaq E2E (${STACK})`, () => {
     expect(routerCharge).toBeGreaterThanOrEqual(0);
     expect(routerCharge).toBeLessThan(100); // routing costs < $0.0001
     expect(-ledger.amountMicro).toBe(gen.chargedMicro);
-    // Raw AWS cost x 2.5 (rounded up to the micro-dollar) is exactly what the user paid.
-    expect(gen.chargedMicro).toBeGreaterThanOrEqual(Math.ceil(ledger.rawCostMicro * 2.5) - 2);
-    expect(gen.chargedMicro).toBeLessThanOrEqual(Math.ceil(ledger.rawCostMicro * 2.5) + 2);
+    // Raw AWS cost × 2.5 is what the user paid. The stored raw cost rounds the router and model
+    // calls up to whole micro-dollars separately (≤ 2 µ$), so allow 2 × 2.5 = 5 µ$ of rounding.
+    expect(Math.abs(gen.chargedMicro - ledger.rawCostMicro * 2.5)).toBeLessThanOrEqual(5);
     expect(expected.userChargeMicro).toBe(Math.ceil((expected.rawCostNano * 2.5) / 1000));
 
     const after = await profile();
@@ -259,6 +259,59 @@ describe(`Codaq E2E (${STACK})`, () => {
     const project = await api("GET", `/projects/${projectId}`);
     expect(Object.keys(project.body.files).length).toBeGreaterThan(0);
   }, 300_000);
+
+  describe("intent routing (regression: greetings must not build apps)", () => {
+    let chatProject = "";
+    const send = (prompt: string) =>
+      ws([{ action: "generate", projectId: chatProject, model: "auto", prompt }], (m) => m.type === "done" || m.type === "error");
+    const filesOf = async () => Object.keys((await api("GET", `/projects/${chatProject}`)).body.files);
+
+    beforeAll(async () => {
+      chatProject = (await api("POST", "/projects", { name: "Intent tests" })).body.project.projectId;
+    });
+
+    it("answers a greeting conversationally without creating files", async () => {
+      const msgs = await send("Hello");
+      const done = msgs.find((m) => m.type === "done");
+      expect(done, JSON.stringify(msgs.filter((m) => m.type !== "delta"))).toBeTruthy();
+      expect(done.mode).toBe("chat");
+      expect(done.files).toEqual([]);
+      expect(done.message.length).toBeGreaterThan(0);
+      expect(done.message).not.toMatch(/<file|<plan/);
+      expect(await filesOf()).toEqual([]);
+    }, 120_000);
+
+    it("answers a general question directly without creating files", async () => {
+      const done = (await send("What is the difference between REST and GraphQL?")).find((m) => m.type === "done");
+      expect(done.mode).toBe("chat");
+      expect(done.files).toEqual([]);
+      expect(done.message).toMatch(/REST|GraphQL/);
+      expect(await filesOf()).toEqual([]);
+    }, 120_000);
+
+    it("builds when asked to create an app", async () => {
+      const done = (await send("Build a simple counter app with plus and minus buttons. Keep it to 3 small files.")).find((m) => m.type === "done");
+      expect(done.mode).toBe("agent");
+      expect(done.files.length).toBeGreaterThan(0);
+      expect((await filesOf()).length).toBeGreaterThan(0);
+    }, 300_000);
+
+    it("modifies existing files for a change request", async () => {
+      const before = (await api("GET", `/projects/${chatProject}`)).body.project.version;
+      const done = (await send("Make the plus button green.")).find((m) => m.type === "done");
+      expect(done.mode).toBe("agent");
+      expect(done.files.length).toBeGreaterThan(0);
+      expect((await api("GET", `/projects/${chatProject}`)).body.project.version).toBeGreaterThan(before);
+    }, 300_000);
+
+    it("answers a question about the project without changing it", async () => {
+      const before = (await api("GET", `/projects/${chatProject}`)).body.project.version;
+      const done = (await send("How does the counter keep track of the number?")).find((m) => m.type === "done");
+      expect(done.mode).toBe("chat");
+      expect(done.files).toEqual([]);
+      expect((await api("GET", `/projects/${chatProject}`)).body.project.version).toBe(before);
+    }, 120_000);
+  });
 
   it("blocks generation below $0.10 with an upgrade error", async () => {
     await setBalance(usd(0.05));

@@ -1,59 +1,110 @@
 import { describe, expect, it } from "vitest";
-import { buildApp, resolveLocal } from "./build";
+import { buildApp, packageUrl, resolveLocal } from "./build";
 
-const app = {
+const counter = {
   "package.json": JSON.stringify({ dependencies: { react: "^18.3.1", "lucide-react": "^0.460.0" } }),
   "index.html": "<html><head><title>Counter</title></head><body><div id=root></div></body></html>",
   "src/main.jsx": 'import { createRoot } from "react-dom/client";\nimport App from "./App";\nimport "./index.css";\ncreateRoot(document.getElementById("root")).render(<App />);',
   "src/App.jsx": 'import { useState } from "react";\nimport { Plus } from "lucide-react";\nimport Button from "./components/Button.jsx";\nexport default function App() { const [n, setN] = useState(0); return <Button onClick={() => setN(n + 1)}><Plus />{n}</Button>; }',
   "src/components/Button.jsx": "export default function Button(props) { return <button {...props} />; }",
-  "src/index.css": "body { color: red }",
+  "src/index.css": "@tailwind base;\nbody { color: red }",
 };
 
 describe("preview builder", () => {
-  it("transpiles JSX, rewrites local imports and maps packages", () => {
-    const out = buildApp(app);
+  it("transpiles JSX, rewrites local imports and pins packages to one React", () => {
+    const out = buildApp(counter);
     expect(out.errors).toEqual([]);
     expect(out.entry).toBe("@app/src/main.jsx");
     expect(out.modules["@app/src/main.jsx"]).toContain('"@app/src/App.jsx"');
-    expect(out.modules["@app/src/main.jsx"]).toContain('"@app/src/index.css"');
     expect(out.modules["@app/src/App.jsx"]).toContain('"@app/src/components/Button.jsx"');
+    expect(out.modules["@app/src/App.jsx"]).toContain('"https://esm.sh/lucide-react@0.460.0?deps=react@18.3.1,react-dom@18.3.1"');
     expect(out.modules["@app/src/App.jsx"]).not.toContain("<Button");
-    expect(out.imports["lucide-react"]).toMatch(/^https:\/\/esm\.sh\/lucide-react@0\.460\.0\?deps=react@18\.3\.1/);
+    expect(out.modules["@app/src/index.css"]).not.toContain("@tailwind");
     expect(out.html.title).toBe("Counter");
   });
 
-  it("reports syntax errors and missing modules", () => {
-    const out = buildApp({ "src/main.jsx": 'import x from "./nope";\nconst a = <div>;' });
-    expect(out.errors.length).toBeGreaterThan(0);
+  it("only builds files reachable from the entry (server code is ignored)", () => {
+    const out = buildApp({ ...counter, "server/index.js": 'import express from "express";\nimport x from "./missing";' });
+    expect(out.errors).toEqual([]);
+    expect(Object.keys(out.modules).some((k) => k.includes("server/"))).toBe(false);
   });
 
-  it("handles stylesheets imported from packages", () => {
+  it("pins subpath imports to the shared React too", () => {
+    expect(packageUrl("react-icons/fa", { "react-icons": "^5.2.1" })).toBe("https://esm.sh/react-icons@5.2.1/fa?deps=react@18.3.1,react-dom@18.3.1");
+    expect(packageUrl("react", {})).toBeNull();
+    expect(packageUrl("@tanstack/react-query", {})).toBe("https://esm.sh/@tanstack/react-query?deps=react@18.3.1,react-dom@18.3.1");
+  });
+
+  it("uses memory routing in the preview, hash routing when published, and shims import.meta.env", () => {
+    const files = { "src/main.jsx": 'import { BrowserRouter, Routes } from "react-router-dom";\nconst k = import.meta.env.VITE_KEY;\nexport default BrowserRouter;' };
+    expect(buildApp(files).modules["@app/src/main.jsx"]).toContain("MemoryRouter as BrowserRouter");
+    expect(buildApp(files, "publish").modules["@app/src/main.jsx"]).toContain("HashRouter as BrowserRouter");
+    expect(buildApp(files).modules["@app/src/main.jsx"]).toContain("window.__codaqEnv.VITE_KEY");
+    const hash = { "src/main.jsx": 'import { HashRouter } from "react-router-dom";\nexport default HashRouter;' };
+    expect(buildApp(hash, "publish").modules["@app/src/main.jsx"]).toContain("{ HashRouter }");
+    // Renamed imports keep the app's local name.
+    const aliased = { "src/main.jsx": 'import { HashRouter as Router, Route } from "react-router-dom";\nexport default Router;' };
+    const code = buildApp(aliased).modules["@app/src/main.jsx"]!;
+    expect(code).toContain("MemoryRouter as Router");
+    expect(code).not.toContain("HashRouter");
+    // No package.json: router is pinned to v6 rather than whatever is newest.
+    expect(code).toContain("https://esm.sh/react-router-dom@6.30.1?");
+  });
+
+  it("replaces missing images and stylesheets instead of failing", () => {
+    const out = buildApp({ "src/main.jsx": 'import logo from "./logo.png";\nimport "./styles.css";\nexport default logo;' });
+    expect(out.errors).toEqual([]);
+    expect(out.warnings).toHaveLength(2);
+  });
+
+  it("stubs files the agent hasn't written yet while streaming", () => {
+    const files = { "src/main.jsx": 'import App from "./App";\nimport { Footer, Nav as TopNav } from "./components/Layout";\nexport default [App, Footer, TopNav];' };
+    const out = buildApp(files, "preview", { streaming: true });
+    expect(out.errors).toEqual([]);
+    expect(out.modules["@pending/src/App"]).toContain("export default Pending");
+    expect(out.modules["@pending/src/components/Layout"]).toContain("export const Footer = Pending;");
+    expect(out.modules["@pending/src/components/Layout"]).toContain("export const Nav = Pending;");
+    expect(buildApp(files).errors.length).toBeGreaterThan(0); // not streaming → a real error
+  });
+
+  it("reports imports that don't match the other file's exports", () => {
+    const out = buildApp({
+      "src/main.jsx": 'import ContactForm from "./ContactForm";\nimport { Hero, Nope } from "./Hero";\nexport default [ContactForm, Hero, Nope];',
+      "src/ContactForm.jsx": "export function ContactForm() { return null; }",
+      "src/Hero.jsx": "export const Hero = () => null;\nexport default Hero;",
+    });
+    expect(out.errors.map((e) => e.message)).toEqual([
+      '"src/ContactForm.jsx" has no default export, but it is imported as default. Add "export default" to src/ContactForm.jsx or import it by name.',
+      '"src/Hero.jsx" does not export "Nope".',
+    ]);
+    expect(buildApp(counter).errors).toEqual([]);
+  });
+
+  it("reports syntax errors and missing code modules", () => {
+    expect(buildApp({ "src/main.jsx": "const a = <div>;" }).errors).toHaveLength(1);
+    expect(buildApp({ "src/main.jsx": 'import x from "./nope";' }).errors[0]!.message).toContain("./nope");
+  });
+
+  it("auto-mounts App when there is no main file, and follows index.html's script", () => {
+    expect(buildApp({ "src/App.jsx": "export default function App() { return <h1>Hi</h1>; }" }).entry).toBe("@app/__mount__.js");
+    const viaHtml = buildApp({ "index.html": '<script type="module" src="/src/start.tsx"></script>', "src/start.tsx": "export {};" });
+    expect(viaHtml.entry).toBe("@app/src/start.tsx");
+  });
+
+  it("handles package stylesheets", () => {
     const out = buildApp({
       "package.json": JSON.stringify({ dependencies: { "react-toastify": "10.0.5" } }),
       "src/main.jsx": 'import "tailwindcss/tailwind.css";\nimport "react-toastify/dist/ReactToastify.css";\nexport default 1;',
     });
-    expect(out.errors).toEqual([]);
     expect(out.modules["@pkgcss/tailwindcss/tailwind.css"]).toBe("export default {};");
     expect(out.modules["@pkgcss/react-toastify/dist/ReactToastify.css"]).toContain("https://esm.sh/react-toastify@10.0.5/dist/ReactToastify.css");
-    expect(out.modules["@app/src/main.jsx"]).toContain('"@pkgcss/tailwindcss/tailwind.css"');
   });
 
-  it("stubs a missing local stylesheet instead of failing", () => {
-    const out = buildApp({ "src/main.jsx": 'import "./index.css";\nexport default 1;' });
-    expect(out.errors).toEqual([]);
-    expect(out.warnings).toHaveLength(1);
-  });
-
-  it("auto-mounts App.jsx when there is no main entry", () => {
-    const out = buildApp({ "src/App.jsx": "export default function App() { return <h1>Hi</h1>; }" });
-    expect(out.entry).toBe("@app/__mount__.js");
-  });
-
-  it("resolves extensions, index files and @/ alias", () => {
-    const files = { "src/a/index.tsx": "", "src/b.ts": "" };
+  it("resolves extensions, index files and aliases", () => {
+    const files = { "src/a/index.tsx": "", "src/b.ts": "", "public/logo.svg": "" };
     expect(resolveLocal("src/main.jsx", "./a", files)).toBe("src/a/index.tsx");
     expect(resolveLocal("src/x/y.jsx", "../b", files)).toBe("src/b.ts");
     expect(resolveLocal("src/x/y.jsx", "@/b", files)).toBe("src/b.ts");
+    expect(resolveLocal("src/x/y.jsx", "/logo.svg", files)).toBe("public/logo.svg");
   });
 });

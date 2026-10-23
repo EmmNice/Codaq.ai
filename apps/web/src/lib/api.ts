@@ -61,6 +61,10 @@ export interface Generation {
   prompt: string;
   message: string;
   files: string[];
+  /** Files this generation created (the rest of `files` were edited). */
+  created?: string[];
+  plan?: string[];
+  mode?: "chat" | "agent";
   model: string;
   chargedMicro: number;
   stopped?: string;

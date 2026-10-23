@@ -1,4 +1,4 @@
-import { Duration, RemovalPolicy, aws_dynamodb as dynamodb, aws_s3 as s3, aws_secretsmanager as secrets } from "aws-cdk-lib";
+import { Duration, RemovalPolicy, aws_dynamodb as dynamodb, aws_kms as kms, aws_s3 as s3, aws_secretsmanager as secrets } from "aws-cdk-lib";
 import { Construct } from "constructs";
 import type { StageConfig } from "../../config/stages.js";
 import { resourceName } from "../shared.js";
@@ -11,6 +11,8 @@ export class Data extends Construct {
   readonly table: dynamodb.TableV2;
   readonly projectsBucket: s3.Bucket;
   readonly appSecret: secrets.Secret;
+  /** Encrypts user-provided secrets: cloud deploy tokens and app environment variables. */
+  readonly userSecretsKey: kms.Key;
 
   constructor(scope: Construct, id: string, config: StageConfig) {
     super(scope, id);
@@ -50,6 +52,13 @@ export class Data extends Construct {
         { abortIncompleteMultipartUploadAfter: Duration.days(1) },
         ...(config.retainData ? [{ noncurrentVersionExpiration: Duration.days(30) }] : []),
       ],
+    });
+
+    this.userSecretsKey = new kms.Key(this, "UserSecretsKey", {
+      alias: `alias/${resourceName(config, "user-secrets")}`,
+      description: "Encrypts user deploy tokens and project environment variables",
+      enableKeyRotation: true,
+      removalPolicy,
     });
 
     // Holds signupHmacKey (generated) plus Stripe / GitHub credentials added by an operator.

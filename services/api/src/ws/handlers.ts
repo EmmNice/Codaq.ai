@@ -166,6 +166,7 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     projectId: req.projectId,
     prompt: req.fixError ? `${req.prompt}\n\nError to fix:\n${req.fixError}` : req.prompt,
     model: req.model,
+    fix: Boolean(req.fixError),
   };
   // Async hand-off: the worker can stream for minutes; this route must answer within 29s.
   await lambda.send(

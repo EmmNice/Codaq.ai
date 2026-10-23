@@ -9,24 +9,11 @@ import { caller, handler, HttpError, json, parseBody, type AuthedEvent } from ".
 import { getProfile } from "../lib/ledger.js";
 import { getProject } from "../lib/projects.js";
 import { hit, HOUR } from "../lib/rate.js";
+import { slugify } from "../deploy/slug.js";
 
 const s3 = new S3Client({});
 const Body = z.object({ html: z.string().min(50).max(5_000_000) });
 const FREE_PUBLISH_LIMIT = 3;
-
-export function slugify(name: string): string {
-  return (
-    name
-      .toLowerCase()
-      .normalize("NFKD")
-      .replace(/[^\w\s-]/g, "")
-      .trim()
-      .replace(/[\s_]+/g, "-")
-      .replace(/-+/g, "-")
-      .slice(0, 40)
-      .replace(/^-|-$/g, "") || "app"
-  );
-}
 
 /** POST /projects/{projectId}/publish — uploads the built single-file app to the apps CDN. */
 export const main = handler(async (event: AuthedEvent) => {

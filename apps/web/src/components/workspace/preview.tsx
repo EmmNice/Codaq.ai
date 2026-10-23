@@ -22,7 +22,22 @@ export interface PreviewError {
  * allow-same-origin, which gives it an opaque origin: it cannot read Codaq cookies, storage,
  * tokens or the parent DOM. Communication is one-way via postMessage (errors → parent).
  */
-export function Preview({ files, paused, onFix }: { files: FileMap; paused: boolean; onFix: (err: string) => void }) {
+/**
+ * `streaming`: the agent is still writing. The preview keeps rebuilding as each file is
+ * completed (the caller passes only complete files), and error reporting waits until the end.
+ */
+export function Preview({
+  files,
+  streaming,
+  onFix,
+  onProblems,
+}: {
+  files: FileMap;
+  streaming: boolean;
+  onFix: (err: string) => void;
+  /** Called when the finished app has build or runtime problems (used for automatic fixing). */
+  onProblems?: (problems: string[]) => void;
+}) {
   const [viewport, setViewport] = useState<keyof typeof VIEWPORTS>("desktop");
   const [nonce, setNonce] = useState(0);
   const [runtimeErrors, setRuntimeErrors] = useState<PreviewError[]>([]);
@@ -31,22 +46,22 @@ export function Preview({ files, paused, onFix }: { files: FileMap; paused: bool
   const hasFiles = Object.keys(files).length > 0;
   const signature = useMemo(() => JSON.stringify(files), [files]);
 
-  // Rebuild (debounced) when files change; hold while code is still streaming.
+  // Rebuild (debounced) whenever the set of complete files changes, including mid-generation.
   useEffect(() => {
-    if (paused || !hasFiles) return;
+    if (!hasFiles) return;
     const t = setTimeout(() => {
-      const build = buildApp(files);
+      const build = buildApp(files, "preview", { streaming });
       setRuntimeErrors([]);
-      setDoc({ html: previewDocument(build, { reportErrors: true }), buildErrors: build.errors });
+      setDoc({ html: previewDocument(build, { reportErrors: !streaming, quietErrors: streaming }), buildErrors: build.errors });
     }, 350);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, paused, nonce]);
+  }, [signature, nonce, streaming]);
 
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
       const d = e.data as { source?: string; type?: string; message?: string; stack?: string };
-      if (d?.source !== "codaq-preview" || (d.type !== "error" && d.type !== "console")) return;
+      if (d?.source !== "codaq-preview" || !["error", "console", "blank"].includes(d.type ?? "")) return;
       // Only accept messages from our own (opaque-origin) iframe.
       if (e.origin !== "null") return;
       setRuntimeErrors((errs) => (errs.length >= 5 || errs.some((x) => x.message === d.message) ? errs : [...errs, { message: d.message ?? "", stack: d.stack }]));
@@ -55,10 +70,13 @@ export function Preview({ files, paused, onFix }: { files: FileMap; paused: bool
     return () => window.removeEventListener("message", onMsg);
   }, []);
 
-  const problems = [
-    ...(doc?.buildErrors ?? []).map((e) => `${e.file}: ${e.message}`),
-    ...runtimeErrors.map((e) => e.message),
-  ];
+  const problems = useMemo(
+    () => [...(doc?.buildErrors ?? []).map((e) => `${e.file}: ${e.message}`), ...runtimeErrors.map((e) => e.message)],
+    [doc, runtimeErrors],
+  );
+  useEffect(() => {
+    if (!streaming && problems.length) onProblems?.(problems);
+  }, [problems, streaming, onProblems]);
 
   return (
     <div className="flex h-full flex-col bg-obsidian">
@@ -102,14 +120,14 @@ export function Preview({ files, paused, onFix }: { files: FileMap; paused: bool
           />
         ) : null}
 
-        {paused && hasFiles && (
-          <div className="absolute top-3 right-3 rounded-full border border-pink/40 bg-charcoal/90 px-3 py-1 text-xs text-pink">
-            Updating when generation finishes…
+        {streaming && (
+          <div className="absolute top-3 right-3 flex items-center gap-2 rounded-full border border-pink/40 bg-charcoal/90 px-3 py-1 text-xs text-pink">
+            <span className="size-1.5 animate-pulse rounded-full bg-pink" /> Live — updating as each file is written
           </div>
         )}
       </div>
 
-      {problems.length > 0 && !paused && (
+      {problems.length > 0 && !streaming && (
         <div className="border-t border-danger/30 bg-danger/5 p-3">
           <div className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-danger" />

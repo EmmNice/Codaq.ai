@@ -51,3 +51,17 @@ describe("sign-up token", () => {
     expect(verifySignup("k", "a@x.com", "garbage")).toBeNull();
   });
 });
+
+describe("structured agent output", () => {
+  it("extracts plan steps, files and summary", () => {
+    const out = parseAgentOutput(
+      '<plan>\n- Set up layout\n- Add product grid\n</plan>\n<file path="src/App.jsx">\nx\n</file>\n<summary>\nBuilt a store.\n</summary>',
+    );
+    expect(out.plan).toEqual(["Set up layout", "Add product grid"]);
+    expect(out.message).toBe("Built a store.");
+    expect(Object.keys(out.files)).toEqual(["src/App.jsx"]);
+  });
+  it("falls back to prose when there is no summary", () => {
+    expect(parseAgentOutput("Sure, here it is.\n<file path=\"a.js\">\n1\n</file>").message).toBe("Sure, here it is.");
+  });
+});

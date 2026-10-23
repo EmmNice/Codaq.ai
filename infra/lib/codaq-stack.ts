@@ -15,6 +15,7 @@ import {
 import type { Construct } from "constructs";
 import type { StageConfig } from "../config/stages.js";
 import { AdminApi } from "./constructs/admin-api.js";
+import { CodeRunner } from "./constructs/code-runner.js";
 import { CustomerAuth } from "./constructs/customer-auth.js";
 import { Data } from "./constructs/data.js";
 import { PlatformApi } from "./constructs/platform-api.js";
@@ -59,7 +60,7 @@ export class CodaqStack extends Stack {
         "img-src 'self' data: blob: https:",
         "connect-src 'self' https: wss:",
         "worker-src 'self' blob: https://cdn.jsdelivr.net",
-        "frame-src 'self' data: blob:",
+        "frame-src 'self' data: blob: https://*.lambda-url.us-east-1.on.aws",
         "frame-ancestors 'self'",
         "form-action 'self'",
         "base-uri 'self'",
@@ -94,11 +95,21 @@ export class CodaqStack extends Stack {
       appsBucket: apps.bucket,
       appsBaseUrl: apps.baseUrl,
       appSecret: data.appSecret,
+      userSecretsKey: data.userSecretsKey,
       userPool: customers.userPool,
       webClient: customers.webClient,
       wafEnvironment: customers.wafEnvironment,
       wafPolicy: customers.wafPolicy,
       allowedOrigins: [web.url, ...config.extraPlatformOrigins],
+    });
+
+    const runner = new CodeRunner(this, "Runner", {
+      config,
+      table: data.table,
+      projectsBucket: data.projectsBucket,
+      userSecretsKey: data.userSecretsKey,
+      httpApi: platform.http,
+      authorizer: platform.authorizer,
     });
 
     const admin = new AdminApi(this, "Admin", {
@@ -118,6 +129,7 @@ export class CodaqStack extends Stack {
       httpApiUrl: platform.httpUrl,
       wsUrl: platform.wsUrl,
       appsUrl: apps.baseUrl,
+      runnerUrl: runner.proxyUrl,
       supportEmail: config.supportEmail,
     });
     console_?.deploy(path.join(REPO_ROOT, "apps/console/out"), {

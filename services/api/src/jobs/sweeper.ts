@@ -26,6 +26,8 @@ export async function main() {
       }),
     );
     for (const r of res.Items ?? []) {
+      // Code-runner reservations last as long as the run; the runner reaper settles them.
+      if (r.modelId === "code-runner") continue;
       const profile = await getProfile(String(r.sub));
       const metered = Math.min(Number(r.meteredMicro ?? 0), Number(r.amountMicro));
       await settle({

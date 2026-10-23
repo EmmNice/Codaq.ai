@@ -34,6 +34,10 @@ export const env = {
   get userPoolClientId() {
     return required("USER_POOL_CLIENT_ID");
   },
+  /** KMS key used to encrypt user deploy tokens and app environment variables. */
+  get secretsKeyId() {
+    return required("SECRETS_KEY_ID");
+  },
   get appSecretArn() {
     return required("APP_SECRET_ARN");
   },
@@ -50,6 +54,26 @@ export const env = {
   /** Kill switch: max raw Bedrock spend per UTC day across ALL users. */
   get globalDailyRawCapMicro() {
     return Math.round(Number(process.env.GLOBAL_DAILY_RAW_CAP_USD ?? "100") * 1_000_000);
+  },
+  // ── Code runner ──────────────────────────────────────────────────────────
+  get runnerCluster() {
+    return required("RUNNER_CLUSTER");
+  },
+  /** JSON map of language → task definition ARN, e.g. {"python":"arn:…"}. */
+  get runnerTaskDefinitions(): Record<"python" | "node" | "go", string> {
+    return JSON.parse(required("RUNNER_TASK_DEFINITIONS"));
+  },
+  get runnerSubnets() {
+    return required("RUNNER_SUBNETS").split(",");
+  },
+  get runnerSecurityGroup() {
+    return required("RUNNER_SECURITY_GROUP");
+  },
+  get runnerLogGroup() {
+    return required("RUNNER_LOG_GROUP");
+  },
+  get runnerProxyUrl() {
+    return required("RUNNER_PROXY_URL").replace(/\/$/, "");
   },
   get wafIpSet() {
     const id = process.env.WAF_IPSET_ID;

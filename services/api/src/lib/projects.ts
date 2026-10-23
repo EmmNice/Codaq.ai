@@ -140,3 +140,16 @@ export async function getVersionFiles(sub: string, projectId: string, version: n
   const res = await s3.send(new GetObjectCommand({ Bucket: env.bucketName, Key: objectKey(sub, projectId, version) }));
   return JSON.parse(await res.Body!.transformToString()) as FileMap;
 }
+
+export async function renameProject(sub: string, projectId: string, name: string) {
+  await ddb.send(
+    new UpdateCommand({
+      TableName: env.tableName,
+      Key: keys.project(sub, projectId),
+      UpdateExpression: "SET #n = :n",
+      ConditionExpression: "attribute_exists(PK)",
+      ExpressionAttributeNames: { "#n": "name" },
+      ExpressionAttributeValues: { ":n": name.slice(0, 80) },
+    }),
+  );
+}

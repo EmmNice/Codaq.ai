@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
-import { Gift } from "lucide-react";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { Alert, Input, SubmitButton } from "@codaq/ui";
 import { api, ApiError } from "@/lib/api";
@@ -98,12 +97,8 @@ function SignupForm() {
 
   return (
     <AuthShell
-      title="Create your account"
-      subtitle={
-        <span className="inline-flex items-center gap-1.5">
-          <Gift className="size-4 text-pink" /> Start with $5 in free AI credits. No card required.
-        </span>
-      }
+      title="Create your Codaq account"
+      subtitle="Includes $5 of AI credit. No card needed."
       footer={
         <>
           Already have an account?{" "}
