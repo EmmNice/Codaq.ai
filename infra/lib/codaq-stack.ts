@@ -136,6 +136,8 @@ export class CodaqStack extends Stack {
       cluster: runner.cluster,
     });
     agent.grantWorker(platform.functions.worker);
+    agent.grantStopWorkspaces(platform.functions.workerFailure);
+    agent.grantStopWorkspaces(platform.functions.sweeper);
     data.projectsBucket.grantRead(platform.functions.worker);
 
     const admin = new AdminApi(this, "Admin", {

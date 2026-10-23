@@ -7,6 +7,8 @@ import { GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { buildApp, findEntry } from "@codaq/core/preview";
 import {
   affordableOutputTokens,
+  hardDeadline,
+  WORKER_TIMEOUT_SECONDS,
   computeCharge,
   configuredRate,
   decideRoute,
@@ -166,16 +168,18 @@ function fail(job: GenerateJob, code: string, message: string, balanceMicro?: nu
 }
 
 /** Entry point: any unexpected failure still reaches the user (and any held credit is swept back). */
-export async function main(job: GenerateJob): Promise<void> {
+export async function main(job: GenerateJob, context?: { getRemainingTimeInMillis?: () => number }): Promise<void> {
+  // The hard deadline comes from the Lambda itself, so agent work always ends before it is stopped.
+  const deadline = hardDeadline(Date.now(), context?.getRemainingTimeInMillis?.() ?? WORKER_TIMEOUT_SECONDS * 1000);
   try {
-    await run(job);
+    await run(job, deadline);
   } catch (e) {
     console.error("generation crashed", { generationId: job.generationId, e });
     await fail(job, "INTERNAL", "Something went wrong. Any unused credit is returned automatically within 30 minutes.");
   }
 }
 
-async function run(job: GenerateJob): Promise<void> {
+async function run(job: GenerateJob, deadline: number): Promise<void> {
   const startedAt = Date.now();
   let fellBack = false;
   const profile = await getProfile(job.sub);
@@ -246,7 +250,7 @@ async function run(job: GenerateJob): Promise<void> {
   if (!chat) {
     await addStats({ router_micro: routerCharge?.userChargeMicro ?? 0 }).catch(() => undefined);
     return runToolAgent(
-      { sub: job.sub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", balanceMicro: profile.balanceMicro },
+      { sub: job.sub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", balanceMicro: profile.balanceMicro, hardDeadline: deadline },
       route,
       model,
       priorMessages,

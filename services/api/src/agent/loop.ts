@@ -12,7 +12,7 @@
  * a scripted model (loop.test.ts) and runs against Bedrock in production.
  */
 import type { ContentBlock, ConverseCommandInput, ConverseCommandOutput, Message, SystemContentBlock } from "@aws-sdk/client-bedrock-runtime";
-import { computeChargeDetailed, PLATFORM_MULTIPLIER, type MarkupRate, type ModelSpec } from "@codaq/core";
+import { computeChargeDetailed, MIN_TURN_OUTPUT_TOKENS, outputTokensForTime, PLATFORM_MULTIPLIER, type MarkupRate, type ModelSpec } from "@codaq/core";
 import { runTool, toolSpecs, type ToolContext } from "./tools.js";
 
 export const MAX_REPAIR_ROUNDS = 2;
@@ -54,7 +54,8 @@ export interface LoopEvent {
 }
 
 export interface LoopDeps {
-  converse: (model: ModelSpec, input: Omit<ConverseCommandInput, "modelId">) => Promise<ConverseCommandOutput>;
+  /** One model call. `signal` aborts it at the hard deadline. */
+  converse: (model: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => Promise<ConverseCommandOutput>;
   /** Models to try in order when one is unavailable before any successful call (Auto only). */
   models: ModelSpec[];
   ctx: ToolContext;
@@ -65,7 +66,14 @@ export interface LoopDeps {
   budgetMicro: () => number;
   /** Markup rate this task reserved at; all model charges in the loop use it. Defaults to 3×. */
   rate?: MarkupRate;
+  /** No new model turn starts after this (soft deadline). */
   deadline: number;
+  /**
+   * Nothing the model asks for may run past this: model calls are sized and aborted to fit,
+   * tools are refused after it. Leaves the platform time to verify, save and settle before the
+   * worker Lambda is stopped. Unset means no hard limit (unit tests).
+   */
+  hardDeadline?: number;
   maxOutputTokens?: number;
   /** Backoff base for transient-error retries (ms). Tests set this low. */
   retryBaseMs?: number;
@@ -163,20 +171,24 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
     toolCalls,
   });
 
+  const hard = deps.hardDeadline ?? Number.POSITIVE_INFINITY;
   for (let turn = 0; turn < MAX_MODEL_CALLS; turn++) {
     if (await deps.isCancelled()) return done("user");
-    if (Date.now() > deps.deadline) return done("time", "The task ran out of time.");
+    if (Date.now() > Math.min(deps.deadline, hard)) return done("time", "The task ran out of time.");
     compact(messages);
 
     const model = deps.models[modelIndex]!;
-    const maxTokens = Math.min(deps.maxOutputTokens ?? 16_000, model.maxOutputTokens);
+    // A call must be able to finish before the hard deadline, even at a slow output speed.
+    const timeTokens = outputTokensForTime(hard - Date.now());
+    if (timeTokens < MIN_TURN_OUTPUT_TOKENS) return done("time", "The task ran out of time.");
+    const maxTokens = Math.min(deps.maxOutputTokens ?? 16_000, model.maxOutputTokens, timeTokens);
     const rate = deps.rate ?? PLATFORM_MULTIPLIER;
     // Worst case for this call, priced as if nothing were cached.
     const worst = computeChargeDetailed({ inputTokens: estTokens(chars(messages) + input.system.length + 12_000), outputTokens: maxTokens }, model.pricing, rate).userChargeMicro;
     let callMax = maxTokens;
     if (charge + worst > deps.budgetMicro()) {
       // Try a smaller answer before giving up.
-      callMax = 2_048;
+      callMax = Math.min(2_048, maxTokens);
       const small = computeChargeDetailed({ inputTokens: estTokens(chars(messages) + input.system.length + 12_000), outputTokens: callMax }, model.pricing, rate).userChargeMicro;
       if (charge + small > deps.budgetMicro()) return done("budget", "The task used its credit budget.");
     }
@@ -186,12 +198,16 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
     let res: ConverseCommandOutput;
     try {
       const call = () =>
-        deps.converse(model, {
-          system: cached.system,
-          messages: cached.messages,
-          toolConfig: { tools, toolChoice: { auto: {} } },
-          inferenceConfig: { maxTokens: callMax, temperature: 0.2 },
-        });
+        deps.converse(
+          model,
+          {
+            system: cached.system,
+            messages: cached.messages,
+            toolConfig: { tools, toolChoice: { auto: {} } },
+            inferenceConfig: { maxTokens: callMax, temperature: 0.2 },
+          },
+          Number.isFinite(hard) ? AbortSignal.timeout(Math.max(1, hard - Date.now())) : undefined,
+        );
       // Transient Bedrock errors (throttling, brief outages) are retried with backoff before the
       // task gives up or falls back — one blip must not end a build.
       let attempt = 0;
@@ -201,13 +217,14 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
           break;
         } catch (e) {
           const n = (e as { name?: string }).name ?? "";
-          if (!TRANSIENT.has(n) || attempt >= TRANSIENT_RETRIES || Date.now() > deps.deadline) throw e;
+          if (!TRANSIENT.has(n) || attempt >= TRANSIENT_RETRIES || Date.now() > Math.min(deps.deadline, hard)) throw e;
           await new Promise((r) => setTimeout(r, (deps.retryBaseMs ?? 1500) * 2 ** attempt));
           attempt++;
         }
       }
     } catch (e) {
       const name = (e as { name?: string }).name ?? "";
+      if (Date.now() >= hard || name === "TimeoutError" || name === "AbortError") return done("time", "The task ran out of time during a model call.");
       // Still failing after retries: on the first call, step down to the next model (Auto).
       if (!anySuccess && (UNAVAILABLE.has(name) || TRANSIENT.has(name)) && modelIndex + 1 < deps.models.length) {
         modelIndex++;
@@ -247,6 +264,10 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       for (const u2 of uses) {
         const { toolUseId, name, input: toolInput } = u2.toolUse!;
         toolCalls++;
+        if (Date.now() >= hard) {
+          results.push({ toolResult: { toolUseId, status: "error", content: [{ text: JSON.stringify({ ok: false, error: "Out of time: this step was not run. Finish now with a <summary> of what is done and what isn't." }) }] } });
+          continue;
+        }
         if (toolCalls > MAX_TOOL_CALLS) {
           results.push({ toolResult: { toolUseId, status: "error", content: [{ text: JSON.stringify({ ok: false, error: "Tool call limit reached. Finish now and report what is done and what isn't." }) }] } });
           continue;
@@ -282,6 +303,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
     verification = await deps.verify();
     await deps.onEvent({ kind: "verify", ok: verification.ok, text: verification.ok ? "Checks passed" : `Checks found ${verification.failures.length} problem(s)` });
     if (verification.ok || repairRounds >= MAX_REPAIR_ROUNDS) return done();
+    if (outputTokensForTime(hard - Date.now()) < MIN_TURN_OUTPUT_TOKENS) return done("time", "No time left for a repair round.");
     repairRounds++;
     await deps.onEvent({ kind: "repair", text: `Repair round ${repairRounds} of ${MAX_REPAIR_ROUNDS}` });
     messages.push({

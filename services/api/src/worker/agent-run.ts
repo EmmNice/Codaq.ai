@@ -9,8 +9,11 @@
  */
 import { ConverseCommand, type ConverseCommandInput, type ConverseCommandOutput } from "@aws-sdk/client-bedrock-runtime";
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
-import { PutCommand } from "@aws-sdk/lib-dynamodb";
+import { PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import {
+  AGENT_DEADLINE_MS,
+  hardDeadline,
+  WORKER_TIMEOUT_SECONDS,
   getModel,
   keys,
   MIN_BALANCE_TO_GENERATE,
@@ -62,11 +65,6 @@ const lambda = new LambdaClient({});
  * never cut short by a premature budget stop — standard runs on Sonnet, heavy on Opus.
  */
 const BUDGET_MICRO = { light: usd(0.75), standard: usd(3), heavy: usd(10) } as const;
-/**
- * Wall-clock ceiling for starting new model turns. The worker Lambda is stopped at 15 minutes; the
- * margin covers one in-flight model call (~3 min worst case), final verification and saving/settling.
- */
-const DEADLINE_MS = { light: 4 * 60_000, standard: 8 * 60_000, heavy: 10.5 * 60_000 } as const;
 
 export interface AgentJob {
   sub: string;
@@ -76,6 +74,8 @@ export interface AgentJob {
   prompt: string;
   plan: string;
   balanceMicro: number;
+  /** Absolute time (ms) after which nothing the model asks for may run (see @codaq/core limits). */
+  hardDeadline?: number;
 }
 
 const WEB_LANGS = /\.(jsx|tsx)$/;
@@ -93,6 +93,8 @@ async function browserCheck(req: BrowserRequest): Promise<BrowserReport> {
 export async function runToolAgent(job: AgentJob, route: RouteDecision, model: ModelSpec, history: Message[], config: { disabledModels: string[]; rate: MarkupRate }): Promise<void> {
   const rate = config.rate;
   const startedAt = Date.now();
+  // Without a Lambda deadline (local runs), assume a full worker timeout from now.
+  const hard = job.hardDeadline ?? hardDeadline(startedAt, WORKER_TIMEOUT_SECONDS * 1000);
   const complexity = route.complexity;
   const reservedMicro = Math.min(job.balanceMicro, BUDGET_MICRO[complexity]);
   if (reservedMicro < MIN_BALANCE_TO_GENERATE) {
@@ -125,7 +127,11 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
   const getWorkspace = async () => {
     if (!workspace) {
       workspaceStartedAt = Date.now();
-      workspace = await Workspace.start({ language: workspaceLanguage(files), tag: `${job.sub}/${job.projectId}` });
+      workspace = await Workspace.start({ language: workspaceLanguage(files), tag: `${job.sub}/${job.projectId}`, generationId: job.generationId });
+      // Recorded on the reservation so the failure handler can stop it if this worker is killed.
+      await ddb
+        .send(new UpdateCommand({ TableName: env.tableName, Key: keys.reservation(job.sub, job.generationId), UpdateExpression: "SET workspaceTaskArn = :t", ConditionExpression: "attribute_exists(PK)", ExpressionAttributeValues: { ":t": workspace.taskArn } }))
+        .catch((e) => console.warn("could not record workspace on reservation", e));
     }
     return workspace;
   };
@@ -139,6 +145,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     read: new Set(),
     evidence: { seq: 0, lastChange: -1, lastExec: -1, lastBrowserOk: -1, commands: [], servers: [], http: [] },
     log: () => undefined,
+    timeLeftMs: () => hard - Date.now(),
   };
 
   // The editor only ever sees a clean activity feed — never the model's raw text, code blocks or
@@ -238,7 +245,8 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     result = await runAgentLoop(
       { system: TOOL_AGENT_SYSTEM_PROMPT, history, userText: job.prompt },
       {
-        converse: (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">) => bedrock.send(new ConverseCommand({ modelId: m.bedrockModelId, ...input })) as Promise<ConverseCommandOutput>,
+        converse: (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) =>
+          bedrock.send(new ConverseCommand({ modelId: m.bedrockModelId, ...input }), { abortSignal: signal }) as Promise<ConverseCommandOutput>,
         models,
         ctx,
         verify,
@@ -250,7 +258,8 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
         onCharge: (modelCharge) =>
           recordMetered(job.sub, job.generationId, Math.min(reservedMicro, modelCharge + review.chargeMicro + (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0))),
         budgetMicro: () => reservedMicro - (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0) - review.chargeMicro - usedMicro(),
-        deadline: startedAt + DEADLINE_MS[complexity],
+        deadline: Math.min(startedAt + AGENT_DEADLINE_MS[complexity], hard),
+        hardDeadline: hard,
       },
     );
    } finally {

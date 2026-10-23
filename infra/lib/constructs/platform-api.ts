@@ -7,12 +7,14 @@ import {
   aws_events as events,
   aws_events_targets as targets,
   aws_iam as iam,
+  aws_lambda_destinations as destinations,
   type aws_cognito as cognito,
   type aws_dynamodb as dynamodb,
   type aws_kms as kms,
   type aws_s3 as s3,
   type aws_secretsmanager as secrets,
 } from "aws-cdk-lib";
+import { WORKER_TIMEOUT_SECONDS } from "@codaq/core";
 import { Construct } from "constructs";
 import type { StageConfig } from "../../config/stages.js";
 import { resourceName, ServiceFunction } from "../shared.js";
@@ -49,7 +51,7 @@ export interface PlatformApiProps {
 export class PlatformApi extends Construct {
   readonly httpUrl: string;
   readonly wsUrl: string;
-  readonly functions: Record<"app" | "worker" | "support", ServiceFunction>;
+  readonly functions: Record<"app" | "worker" | "support" | "workerFailure" | "sweeper", ServiceFunction>;
   readonly http: apigw.HttpApi;
   readonly authorizer: authorizers.HttpUserPoolAuthorizer;
 
@@ -142,13 +144,15 @@ export class PlatformApi extends Construct {
     route("/billing/webhook", apigw.HttpMethod.POST, new integrations.HttpLambdaIntegration("WebhookInt", webhook), true);
 
     // ── Generation worker ─────────────────────────────────────────────────────
-    // 15 min = Lambda's maximum. Agent deadlines (worker/agent-run.ts) stay well below it so a task
-    // always has time to verify, save its files and settle billing before the function is stopped.
-    const worker = fn("Worker", "worker/generate.ts", "main", { timeout: Duration.minutes(15), memorySize: 1024 })
+    // Timeout and agent deadlines both come from @codaq/core (limits.ts), so they can't drift apart.
+    const worker = fn("Worker", "worker/generate.ts", "main", { timeout: Duration.seconds(WORKER_TIMEOUT_SECONDS), memorySize: 1024 })
       .addEnvironments({ ...capsEnv, BUCKET_NAME: props.projectsBucket.bucketName });
     props.projectsBucket.grantReadWrite(worker);
     // Never retry async generations: a retry would re-run (and re-bill) a model call.
-    worker.configureAsyncInvoke({ retryAttempts: 0, maxEventAge: Duration.minutes(2) });
+    // A worker stopped by its timeout (or a crash outside its own error handling) can't report
+    // anything itself: the failure handler settles its reservation and tells the user.
+    const workerFailure = fn("WorkerFailure", "worker/failure.ts", "main", { timeout: Duration.minutes(1) });
+    worker.configureAsyncInvoke({ retryAttempts: 0, maxEventAge: Duration.minutes(2), onFailure: new destinations.LambdaDestination(workerFailure, { responseOnly: false }) });
     worker.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
@@ -179,7 +183,7 @@ export class PlatformApi extends Construct {
       throttle: { rateLimit: 50, burstLimit: 100 },
     });
     const callbackUrl = `https://${ws.apiId}.execute-api.${Aws.REGION}.amazonaws.com/${wsStage.stageName}`;
-    for (const f of [worker, wsMessage]) {
+    for (const f of [worker, wsMessage, workerFailure]) {
       f.addEnvironment("WS_ENDPOINT", callbackUrl);
       wsStage.grantManagementApiAccess(f);
     }
@@ -194,7 +198,7 @@ export class PlatformApi extends Construct {
 
     this.httpUrl = http.apiEndpoint;
     this.wsUrl = wsStage.url;
-    this.functions = { app, worker, support };
+    this.functions = { app, worker, support, workerFailure, sweeper };
     this.http = http;
     this.authorizer = jwt;
   }
