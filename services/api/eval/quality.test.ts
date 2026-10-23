@@ -26,7 +26,9 @@ const ONLY = process.env.QUALITY_ONLY?.split(",").map((s) => s.trim());
 const TAG = process.env.QUALITY_TAG ?? "after";
 const RESULTS = new URL(`./results/quality/${TAG}/`, import.meta.url).pathname;
 const SHOTS = `/projects/sandbox/.kiro/artifacts/screenshots/quality/${TAG}`;
-const BROWSER_FN = STACK === "CodaqProd" ? "codaq-prod-browser-check" : "codaq-dev-browser-check";
+/** codaq-<stage>- prefix for this stack (CodaqDev → codaq-dev-, CodaqLab → codaq-lab-). */
+const FN_PREFIX = `codaq-${STACK.replace(/^Codaq/, "").toLowerCase()}-`;
+const BROWSER_FN = `${FN_PREFIX}browser-check`;
 const JUDGE_MODEL = "us.anthropic.claude-sonnet-4-6";
 
 import { QUALITY_CASES } from "./quality-cases.js";
@@ -83,9 +85,8 @@ async function judge(prompt: string, shots: string[]) {
  */
 async function codeFingerprint(): Promise<string> {
   const { GetFunctionConfigurationCommand } = await import("@aws-sdk/client-lambda");
-  const prefix = STACK === "CodaqProd" ? "codaq-prod" : "codaq-dev";
   const shas = await Promise.all(
-    ["worker", "browser-check"].map((n) => lambda.send(new GetFunctionConfigurationCommand({ FunctionName: `${prefix}-${n}` })).then((c) => (c.CodeSha256 ?? "").slice(0, 12))),
+    ["worker", "browser-check"].map((n) => lambda.send(new GetFunctionConfigurationCommand({ FunctionName: `${FN_PREFIX}${n}` })).then((c) => (c.CodeSha256 ?? "").slice(0, 12))),
   );
   return shas.join("/");
 }
