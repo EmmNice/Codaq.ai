@@ -15,6 +15,7 @@ import {
 import type { Construct } from "constructs";
 import type { StageConfig } from "../config/stages.js";
 import { AdminApi } from "./constructs/admin-api.js";
+import { AgentWorkspace } from "./constructs/agent-workspace.js";
 import { CodeRunner } from "./constructs/code-runner.js";
 import { CustomerAuth } from "./constructs/customer-auth.js";
 import { Data } from "./constructs/data.js";
@@ -114,6 +115,17 @@ export class CodaqStack extends Stack {
 
     const alerts = new sns.Topic(this, "Alerts", { topicName: resourceName(config, "alerts") });
     if (config.alertEmail) alerts.addSubscription(new subs.EmailSubscription(config.alertEmail));
+
+    // Coding agent execution: workspace containers, VPC relay, and the headless-browser checker.
+    const agent = new AgentWorkspace(this, "Agent", {
+      config,
+      table: data.table,
+      projectsBucket: data.projectsBucket,
+      vpc: runner.vpc,
+      cluster: runner.cluster,
+    });
+    agent.grantWorker(platform.functions.worker);
+    data.projectsBucket.grantRead(platform.functions.worker);
 
     const admin = new AdminApi(this, "Admin", {
       config,

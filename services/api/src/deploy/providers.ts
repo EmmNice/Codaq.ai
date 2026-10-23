@@ -83,7 +83,7 @@ function safeJson(text: string) {
   }
 }
 
-function hasBuildScript(files: Record<string, string>): boolean {
+export function hasBuildScript(files: Record<string, string>): boolean {
   try {
     return Boolean(JSON.parse(files["package.json"] ?? "{}").scripts?.build);
   } catch {

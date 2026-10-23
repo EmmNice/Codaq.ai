@@ -22,7 +22,16 @@ export type ServerMessage =
       message?: string;
       security?: { findings: Finding[]; summary: { high: number; medium: number; low: number } };
       /** Verified by the platform after the reply (build check), never claimed by the model. */
-      checks?: { build: { status: "passed" | "failed" | "not-applicable"; errors: string[]; warnings: number }; skippedPaths?: string[] };
+      checks?: {
+        build: { status: "passed" | "failed" | "not-applicable"; errors: string[]; warnings: number };
+        skippedPaths?: string[];
+        verification?: { ok: boolean; failures: string[] };
+        evidence?: { commands: { command: string; exitCode: number }[]; servers: { command: string; ok: boolean }[]; http: { path: string; status: number }[]; browserVerified: boolean };
+        toolCalls?: number;
+        repairRounds?: number;
+        stopped?: string;
+        stopDetail?: string;
+      };
       intent?: string;
     }
   | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number }

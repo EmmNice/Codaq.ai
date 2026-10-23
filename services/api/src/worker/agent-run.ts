@@ -1,0 +1,350 @@
+/**
+ * Tool-using agent run (build / change / debug / test / deploy intents).
+ *
+ * Reserves a credit budget, runs the agent loop with real tools in an isolated workspace, lets
+ * the platform independently verify the result (build + real browser for web apps, security scan),
+ * saves the changed files as a new project version, and settles billing from real token usage plus
+ * any workspace container time. Everything that stops the task (budget, time, limit, loop, model
+ * error) is reported, never hidden.
+ */
+import { ConverseCommand, type ConverseCommandInput, type ConverseCommandOutput } from "@aws-sdk/client-bedrock-runtime";
+import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
+import { PutCommand } from "@aws-sdk/lib-dynamodb";
+import {
+  getModel,
+  keys,
+  MIN_BALANCE_TO_GENERATE,
+  scanFiles,
+  summarizeFindings,
+  usd,
+  workspaceChargeMicro,
+  unverifiedClaims,
+  type Finding,
+  type ModelSpec,
+  type RouteDecision,
+} from "@codaq/core";
+import { buildApp } from "@codaq/core/preview";
+import type { Message } from "@aws-sdk/client-bedrock-runtime";
+import { bedrock } from "../lib/bedrock.js";
+import { ddb, nowIso, ttlIn } from "../lib/db.js";
+import { env } from "../lib/env.js";
+import {
+  AccountBlockedError,
+  addStats,
+  getProfile,
+  InsufficientBalanceError,
+  reserve,
+  settle,
+  TooManyConcurrentError,
+} from "../lib/ledger.js";
+import { getProject, renameProject, saveVersion, type FileMap } from "../lib/projects.js";
+import { send } from "../lib/ws.js";
+import { vetDependencies } from "../agent/packages.js";
+import type { BrowserReport, BrowserRequest } from "../agent/browser-check.js";
+import { runAgentLoop, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
+import { TOOL_AGENT_SYSTEM_PROMPT } from "../agent/tool-prompt.js";
+import { redact, type ToolContext } from "../agent/tools.js";
+import { Workspace } from "../agent/sandbox.js";
+
+/** Cheaper models Auto steps down to if the routed model is unavailable. */
+const FALLBACK_MODELS = ["claude-haiku-4-5", "nova-pro"] as const;
+
+const lambda = new LambdaClient({});
+
+/** Credit reserved up front per complexity. The loop never spends past this; unused credit is refunded. */
+const BUDGET_MICRO = { light: usd(0.75), standard: usd(2), heavy: usd(4) } as const;
+/** Wall-clock ceiling per task. */
+const DEADLINE_MS = { light: 4 * 60_000, standard: 8 * 60_000, heavy: 12 * 60_000 } as const;
+
+export interface AgentJob {
+  sub: string;
+  connectionId: string;
+  generationId: string;
+  projectId: string;
+  prompt: string;
+  plan: string;
+  balanceMicro: number;
+}
+
+const WEB_LANGS = /\.(jsx|tsx)$/;
+const hasWebEntry = (files: FileMap) => Boolean(buildApp(files, "preview").entry);
+const workspaceLanguage = (files: FileMap): "node" | "python" | "go" =>
+  Object.keys(files).some((p) => p.endsWith("go.mod")) ? "go" : Object.keys(files).some((p) => p.endsWith("requirements.txt") || p.endsWith(".py")) ? "python" : "node";
+
+/** Invokes the browser-check Lambda (headless Chromium). Failures degrade to a skipped check. */
+async function browserCheck(req: BrowserRequest): Promise<BrowserReport> {
+  const res = await lambda.send(new InvokeCommand({ FunctionName: env.required("BROWSER_CHECK_FUNCTION"), Payload: Buffer.from(JSON.stringify(req)) }));
+  if (res.FunctionError) throw new Error(`browser check: ${Buffer.from(res.Payload ?? []).toString().slice(0, 300)}`);
+  return JSON.parse(Buffer.from(res.Payload ?? []).toString()) as BrowserReport;
+}
+
+export async function runToolAgent(job: AgentJob, route: RouteDecision, model: ModelSpec, history: Message[], config: { disabledModels: string[] }): Promise<void> {
+  const startedAt = Date.now();
+  const complexity = route.complexity;
+  const reservedMicro = Math.min(job.balanceMicro, BUDGET_MICRO[complexity]);
+  if (reservedMicro < MIN_BALANCE_TO_GENERATE) {
+    await send(job.connectionId, { type: "error", generationId: job.generationId, code: "INSUFFICIENT_BALANCE", message: "You're out of credits. Upgrade your plan to keep building.", balanceMicro: job.balanceMicro });
+    return;
+  }
+
+  try {
+    await reserve({ sub: job.sub, amountMicro: reservedMicro, minBalanceMicro: MIN_BALANCE_TO_GENERATE, generationId: job.generationId, projectId: job.projectId, modelId: model.id });
+  } catch (e) {
+    if (e instanceof InsufficientBalanceError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "INSUFFICIENT_BALANCE", message: "You're out of credits.", balanceMicro: e.balanceMicro }));
+    if (e instanceof TooManyConcurrentError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "TOO_MANY_CONCURRENT", message: "Another generation is still running. Wait for it to finish." }));
+    if (e instanceof AccountBlockedError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "ACCOUNT_BLOCKED", message: "Your account is paused." }));
+    throw e;
+  }
+
+  // Tell the editor a build has started (so it shows the agent view) before any slow work.
+  await send(job.connectionId, { type: "status", generationId: job.generationId, stage: "generating", model: model.id, modelLabel: model.label, mode: "agent" });
+
+  const project = await getProject(job.sub, job.projectId);
+  const files: FileMap = { ...(await import("../lib/projects.js").then((m) => m.getFiles(job.sub, job.projectId))) };
+  const startFiles = { ...files };
+
+  // Models for the loop: the routed model, then cheaper enabled fallbacks (Auto resilience).
+  const models = [model, ...FALLBACK_MODELS.filter((m: string) => !config.disabledModels.includes(m) && m !== model.id).map(getModel)];
+
+  // Lazily start one workspace container; stopped in the finally below.
+  let workspace: Workspace | null = null as Workspace | null;
+  let workspaceStartedAt = 0;
+  const getWorkspace = async () => {
+    if (!workspace) {
+      workspaceStartedAt = Date.now();
+      workspace = await Workspace.start({ language: workspaceLanguage(files), tag: `${job.sub}/${job.projectId}` });
+    }
+    return workspace;
+  };
+
+  const ctx: ToolContext = {
+    files,
+    workspace: getWorkspace,
+    browser: browserCheck,
+    changed: new Set(),
+    deleted: new Set(),
+    read: new Set(),
+    evidence: { seq: 0, lastChange: -1, lastExec: -1, lastBrowserOk: -1, commands: [], servers: [], http: [] },
+    log: () => undefined,
+  };
+
+  // The editor only ever sees a clean activity feed — never the model's raw text, code blocks or
+  // tool JSON. The plan block is forwarded once so the checklist renders; everything else is a
+  // short, human one-liner. The authoritative result (files, summary, checks) arrives in \`done\`.
+  let planStreamed = false;
+  const stream = (text: string) => send(job.connectionId, { type: "delta", generationId: job.generationId, text, costMicro: 0 });
+  const toolLabel: Record<string, string> = {
+    list_files: "Looking at the project", read_file: "Reading", search_files: "Searching the code", write_file: "Writing", edit_file: "Editing", delete_file: "Deleting",
+    run_command: "Running", start_server: "Starting the server", http_request: "Testing an endpoint", server_logs: "Reading server logs",
+    check_build: "Checking the build", check_in_browser: "Opening it in a browser", prepare_deployment: "Checking deployment readiness", git_status: "Reviewing changes",
+  };
+  const onEvent = async (e: LoopEvent) => {
+    if (e.kind === "text" && e.text && !planStreamed) {
+      const plan = e.text.match(/<plan>[\s\S]*?<\/plan>/)?.[0];
+      if (plan) {
+        planStreamed = true;
+        await stream(`${plan}\n`); // only the plan tag block; no prose, no code
+      }
+    } else if (e.kind === "tool_end") {
+      // ASCII markers only (the preview/mono font lacks ✓); the editor renders icons from these.
+      await stream(`${e.ok ? "+" : "!"} ${toolLabel[e.tool ?? ""] ?? e.tool}\n`);
+    } else if (e.kind === "verify") {
+      await stream(`${e.text}…\n`);
+    } else if (e.kind === "repair") {
+      await stream(`${e.text}\n`);
+    } else if (e.kind === "model" && e.text) {
+      await stream("Switching model…\n");
+    }
+  };
+
+  // Independent verification: build + real browser for web apps, security scan always.
+  const verify = async (): Promise<Verification> => {
+    const failures: string[] = [];
+    const report: Record<string, unknown> = {};
+    if (hasWebEntry(ctx.files)) {
+      const build = buildApp(ctx.files, "preview");
+      report.build = build.errors.map((e) => `${e.file}: ${e.message}`);
+      failures.push(...(report.build as string[]));
+      if (build.errors.length === 0) {
+        try {
+          const b = await browserCheck({ files: ctx.files });
+          report.browser = { rendered: b.rendered, pageErrors: b.pageErrors, consoleErrors: b.consoleErrors };
+          if (!b.rendered) failures.push("The app renders nothing in the browser (blank page).");
+          failures.push(...b.pageErrors.slice(0, 5).map((e) => `runtime error: ${e.split("\n")[0]}`));
+          failures.push(...b.consoleErrors.slice(0, 3).map((e) => `console error: ${e}`));
+        } catch (e) {
+          report.browserError = (e as Error).message; // don't block on checker outage
+        }
+      }
+    }
+    const high = scanFiles(ctx.files).filter((f) => f.severity === "HIGH");
+    report.security = high.map((f) => `${f.file}:${f.line} ${f.message}`);
+    failures.push(...(report.security as string[]).map((s) => `security: ${s}`));
+    return { ok: failures.length === 0, failures: [...new Set(failures)].slice(0, 12), report };
+  };
+
+  const usedMicro = () => 0; // tracked by the loop's own accounting; see below
+  let result;
+  try {
+   try {
+    result = await runAgentLoop(
+      { system: TOOL_AGENT_SYSTEM_PROMPT, history, userText: job.prompt },
+      {
+        converse: (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">) => bedrock.send(new ConverseCommand({ modelId: m.bedrockModelId, ...input })) as Promise<ConverseCommandOutput>,
+        models,
+        ctx,
+        verify,
+        onEvent,
+        isCancelled: async () => false,
+        budgetMicro: () => reservedMicro - (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000).chargeMicro : 0) - usedMicro(),
+        deadline: startedAt + DEADLINE_MS[complexity],
+      },
+    );
+   } finally {
+    if (workspace) await workspace.stop("agent task finished");
+   }
+  } catch (err) {
+    // Settle whatever the loop spent (plus workspace time), refund the rest, report cleanly.
+    console.error("agent run crashed", { generationId: job.generationId, err });
+    const wsSec = workspaceStartedAt ? (Date.now() - workspaceStartedAt) / 1000 : 0;
+    const ws = wsSec ? workspaceChargeMicro(wsSec) : { chargeMicro: 0, rawMicro: 0 };
+    const settled = await settle({
+      sub: job.sub, generationId: job.generationId, reservedMicro,
+      chargeMicro: ws.chargeMicro, rawCostMicro: ws.rawMicro, modelId: model.id, projectId: job.projectId,
+      inputTokens: 0, outputTokens: 0, plan: "FREE", reason: "agent-error",
+    }).catch(() => ({ balanceMicro: undefined as number | undefined }));
+    await addStats({ agent_errors: 1 }).catch(() => undefined);
+    await send(job.connectionId, {
+      type: "error", generationId: job.generationId, code: "AGENT_ERROR",
+      message: "The build ran into a problem and was stopped. You were only charged for the work completed; the rest is refunded.",
+      balanceMicro: settled.balanceMicro,
+    });
+    return;
+  }
+
+  // Settle: model charge from real usage + workspace container minutes.
+  const workspaceSeconds = workspaceStartedAt ? (Date.now() - workspaceStartedAt) / 1000 : 0;
+  const wsCharge = workspaceSeconds ? workspaceChargeMicro(workspaceSeconds) : { chargeMicro: 0, rawMicro: 0 };
+  const profile = await getProfile(job.sub);
+  const settled = await settle({
+    sub: job.sub,
+    generationId: job.generationId,
+    reservedMicro,
+    chargeMicro: result.chargeMicro + wsCharge.chargeMicro,
+    rawCostMicro: result.rawMicro + wsCharge.rawMicro,
+    modelId: result.modelsUsed[0] ?? model.id,
+    projectId: job.projectId,
+    inputTokens: result.calls.reduce((s, c) => s + c.inputTokens, 0),
+    outputTokens: result.calls.reduce((s, c) => s + c.outputTokens, 0),
+    plan: profile?.plan ?? "FREE",
+    reason: result.stopped,
+  });
+
+  // Save changed files as a new version (dependency vetting adds pinned-version patches).
+  const changed = [...ctx.changed].filter((p) => startFiles[p] !== ctx.files[p]);
+  const manifests = Object.fromEntries(Object.entries(ctx.files).filter(([p]) => /(^|\/)(package\.json|requirements(-\w+)?\.txt)$/.test(p)));
+  const deps = await vetDependencies(manifests).catch(() => ({ findings: [] as Finding[], patched: {} as FileMap }));
+  Object.assign(ctx.files, deps.patched);
+  const security = { findings: [...deps.findings, ...scanFiles(ctx.files)].slice(0, 50), ...{ summary: summarizeFindings([...deps.findings, ...scanFiles(ctx.files)]) } };
+  let version: number | undefined;
+  if (changed.length || ctx.deleted.size || Object.keys(deps.patched).length) {
+    version = await saveVersion(job.sub, job.projectId, ctx.files, { model: result.modelsUsed[0] ?? model.id });
+    if (project.name === "Untitled project" && Object.keys(startFiles).length === 0) {
+      const { projectNameFromPrompt } = await import("@codaq/core");
+      await renameProject(job.sub, job.projectId, projectNameFromPrompt(job.prompt));
+    }
+  }
+
+  const message = summaryText(result.finalText) || "Done.";
+  const web = hasWebEntry(ctx.files);
+  const checks = {
+    build: web
+      ? { status: (result.verification?.report.build as string[] | undefined)?.length ? ("failed" as const) : ("passed" as const), errors: ((result.verification?.report.build as string[]) ?? []).slice(0, 10), warnings: 0 }
+      : { status: "not-applicable" as const, errors: [], warnings: 0 },
+    verification: result.verification ? { ok: result.verification.ok, failures: result.verification.failures } : undefined,
+    evidence: {
+      commands: ctx.evidence.commands.slice(-20),
+      servers: ctx.evidence.servers,
+      http: ctx.evidence.http.slice(-20),
+      browserVerified: ctx.evidence.lastBrowserOk >= 0,
+    },
+    toolCalls: result.toolCalls,
+    repairRounds: result.repairRounds,
+    stopped: result.stopped,
+    stopDetail: result.stopDetail,
+  };
+
+  const iso = nowIso();
+  const created = changed.filter((f) => !(f in startFiles));
+  await ddb.send(
+    new PutCommand({
+      TableName: env.tableName,
+      Item: {
+        ...keys.generation(job.projectId, iso, job.generationId),
+        GSI2PK: `GEN#${iso.slice(0, 10)}`,
+        GSI2SK: `${iso}#${job.generationId}`,
+        type: "GENERATION",
+        sub: job.sub,
+        generationId: job.generationId,
+        prompt: job.prompt.slice(0, 8000),
+        message,
+        files: changed,
+        created,
+        plan: result.plan,
+        deletes: [...ctx.deleted],
+        model: result.modelsUsed[0] ?? model.id,
+        modelsUsed: result.modelsUsed,
+        routeReason: route.reason,
+        intent: route.intent,
+        mode: "agent",
+        agent: "tools",
+        inputTokens: result.calls.reduce((s, c) => s + c.inputTokens, 0),
+        outputTokens: result.calls.reduce((s, c) => s + c.outputTokens, 0),
+        chargedMicro: settled.chargedMicro,
+        estimateMicro: reservedMicro,
+        rawCostMicro: result.rawMicro + wsCharge.rawMicro,
+        workspaceChargeMicro: wsCharge.chargeMicro,
+        modelCalls: result.calls.length,
+        workspaceSeconds: Math.round(workspaceSeconds),
+        stopped: result.stopped,
+        version,
+        security,
+        checks,
+        claims: unverifiedClaims(message),
+        latencyMs: Date.now() - startedAt,
+        createdAt: iso,
+        ttl: ttlIn(365 * 86400),
+      },
+    }),
+  );
+
+  await addStats({
+    [`intent_${route.intent}`]: 1,
+    mode_agent: 1,
+    agent_tool_runs: 1,
+    [`model_${(result.modelsUsed[0] ?? model.id)}_count`]: 1,
+    [`model_${(result.modelsUsed[0] ?? model.id)}_chargedMicro`]: settled.chargedMicro,
+    agent_tool_calls: result.toolCalls,
+    agent_repair_rounds: result.repairRounds,
+    build_passed: checks.build.status === "passed" ? 1 : 0,
+    build_failed: checks.build.status === "failed" ? 1 : 0,
+    browser_verified: checks.evidence.browserVerified ? 1 : 0,
+    security_high: security.summary.high,
+    unverified_claims: unverifiedClaims(message).length ? 1 : 0,
+    [`stopped_${result.stopped ?? "ok"}`]: 1,
+    workspace_seconds: Math.round(workspaceSeconds),
+  });
+
+  await send(job.connectionId, {
+    type: "done",
+    generationId: job.generationId,
+    chargedMicro: settled.chargedMicro,
+    balanceMicro: settled.balanceMicro,
+    files: changed,
+    mode: "agent",
+    message: redact(message),
+    security: { findings: security.findings, summary: security.summary },
+    checks,
+    intent: route.intent,
+  });
+}

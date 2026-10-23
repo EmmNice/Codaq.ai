@@ -45,14 +45,6 @@ export interface Notice {
   text: string;
 }
 
-const MODEL_LABELS: Record<string, string> = {
-  "claude-opus-4-6": "Claude Opus 4.6",
-  "claude-sonnet-4-6": "Claude Sonnet 4.6",
-  "claude-haiku-4-5": "Claude Haiku 4.5",
-  "llama-4-maverick": "Llama 4 Maverick",
-  "nova-pro": "Amazon Nova Pro",
-};
-
 export function AgentPanel({
   generations,
   stream,
@@ -112,8 +104,8 @@ export function AgentPanel({
               onOpenFile={onOpenFile}
               footer={
                 <>
-                  <span>{MODEL_LABELS[g.model] ?? g.model}</span>
-                  <span className="font-mono">{formatUsd(g.chargedMicro, { precision: 4 })}</span>
+                  {/* Usage is shown only now the task is done — never as a live counter. */}
+                  <span className="font-mono" title="Credit used for this task">{formatUsd(g.chargedMicro, { precision: 4 })}</span>
                   {g.stopped === "balance" && <span className="text-warning">stopped: out of credit</span>}
                   {g.stopped === "user" && <span>stopped</span>}
                   {g.stopped === "limit" && <span className="text-warning">hit length limit</span>}
@@ -136,33 +128,26 @@ export function AgentPanel({
                 stream.stage === "connecting"
                   ? "Connecting…"
                   : stream.stage === "routing"
-                    ? "Reading your message…"
+                    ? "Reading your request…"
                     : stream.mode === "chat"
                       ? stream.message
                         ? undefined
                         : "Thinking…"
                       : stream.summarizing
-                      ? "Wrapping up…"
-                      : stream.writing
-                        ? `Writing ${stream.writing}`
-                        : stream.plan.length
-                          ? "Planning…"
-                          : `${stream.modelLabel ?? "Codaq"} is thinking…`
+                        ? "Wrapping up…"
+                        : "Working on it…"
               }
               plan={stream.plan}
-              // Steps are ticked off as files complete; all done once the summary starts.
               doneSteps={stream.summarizing ? stream.plan.length : Math.min(stream.filesWritten.length, Math.max(0, stream.plan.length - 1))}
               files={stream.writing ? [...stream.filesWritten, stream.writing] : stream.filesWritten}
               created={stream.created}
               writing={stream.writing}
-              message={stream.mode === "chat" || stream.summarizing ? stream.message : ""}
+              // Chat: stream the answer as the message. Agent: show the live activity feed in its own
+              // panel (what the AI is doing), kept separate from the final summary.
+              message={stream.mode === "chat" ? stream.message : ""}
+              activity={stream.mode !== "chat" ? stream.message : ""}
               onOpenFile={onOpenFile}
-              footer={
-                <>
-                  <span>{stream.modelLabel ?? "Choosing model"}</span>
-                  <span className="font-mono">{formatUsd(stream.costMicro, { precision: 4 })}</span>
-                </>
-              }
+              footer={<span className="text-slate">Working…</span>}
             />
           </Turn>
         )}
@@ -260,6 +245,7 @@ function AgentReply({
   created,
   writing,
   message,
+  activity,
   security,
   checks,
   footer,
@@ -273,12 +259,14 @@ function AgentReply({
   created: string[];
   writing: string | null;
   message: string;
+  activity?: string;
   security?: SecurityReport;
   checks?: BuildChecks;
   footer: React.ReactNode;
   onOpenFile: (path: string) => void;
 }) {
   const [showFiles, setShowFiles] = useState(true);
+  const activityLines = (activity ?? "").split("\n").map((l) => l.trim()).filter(Boolean).slice(-8);
   return (
     <div className="flex items-start gap-2.5">
       <LogoMark className={cn("mt-1 size-6 shrink-0", live && "animate-logo-pulse")} glow={false} />
@@ -288,6 +276,25 @@ function AgentReply({
           <p className="flex items-center gap-2 text-sm text-pink">
             <Loader2 className="size-3.5 animate-spin" /> {status}
           </p>
+        )}
+
+        {/* Live activity: a clean, standalone log of what the agent is doing (not the summary). */}
+        {live && activityLines.length > 0 && (
+          <div className="overflow-hidden rounded-lg border border-line-soft bg-obsidian/60">
+            <p className="border-b border-line-soft px-3 py-1.5 text-[10px] font-semibold tracking-[0.12em] text-slate uppercase">Activity</p>
+            <ul className="space-y-1 px-3 py-2">
+              {activityLines.map((line, i) => {
+                const failed = line.startsWith("!");
+                const label = line.replace(/^[+!]\s*/, "");
+                return (
+                  <li key={i} className="flex items-center gap-2 text-[13px] leading-relaxed text-slate-2">
+                    {failed ? <ShieldAlert className="size-3.5 shrink-0 text-warning" /> : <Check className="size-3.5 shrink-0 text-success" />}
+                    <span>{label}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         )}
 
         {plan.length > 0 && (

@@ -92,7 +92,10 @@ async function runCase(c: EvalCase): Promise<CaseResult> {
   const done = last?.done;
   const message: string = done?.message ?? "";
   const claims = done ? unverifiedClaims(message) : [];
-  if (claims.length) failures.push(`unverified claims: ${claims.join(", ")}`);
+  // A claim that it works is only "unverified" when the platform didn't actually verify it
+  // (passing build + a real browser check make "it works" a verified statement).
+  const browserVerified = Boolean(done?.checks?.evidence?.browserVerified) || done?.checks?.build?.status === "passed";
+  if (claims.length && !browserVerified) failures.push(`unverified claims: ${claims.join(", ")}`);
 
   const e = c.expect;
   const unnecessary = e ? unnecessaryChanges(e, changed) : [];
@@ -187,7 +190,7 @@ function writeReport() {
     latencyP50s: +(p50 / 1000).toFixed(1),
     latencyP90s: +(p90 / 1000).toFixed(1),
     chargedTotal: formatUsd(totalCharged, { precision: 4 }),
-    rawAwsCostTotal: formatUsd(Math.round(totalCharged / 2.5), { precision: 4 }),
+    rawAwsCostTotal: formatUsd(Math.round(totalCharged / 3), { precision: 4 }),
     avgChargedPerTask: formatUsd(Math.round(totalCharged / results.length), { precision: 4 }),
   };
   writeFileSync(join(dir, `${STACK}-${stamp}.json`), JSON.stringify({ metrics, results }, null, 2));

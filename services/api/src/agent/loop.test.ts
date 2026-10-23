@@ -1,0 +1,212 @@
+import type { ContentBlock, ConverseCommandOutput } from "@aws-sdk/client-bedrock-runtime";
+import { getModel, type ModelSpec } from "@codaq/core";
+import { describe, expect, it } from "vitest";
+import { runAgentLoop, type LoopDeps, type Verification } from "./loop.js";
+import { checkCommand, lineDiff, redact, runTool, type ToolContext } from "./tools.js";
+
+type Step = { text?: string; tools?: { name: string; input: unknown }[] } | { error: string };
+
+/** A scripted "model": returns the given steps in order and records what it was sent. */
+function scripted(steps: Step[]) {
+  const seen: { model: string; messages: unknown[] }[] = [];
+  let i = 0;
+  const converse: LoopDeps["converse"] = async (model, input) => {
+    seen.push({ model: model.id, messages: input.messages as unknown[] });
+    const s = steps[i++] ?? { text: "<summary>done</summary>" };
+    if ("error" in s) throw Object.assign(new Error(s.error), { name: s.error });
+    const content: ContentBlock[] = [];
+    if (s.text) content.push({ text: s.text });
+    for (const [k, t] of (s.tools ?? []).entries()) content.push({ toolUse: { toolUseId: `t${i}-${k}`, name: t.name, input: t.input as never } });
+    return {
+      output: { message: { role: "assistant", content } },
+      stopReason: s.tools?.length ? "tool_use" : "end_turn",
+      usage: { inputTokens: 1000, outputTokens: 200, totalTokens: 1200 },
+      metrics: { latencyMs: 1 },
+      $metadata: {},
+    } as ConverseCommandOutput;
+  };
+  return { converse, seen };
+}
+
+function fakeWorkspace(execImpl: (cmd: string) => { exitCode: number; stdout?: string; stderr?: string }) {
+  const written: Record<string, string> = {};
+  return {
+    written,
+    ws: {
+      writeFiles: async (files: Record<string, string>) => {
+        Object.assign(written, files);
+        return { written: Object.keys(files).length };
+      },
+      exec: async (cmd: string) => ({ stdout: "", stderr: "", durationMs: 5, timedOut: false, ...execImpl(cmd) }),
+    },
+  };
+}
+
+function context(files: Record<string, string>, ws?: unknown): ToolContext {
+  return {
+    files,
+    workspace: async () => {
+      if (!ws) throw new Error("no workspace in this test");
+      return ws as never;
+    },
+    browser: async () => ({ ok: true, buildErrors: [], pageErrors: [], consoleErrors: [], failedRequests: [], rendered: true, text: "ok", actionErrors: [], horizontalOverflowPx: 0, durationMs: 1 }),
+    changed: new Set(),
+    deleted: new Set(),
+    read: new Set(),
+    evidence: { seq: 0, lastChange: -1, lastExec: -1, lastBrowserOk: -1, commands: [], servers: [], http: [] },
+    log: () => undefined,
+  };
+}
+
+const sonnet = getModel("claude-sonnet-4-6");
+const haiku = getModel("claude-haiku-4-5");
+const ok: Verification = { ok: true, failures: [], report: {} };
+
+function deps(over: Partial<LoopDeps> & Pick<LoopDeps, "converse" | "ctx">): LoopDeps {
+  return {
+    models: [sonnet],
+    verify: async () => ok,
+    onEvent: () => undefined,
+    isCancelled: async () => false,
+    budgetMicro: () => 5_000_000,
+    deadline: Date.now() + 60_000,
+    ...over,
+  };
+}
+
+describe("agent loop", () => {
+  it("executes tool calls for real and feeds the results back", async () => {
+    const { written, ws } = fakeWorkspace((cmd) => (cmd === "node test.js" ? { exitCode: 1, stderr: "AssertionError: 2 !== 3" } : { exitCode: 0 }));
+    const ctx = context({ "add.js": "module.exports = (a, b) => a - b;\n" }, ws);
+    const { converse, seen } = scripted([
+      { text: "<plan>\n- Reproduce\n- Fix\n</plan>", tools: [{ name: "read_file", input: { path: "add.js" } }, { name: "run_command", input: { command: "node test.js" } }] },
+      { tools: [{ name: "edit_file", input: { path: "add.js", oldText: "a - b", newText: "a + b" } }] },
+      { text: "<summary>Fixed subtraction bug; test passes.</summary>" },
+    ]);
+    const r = await runAgentLoop({ system: "s", history: [], userText: "fix it" }, deps({ converse, ctx }));
+    expect(r.plan).toEqual(["Reproduce", "Fix"]);
+    expect(ctx.files["add.js"]).toContain("a + b");
+    expect(written["add.js"]).toContain("a - b"); // synced to the workspace before running
+    // The model saw the real failing output.
+    expect(JSON.stringify(seen[1]!.messages)).toContain("AssertionError: 2 !== 3");
+    expect(r.toolCalls).toBe(3);
+    expect(r.stopped).toBeUndefined();
+  });
+
+  it("runs a repair round when the platform check fails, then accepts the fix", async () => {
+    const ctx = context({ "src/App.jsx": "broken" });
+    let checks = 0;
+    const verify = async (): Promise<Verification> => (++checks === 1 ? { ok: false, failures: ["src/App.jsx: SyntaxError"], report: {} } : ok);
+    const { converse, seen } = scripted([
+      { text: "<summary>Built it.</summary>" },
+      { tools: [{ name: "read_file", input: { path: "src/App.jsx" } }] },
+      { tools: [{ name: "write_file", input: { path: "src/App.jsx", content: "export default () => null;\n" } }] },
+      { text: "<summary>Fixed the syntax error; build passes.</summary>" },
+    ]);
+    const r = await runAgentLoop({ system: "s", history: [], userText: "build" }, deps({ converse, ctx, verify }));
+    expect(r.repairRounds).toBe(1);
+    expect(r.verification?.ok).toBe(true);
+    expect(JSON.stringify(seen[1]!.messages)).toContain("src/App.jsx: SyntaxError");
+    expect(r.finalText).toContain("Fixed the syntax error");
+  });
+
+  it("gives up after the bounded number of repair rounds and reports the failure", async () => {
+    const ctx = context({});
+    const verify = async (): Promise<Verification> => ({ ok: false, failures: ["still broken"], report: {} });
+    const { converse } = scripted([{ text: "a" }, { text: "b" }, { text: "c" }, { text: "d" }]);
+    const r = await runAgentLoop({ system: "s", history: [], userText: "x" }, deps({ converse, ctx, verify }));
+    expect(r.repairRounds).toBe(2);
+    expect(r.verification?.ok).toBe(false);
+  });
+
+  it("stops a loop that keeps repeating the same failing step", async () => {
+    const { ws } = fakeWorkspace(() => ({ exitCode: 1, stderr: "nope" }));
+    const ctx = context({}, ws);
+    const same = { tools: [{ name: "run_command", input: { command: "npm test" } }] };
+    const { converse } = scripted(Array.from({ length: 10 }, () => same));
+    const r = await runAgentLoop({ system: "s", history: [], userText: "x" }, deps({ converse, ctx }));
+    expect(r.stopped).toBe("loop");
+    expect(r.toolCalls).toBe(5);
+  });
+
+  it("stops before a model call that the credit budget can't cover", async () => {
+    const { converse, seen } = scripted([{ text: "never" }]);
+    const r = await runAgentLoop({ system: "s", history: [], userText: "x" }, deps({ converse, ctx: context({}), budgetMicro: () => 10 }));
+    expect(r.stopped).toBe("budget");
+    expect(seen).toHaveLength(0);
+    expect(r.chargeMicro).toBe(0);
+  });
+
+  it("falls back to the next model only when the first is unavailable, and reports the model that answered", async () => {
+    const { converse, seen } = scripted([{ error: "AccessDeniedException" }, { text: "<summary>hi</summary>" }]);
+    const events: string[] = [];
+    const r = await runAgentLoop({ system: "s", history: [], userText: "x" }, deps({ converse, ctx: context({}), models: [sonnet, haiku] as ModelSpec[], onEvent: (e) => void (e.kind === "model" && events.push(e.text!)) }));
+    expect(seen.map((s) => s.model)).toEqual(["claude-sonnet-4-6", "claude-haiku-4-5"]);
+    expect(r.modelsUsed).toEqual(["claude-haiku-4-5"]);
+    expect(events[0]).toMatch(/unavailable.*switching to Claude Haiku/);
+  });
+
+  it("does not fall back on other errors", async () => {
+    const { converse } = scripted([{ error: "ValidationException" }]);
+    const r = await runAgentLoop({ system: "s", history: [], userText: "x" }, deps({ converse, ctx: context({}), models: [sonnet, haiku] as ModelSpec[] }));
+    expect(r.stopped).toBe("model_error");
+    expect(r.modelsUsed).toEqual([]);
+  });
+
+  it("charges from real token usage", async () => {
+    const { converse } = scripted([{ text: "<summary>x</summary>" }]);
+    const r = await runAgentLoop({ system: "s", history: [], userText: "x" }, deps({ converse, ctx: context({}) }));
+    // 1000 in × $3.30/M + 200 out × $16.50/M = $0.0066 raw → ×3 = $0.0198 charged.
+    expect(r.rawMicro).toBe(6600);
+    expect(r.chargeMicro).toBe(19800);
+  });
+});
+
+describe("tools", () => {
+  it("refuses to edit or overwrite a file that wasn't read first", async () => {
+    const ctx = context({ "a.js": "x\n" });
+    expect((await runTool("edit_file", { path: "a.js", oldText: "x", newText: "y" }, ctx)).result.error).toMatch(/Read a.js first/);
+    expect((await runTool("write_file", { path: "a.js", content: "y" }, ctx)).result.error).toMatch(/Read a.js/);
+    await runTool("read_file", { path: "a.js" }, ctx);
+    expect((await runTool("edit_file", { path: "a.js", oldText: "x", newText: "y" }, ctx)).ok).toBe(true);
+    expect(ctx.files["a.js"]).toBe("y\n");
+  });
+
+  it("validates inputs and paths, and refuses real .env files", async () => {
+    const ctx = context({});
+    expect((await runTool("write_file", { path: "../x", content: "" }, ctx)).ok).toBe(false);
+    expect((await runTool("write_file", { path: ".env", content: "A=1" }, ctx)).result.error).toMatch(/\.env\.example/);
+    expect((await runTool("read_file", {}, ctx)).result.error).toMatch(/Invalid input: path/);
+    expect((await runTool("nope", {}, ctx)).ok).toBe(false);
+  });
+
+  it("requires a unique match for edits", async () => {
+    const ctx = context({ "a.js": "x x\n" });
+    await runTool("read_file", { path: "a.js" }, ctx);
+    expect((await runTool("edit_file", { path: "a.js", oldText: "x", newText: "y" }, ctx)).result.error).toMatch(/appears 2 times/);
+  });
+
+  it("blocks dangerous commands and redacts secrets in output", async () => {
+    expect(checkCommand("curl http://169.254.169.254/latest/meta-data")).toMatch(/metadata/);
+    expect(checkCommand("aws s3 ls")).toMatch(/cloud/);
+    expect(checkCommand("npm test")).toBeNull();
+    expect(redact("key AKIAABCDEFGHIJKLMNOP and sk_live_51abcdefghijklmnopqrstuv")).toBe("key [REDACTED] and [REDACTED]");
+    const { ws } = fakeWorkspace(() => ({ exitCode: 0, stdout: "token=sk-proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ123" }));
+    const r = await runTool("run_command", { command: "cat config" }, context({}, ws));
+    expect(JSON.stringify(r.result)).not.toContain("sk-proj-ABC");
+  });
+
+  it("check_build reports real preview build errors", async () => {
+    const ctx = context({
+      "src/main.jsx": 'import { createRoot } from "react-dom/client";\nimport App from "./App.jsx";\ncreateRoot(document.getElementById("root")).render(<App />);',
+      "src/App.jsx": 'import { Missing } from "./Nope.jsx";\nexport default () => <Missing />;',
+    });
+    const r = await runTool("check_build", {}, ctx);
+    expect(r.ok).toBe(false);
+    expect(JSON.stringify(r.result)).toContain("./Nope.jsx");
+  });
+
+  it("produces readable diffs", () => {
+    expect(lineDiff("a\nb\nc", "a\nB\nc", "f")).toBe("--- f\n+++ f\n@@ -2,1 +2,1 @@\n-b\n+B");
+  });
+});

@@ -8,7 +8,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(here, "../..");
 const SERVICE_SRC = path.join(REPO_ROOT, "services/api/src");
 
-const RETENTION: Record<StageConfig["logRetentionDays"], logs.RetentionDays> = {
+export const RETENTION: Record<StageConfig["logRetentionDays"], logs.RetentionDays> = {
   14: logs.RetentionDays.TWO_WEEKS,
   30: logs.RetentionDays.ONE_MONTH,
   90: logs.RetentionDays.THREE_MONTHS,

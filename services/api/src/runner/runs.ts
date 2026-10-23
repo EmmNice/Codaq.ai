@@ -4,7 +4,7 @@
  *
  * Billing: when a run starts, the cost of its maximum length is reserved from the user's
  * balance (same atomic reservation as AI generations). When it stops, the started minutes are
- * charged at 2.5x the AWS cost and the rest is refunded.
+ * charged at 3x the AWS cost and the rest is refunded.
  */
 import { DescribeTasksCommand, ECSClient, StopTaskCommand, type Task } from "@aws-sdk/client-ecs";
 import { DeleteCommand, GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";

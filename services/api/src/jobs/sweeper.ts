@@ -1,3 +1,4 @@
+import { PLATFORM_MULTIPLIER } from "@codaq/core";
 import { QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { ddb } from "../lib/db.js";
 import { env } from "../lib/env.js";
@@ -35,8 +36,8 @@ export async function main() {
         generationId: String(r.generationId),
         reservedMicro: Number(r.amountMicro),
         chargeMicro: metered,
-        // Raw cost unknown after a crash; derive from the 2.5x relationship for analytics.
-        rawCostMicro: Math.ceil(metered / 2.5),
+        // Raw cost unknown after a crash; derive from the platform markup for analytics only.
+        rawCostMicro: Math.ceil((metered * PLATFORM_MULTIPLIER.denominator) / PLATFORM_MULTIPLIER.numerator),
         modelId: String(r.modelId),
         projectId: String(r.projectId),
         inputTokens: 0,

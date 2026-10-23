@@ -87,7 +87,7 @@ export async function aiOperations() {
       bedrockModelId: m.bedrockModelId,
       selectable: m.selectable,
       enabled: !config.disabledModels.includes(m.id as ModelId),
-      // Prices per million tokens (what we pay AWS; customers pay 2.5x).
+      // Prices per million tokens (what we pay AWS; customers pay 3x).
       inputUsdPerM: (m.pricing.input * 1_000_000) / 1e9,
       outputUsdPerM: (m.pricing.output * 1_000_000) / 1e9,
       maxOutputTokens: m.maxOutputTokens,
@@ -179,6 +179,12 @@ export async function generationDetail(key: string) {
       inputTokens: g.inputTokens,
       outputTokens: g.outputTokens,
       chargedMicro: g.chargedMicro,
+      estimateMicro: g.estimateMicro ?? null,
+      rawCostMicro: g.rawCostMicro ?? null,
+      workspaceChargeMicro: g.workspaceChargeMicro ?? 0,
+      workspaceSeconds: g.workspaceSeconds ?? 0,
+      modelCalls: g.modelCalls ?? null,
+      modelsUsed: g.modelsUsed ?? [g.model],
       stopped: g.stopped,
       version: g.version,
       checks: g.checks ?? null,

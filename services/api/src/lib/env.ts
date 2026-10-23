@@ -6,6 +6,10 @@ function required(name: string): string {
 
 /** Lazily read so unit tests can import modules without a full environment. */
 export const env = {
+  /** Any required variable by name (for settings used by a single module). */
+  required(name: string): string {
+    return required(name);
+  },
   get stage() {
     return process.env.STAGE ?? "dev";
   },

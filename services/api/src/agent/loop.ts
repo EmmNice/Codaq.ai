@@ -1,0 +1,270 @@
+/**
+ * The coding agent's control loop:
+ *
+ *   model turn → tool calls (real execution) → results back to the model → … → model finishes
+ *   → platform verification (independent of the model) → if it fails: bounded repair rounds
+ *
+ * Hard limits keep it safe and affordable: a credit budget checked before every model call,
+ * a wall-clock deadline, caps on model and tool calls, a repeated-failure breaker, and at most
+ * MAX_REPAIR_ROUNDS automatic repair rounds. Whatever stops the loop is reported, never hidden.
+ *
+ * Dependencies (model call, tools, verification) are injected so the loop is unit-tested with
+ * a scripted model (loop.test.ts) and runs against Bedrock in production.
+ */
+import type { ContentBlock, ConverseCommandInput, ConverseCommandOutput, Message, SystemContentBlock } from "@aws-sdk/client-bedrock-runtime";
+import { computeChargeDetailed, type ModelSpec } from "@codaq/core";
+import { runTool, toolSpecs, type ToolContext } from "./tools.js";
+
+export const MAX_REPAIR_ROUNDS = 2;
+const MAX_MODEL_CALLS = 40;
+const MAX_TOOL_CALLS = 80;
+const MAX_RESULT_CHARS = 16_000;
+const COMPACT_ABOVE_CHARS = 220_000;
+const SAME_FAILURE_WARN = 3;
+const SAME_FAILURE_STOP = 5;
+
+export type StopReason = "budget" | "time" | "limit" | "user" | "loop" | "model_error";
+
+export interface ModelCall {
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  latencyMs: number;
+  chargeMicro: number;
+  rawMicro: number;
+  stopReason?: string;
+}
+
+export interface Verification {
+  ok: boolean;
+  /** Problems the model should fix (fed back as a repair round). */
+  failures: string[];
+  report: Record<string, unknown>;
+}
+
+export interface LoopEvent {
+  kind: "text" | "tool_start" | "tool_end" | "verify" | "repair" | "model";
+  text?: string;
+  tool?: string;
+  summary?: string;
+  ok?: boolean;
+  model?: string;
+}
+
+export interface LoopDeps {
+  converse: (model: ModelSpec, input: Omit<ConverseCommandInput, "modelId">) => Promise<ConverseCommandOutput>;
+  /** Models to try in order when one is unavailable before any successful call (Auto only). */
+  models: ModelSpec[];
+  ctx: ToolContext;
+  verify: () => Promise<Verification>;
+  onEvent: (e: LoopEvent) => void | Promise<void>;
+  isCancelled: () => Promise<boolean>;
+  /** Credit still available for model calls, in micro-USD (reservation minus other costs so far). */
+  budgetMicro: () => number;
+  deadline: number;
+  maxOutputTokens?: number;
+}
+
+export interface LoopResult {
+  finalText: string;
+  plan: string[];
+  calls: ModelCall[];
+  chargeMicro: number;
+  rawMicro: number;
+  stopped?: StopReason;
+  stopDetail?: string;
+  repairRounds: number;
+  verification: Verification | null;
+  modelsUsed: string[];
+  toolCalls: number;
+}
+
+const UNAVAILABLE = new Set(["ResourceNotFoundException", "AccessDeniedException", "ModelNotReadyException"]);
+
+export function parsePlanText(text: string): string[] {
+  const body = text.match(/<plan>([\s\S]*?)(<\/plan>|$)/)?.[1] ?? "";
+  return body
+    .split("\n")
+    .map((l) => l.replace(/^\s*[-*\d.)]+\s*/, "").trim())
+    .filter(Boolean)
+    .slice(0, 8);
+}
+
+export function summaryText(text: string): string {
+  const s = text.match(/<summary>([\s\S]*?)(<\/summary>|$)/)?.[1]?.trim();
+  return (s || text.replace(/<plan>[\s\S]*?(<\/plan>|$)/, "").trim()).slice(0, 6000);
+}
+
+const chars = (messages: Message[]) => JSON.stringify(messages).length;
+const estTokens = (n: number) => Math.ceil((n / 4) * 1.1);
+
+/** Replaces old tool outputs with a stub once the conversation gets long (keeps cost bounded). */
+function compact(messages: Message[]) {
+  if (chars(messages) < COMPACT_ABOVE_CHARS) return;
+  for (const m of messages.slice(0, -6)) {
+    for (const block of m.content ?? []) {
+      const r = (block as ContentBlock.ToolResultMember).toolResult;
+      const first = r?.content?.[0] as { text?: string } | undefined;
+      if (r && first?.text && first.text.length > 300) {
+        r.content = [{ text: `${first.text.slice(0, 200)}… [older output removed to save space]` }];
+      }
+    }
+  }
+}
+
+/** Prompt caching (Claude only): one cache point after the system prompt, one on the latest message. */
+function withCachePoints(messages: Message[], system: SystemContentBlock[], cache: boolean) {
+  const strip = (blocks: ContentBlock[] = []) => blocks.filter((b) => !("cachePoint" in b && b.cachePoint));
+  const msgs: Message[] = messages.map((m) => ({ ...m, content: strip(m.content) }));
+  if (!cache) return { messages: msgs, system };
+  const last = msgs.at(-1);
+  if (last) last.content = [...(last.content ?? []), { cachePoint: { type: "default" } } as unknown as ContentBlock] as Message["content"];
+  return { messages: msgs, system: [...system, { cachePoint: { type: "default" } } as SystemContentBlock] };
+}
+
+export async function runAgentLoop(input: { system: string; history: Message[]; userText: string }, deps: LoopDeps): Promise<LoopResult> {
+  const system: SystemContentBlock[] = [{ text: input.system }];
+  const messages: Message[] = [...input.history, { role: "user", content: [{ text: input.userText }] }];
+  const tools = toolSpecs();
+  const calls: ModelCall[] = [];
+  const failures = new Map<string, number>();
+  let modelIndex = 0;
+  let anySuccess = false;
+  let charge = 0;
+  let raw = 0;
+  let toolCalls = 0;
+  let repairRounds = 0;
+  let finalText = "";
+  let plan: string[] = [];
+  let verification: Verification | null = null;
+
+  const done = (stopped?: StopReason, stopDetail?: string): LoopResult => ({
+    finalText,
+    plan,
+    calls,
+    chargeMicro: charge,
+    rawMicro: raw,
+    stopped,
+    stopDetail,
+    repairRounds,
+    verification,
+    modelsUsed: [...new Set(calls.map((c) => c.model))],
+    toolCalls,
+  });
+
+  for (let turn = 0; turn < MAX_MODEL_CALLS; turn++) {
+    if (await deps.isCancelled()) return done("user");
+    if (Date.now() > deps.deadline) return done("time", "The task ran out of time.");
+    compact(messages);
+
+    const model = deps.models[modelIndex]!;
+    const maxTokens = Math.min(deps.maxOutputTokens ?? 16_000, model.maxOutputTokens);
+    // Worst case for this call, priced as if nothing were cached.
+    const worst = computeChargeDetailed({ inputTokens: estTokens(chars(messages) + input.system.length + 12_000), outputTokens: maxTokens }, model.pricing).userChargeMicro;
+    let callMax = maxTokens;
+    if (charge + worst > deps.budgetMicro()) {
+      // Try a smaller answer before giving up.
+      callMax = 2_048;
+      const small = computeChargeDetailed({ inputTokens: estTokens(chars(messages) + input.system.length + 12_000), outputTokens: callMax }, model.pricing).userChargeMicro;
+      if (charge + small > deps.budgetMicro()) return done("budget", "The task used its credit budget.");
+    }
+
+    const cached = withCachePoints(messages, system, model.provider === "Anthropic");
+    const started = Date.now();
+    let res: ConverseCommandOutput;
+    try {
+      res = await deps.converse(model, {
+        system: cached.system,
+        messages: cached.messages,
+        toolConfig: { tools, toolChoice: { auto: {} } },
+        inferenceConfig: { maxTokens: callMax, temperature: 0.2 },
+      });
+    } catch (e) {
+      const name = (e as { name?: string }).name ?? "";
+      if (!anySuccess && UNAVAILABLE.has(name) && modelIndex + 1 < deps.models.length) {
+        modelIndex++;
+        await deps.onEvent({ kind: "model", model: deps.models[modelIndex]!.id, text: `${model.label} unavailable (${name}); switching to ${deps.models[modelIndex]!.label}` });
+        turn--;
+        continue;
+      }
+      return done("model_error", `${model.label}: ${name || (e as Error).message}`.slice(0, 300));
+    }
+    anySuccess = true;
+
+    const u = (res.usage ?? {}) as { inputTokens?: number; outputTokens?: number };
+    const usage = {
+      inputTokens: u.inputTokens ?? 0,
+      outputTokens: u.outputTokens ?? 0,
+      cacheReadTokens: (u as { cacheReadInputTokens?: number }).cacheReadInputTokens ?? 0,
+      cacheWriteTokens: (u as { cacheWriteInputTokens?: number }).cacheWriteInputTokens ?? 0,
+    };
+    const c = computeChargeDetailed(usage, model.pricing);
+    charge += c.userChargeMicro;
+    raw += c.rawCostMicro;
+    calls.push({ model: model.id, ...usage, latencyMs: Date.now() - started, chargeMicro: c.userChargeMicro, rawMicro: c.rawCostMicro, stopReason: res.stopReason });
+
+    const content = res.output?.message?.content ?? [];
+    messages.push({ role: "assistant", content });
+    const text = content.map((b) => ("text" in b ? (b.text ?? "") : "")).join("").trim();
+    if (text) {
+      finalText = text;
+      if (!plan.length) plan = parsePlanText(text);
+      await deps.onEvent({ kind: "text", text });
+    }
+
+    const uses = content.filter((b): b is ContentBlock.ToolUseMember => "toolUse" in b && Boolean(b.toolUse));
+    if (res.stopReason === "tool_use" && uses.length) {
+      const results: ContentBlock[] = [];
+      for (const u2 of uses) {
+        const { toolUseId, name, input: toolInput } = u2.toolUse!;
+        toolCalls++;
+        if (toolCalls > MAX_TOOL_CALLS) {
+          results.push({ toolResult: { toolUseId, status: "error", content: [{ text: JSON.stringify({ ok: false, error: "Tool call limit reached. Finish now and report what is done and what isn't." }) }] } });
+          continue;
+        }
+        await deps.onEvent({ kind: "tool_start", tool: name });
+        const { result, ok, summary } = await runTool(name!, toolInput, deps.ctx);
+        const sig = `${name}:${JSON.stringify(toolInput).slice(0, 500)}`;
+        if (!ok) {
+          const n = (failures.get(sig) ?? 0) + 1;
+          failures.set(sig, n);
+          if (n >= SAME_FAILURE_STOP) {
+            await deps.onEvent({ kind: "tool_end", tool: name, summary, ok });
+            return done("loop", `The same step failed ${n} times: ${summary}`);
+          }
+          if (n >= SAME_FAILURE_WARN) result.note = `This exact call has failed ${n} times. Change your approach, or stop and report the problem.`;
+        }
+        await deps.onEvent({ kind: "tool_end", tool: name, summary, ok });
+        let body = JSON.stringify(result);
+        if (body.length > MAX_RESULT_CHARS) body = `${body.slice(0, MAX_RESULT_CHARS)}… [truncated]`;
+        results.push({ toolResult: { toolUseId, status: ok ? "success" : "error", content: [{ text: body }] } });
+      }
+      messages.push({ role: "user", content: results });
+      continue;
+    }
+
+    if (res.stopReason === "max_tokens") {
+      messages.push({ role: "user", content: [{ text: "Your reply was cut off at the length limit. Continue with smaller steps (one file per write_file call)." }] });
+      continue;
+    }
+
+    // The model says it's finished: check independently before accepting.
+    await deps.onEvent({ kind: "verify", text: "Checking the result" });
+    verification = await deps.verify();
+    await deps.onEvent({ kind: "verify", ok: verification.ok, text: verification.ok ? "Checks passed" : `Checks found ${verification.failures.length} problem(s)` });
+    if (verification.ok || repairRounds >= MAX_REPAIR_ROUNDS) return done();
+    repairRounds++;
+    await deps.onEvent({ kind: "repair", text: `Repair round ${repairRounds} of ${MAX_REPAIR_ROUNDS}` });
+    messages.push({
+      role: "user",
+      content: [
+        {
+          text: `Codaq's automatic check after your changes found problems:\n${verification.failures.map((f) => `- ${f}`).join("\n")}\n\nReproduce, fix the root cause with the smallest change, rerun the relevant check, then finish with an updated <summary>. This is repair round ${repairRounds} of ${MAX_REPAIR_ROUNDS}.`,
+        },
+      ],
+    });
+  }
+  return done("limit", "The task reached the maximum number of steps.");
+}

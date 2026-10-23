@@ -5,11 +5,18 @@ import type { ModelPricing, ModelSpec } from "./models.js";
  * Codaq billing engine.
  *
  *   RawCost        = InputTokens * InputRate + OutputTokens * OutputRate     (exact, nano-USD)
- *   UserDeduction  = RawCost * 2.5                                          (rounded up to µ$)
+ *   UserDeduction  = RawCost * 3                                            (rounded up to µ$)
  *
- * The multiplier is an exact rational (5/2) so no floating point is involved.
+ * The multiplier is an exact integer (3) so no floating point is involved. It is a deploy-time
+ * constant, not a runtime setting: a task reserves credit up front and settles later, so the rate
+ * must be identical at reserve and settle time — hot-swapping it mid-flight could overcharge. To
+ * change the platform margin, change this one value and redeploy; the admin console shows the
+ * current rate.
  */
-export const PLATFORM_MULTIPLIER = { numerator: 5, denominator: 2 } as const;
+export const PLATFORM_MULTIPLIER = { numerator: 3, denominator: 1 } as const;
+
+/** Human-readable current markup, e.g. "3x", for display in the admin console. */
+export const MARKUP_LABEL = `${PLATFORM_MULTIPLIER.numerator / PLATFORM_MULTIPLIER.denominator}x`;
 
 /** Minimum balance required to start any generation. */
 export const MIN_BALANCE_TO_GENERATE: MicroUsd = usd(0.1);
@@ -74,7 +81,7 @@ export function affordableOutputTokens(model: ModelSpec, inputTokens: number, av
   const inputCharge = computeCharge({ inputTokens, outputTokens: 0 }, model.pricing).userChargeMicro;
   const remaining = availableMicro - inputCharge;
   if (remaining <= 0) return 0;
-  // userCharge(out) ≈ out * outputRate * 2.5 / 1000  (µ$). Solve conservatively and verify.
+  // userCharge(out) ≈ out * outputRate * MARKUP / 1000  (µ$). Solve conservatively and verify.
   const perTokenMicro = (model.pricing.output * PLATFORM_MULTIPLIER.numerator) / PLATFORM_MULTIPLIER.denominator / 1000;
   let tokens = Math.floor(remaining / perTokenMicro);
   while (tokens > 0 && computeCharge({ inputTokens, outputTokens: tokens }, model.pricing).userChargeMicro > availableMicro) {
@@ -114,4 +121,34 @@ export class StreamMeter {
     return computeCharge({ inputTokens: this.inputTokens, outputTokens: this.estimatedOutputTokens() }, this.model.pricing)
       .userChargeMicro;
   }
+}
+
+/**
+ * Usage including Anthropic prompt caching (multi-step agent tasks resend the same prefix every
+ * step; caching makes repeat input ~10x cheaper). Bedrock bills cache reads at 0.1x and cache
+ * writes at 1.25x the model's input rate.
+ */
+export interface DetailedUsage extends TokenUsage {
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+}
+
+export function rawCostNanoDetailed(usage: DetailedUsage, pricing: ModelPricing): NanoUsd {
+  const read = usage.cacheReadTokens ?? 0;
+  const write = usage.cacheWriteTokens ?? 0;
+  assertTokens(read, "cacheReadTokens");
+  assertTokens(write, "cacheWriteTokens");
+  const base = rawCostNano(usage, pricing);
+  return base + Math.ceil((read * pricing.input) / 10) + Math.ceil((write * pricing.input * 5) / 4);
+}
+
+export function computeChargeDetailed(usage: DetailedUsage, pricing: ModelPricing): ChargeBreakdown {
+  const raw = rawCostNanoDetailed(usage, pricing);
+  return {
+    inputTokens: usage.inputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0),
+    outputTokens: usage.outputTokens,
+    rawCostNano: raw,
+    rawCostMicro: nanoToMicroCeil(raw),
+    userChargeMicro: applyMultiplier(raw),
+  };
 }

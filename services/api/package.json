@@ -26,8 +26,10 @@
     "@aws-sdk/lib-dynamodb": "^3.1156.0",
     "@aws-sdk/s3-request-presigner": "^3.1156.0",
     "@codaq/core": "0.1.0",
+    "@sparticuz/chromium": "^153.0.0",
     "aws-jwt-verify": "^5.1.0",
     "fflate": "^0.8.3",
+    "puppeteer-core": "^25.16.0",
     "zod": "^4.1.0"
   },
   "devDependencies": {

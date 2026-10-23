@@ -8,7 +8,11 @@ import { isModelId, MODELS, type ModelId } from "./models.js";
  *       question      explain / how / why / advice / "can you…" → chat mode (no files)
  *       clarify       a request too vague to act on              → chat mode: ask 1–3 short questions
  *       build         create a new app, page or feature         → agent mode
- *       change        modify, fix or remove something           → agent mode
+ *       change        modify or remove something                → agent mode
+ *       debug         something is broken: find and fix it      → agent mode (reproduce → fix → rerun)
+ *       test          write or run tests                        → agent mode
+ *       deploy        get it live                                → agent mode, prepare only: the user
+ *                                                                   authorizes the actual deploy
  *     Classified by Nova Micro from the latest message, with the previous turn as context so
  *     follow-ups like "yes, do it" resolve to what Codaq offered. A heuristic covers failures.
  *     It runs even when the user picked a model, because the model choice says nothing
@@ -16,7 +20,7 @@ import { isModelId, MODELS, type ModelId } from "./models.js";
  *
  *  2. MODEL — which model handles it: the user's pick, or the cheapest suitable one.
  */
-export type Intent = "conversation" | "question" | "clarify" | "build" | "change";
+export type Intent = "conversation" | "question" | "clarify" | "build" | "change" | "debug" | "test" | "deploy";
 export type Mode = "chat" | "agent";
 export type Complexity = "light" | "standard" | "heavy";
 
@@ -26,9 +30,12 @@ export const INTENT_MODE: Record<Intent, Mode> = {
   clarify: "chat",
   build: "agent",
   change: "agent",
+  debug: "agent",
+  test: "agent",
+  deploy: "agent",
 };
 
-export const INTENTS: readonly Intent[] = ["conversation", "question", "clarify", "build", "change"];
+export const INTENTS: readonly Intent[] = ["conversation", "question", "clarify", "build", "change", "debug", "test", "deploy"];
 
 /** The turn before the latest message, used to understand follow-ups. */
 export interface PreviousTurn {
@@ -46,7 +53,10 @@ intent:
 - question: asks for information, an explanation, advice or what Codaq supports, and does not ask to change the project ("what is React?", "how does auth work here?", "can you build Django apps?", "do you support Go?")
 - clarify: asks for something to be built or changed but is too vague to act on sensibly ("make an app", "do something cool", "change it" with no hint of what to change)
 - build: asks to create a new app, page, component or feature ("build a CRM", "add a login page", "make me a portfolio for a photographer")
-- change: asks to modify, fix, restyle, rename or remove existing code ("make the header blue", "fix the error", "remove the footer")
+- change: asks to modify, restyle, rename, add to or remove existing code ("make the header blue", "remove the footer", "add a search box")
+- debug: something is broken and must be found and fixed ("fix the error", "the app is blank", "login doesn't work", "TypeError on save")
+- test: asks to write or run tests or check that something works ("add unit tests", "run the tests", "make sure the API works")
+- deploy: asks to put the app live or prepare it for deployment ("deploy it", "publish to Vercel", "make it production ready")
 
 Rules:
 - A routine request with a clear goal is build or change, not clarify. Codaq fills in sensible details itself.
@@ -80,6 +90,9 @@ export function parseIntentOutput(text: string): { intent: Intent; complexity: C
 
 // ── Heuristic fallback (used when the classifier is unavailable) ─────────────
 const BUILD_VERBS = /\b(build|create|make|generate|scaffold|develop|design|implement|set up|setup|write|code|add|integrate|connect)\b/i;
+const DEBUG_WORDS = /\b([Ff]ix|[Dd]ebug|[Bb]ugs?|[Bb]roken|[Cc]rash|error|errors|crash(es|ing)?|exception|stack ?trace|not working|doesn'?t work|isn'?t working|blank (page|screen)|is blank|shows nothing|fails?|failing|undefined is not)\b|\b[A-Z]?\w*Error\b|Traceback|Exception\b/;
+const TEST_WORDS = /\b(unit tests?|tests?|test suite|pytest|jest|vitest|run the tests|write tests|add tests|e2e)\b/i;
+const DEPLOY_WORDS = /\b(deploy|deployment|go live|publish|ship it|production ready|host it)\b/i;
 const CHANGE_VERBS = /\b(change|fix|update|modify|edit|rename|remove|delete|replace|move|refactor|restyle|resize|improve|tweak|adjust|convert|translate|debug|optimi[sz]e|clean up)\b/i;
 const QUESTION_START = /^(what|why|how|when|where|which|who|can you explain|explain|tell me|is it|are there|does|do you|should|could you explain|what's|whats)\b/i;
 const SMALL_TALK = /^(h(i|ello|ey|owdy)|yo|sup|good (morning|afternoon|evening)|thanks?( you)?|thx|ty|ok(ay)?|cool|nice|great|awesome|bye|see you|how are you|who are you|what can you do)\b[\s!.?,]*([a-z]+[\s!.?,]*){0,4}$/i;
@@ -117,6 +130,9 @@ export function heuristicIntent(
     return { intent: "question", complexity: "light" };
   }
   if (VAGUE.test(p)) return { intent: "clarify", complexity: "light" };
+  if (hasFiles && DEPLOY_WORDS.test(p)) return { intent: "deploy", complexity: "light" };
+  if (hasFiles && DEBUG_WORDS.test(p)) return { intent: "debug", complexity: size() === "light" ? "standard" : size() };
+  if (hasFiles && TEST_WORDS.test(p)) return { intent: "test", complexity: "standard" };
   if (CHANGE_VERBS.test(p) && hasFiles) return { intent: "change", complexity: size() };
   if (BUILD_VERBS.test(p) || ARTIFACT.test(p)) return { intent: hasFiles && !/\bnew\b/i.test(p) ? "change" : "build", complexity: size() };
   // Anything else without a request (e.g. "I'm a baker") is conversation, not a build.
@@ -137,8 +153,8 @@ const AUTO_MODEL: Record<Mode, Record<Complexity, ModelId>> = {
 function followUpIntent(intent: Intent, prompt: string, hasFiles: boolean, previous?: PreviousTurn | null): Intent | null {
   const p = prompt.trim();
   // "…can Codaq deploy it to Vercel?" asks about the platform; writing code won't answer it.
-  if ((intent === "build" || intent === "change") && PLATFORM_QUESTION.test(p)) return "question";
-  if (!previous || intent === "question" || intent === "build" || intent === "change") return null;
+  if ((intent === "build" || intent === "change" || intent === "deploy") && PLATFORM_QUESTION.test(p)) return "question";
+  if (!previous || intent === "question" || intent === "build" || intent === "change" || intent === "debug" || intent === "test" || intent === "deploy") return null;
   const work: Intent = hasFiles ? "change" : "build";
   if (previous.intent === "clarify" && p.split(/\s+/).length >= 3 && !SMALL_TALK.test(p)) return work;
   if (CONFIRMATION.test(p) && OFFERED.test(previous.assistant)) return work;
@@ -170,8 +186,9 @@ export function decideRoute(input: {
   const classified = input.classifierOutput ? parseIntentOutput(input.classifierOutput) : null;
   const { intent, complexity } = classified ?? heuristicIntent(input.prompt, input.fileCount > 0, input.previous);
   let finalIntent: Intent = followUpIntent(intent, input.prompt, input.fileCount > 0, input.previous) ?? intent;
-  // A "change" to a project with no files is really a build.
-  if (finalIntent === "change" && input.fileCount === 0) finalIntent = "build";
+  // Changing, debugging, testing or deploying a project with no files is really a build.
+  if ((finalIntent === "change" || finalIntent === "debug" || finalIntent === "test") && input.fileCount === 0) finalIntent = "build";
+  if (finalIntent === "deploy" && input.fileCount === 0) finalIntent = "clarify";
   const mode = INTENT_MODE[finalIntent];
   const model =
     input.requestedModel && input.requestedModel !== "auto" ? (input.requestedModel as ModelId) : AUTO_MODEL[mode][complexity];

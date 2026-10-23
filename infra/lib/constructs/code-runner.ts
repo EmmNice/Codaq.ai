@@ -50,18 +50,20 @@ export class CodeRunner extends Construct {
   /** Exposed so the Admin API can stop runs and read their logs. */
   readonly cluster: ecs.Cluster;
   readonly logGroup: logs.LogGroup;
+  /** Exposed so the agent workspace can reuse the same isolated VPC. */
+  readonly vpc: ec2.Vpc;
 
   constructor(scope: Construct, id: string, props: CodeRunnerProps) {
     super(scope, id);
     const { config, table } = props;
 
-    const vpc = new ec2.Vpc(this, "Vpc", {
+    const vpc = (this.vpc = new ec2.Vpc(this, "Vpc", {
       vpcName: resourceName(config, "runner"),
       maxAzs: 2,
       natGateways: 0,
       subnetConfiguration: [{ name: "public", subnetType: ec2.SubnetType.PUBLIC, cidrMask: 22 }],
       gatewayEndpoints: { dynamodb: { service: ec2.GatewayVpcEndpointAwsService.DYNAMODB } },
-    });
+    }));
 
     const proxySg = new ec2.SecurityGroup(this, "ProxySg", { vpc, description: "Codaq run preview proxy", allowAllOutbound: true });
     const taskSg = new ec2.SecurityGroup(this, "TaskSg", { vpc, description: "Codaq user containers", allowAllOutbound: true });
