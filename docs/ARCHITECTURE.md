@@ -72,3 +72,27 @@ server-side loop breaker after 5 attempts.
 
 Single DynamoDB table; the full key design is documented at the top of `packages/core/src/keys.ts`.
 Point-in-time recovery is on in every stage; deletion protection and data retention in prod.
+
+## Intent routing (chat vs. agent)
+
+Every message is classified from the **latest message only** (`packages/core/src/router.ts`):
+`conversation` and `question` run in chat mode (`CHAT_SYSTEM_PROMPT`, no files are ever written);
+`build` and `change` run the coding agent. Classification uses Nova Micro with a heuristic
+fallback, and runs even when the user picks a model. Regression tests: `fraud-router.test.ts`
+(unit) and the "intent routing" block in `services/api/e2e/e2e.test.ts` (live).
+
+## Code runner
+
+`infra/lib/constructs/code-runner.ts`, `services/api/src/runner/`. Python, Node and Go backends
+run in single-use Fargate tasks (0.25 vCPU / 512 MB) in their own VPC: no task IAM role, all Linux
+capabilities dropped, inbound only from the preview proxy on port 8080. Runs stop after 5 idle
+minutes or 30 minutes total; daily minutes per plan are in `RUNNER_LIMITS`. Cost is reserved up
+front and settled per started minute at 2.5x (`runnerChargeMicro`).
+
+## Bring-your-own-cloud deploys
+
+`services/api/src/deploy/`. Users connect Vercel, Netlify or Railway with an API token (encrypted
+with the `user-secrets` KMS key, bound to the user). Required variables come from `.env.example`
+and code references; values are stored encrypted per project and set on the provider at deploy.
+Railway has no file-upload API, so Codaq creates the project, service and variables and the user
+connects the Git repository.
