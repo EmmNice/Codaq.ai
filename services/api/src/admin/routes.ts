@@ -34,6 +34,13 @@ export const ADMIN_ROUTES = [
   ["GET", "/v1/security"],
   ["POST", "/v1/security/block-ip"],
   ["POST", "/v1/security/unblock-ip"],
+  // Credit allocation (Four-Eyes dual approval)
+  ["GET", "/v1/credit-requests"],
+  ["POST", "/v1/credit-requests"],
+  ["GET", "/v1/credit-requests/{id}"],
+  ["POST", "/v1/credit-requests/{id}/approve"],
+  ["POST", "/v1/credit-requests/{id}/reject"],
+  ["POST", "/v1/credit-requests/{id}/revoke"],
   // Audit & settings
   ["GET", "/v1/audit"],
   ["GET", "/v1/settings"],

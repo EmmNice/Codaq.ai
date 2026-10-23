@@ -4,6 +4,7 @@ import { ddb } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { getProfile, RESERVATION_TTL_SECONDS, settle } from "../lib/ledger.js";
 import { pruneWafIpSet } from "../lib/waf.js";
+import { sweepExpiredCredits } from "../admin/credit-allocation.js";
 
 /**
  * Runs every 10 minutes:
@@ -63,6 +64,14 @@ export async function main() {
   const now = Date.now() / 1000;
   const active = new Set((blocks.Items ?? []).filter((b) => Number(b.ttl) > now).map((b) => String(b.ip)));
   const pruned = await pruneWafIpSet(active);
-  console.log(JSON.stringify({ settled, pruned }));
-  return { settled, pruned };
+
+  // Expire overdue credit allocations: reclaim unspent credit from expired grants and mark
+  // never-approved requests expired, so expired credits can never be spent.
+  const credits = await sweepExpiredCredits().catch((e) => {
+    console.error("credit expiry sweep failed", e);
+    return { grantsExpired: 0, requestsExpired: 0 };
+  });
+
+  console.log(JSON.stringify({ settled, pruned, credits }));
+  return { settled, pruned, credits };
 }

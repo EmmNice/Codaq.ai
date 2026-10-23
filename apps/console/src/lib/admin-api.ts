@@ -412,7 +412,39 @@ export const adminApi = {
     call<{ day: string | null; actor: string | null; entries: AuditEntry[]; cursor: Cursor }>(`/v1/audit${qs(p)}`),
   settings: () => call<Settings>("/v1/settings"),
   saveSettings: (body: Omit<PlatformConfig, "updatedAt" | "updatedBy"> & { reason: string }) => call<{ config: PlatformConfig }>("/v1/settings", { method: "PUT", body }),
+
+  creditRequests: (p: { status?: CreditRequestStatus; cursor?: string | null } = {}) =>
+    call<{ requests: CreditRequest[]; cursor: Cursor }>(`/v1/credit-requests${qs(p)}`),
+  createCreditRequest: (body: { targetSub: string; amountUsd: number; reason: string; expiresAt: string; targetWorkspace?: string }) =>
+    call<{ request: CreditRequest }>("/v1/credit-requests", { body }),
+  approveCredit: (id: string, reason: string) => call<{ request: CreditRequest }>(`/v1/credit-requests/${enc(id)}/approve`, { body: { reason } }),
+  rejectCredit: (id: string, reason: string) => call<{ request: CreditRequest }>(`/v1/credit-requests/${enc(id)}/reject`, { body: { reason } }),
+  revokeCredit: (id: string, reason: string) => call<{ request: CreditRequest; reclaimedMicro: number }>(`/v1/credit-requests/${enc(id)}/revoke`, { body: { reason } }),
 };
+
+export type CreditRequestStatus = "pending" | "approved" | "rejected" | "expired" | "revoked";
+export interface CreditRequest {
+  id: string;
+  status: CreditRequestStatus;
+  targetSub: string;
+  targetEmail: string | null;
+  targetWorkspace: string | null;
+  amountMicro: number;
+  reason: string;
+  expiresAt: string;
+  requestedByEmail: string;
+  requestedBySub: string;
+  requestedAt: string;
+  approvedByEmail: string | null;
+  approvedAt: string | null;
+  rejectedByEmail: string | null;
+  rejectedAt: string | null;
+  revokedByEmail: string | null;
+  revokedAt: string | null;
+  decisionReason: string | null;
+  reclaimedMicro: number | null;
+  createdAt: string;
+}
 
 /** UI-side mirror of the server's role rules (the server enforces them regardless). */
 export const can = {
@@ -425,5 +457,6 @@ export const can = {
   blockIp: (role: Role) => role === "ADMIN",
   audit: (role: Role) => role === "ADMIN",
   settings: (role: Role) => role === "ADMIN",
+  creditAlloc: (role: Role) => role === "ADMIN",
   creditLimitUsd: (role: Role) => (role === "ADMIN" ? 1000 : role === "SUPPORT" ? 50 : 0),
 };

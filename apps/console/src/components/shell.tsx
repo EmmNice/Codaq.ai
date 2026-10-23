@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Activity, Bot, Boxes, Cpu, CreditCard, LogOut, Menu, ScrollText, Settings, ShieldAlert, Sparkles, Users, X } from "lucide-react";
+import { Activity, Bot, Boxes, Cpu, CreditCard, HandCoins, LogOut, Menu, ScrollText, Settings, ShieldAlert, Sparkles, Users, X } from "lucide-react";
 import { cn, LogoMark } from "@codaq/ui";
 import { can } from "@/lib/admin-api";
 import { useStaff } from "./staff-session";
@@ -17,6 +17,7 @@ const NAV = [
   { href: "/runtime", label: "Runtime & previews", icon: Cpu, group: "Platform" },
   { href: "/projects", label: "Projects & deployments", icon: Boxes, group: "Platform" },
   { href: "/billing", label: "Billing & credits", icon: CreditCard, group: "Business" },
+  { href: "/credits", label: "Credit allocations", icon: HandCoins, group: "Business", adminOnly: true },
   { href: "/security", label: "FraudShield & security", icon: ShieldAlert, group: "Business" },
   { href: "/audit", label: "Audit log", icon: ScrollText, group: "Admin", adminOnly: true },
   { href: "/settings", label: "Platform settings", icon: Settings, group: "Admin", adminOnly: true },

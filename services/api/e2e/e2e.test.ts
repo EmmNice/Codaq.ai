@@ -16,7 +16,7 @@ import {
 import { CloudFormationClient, DescribeStacksCommand } from "@aws-sdk/client-cloudformation";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DeleteCommand, DynamoDBDocumentClient, GetCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { computeCharge, FREE_SIGNUP_CREDIT, getModel, usd } from "@codaq/core";
+import { computeCharge, FREE_SIGNUP_CREDIT, getModel, keys, usd } from "@codaq/core";
 import { AuthenticationDetails, CognitoUser, CognitoUserPool } from "amazon-cognito-identity-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createStaff, deleteStaff, staffSignIn } from "./staff.js";
@@ -32,6 +32,7 @@ const runId = Date.now().toString(36);
 const VIEWER_EMAIL = `viewer-${runId}@e2e.codaq.test`;
 const SUPPORT_EMAIL = `support-${runId}@e2e.codaq.test`;
 const ADMIN_EMAIL = `admin-${runId}@e2e.codaq.test`;
+const ADMIN2_EMAIL = `admin2-${runId}@e2e.codaq.test`;
 const STAFF_PASSWORD = `St4ff!${Math.random().toString(36).slice(2)}Xy`;
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 let out: Record<string, string>;
@@ -129,11 +130,12 @@ beforeAll(async () => {
   await createStaff(out.StaffPoolId!, VIEWER_EMAIL, STAFF_PASSWORD, "VIEWER");
   await createStaff(out.StaffPoolId!, SUPPORT_EMAIL, STAFF_PASSWORD, "SUPPORT");
   await createStaff(out.StaffPoolId!, ADMIN_EMAIL, STAFF_PASSWORD, "ADMIN");
+  await createStaff(out.StaffPoolId!, ADMIN2_EMAIL, STAFF_PASSWORD, "ADMIN");
 }, 60_000);
 afterAll(async () => {
   if (!out) return;
   await cleanup();
-  for (const e of [VIEWER_EMAIL, SUPPORT_EMAIL, ADMIN_EMAIL]) await deleteStaff(out.StaffPoolId!, e);
+  for (const e of [VIEWER_EMAIL, SUPPORT_EMAIL, ADMIN_EMAIL, ADMIN2_EMAIL]) await deleteStaff(out.StaffPoolId!, e);
 }, 60_000);
 
 /** Signs a staff member in, enrolling TOTP the first time and reusing the secret afterwards. */
@@ -568,6 +570,88 @@ describe(`Codaq E2E (${STACK})`, () => {
       await deleteStaff(out.StaffPoolId!, EMAIL);
     }
   }, 120_000);
+
+  it("Four-Eyes credit allocation: dual approval, no self-approval, no double-issue, expiry and revoke", async () => {
+    const a1 = await staffToken(ADMIN_EMAIL); // requester
+    const a2 = await staffToken(ADMIN2_EMAIL); // second, different approver
+    const support = await staffToken(SUPPORT_EMAIL);
+    const before = (await profile()).balanceMicro as number;
+    const future = new Date(Date.now() + 7 * 86_400_000).toISOString();
+
+    // Only ADMIN can request; SUPPORT and lower are forbidden server-side.
+    expect((await adminApi("POST", "/v1/credit-requests", { targetSub: sub, amountUsd: 7, reason: "e2e goodwill", expiresAt: future }, support)).status).toBe(403);
+
+    // 1) Request (pending). No credit issued yet.
+    const created = await adminApi("POST", "/v1/credit-requests", { targetSub: sub, amountUsd: 7, reason: "e2e goodwill credit", expiresAt: future }, a1);
+    expect(created.status, JSON.stringify(created.body)).toBe(200);
+    const reqId = created.body.request.id;
+    expect(created.body.request.status).toBe("pending");
+    expect((await profile()).balanceMicro).toBe(before); // nothing issued on request
+
+    // 2) Four-eyes: the requester cannot approve their own request.
+    const self = await adminApi("POST", `/v1/credit-requests/${reqId}/approve`, { reason: "approving my own" }, a1);
+    expect(self.status).toBe(403);
+    expect(self.body.error).toBe("SELF_APPROVAL");
+    expect((await profile()).balanceMicro).toBe(before); // still nothing issued
+
+    // 3) A different admin approves → credit is issued atomically.
+    const approved = await adminApi("POST", `/v1/credit-requests/${reqId}/approve`, { reason: "e2e second-admin approval" }, a2);
+    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+    expect(approved.body.request.status).toBe("approved");
+    expect((await profile()).balanceMicro).toBe(before + usd(7));
+
+    // 4) Duplicate approval is rejected; the credit is never issued twice.
+    const dup = await adminApi("POST", `/v1/credit-requests/${reqId}/approve`, { reason: "trying again" }, a1);
+    expect(dup.status).toBe(409);
+    expect((await profile()).balanceMicro).toBe(before + usd(7));
+
+    // 5) The allocation is on the immutable ledger.
+    const ledger = (
+      await ddb.send(
+        new QueryCommand({
+          TableName: out.TableName,
+          KeyConditionExpression: "PK = :pk AND begins_with(SK, :l)",
+          FilterExpression: "kind = :k",
+          ExpressionAttributeValues: { ":pk": `USER#${sub}`, ":l": "LEDGER#", ":k": "CREDIT_ALLOCATION" },
+        }),
+      )
+    ).Items ?? [];
+    expect(ledger.some((e) => e.amountMicro === usd(7) && e.requestId === reqId)).toBe(true);
+
+    // 6) Revoke claws back the unspent credit; balance returns to the pre-approval amount.
+    const revoked = await adminApi("POST", `/v1/credit-requests/${reqId}/revoke`, { reason: "e2e revoke" }, a1);
+    expect(revoked.status, JSON.stringify(revoked.body)).toBe(200);
+    expect(revoked.body.request.status).toBe("revoked");
+    expect((await profile()).balanceMicro).toBe(before);
+
+    // 7) An EXPIRED request can never be approved (expiry forced on the stored item).
+    const exp = await adminApi("POST", "/v1/credit-requests", { targetSub: sub, amountUsd: 3, reason: "e2e expiry case", expiresAt: future }, a1);
+    const expId = exp.body.request.id;
+    await ddb.send(
+      new UpdateCommand({
+        TableName: out.TableName,
+        Key: keys.creditRequest(expId),
+        UpdateExpression: "SET expiresAt = :past",
+        ExpressionAttributeValues: { ":past": new Date(Date.now() - 1000).toISOString() },
+      }),
+    );
+    const expApprove = await adminApi("POST", `/v1/credit-requests/${expId}/approve`, { reason: "too late" }, a2);
+    expect(expApprove.status).toBe(409);
+    expect(expApprove.body.error).toBe("REQUEST_EXPIRED");
+    expect((await profile()).balanceMicro).toBe(before); // no credit issued for the expired request
+
+    // 8) Reject path: a second request can be rejected, then can't be approved.
+    const rej = await adminApi("POST", "/v1/credit-requests", { targetSub: sub, amountUsd: 2, reason: "e2e reject case", expiresAt: future }, a1);
+    const rejId = rej.body.request.id;
+    expect((await adminApi("POST", `/v1/credit-requests/${rejId}/reject`, { reason: "not needed" }, a2)).body.request.status).toBe("rejected");
+    expect((await adminApi("POST", `/v1/credit-requests/${rejId}/approve`, { reason: "too late" }, a2)).status).toBe(409);
+    expect((await profile()).balanceMicro).toBe(before);
+
+    // Every action is on the immutable audit log.
+    const audit = (await adminApi("GET", "/v1/audit", a1)).body;
+    const actions = (audit.entries as any[]).map((e) => e.action);
+    for (const a of ["STAFF_CREDIT_REQUEST", "STAFF_CREDIT_APPROVE", "STAFF_CREDIT_REVOKE", "STAFF_CREDIT_REJECT"]) expect(actions).toContain(a);
+  }, 180_000);
 
   it("staff can suspend a user, which signs them out of Cognito", async () => {
     const supportToken = await staffToken(SUPPORT_EMAIL);
