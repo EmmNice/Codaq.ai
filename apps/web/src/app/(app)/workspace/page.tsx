@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, Code2, Download, Eye, Loader2, MessageSquare, Rocket, TerminalSquare, Wrench } from "lucide-react";
+import { ArrowLeft, Bug, Check, Code2, Download, Eye, Loader2, MessageSquare, Rocket, TerminalSquare, Wrench } from "lucide-react";
 import { zipSync, strToU8 } from "fflate";
 import { cn, LogoMark, Spinner } from "@codaq/ui";
 import { CreditBadge } from "@/components/app/credit-badge";
@@ -379,6 +379,9 @@ function Workspace() {
           <button type="button" onClick={download} disabled={paths.length === 0} className="btn-ghost p-2" title="Download as ZIP" aria-label="Download as ZIP">
             <Download className="size-4" />
           </button>
+          <Link href={`/support?new=build&project=${encodeURIComponent(projectId ?? "")}`} className="btn-ghost px-3 py-2 text-sm" aria-label="Report a problem" title="Report a problem with this project">
+            <Bug className="size-4" /> <span className="hidden xl:inline">Report</span>
+          </Link>
           <button type="button" onClick={() => setCloudOpen(true)} className="btn-ghost px-3 py-2 text-sm" aria-label="Tools">
             <Wrench className="size-4" /> <span className="hidden sm:inline">Tools</span>
           </button>

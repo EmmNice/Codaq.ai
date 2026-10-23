@@ -107,7 +107,7 @@ export class CodaqStack extends Stack {
 
     // Transactional email (SES). Sending stays disabled until the domain's DNS is verified.
     const email = new SesEmail(this, "Email", { config });
-    for (const fn of [platform.functions.worker, platform.functions.app]) {
+    for (const fn of [platform.functions.worker, platform.functions.app, platform.functions.support]) {
       email.grantSend(fn);
       for (const [k, v] of Object.entries(email.env(config))) fn.addEnvironment(k, v);
     }
@@ -123,6 +123,9 @@ export class CodaqStack extends Stack {
 
     const alerts = new sns.Topic(this, "Alerts", { topicName: resourceName(config, "alerts") });
     if (config.alertEmail) alerts.addSubscription(new subs.EmailSubscription(config.alertEmail));
+    // New support tickets notify on-call staff.
+    alerts.grantPublish(platform.functions.support);
+    platform.functions.support.addEnvironment("ALERT_TOPIC_ARN", alerts.topicArn);
 
     // Coding agent execution: workspace containers, VPC relay, and the headless-browser checker.
     const agent = new AgentWorkspace(this, "Agent", {

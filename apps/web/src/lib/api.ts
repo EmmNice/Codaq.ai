@@ -94,3 +94,36 @@ export interface SecurityReport {
   findings: SecurityFinding[];
   summary: { high: number; medium: number; low: number };
 }
+
+// ── Support ────────────────────────────────────────────────────────────────
+export type TicketStatus = "open" | "pending_customer" | "resolved" | "closed";
+export interface SupportTicket {
+  id: string;
+  ref: string;
+  email: string;
+  subject: string;
+  category: string;
+  priority: string;
+  status: TicketStatus;
+  projectId?: string;
+  messageCount: number;
+  lastAuthor: "customer" | "staff";
+  createdAt: string;
+  updatedAt: string;
+}
+export interface SupportMessage {
+  id: string;
+  author: "customer" | "staff";
+  authorName: string;
+  body: string;
+  createdAt: string;
+}
+
+export const support = {
+  list: () => api<{ tickets: SupportTicket[]; categories: Record<string, string>; priorities: string[] }>("/support/tickets"),
+  create: (body: { subject: string; body: string; category: string; priority: string; projectId?: string; context?: string }) =>
+    api<{ ticket: SupportTicket }>("/support/tickets", { body }),
+  get: (id: string) => api<{ ticket: SupportTicket; messages: SupportMessage[] }>(`/support/tickets/${encodeURIComponent(id)}`),
+  reply: (id: string, body: string) => api<{ ticket: SupportTicket; messages: SupportMessage[] }>(`/support/tickets/${encodeURIComponent(id)}/messages`, { body: { body } }),
+  setStatus: (id: string, status: "open" | "closed") => api<{ ticket: SupportTicket; messages: SupportMessage[] }>(`/support/tickets/${encodeURIComponent(id)}/status`, { body: { status } }),
+};

@@ -31,6 +31,8 @@ export const PERMISSIONS = [
   "audit:read",
   "settings:read",
   "settings:write",
+  "support:read", // customer support inbox
+  "support:write", // reply to customers, change ticket status/priority/assignee
   "staff:manage", // invite admins, assign/change roles, revoke access (SUPER_ADMIN only)
 ] as const;
 
@@ -68,15 +70,15 @@ const ALL: Permission[] = [...PERMISSIONS];
 
 export const ROLE_PERMISSIONS: Record<AdminRole, Permission[]> = {
   SUPER_ADMIN: ALL,
-  TECHNICAL_ADMIN: ["analytics:read", "ai:read", "runtime:read", "runtime:write", "logs:read", "projects:read", "projects:write", "settings:read", "settings:write"],
-  AI_OPERATIONS_ADMIN: ["analytics:read", "ai:read", "logs:read", "settings:read"],
-  BILLING_FINANCE_ADMIN: ["analytics:read", "users:read", "users:write", "users:setplan", "billing:read", "credit:request", "credit:approve", "settings:read"],
-  CUSTOMER_SUPPORT_ADMIN: ["analytics:read", "users:read", "users:write", "runtime:read", "runtime:write", "logs:read", "projects:read", "fraud:read", "fraud:write"],
-  SECURITY_COMPLIANCE_ADMIN: ["analytics:read", "users:read", "projects:read", "projects:write", "fraud:read", "fraud:write", "security:write", "audit:read", "logs:read"],
+  TECHNICAL_ADMIN: ["analytics:read", "ai:read", "runtime:read", "runtime:write", "logs:read", "projects:read", "projects:write", "settings:read", "settings:write", "support:read"],
+  AI_OPERATIONS_ADMIN: ["analytics:read", "ai:read", "logs:read", "settings:read", "support:read"],
+  BILLING_FINANCE_ADMIN: ["analytics:read", "users:read", "users:write", "users:setplan", "billing:read", "credit:request", "credit:approve", "settings:read", "support:read", "support:write"],
+  CUSTOMER_SUPPORT_ADMIN: ["analytics:read", "users:read", "users:write", "runtime:read", "runtime:write", "logs:read", "projects:read", "fraud:read", "fraud:write", "support:read", "support:write"],
+  SECURITY_COMPLIANCE_ADMIN: ["analytics:read", "users:read", "projects:read", "projects:write", "fraud:read", "fraud:write", "security:write", "audit:read", "logs:read", "support:read"],
   ANALYTICS_ADMIN: ["analytics:read", "users:read", "ai:read", "billing:read", "projects:read"],
-  // Legacy mappings (reproduce the old VIEWER/SUPPORT/ADMIN behaviour exactly).
-  VIEWER: ["analytics:read", "users:read", "ai:read", "runtime:read", "projects:read", "billing:read", "fraud:read"],
-  SUPPORT: ["analytics:read", "users:read", "users:write", "ai:read", "runtime:read", "runtime:write", "logs:read", "projects:read", "billing:read", "fraud:read", "fraud:write"],
+  // Legacy mappings (reproduce the old VIEWER/SUPPORT/ADMIN behaviour, plus the support inbox).
+  VIEWER: ["analytics:read", "users:read", "ai:read", "runtime:read", "projects:read", "billing:read", "fraud:read", "support:read"],
+  SUPPORT: ["analytics:read", "users:read", "users:write", "ai:read", "runtime:read", "runtime:write", "logs:read", "projects:read", "billing:read", "fraud:read", "fraud:write", "support:read", "support:write"],
   ADMIN: ALL,
 };
 

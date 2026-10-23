@@ -425,11 +425,44 @@ export const adminApi = {
   rejectCredit: (id: string, reason: string) => call<{ request: CreditRequest }>(`/v1/credit-requests/${enc(id)}/reject`, { body: { reason } }),
   revokeCredit: (id: string, reason: string) => call<{ request: CreditRequest; reclaimedMicro: number }>(`/v1/credit-requests/${enc(id)}/revoke`, { body: { reason } }),
 
+  tickets: (p: { status?: string; cursor?: string | null } = {}) => call<{ tickets: Ticket[]; cursor: Cursor }>(`/v1/support/tickets${qs(p)}`),
+  ticket: (id: string) => call<{ ticket: Ticket; messages: TicketMessage[] }>(`/v1/support/tickets/${enc(id)}`),
+  replyTicket: (id: string, body: string, internal: boolean) =>
+    call<{ ticket: Ticket; messages: TicketMessage[] }>(`/v1/support/tickets/${enc(id)}/reply`, { body: { body, internal } }),
+  updateTicket: (id: string, body: { status?: string; priority?: string; assignToMe?: boolean; unassign?: boolean }) =>
+    call<{ ticket: Ticket; messages: TicketMessage[] }>(`/v1/support/tickets/${enc(id)}/update`, { body }),
+
   staff: () => call<StaffList>("/v1/staff"),
   inviteStaff: (body: { email: string; role: string; reason: string }) => call<{ invite: StaffInvite; note: string }>("/v1/staff/invite", { body }),
   changeStaffRole: (sub: string, role: string, reason: string) => call<{ ok: true; email: string; role: string }>(`/v1/staff/${enc(sub)}/role`, { body: { role, reason } }),
   revokeStaff: (sub: string, reason: string) => call<{ ok: true; email: string }>(`/v1/staff/${enc(sub)}/revoke`, { body: { reason } }),
 };
+
+export interface Ticket {
+  id: string;
+  ref: string;
+  sub: string;
+  email: string;
+  subject: string;
+  category: string;
+  priority: string;
+  status: string;
+  projectId?: string;
+  messageCount: number;
+  lastAuthor: "customer" | "staff";
+  assignee?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface TicketMessage {
+  id: string;
+  author: "customer" | "staff";
+  authorName: string;
+  body: string;
+  createdAt: string;
+  internal?: boolean;
+  context?: string;
+}
 
 export interface StaffMember {
   sub: string;
@@ -498,5 +531,7 @@ export const can = {
   settings: (role: Role) => can.has(role, "settings:read"),
   creditAlloc: (role: Role) => can.has(role, ["credit:request", "credit:approve"]),
   manageStaff: (role: Role) => can.has(role, "staff:manage"),
+  readSupport: (role: Role) => can.has(role, "support:read"),
+  writeSupport: (role: Role) => can.has(role, "support:write"),
   creditLimitUsd: (role: Role) => creditLimitUsdForRoles([role]),
 };

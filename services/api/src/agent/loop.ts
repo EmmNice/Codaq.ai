@@ -67,6 +67,8 @@ export interface LoopDeps {
   rate?: MarkupRate;
   deadline: number;
   maxOutputTokens?: number;
+  /** Backoff base for transient-error retries (ms). Tests set this low. */
+  retryBaseMs?: number;
 }
 
 export interface LoopResult {
@@ -84,6 +86,9 @@ export interface LoopResult {
 }
 
 const UNAVAILABLE = new Set(["ResourceNotFoundException", "AccessDeniedException", "ModelNotReadyException"]);
+/** Temporary Bedrock conditions worth retrying. */
+const TRANSIENT = new Set(["ServiceUnavailableException", "ThrottlingException", "InternalServerException", "ModelTimeoutException", "ModelStreamErrorException"]);
+const TRANSIENT_RETRIES = 3;
 
 export function parsePlanText(text: string): string[] {
   const body = text.match(/<plan>([\s\S]*?)(<\/plan>|$)/)?.[1] ?? "";
@@ -178,15 +183,31 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
     const started = Date.now();
     let res: ConverseCommandOutput;
     try {
-      res = await deps.converse(model, {
-        system: cached.system,
-        messages: cached.messages,
-        toolConfig: { tools, toolChoice: { auto: {} } },
-        inferenceConfig: { maxTokens: callMax, temperature: 0.2 },
-      });
+      const call = () =>
+        deps.converse(model, {
+          system: cached.system,
+          messages: cached.messages,
+          toolConfig: { tools, toolChoice: { auto: {} } },
+          inferenceConfig: { maxTokens: callMax, temperature: 0.2 },
+        });
+      // Transient Bedrock errors (throttling, brief outages) are retried with backoff before the
+      // task gives up or falls back — one blip must not end a build.
+      let attempt = 0;
+      for (;;) {
+        try {
+          res = await call();
+          break;
+        } catch (e) {
+          const n = (e as { name?: string }).name ?? "";
+          if (!TRANSIENT.has(n) || attempt >= TRANSIENT_RETRIES || Date.now() > deps.deadline) throw e;
+          await new Promise((r) => setTimeout(r, (deps.retryBaseMs ?? 1500) * 2 ** attempt));
+          attempt++;
+        }
+      }
     } catch (e) {
       const name = (e as { name?: string }).name ?? "";
-      if (!anySuccess && UNAVAILABLE.has(name) && modelIndex + 1 < deps.models.length) {
+      // Still failing after retries: on the first call, step down to the next model (Auto).
+      if (!anySuccess && (UNAVAILABLE.has(name) || TRANSIENT.has(name)) && modelIndex + 1 < deps.models.length) {
         modelIndex++;
         await deps.onEvent({ kind: "model", model: deps.models[modelIndex]!.id, text: `${model.label} unavailable (${name}); switching to ${deps.models[modelIndex]!.label}` });
         turn--;
