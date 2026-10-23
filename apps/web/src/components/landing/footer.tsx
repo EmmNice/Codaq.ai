@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { Logo, LogoMark } from "@/components/brand/logo";
+import { Logo, LogoMark } from "@codaq/ui";
 
 export function FinalCta() {
   return (

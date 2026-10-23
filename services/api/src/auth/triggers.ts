@@ -18,7 +18,7 @@ export async function preSignUp(event: PreSignUpTriggerEvent): Promise<PreSignUp
     const token = event.request.clientMetadata?.signupToken;
     const { signupHmacKey } = await appSecret();
     if (!token || !verifySignup(signupHmacKey, email, token)) {
-      throw new Error("Sign-up must be completed on codaq.com.");
+      throw new Error(`Please sign up at ${new URL(env.publicSiteUrl).host}.`);
     }
   }
   // External providers (Google) verify the email themselves.

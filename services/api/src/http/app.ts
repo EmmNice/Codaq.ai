@@ -42,7 +42,6 @@ export const main = handler(async (event: AuthedEvent) => {
         name: p.name,
         plan: p.plan,
         status: p.status,
-        isAdmin: me.isAdmin,
         balanceMicro: p.balanceMicro,
         periodCreditsMicro: p.periodCreditsMicro,
         currentPeriodEnd: p.currentPeriodEnd,
@@ -109,6 +108,8 @@ export const main = handler(async (event: AuthedEvent) => {
           model: g.model,
           chargedMicro: g.chargedMicro,
           stopped: g.stopped,
+          version: g.version,
+          security: g.security,
           createdAt: g.createdAt,
         })),
       });

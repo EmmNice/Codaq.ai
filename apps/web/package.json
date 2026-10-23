@@ -8,16 +8,22 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "vitest --run"
   },
   "dependencies": {
     "@codaq/core": "0.1.0",
+    "@monaco-editor/react": "^4.7.0",
+    "amazon-cognito-identity-js": "^6.3.22",
     "clsx": "^2.1.1",
+    "fflate": "^0.8.3",
     "lucide-react": "^1.61.0",
     "next": "16.4.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "tailwind-merge": "^3.3.1"
+    "sucrase": "^3.35.1",
+    "tailwind-merge": "^3.3.1",
+    "@codaq/ui": "0.1.0"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.3",
@@ -27,6 +33,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.2",
     "tailwindcss": "^4.3.3",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "vitest": "^5.0.5"
   }
 }

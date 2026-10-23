@@ -40,22 +40,13 @@ export function parseBody<T extends z.ZodType>(event: APIGatewayProxyEventV2, sc
 export interface Caller {
   sub: string;
   email: string;
-  isAdmin: boolean;
 }
 
 export function caller(event: AuthedEvent): Caller {
   const claims = event.requestContext.authorizer?.jwt?.claims ?? {};
   const sub = String(claims.sub ?? "");
   if (!sub) throw new HttpError(401, "UNAUTHORIZED");
-  const groupsRaw = claims["cognito:groups"];
-  const groups = Array.isArray(groupsRaw) ? groupsRaw.map(String) : String(groupsRaw ?? "").replace(/[[\]]/g, "").split(/[ ,]+/);
-  return { sub, email: String(claims.email ?? ""), isAdmin: groups.includes("ADMIN") };
-}
-
-export function requireAdmin(event: AuthedEvent): Caller {
-  const c = caller(event);
-  if (!c.isAdmin) throw new HttpError(403, "FORBIDDEN");
-  return c;
+  return { sub, email: String(claims.email ?? "") };
 }
 
 /** Wraps a handler with uniform error handling; internal errors never leak details. */

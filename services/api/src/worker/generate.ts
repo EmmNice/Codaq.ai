@@ -17,10 +17,14 @@ import {
   MODELS,
   ROUTER_MODEL,
   ROUTER_SYSTEM_PROMPT,
+  scanFiles,
   StreamMeter,
+  summarizeFindings,
   type ChargeBreakdown,
+  type Finding,
   type ModelSpec,
 } from "@codaq/core";
+import { vetDependencies } from "../agent/packages.js";
 import { AGENT_SYSTEM_PROMPT, parseAgentOutput, projectContext } from "../agent/prompt.js";
 import { ddb, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
@@ -36,6 +40,7 @@ import {
 } from "../lib/ledger.js";
 import { getFiles, getProject, saveVersion, validatePath } from "../lib/projects.js";
 import { send } from "../lib/ws.js";
+import { resolveBilledUsage } from "./usage.js";
 
 const bedrock = new BedrockRuntimeClient({ maxAttempts: 2 });
 
@@ -105,7 +110,7 @@ async function run(job: GenerateJob): Promise<void> {
   const profile = await getProfile(job.sub);
   if (!profile) return void (await fail(job, "NO_PROFILE", "Account not found."));
   if (profile.status !== "ACTIVE") {
-    return void (await fail(job, "ACCOUNT_BLOCKED", "Your account is paused. Contact support@codaq.com."));
+    return void (await fail(job, "ACCOUNT_BLOCKED", `Your account is paused. Contact ${env.supportEmail}.`));
   }
   if (profile.balanceMicro < MIN_BALANCE_TO_GENERATE) {
     return void (await fail(job, "INSUFFICIENT_BALANCE", "You're out of credits. Upgrade your plan to keep building.", profile.balanceMicro));
@@ -285,12 +290,15 @@ async function run(job: GenerateJob): Promise<void> {
   }
 
   // 4) Settle. Prefer Bedrock's exact usage; if the stream was cut, bill the conservative estimate.
-  // A request that failed before producing anything is not billed by AWS — so not by us either.
-  const billedUsage =
-    usage ??
-    (streamError && output.length === 0
-      ? { inputTokens: 0, outputTokens: 0 }
-      : { inputTokens: inputEstimate, outputTokens: meter.estimatedOutputTokens() });
+  const billedUsage = resolveBilledUsage({
+    reported: usage,
+    producedOutput: output.length > 0,
+    failedBeforeOutput: Boolean(streamError) && output.length === 0,
+    estimate: { inputTokens: inputEstimate, outputTokens: meter.estimatedOutputTokens() },
+  });
+  if (usage && billedUsage !== usage) {
+    console.error("implausible usage from Bedrock; billing estimate instead", { model: model.id, usage, billedUsage });
+  }
   const charge = computeCharge(billedUsage, model.pricing);
   const result = await settle({
     sub: job.sub,
@@ -314,11 +322,16 @@ async function run(job: GenerateJob): Promise<void> {
   // 5) Apply complete file blocks as a new version.
   const parsed = parseAgentOutput(output);
   const changed = Object.keys(parsed.files);
+  let version: number | undefined;
+  let security: SecurityReport | undefined;
   if (changed.length || parsed.deletes.length) {
     const next = { ...files };
     for (const p of parsed.deletes) delete next[validatePath(p)];
     for (const [p, c] of Object.entries(parsed.files)) next[validatePath(p)] = c;
-    await saveVersion(job.sub, project.projectId, next, { model: model.id });
+    // 6) Security gate: static scan of the changed files + supply-chain vetting.
+    security = await securityReview(parsed.files, next);
+    Object.assign(next, security.patched);
+    version = await saveVersion(job.sub, project.projectId, next, { model: model.id });
   }
 
   const iso = nowIso();
@@ -340,6 +353,8 @@ async function run(job: GenerateJob): Promise<void> {
         outputTokens: billedUsage.outputTokens,
         chargedMicro: result.chargedMicro,
         stopped,
+        version,
+        security: security && { findings: security.findings, summary: security.summary },
         createdAt: iso,
         ttl: ttlIn(365 * 86400),
       },
@@ -354,6 +369,29 @@ async function run(job: GenerateJob): Promise<void> {
       balanceMicro: result.balanceMicro,
       files: changed,
       stopped,
+      security: security && { findings: security.findings, summary: security.summary },
     });
   }
+}
+
+interface SecurityReport {
+  findings: Finding[];
+  summary: { high: number; medium: number; low: number };
+  /** Automatic safe fixes (e.g. pinned dependency versions) to apply before saving. */
+  patched: Record<string, string>;
+}
+
+async function securityReview(changedFiles: Record<string, string>, allFiles: Record<string, string>): Promise<SecurityReport> {
+  const manifests = Object.fromEntries(
+    Object.entries(allFiles).filter(([p]) => /(^|\/)(package\.json|requirements(-\w+)?\.txt)$/.test(p) && p in changedFiles),
+  );
+  const [codeFindings, deps] = await Promise.all([
+    Promise.resolve(scanFiles(changedFiles)),
+    vetDependencies(manifests).catch((e) => {
+      console.warn("dependency vetting failed", e);
+      return { findings: [], patched: {} };
+    }),
+  ]);
+  const findings = [...deps.findings, ...codeFindings].slice(0, 50);
+  return { findings, summary: summarizeFindings(findings), patched: deps.patched };
 }

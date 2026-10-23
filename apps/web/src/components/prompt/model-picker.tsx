@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Sparkles } from "lucide-react";
 import { SELECTABLE_MODELS } from "@codaq/core";
-import { cn } from "@/lib/cn";
+import { cn } from "@codaq/ui";
 
 export type ModelChoice = "auto" | (typeof SELECTABLE_MODELS)[number]["id"];
 

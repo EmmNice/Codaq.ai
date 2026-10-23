@@ -1,0 +1,79 @@
+/**
+ * Per-environment settings. This is the ONE place to change budgets, limits, domains and
+ * contacts — nothing environment-specific is hardcoded in the stack or the services.
+ *
+ * Values can be overridden at deploy time with CDK context, e.g.
+ *   npx cdk deploy CodaqProd -c alertEmail=ops@codaq.com -c consoleOrigins=https://console.codaq.com
+ */
+export interface StageConfig {
+  stage: "dev" | "prod";
+  /** Public marketing site. Used for redirects and links in emails/errors. */
+  publicSiteUrl: string;
+  /** Shown to users in error messages ("contact …"). */
+  supportEmail: string;
+  /** Receives CloudWatch alarm notifications. Optional. */
+  alertEmail?: string;
+  /** Hard daily caps on raw AWS Bedrock spend (USD). Generation pauses when reached. */
+  globalDailyRawCapUsd: number;
+  freeDailyRawCapUsd: number;
+  /** Extra origins allowed to call the platform API (e.g. local development). */
+  extraPlatformOrigins: string[];
+  /**
+   * Origins allowed to call the Admin API. The staff console may be hosted on another
+   * cloud — add its URL here. The CloudFront URL of the bundled console is always allowed.
+   */
+  consoleOrigins: string[];
+  /** Deploy the bundled staff console to S3 + CloudFront. Turn off if hosting it elsewhere. */
+  hostConsole: boolean;
+  /** AWS WAF on the customer user pool (~$9/month). */
+  enableWaf: boolean;
+  /** Keep data when the stack is deleted, and block accidental table/pool deletion. */
+  retainData: boolean;
+  logRetentionDays: 14 | 30 | 90;
+}
+
+export const STAGES: Record<StageConfig["stage"], StageConfig> = {
+  dev: {
+    stage: "dev",
+    publicSiteUrl: "https://codaq.com",
+    supportEmail: "support@codaq.com",
+    globalDailyRawCapUsd: 10,
+    freeDailyRawCapUsd: 3,
+    extraPlatformOrigins: ["http://localhost:3000"],
+    consoleOrigins: ["http://localhost:3001"],
+    hostConsole: true,
+    enableWaf: false,
+    retainData: false,
+    logRetentionDays: 14,
+  },
+  prod: {
+    stage: "prod",
+    publicSiteUrl: "https://codaq.com",
+    supportEmail: "support@codaq.com",
+    globalDailyRawCapUsd: 50,
+    freeDailyRawCapUsd: 10,
+    extraPlatformOrigins: [],
+    consoleOrigins: [],
+    hostConsole: true,
+    enableWaf: true,
+    retainData: true,
+    logRetentionDays: 30,
+  },
+};
+
+/** Applies `-c key=value` CDK context overrides on top of the defaults above. */
+export function resolveStage(stage: StageConfig["stage"], context: (key: string) => unknown): StageConfig {
+  const base = STAGES[stage];
+  const list = (v: unknown) =>
+    typeof v === "string" && v.trim() ? v.split(",").map((s) => s.trim()).filter(Boolean) : undefined;
+  const num = (v: unknown) => (v === undefined ? undefined : Number(v));
+  return {
+    ...base,
+    alertEmail: (context("alertEmail") as string | undefined) ?? base.alertEmail,
+    supportEmail: (context("supportEmail") as string | undefined) ?? base.supportEmail,
+    publicSiteUrl: (context("publicSiteUrl") as string | undefined) ?? base.publicSiteUrl,
+    consoleOrigins: list(context("consoleOrigins")) ?? base.consoleOrigins,
+    globalDailyRawCapUsd: num(context("globalDailyRawCapUsd")) ?? base.globalDailyRawCapUsd,
+    freeDailyRawCapUsd: num(context("freeDailyRawCapUsd")) ?? base.freeDailyRawCapUsd,
+  };
+}

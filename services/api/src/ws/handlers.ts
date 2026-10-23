@@ -127,7 +127,7 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     await send(connectionId, {
       type: "error",
       code: "ACCOUNT_FLAGGED",
-      message: "Unusual activity detected. Your account is paused while we review it — contact support@codaq.com.",
+      message: `Unusual activity detected. Your account is paused while we review it — contact ${env.supportEmail}.`,
     });
     return ok;
   }

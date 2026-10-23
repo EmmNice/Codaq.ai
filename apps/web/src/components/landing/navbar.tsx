@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
-import { Logo } from "@/components/brand/logo";
-import { cn } from "@/lib/cn";
+import { Logo } from "@codaq/ui";
+import { cn } from "@codaq/ui";
 
 const links = [
   { href: "/#features", label: "Features" },

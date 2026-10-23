@@ -1,0 +1,68 @@
+import { Duration, RemovalPolicy, aws_dynamodb as dynamodb, aws_s3 as s3, aws_secretsmanager as secrets } from "aws-cdk-lib";
+import { Construct } from "constructs";
+import type { StageConfig } from "../../config/stages.js";
+import { resourceName } from "../shared.js";
+
+/**
+ * Persistent state: the single DynamoDB table (see packages/core/src/keys.ts for the key
+ * design), private project storage, and the platform secret.
+ */
+export class Data extends Construct {
+  readonly table: dynamodb.TableV2;
+  readonly projectsBucket: s3.Bucket;
+  readonly appSecret: secrets.Secret;
+
+  constructor(scope: Construct, id: string, config: StageConfig) {
+    super(scope, id);
+    const removalPolicy = config.retainData ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY;
+
+    this.table = new dynamodb.TableV2(this, "Table", {
+      tableName: resourceName(config, "main"),
+      partitionKey: { name: "PK", type: dynamodb.AttributeType.STRING },
+      sortKey: { name: "SK", type: dynamodb.AttributeType.STRING },
+      billing: dynamodb.Billing.onDemand(),
+      timeToLiveAttribute: "ttl",
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+      deletionProtection: config.retainData,
+      removalPolicy,
+      globalSecondaryIndexes: [
+        {
+          indexName: "GSI1",
+          partitionKey: { name: "GSI1PK", type: dynamodb.AttributeType.STRING },
+          sortKey: { name: "GSI1SK", type: dynamodb.AttributeType.STRING },
+        },
+        {
+          indexName: "GSI2",
+          partitionKey: { name: "GSI2PK", type: dynamodb.AttributeType.STRING },
+          sortKey: { name: "GSI2SK", type: dynamodb.AttributeType.STRING },
+        },
+      ],
+    });
+
+    this.projectsBucket = new s3.Bucket(this, "Projects", {
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      versioned: config.retainData,
+      removalPolicy,
+      autoDeleteObjects: !config.retainData,
+      lifecycleRules: [
+        { abortIncompleteMultipartUploadAfter: Duration.days(1) },
+        ...(config.retainData ? [{ noncurrentVersionExpiration: Duration.days(30) }] : []),
+      ],
+    });
+
+    // Holds signupHmacKey (generated) plus Stripe / GitHub credentials added by an operator.
+    this.appSecret = new secrets.Secret(this, "AppSecret", {
+      secretName: resourceName(config, "app"),
+      description: "Codaq platform credentials. Keys: signupHmacKey, stripeSecretKey, stripeWebhookSecret.",
+      generateSecretString: {
+        secretStringTemplate: JSON.stringify({}),
+        generateStringKey: "signupHmacKey",
+        passwordLength: 64,
+        excludePunctuation: true,
+      },
+      removalPolicy,
+    });
+  }
+}

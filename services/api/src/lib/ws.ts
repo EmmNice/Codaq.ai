@@ -1,4 +1,5 @@
 import { ApiGatewayManagementApiClient, PostToConnectionCommand } from "@aws-sdk/client-apigatewaymanagementapi";
+import type { Finding } from "@codaq/core";
 import { env } from "./env.js";
 
 let client: ApiGatewayManagementApiClient | null = null;
@@ -10,7 +11,15 @@ function api() {
 export type ServerMessage =
   | { type: "status"; generationId: string; stage: "routing" | "generating"; model?: string; modelLabel?: string }
   | { type: "delta"; generationId: string; text: string; costMicro: number }
-  | { type: "done"; generationId: string; chargedMicro: number; balanceMicro: number; files: string[]; stopped?: "balance" | "user" | "limit" }
+  | {
+      type: "done";
+      generationId: string;
+      chargedMicro: number;
+      balanceMicro: number;
+      files: string[];
+      stopped?: "balance" | "user" | "limit";
+      security?: { findings: Finding[]; summary: { high: number; medium: number; low: number } };
+    }
   | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number }
   | { type: "balance"; balanceMicro: number };
 

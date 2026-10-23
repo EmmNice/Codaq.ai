@@ -8,7 +8,6 @@
  * and cleans up after itself. Costs < $0.05 of Bedrock usage per run.
  */
 import {
-  AdminAddUserToGroupCommand,
   AdminConfirmSignUpCommand,
   AdminDeleteUserCommand,
   CognitoIdentityProviderClient,
@@ -20,6 +19,7 @@ import { DeleteCommand, DynamoDBDocumentClient, GetCommand, QueryCommand, Update
 import { computeCharge, FREE_SIGNUP_CREDIT, getModel, usd } from "@codaq/core";
 import { AuthenticationDetails, CognitoUser, CognitoUserPool } from "amazon-cognito-identity-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createStaff, deleteStaff, staffSignIn } from "./staff.js";
 
 const STACK = process.env.STACK ?? "CodaqDev";
 // Unique per run; canonicalizes (strips +tag) to the SES simulator address.
@@ -28,6 +28,11 @@ const CANONICAL = "success@simulator.amazonses.com";
 const PASSWORD = `E2e-${Math.random().toString(36).slice(2)}Aa1`;
 
 const cognito = new CognitoIdentityProviderClient({});
+const runId = Date.now().toString(36);
+const VIEWER_EMAIL = `viewer-${runId}@e2e.codaq.test`;
+const SUPPORT_EMAIL = `support-${runId}@e2e.codaq.test`;
+const ADMIN_EMAIL = `admin-${runId}@e2e.codaq.test`;
+const STAFF_PASSWORD = `St4ff!${Math.random().toString(36).slice(2)}Xy`;
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 let out: Record<string, string>;
 let sub = "";
@@ -121,10 +126,47 @@ async function ws(messages: object[], until: (m: any, all: any[]) => boolean, ti
 beforeAll(async () => {
   out = await outputs();
   await cleanup();
+  await createStaff(out.StaffPoolId!, VIEWER_EMAIL, STAFF_PASSWORD, "VIEWER");
+  await createStaff(out.StaffPoolId!, SUPPORT_EMAIL, STAFF_PASSWORD, "SUPPORT");
+  await createStaff(out.StaffPoolId!, ADMIN_EMAIL, STAFF_PASSWORD, "ADMIN");
 }, 60_000);
 afterAll(async () => {
-  if (out) await cleanup();
+  if (!out) return;
+  await cleanup();
+  for (const e of [VIEWER_EMAIL, SUPPORT_EMAIL, ADMIN_EMAIL]) await deleteStaff(out.StaffPoolId!, e);
 }, 60_000);
+
+/** Signs a staff member in, enrolling TOTP the first time and reusing the secret afterwards. */
+const staffSecrets = new Map<string, string>();
+const staffTokens = new Map<string, string>();
+const lastTotpWindow = new Map<string, number>();
+async function staffToken(email: string, opts: { fresh?: boolean } = {}): Promise<string> {
+  if (!opts.fresh && staffTokens.has(email)) return staffTokens.get(email)!;
+  // Cognito rejects a TOTP code that was already used, so wait for the next 30s window.
+  const window = () => Math.floor(Date.now() / 30_000);
+  while (lastTotpWindow.get(email) === window()) await new Promise((r) => setTimeout(r, 1000));
+  const r = await staffSignIn(out.StaffPoolId!, out.StaffClientId!, email, STAFF_PASSWORD, staffSecrets.get(email));
+  lastTotpWindow.set(email, window());
+  staffSecrets.set(email, r.secret);
+  staffTokens.set(email, r.idToken);
+  return r.idToken;
+}
+
+async function adminApi(method: string, path: string, body: unknown, token?: string, idempotencyKey?: string): Promise<{ status: number; body: Record<string, any> }>;
+async function adminApi(method: string, path: string, token: string): Promise<{ status: number; body: Record<string, any> }>;
+async function adminApi(method: string, path: string, bodyOrToken: unknown, maybeToken?: string, idempotencyKey?: string) {
+  const [body, token] = typeof bodyOrToken === "string" ? [undefined, bodyOrToken] : [bodyOrToken, maybeToken];
+  const res = await fetch(`${out.AdminApiUrl}${path}`, {
+    method,
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${token}`,
+      ...(idempotencyKey ? { "idempotency-key": idempotencyKey } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, any> };
+}
 
 describe(`Codaq E2E (${STACK})`, () => {
   let projectId = "";
@@ -238,40 +280,71 @@ describe(`Codaq E2E (${STACK})`, () => {
     if (last.type === "done") expect(["limit", "balance", undefined]).toContain(last.stopped);
   }, 300_000);
 
-  it("admin: stats, search, credit adjustment and plan override", async () => {
-    const users = await cognito.send(new ListUsersCommand({ UserPoolId: out.UserPoolId, Filter: `email = "${EMAIL}"` }));
-    await cognito.send(new AdminAddUserToGroupCommand({ UserPoolId: out.UserPoolId, Username: users.Users![0]!.Username!, GroupName: "ADMIN" }));
-    const nonAdmin = await api("GET", "/admin/stats");
-    expect(nonAdmin.status).toBe(403);
-    idToken = await login();
+  it("customer tokens cannot reach the Admin API", async () => {
+    const r = await fetch(`${out.AdminApiUrl}/v1/stats`, { headers: { authorization: `Bearer ${idToken}` } });
+    expect(r.status).toBe(401);
+  });
 
-    const stats = await api("GET", "/admin/stats");
+  it("staff console: role-based access, stats, search, credits, plan, audit", async () => {
+    const viewer = { idToken: await staffToken(VIEWER_EMAIL) };
+    const admin = { idToken: await staffToken(ADMIN_EMAIL) };
+    // Second sign-in requires the authenticator code (MFA is mandatory for staff).
+    expect(await staffToken(ADMIN_EMAIL, { fresh: true })).toBeTruthy();
+
+    expect((await adminApi("GET", "/v1/me", admin.idToken)).body.staff.role).toBe("ADMIN");
+    const stats = await adminApi("GET", "/v1/stats", viewer.idToken);
     expect(stats.status).toBe(200);
     expect(stats.body.chargedMicro).toBeGreaterThan(stats.body.rawCostMicro);
     expect(stats.body.grossMarginPct).toBeGreaterThan(55);
+    expect((await adminApi("GET", "/v1/health", viewer.idToken)).body.spendCaps.generationPaused).toBe(false);
 
-    const search = await api("GET", `/admin/users?q=${encodeURIComponent(EMAIL)}`);
+    const search = await adminApi("GET", `/v1/users?q=${encodeURIComponent(EMAIL)}`, viewer.idToken);
     expect(search.body.users[0].sub).toBe(sub);
 
+    // VIEWER is read-only; reason is mandatory.
+    const denied = await adminApi("POST", `/v1/users/${sub}/actions`, { action: "ADJUST_CREDITS", amountUsd: 1, reason: "e2e" }, viewer.idToken);
+    expect(denied.status).toBe(403);
+    const noReason = await adminApi("POST", `/v1/users/${sub}/actions`, { action: "ADJUST_CREDITS", amountUsd: 1 }, admin.idToken);
+    expect(noReason.status).toBe(400);
+
     const before = (await profile()).balanceMicro;
-    const adj = await api("POST", `/admin/users/${sub}/actions`, { action: "ADJUST_CREDITS", amountUsd: 2.5, note: "e2e top-up" });
+    const key = `e2e-${Date.now()}`;
+    const adj = await adminApi("POST", `/v1/users/${sub}/actions`, { action: "ADJUST_CREDITS", amountUsd: 2.5, reason: "e2e top-up" }, admin.idToken, key);
     expect(adj.status).toBe(200);
+    // Same idempotency key again: applied once.
+    await adminApi("POST", `/v1/users/${sub}/actions`, { action: "ADJUST_CREDITS", amountUsd: 2.5, reason: "e2e top-up" }, admin.idToken, key);
     expect((await profile()).balanceMicro).toBe(before + usd(2.5));
 
-    const plan = await api("POST", `/admin/users/${sub}/actions`, { action: "SET_PLAN", plan: "PRO", note: "e2e" });
+    const plan = await adminApi("POST", `/v1/users/${sub}/actions`, { action: "SET_PLAN", plan: "PRO", reason: "e2e" }, admin.idToken);
     expect(plan.body.user.plan).toBe("PRO");
-    const self = await api("POST", `/admin/users/${sub}/actions`, { action: "SET_STATUS", status: "SUSPENDED" });
-    expect(self.status).toBe(400);
-  }, 60_000);
 
-  it("FraudShield flags >10 prompts/minute and pauses the account", async () => {
+    const audit = await adminApi("GET", "/v1/audit", admin.idToken);
+    expect(audit.body.entries.some((e: any) => e.action === "STAFF_ADJUST_CREDITS" && e.target === sub)).toBe(true);
+    expect((await adminApi("GET", "/v1/audit", viewer.idToken)).status).toBe(403);
+  }, 120_000);
+
+  it("FraudShield flags >10 prompts/minute, pauses the account, and staff can resolve it", async () => {
     await setBalance(0); // workers exit before any model call — this test costs nothing
     const burst = Array.from({ length: 12 }, () => ({ action: "generate", projectId, model: "claude-haiku-4-5", prompt: "hi" }));
     const msgs = await ws(burst, (m) => m.code === "ACCOUNT_FLAGGED", 60_000);
     expect(msgs.some((m) => m.code === "ACCOUNT_FLAGGED")).toBe(true);
-    const p = await profile();
-    expect(p.status).toBe("FLAGGED_FOR_FRAUD");
-    const alerts = await api("GET", "/admin/fraud");
-    expect(alerts.body.alerts.some((a: any) => a.sub === sub && a.kind === "PROMPT_RATE")).toBe(true);
-  }, 90_000);
+    expect((await profile()).status).toBe("FLAGGED_FOR_FRAUD");
+
+    const supportToken = await staffToken(SUPPORT_EMAIL);
+    const alerts = await adminApi("GET", "/v1/fraud", supportToken);
+    const alert = alerts.body.alerts.find((a: any) => a.sub === sub && a.kind === "PROMPT_RATE");
+    expect(alert).toBeTruthy();
+    const resolved = await adminApi("POST", `/v1/fraud/${encodeURIComponent(alert.id)}/resolve`, { reason: "e2e reviewed" }, supportToken);
+    expect(resolved.status).toBe(200);
+  }, 120_000);
+
+  it("staff can suspend a user, which signs them out of Cognito", async () => {
+    const supportToken = await staffToken(SUPPORT_EMAIL);
+    const r = await adminApi("POST", `/v1/users/${sub}/actions`, { action: "SET_STATUS", status: "SUSPENDED", reason: "e2e suspension" }, supportToken);
+    expect(r.status).toBe(200);
+    expect(r.body.user.status).toBe("SUSPENDED");
+    await expect(login()).rejects.toThrow(/disabled/i);
+    const ban = await adminApi("POST", `/v1/users/${sub}/actions`, { action: "SET_STATUS", status: "BANNED", reason: "support cannot ban" }, supportToken);
+    expect(ban.status).toBe(403);
+  }, 60_000);
 });
