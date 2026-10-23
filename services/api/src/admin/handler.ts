@@ -34,6 +34,16 @@ import {
 import { requireRole, staffFrom, type Role, type Staff } from "./rbac.js";
 import type { ADMIN_ROUTES } from "./routes.js";
 import { listUsers, userAction, UserActionBody, userDetail } from "./users.js";
+import {
+  approveCreditRequest,
+  createCreditRequest,
+  CreateCreditRequestBody,
+  DecisionBody,
+  getCreditRequest,
+  listCreditRequests,
+  rejectCreditRequest,
+  revokeCreditAllocation,
+} from "./credit-allocation.js";
 
 type KeyOf<R> = R extends readonly [infer M extends string, infer P extends string] ? `${M} ${P}` : never;
 type RouteKey = KeyOf<(typeof ADMIN_ROUTES)[number]>;
@@ -95,6 +105,15 @@ const ROUTES: Record<RouteKey, [Role, (c: Ctx) => Promise<unknown>]> = {
       return { ok: true };
     },
   ],
+
+  // Credit allocation — Four-Eyes dual approval. Both request and approve require ADMIN, and the
+  // approver must be a different admin from the requester (enforced in approveCreditRequest).
+  "GET /v1/credit-requests": ["ADMIN", ({ q }) => listCreditRequests(q.status, q.cursor)],
+  "POST /v1/credit-requests": ["ADMIN", ({ staff, event }) => createCreditRequest(staff, parseBody(event, CreateCreditRequestBody))],
+  "GET /v1/credit-requests/{id}": ["ADMIN", ({ p }) => getCreditRequest(p.id!)],
+  "POST /v1/credit-requests/{id}/approve": ["ADMIN", ({ staff, event, p }) => approveCreditRequest(staff, p.id!, parseBody(event, DecisionBody).reason)],
+  "POST /v1/credit-requests/{id}/reject": ["ADMIN", ({ staff, event, p }) => rejectCreditRequest(staff, p.id!, parseBody(event, DecisionBody).reason)],
+  "POST /v1/credit-requests/{id}/revoke": ["ADMIN", ({ staff, event, p }) => revokeCreditAllocation(staff, p.id!, parseBody(event, DecisionBody).reason)],
 
   "GET /v1/audit": ["ADMIN", ({ q }) => auditLog(q.day, q.actor, q.cursor)],
   "GET /v1/settings": ["ADMIN", () => settings()],

@@ -64,8 +64,14 @@ describe("Admin API routing and roles", () => {
     ["GET /v1/logs", "VIEWER"],
     ["POST /v1/users/{sub}/actions", "VIEWER"],
     ["POST /v1/fraud/{alertId}/resolve", "VIEWER"],
+    // Credit allocation (Four-Eyes): request, approve, reject, revoke and list all require ADMIN.
+    ["GET /v1/credit-requests", "SUPPORT"],
+    ["POST /v1/credit-requests", "SUPPORT"],
+    ["POST /v1/credit-requests/{id}/approve", "SUPPORT"],
+    ["POST /v1/credit-requests/{id}/reject", "SUPPORT"],
+    ["POST /v1/credit-requests/{id}/revoke", "SUPPORT"],
   ] as const)("%s is forbidden for %s", async (route, role) => {
-    const r = await call(route, role, { reason: "testing access" }, { params: { sub: "u1", projectId: "p1", runId: "r1", alertId: "a1" } });
+    const r = await call(route, role, { reason: "testing access" }, { params: { sub: "u1", projectId: "p1", runId: "r1", alertId: "a1", id: "cr1" } });
     expect(r.status).toBe(403);
   });
 

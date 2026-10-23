@@ -41,6 +41,10 @@ export const keys = {
   statsGlobal: () => ({ PK: "STATS", SK: "GLOBAL" }),
   statsDay: (day: string) => ({ PK: "STATS", SK: `DAY#${day}` }),
   connection: (connectionId: string) => ({ PK: `CONN#${connectionId}`, SK: "META" }),
+  /** Dual-approval credit request (Four-Eyes). One item per request, globally listed on GSI2. */
+  creditRequest: (id: string) => ({ PK: `CREDITREQ#${id}`, SK: "REQUEST" }),
+  /** An issued (allocated) expiring credit grant, kept under the recipient user. */
+  creditGrant: (sub: string, id: string) => ({ PK: `USER#${sub}`, SK: `CREDITGRANT#${id}` }),
 } as const;
 
 export type AccountStatus = "ACTIVE" | "PAUSED" | "FLAGGED_FOR_FRAUD" | "SUSPENDED" | "BANNED";
@@ -74,4 +78,12 @@ export interface UserProfile {
   GSI2SK: string;
 }
 
-export type LedgerKind = "SIGNUP_CREDIT" | "PLAN_CREDIT" | "USAGE" | "ADMIN_ADJUSTMENT" | "REFUND";
+export type LedgerKind =
+  | "SIGNUP_CREDIT"
+  | "PLAN_CREDIT"
+  | "USAGE"
+  | "ADMIN_ADJUSTMENT"
+  | "REFUND"
+  | "CREDIT_ALLOCATION"
+  | "CREDIT_REVOKE"
+  | "CREDIT_EXPIRE";

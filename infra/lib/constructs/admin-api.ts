@@ -92,6 +92,8 @@ export class AdminApi extends Construct {
     // Settings: integration status (secret values are only checked for presence, never returned).
     props.appSecret.grantRead(handler);
     allow(["sns:ListSubscriptionsByTopic"], [props.alertTopic.topicArn]);
+    // Credit allocation: notify on-call staff that a request is pending/decided (best-effort).
+    allow(["sns:Publish"], [props.alertTopic.topicArn]);
     allow(["cloudwatch:DescribeAlarms"], ["*"]);
     allow(["bedrock:GetFoundationModelAvailability"], ["*"]);
     if (props.wafPolicy) handler.addToRolePolicy(props.wafPolicy);
