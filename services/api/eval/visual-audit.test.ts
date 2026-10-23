@@ -11,7 +11,7 @@ import { Harness } from "./harness.js";
 
 const STACK = process.env.STACK ?? "CodaqDev";
 const OUT = "/projects/sandbox/.kiro/artifacts/screenshots";
-const BROWSER_FN = STACK === "CodaqProd" ? "codaq-prod-browser-check" : "codaq-dev-browser-check";
+const BROWSER_FN = `codaq-${STACK.replace(/^Codaq/, "").toLowerCase()}-browser-check`;
 const lambda = new LambdaClient({});
 const h = new Harness(STACK);
 

@@ -9,11 +9,12 @@ import { QUALITY_CASES } from "./quality-cases.js";
 const [tag = "after", ...ids] = process.argv.slice(2);
 const dir = new URL(`./results/quality/${tag}/`, import.meta.url).pathname;
 const lambda = new LambdaClient({});
+const BROWSER_FN = `codaq-${(process.env.STACK ?? "CodaqLab").replace(/^Codaq/, "").toLowerCase()}-browser-check`;
 for (const c of QUALITY_CASES.filter((x) => x.flow && (!ids.length || ids.includes(x.id)))) {
   const filesPath = `${dir}${c.id}.files.json`;
   if (!existsSync(filesPath)) continue;
   const files = JSON.parse(readFileSync(filesPath, "utf8"));
-  const res = await lambda.send(new InvokeCommand({ FunctionName: "codaq-dev-browser-check", Payload: Buffer.from(JSON.stringify({ files, viewport: { width: 1280, height: 800 }, waitMs: 2500, actions: c.flow!.actions, screenshot: true })) }));
+  const res = await lambda.send(new InvokeCommand({ FunctionName: BROWSER_FN, Payload: Buffer.from(JSON.stringify({ files, viewport: { width: 1280, height: 800 }, waitMs: 2500, actions: c.flow!.actions, screenshot: true })) }));
   const fr = JSON.parse(Buffer.from(res.Payload ?? []).toString());
   const matched = new RegExp(c.flow!.expect, "i").test((fr.visibleText ?? fr.text)) && !(c.flow!.reject && new RegExp(c.flow!.reject, "i").test(fr.visibleText ?? fr.text));
   const flow = { ok: fr.actionErrors.length === 0 && fr.pageErrors.length === 0 && matched, actionErrors: fr.actionErrors.slice(0, 3), matched, route: fr.route };
