@@ -72,6 +72,8 @@ That comes to **≈ $33/mo per stage, ≈ $66/mo for dev + prod**. Workspaces an
 
 ## C2: Published-app isolation
 
+**Status: verified on dev** (12/12 live checks, incl. real-Chromium cross-app isolation). Staff-takedown invalidation is deployed (code + IAM + synth) but not exercised live (needs a staff MFA login). Evidence: [evidence/c2-verification.md](evidence/c2-verification.md). Not yet on prod. I kept per-app `localStorage` persistence out of scope (phase 2 needs a dedicated apps domain — your decision).
+
 **Design.**
 - **Opaque origin per app.** Published apps are served with `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads`. There is no `allow-same-origin`, so every app gets an opaque origin, the same model the editor preview uses. Apps can't read each other's storage, cookies or DOM. The publish runtime already falls back to in-memory storage, and hash routing keeps working. I tested this in Chromium during planning (`ls:SecurityError push:#/about readB:TypeError`).
 - **Security headers:** HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options: DENY`.
