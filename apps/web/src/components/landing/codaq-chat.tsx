@@ -1,24 +1,17 @@
 import Image from "next/image";
+import { User } from "lucide-react";
 import { LogoMark } from "@codaq/ui";
 
 /**
- * The "Codaq Chat" demo: a real conversation that produces a real rendered site. A warm lifestyle
- * backdrop, glassy chat bubbles with avatars and timestamps, and a floating browser-framed result
- * (an actual Codaq-rendered coffee site) — so it reads as a genuine product moment, not boxes on a photo.
+ * The "Codaq Chat" demo — one compact composite (not a long chat log): a short exchange and the
+ * real rendered result in a browser frame. Every image sits on a branded gradient, so on a slow
+ * or failed network the section still looks designed instead of showing blank gaps.
  */
-
-function YouAvatar() {
-  return (
-    <span className="grid size-7 shrink-0 place-items-center rounded-full bg-gradient-to-br from-white/90 to-white/60 text-[11px] font-semibold text-[#0B0B0E] ring-1 ring-white/30">
-      You
-    </span>
-  );
-}
 
 function CodaqAvatar() {
   return (
-    <span className="grid size-7 shrink-0 place-items-center rounded-full bg-black/60 ring-1 ring-pink/50">
-      <LogoMark className="size-4" glow={false} />
+    <span className="grid size-6 shrink-0 place-items-center rounded-full bg-black/60 ring-1 ring-pink/50">
+      <LogoMark className="size-3.5" glow={false} />
     </span>
   );
 }
@@ -26,15 +19,21 @@ function CodaqAvatar() {
 function Bubble({ who, time, children }: { who: "You" | "Codaq.ai"; time: string; children: React.ReactNode }) {
   const you = who === "You";
   return (
-    <div className={`flex items-start gap-2.5 ${you ? "flex-row-reverse" : ""}`}>
-      {you ? <YouAvatar /> : <CodaqAvatar />}
-      <div className={`min-w-0 max-w-[80%] ${you ? "items-end text-right" : ""} flex flex-col`}>
-        <span className="mb-1 px-1 text-[11px] text-white/55">
+    <div className={`flex items-start gap-2 ${you ? "flex-row-reverse" : ""}`}>
+      {you ? (
+        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-white/90 text-[#0B0B0E]">
+          <User className="size-3.5" strokeWidth={2.2} />
+        </span>
+      ) : (
+        <CodaqAvatar />
+      )}
+      <div className={`min-w-0 max-w-[82%] ${you ? "items-end text-right" : ""} flex flex-col`}>
+        <span className="mb-0.5 px-0.5 text-[10px] text-white/50">
           {who} <span className="opacity-60">· {time}</span>
         </span>
         <div
-          className={`rounded-2xl border px-3.5 py-2.5 text-[13.5px] leading-snug backdrop-blur-md sm:text-sm ${
-            you ? "rounded-tr-sm border-white/15 bg-white/15 text-white" : "rounded-tl-sm border-white/10 bg-black/45 text-white/90"
+          className={`rounded-2xl border px-3 py-2 text-[13px] leading-snug backdrop-blur-md ${
+            you ? "rounded-tr-sm border-white/15 bg-white/15 text-white" : "rounded-tl-sm border-white/10 bg-black/50 text-white/90"
           }`}
         >
           {children}
@@ -44,65 +43,52 @@ function Bubble({ who, time, children }: { who: "You" | "Codaq.ai"; time: string
   );
 }
 
-/** A browser frame showing an actual Codaq-rendered site — the "result" of the conversation. */
-function ResultCard() {
-  return (
-    <div className="ml-10 w-[85%] max-w-[22rem] overflow-hidden rounded-xl bg-[#14141a] shadow-[0_28px_60px_-18px_rgba(0,0,0,0.75)] ring-1 ring-white/15">
-      <div className="flex items-center gap-2 border-b border-white/10 bg-[#1b1b22] px-3 py-2">
-        <span className="size-2 rounded-full bg-[#ff5f57]" />
-        <span className="size-2 rounded-full bg-[#febc2e]" />
-        <span className="size-2 rounded-full bg-[#28c840]" />
-        <span className="ml-2 truncate rounded-md bg-black/40 px-2 py-0.5 font-mono text-[10px] text-white/55">ember-oak.codaq.app</span>
-      </div>
-      <Image
-        src="/images/templates/coffee-landing.jpg"
-        alt="The coffee-shop website Codaq generated: Ember & Oak"
-        width={1200}
-        height={900}
-        sizes="(min-width: 640px) 352px, 85vw"
-        className="h-auto w-full object-cover object-top"
-      />
-    </div>
-  );
-}
-
 export function CodaqChat() {
   return (
-    <article data-reveal className="relative overflow-hidden rounded-[28px] text-white">
-      <Image
-        src="/images/chat-collaboration.jpg"
-        alt="Someone building their app with Codaq"
-        fill
-        sizes="(min-width: 1152px) 1152px, 100vw"
-        className="object-cover"
-        priority={false}
-      />
-      {/* Warm, deep gradient + a soft brand glow so the floating UI reads clearly over the photo. */}
-      <div className="absolute inset-0 bg-gradient-to-br from-black/92 via-black/75 to-black/45" />
-      <div aria-hidden className="absolute -top-20 -right-10 h-72 w-72 rounded-full bg-[radial-gradient(circle,rgba(255,19,240,0.28),transparent_70%)] blur-xl" />
+    <article
+      data-reveal
+      className="relative isolate overflow-hidden rounded-[28px] bg-[linear-gradient(135deg,#1a0b22_0%,#2a0b2e_45%,#120a1e_100%)] text-white"
+    >
+      {/* Photo is an enhancement over the gradient base — if it fails to load, the gradient shows. */}
+      <Image src="/images/chat-collaboration.jpg" alt="" aria-hidden fill sizes="(min-width: 1152px) 1152px, 100vw" className="-z-10 object-cover opacity-45" />
+      <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-br from-black/85 via-black/70 to-black/45" />
+      <div aria-hidden className="absolute -top-16 -right-8 -z-10 h-56 w-56 rounded-full bg-[radial-gradient(circle,rgba(255,19,240,0.3),transparent_70%)] blur-xl" />
 
-      <div className="relative grid items-center gap-10 p-7 sm:p-10 lg:grid-cols-[0.72fr_1.28fr]">
-        <div className="max-w-md">
+      <div className="grid items-center gap-7 p-6 sm:p-9 lg:grid-cols-[0.82fr_1.18fr] lg:gap-10">
+        <div className="max-w-sm">
           <p className="font-mono text-xs tracking-[0.22em] uppercase opacity-80">Codaq Chat</p>
-          <h3 className="mt-4 text-3xl leading-[1.1] font-medium tracking-tight sm:text-[2.6rem]">Ask, and it gets built</h3>
-          <p className="mt-4 text-base leading-relaxed text-white/80 sm:text-lg">
-            Describe what you want in your own words. Codaq plans the work, writes the code, and shows you the finished app — right there in the chat.
-          </p>
+          <h3 className="mt-3 text-[1.8rem] leading-[1.1] font-medium tracking-tight sm:text-4xl">Ask, and it gets built</h3>
+          <p className="mt-3 text-sm leading-relaxed text-white/75 sm:text-base">Describe it in plain words. Codaq writes the code and shows you the finished app, right in the chat.</p>
         </div>
 
-        <div className="ml-auto flex w-full max-w-md flex-col gap-4">
+        {/* Compact exchange: one request, the live result, one confirmation. */}
+        <div className="mx-auto flex w-full max-w-sm flex-col gap-2.5">
           <Bubble who="You" time="10:24">
-            Build a simple website for my coffee roastery — home, menu, about and contact. Clean and modern.
+            Build a clean site for my coffee roastery.
           </Bubble>
           <Bubble who="Codaq.ai" time="10:25">
-            Got it. Here&apos;s your site, live:
+            Done — here&apos;s your site, live:
           </Bubble>
-          <ResultCard />
-          <Bubble who="You" time="10:26">
-            Looks great. Make the menu show real beans and prices.
-          </Bubble>
+
+          <div className="ml-8 overflow-hidden rounded-xl bg-[linear-gradient(135deg,#3a2a1e,#241a12)] shadow-[0_22px_50px_-16px_rgba(0,0,0,0.8)] ring-1 ring-white/15">
+            <div className="flex items-center gap-1.5 border-b border-white/10 bg-[#1b1b22] px-3 py-1.5">
+              <span className="size-1.5 rounded-full bg-[#ff5f57]" />
+              <span className="size-1.5 rounded-full bg-[#febc2e]" />
+              <span className="size-1.5 rounded-full bg-[#28c840]" />
+              <span className="ml-1.5 truncate rounded bg-black/40 px-1.5 py-0.5 font-mono text-[9px] text-white/55">ember-oak.codaq.app</span>
+            </div>
+            <Image
+              src="/images/templates/coffee-landing.jpg"
+              alt="The coffee-shop site Codaq generated"
+              width={1200}
+              height={900}
+              sizes="(min-width: 640px) 340px, 80vw"
+              className="h-auto w-full object-cover"
+            />
+          </div>
+
           <Bubble who="Codaq.ai" time="10:26">
-            Done — the menu now lists your single-origin beans with prices. Publish it whenever you&apos;re ready.
+            Published. Change anything just by asking.
           </Bubble>
         </div>
       </div>

@@ -136,7 +136,7 @@ export function PromptBox({
                 submit();
               }
             }}
-            className="block min-h-[64px] w-full resize-none bg-transparent px-2 py-1.5 text-base text-white outline-none placeholder:text-transparent focus-visible:outline-none sm:text-lg"
+            className="block min-h-[64px] w-full resize-none bg-transparent px-2 py-1.5 text-base text-white outline-none select-text placeholder:text-transparent focus-visible:outline-none sm:text-lg"
             placeholder="Describe your app"
           />
           {prompt.length === 0 && (
