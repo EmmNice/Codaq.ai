@@ -82,6 +82,8 @@ export interface ToolContext {
   evidence: { seq: number; lastChange: number; lastExec: number; lastBrowserOk: number; commands: { command: string; exitCode: number }[]; servers: { command: string; ok: boolean }[]; http: { path: string; status: number }[] };
   /** Whether the user asked for anything to be deployed (deploy tools need explicit consent). */
   log: (event: ToolEvent) => void;
+  /** Milliseconds left before the task's hard deadline. Workspace commands are clamped to it. */
+  timeLeftMs?: () => number;
 }
 
 export interface ToolEvent {
@@ -114,6 +116,14 @@ function putFile(ctx: ToolContext, path: string, content: string) {
   ctx.changed.add(path);
   ctx.deleted.delete(path);
 }
+
+/** A command's timeout, clamped so it ends before the task's hard deadline. null = no time left. */
+export function clampTimeoutSec(ctx: ToolContext, requestedSec: number): number | null {
+  const left = ctx.timeLeftMs?.() ?? Number.POSITIVE_INFINITY;
+  const sec = Math.min(requestedSec, Math.floor(left / 1000) - 5);
+  return sec >= 5 ? sec : null;
+}
+const OUT_OF_TIME = { ok: false, error: "Out of time: this step was not run. Finish now with a <summary> of what is done and what isn't." };
 
 function execOutput(r: ExecResult) {
   return {
@@ -265,8 +275,10 @@ export const TOOLS = [
     handler: async ({ command, cwd, timeoutSec }, ctx) => {
       const blocked = checkCommand(command);
       if (blocked) return { ok: false, error: blocked };
+      const limit = clampTimeoutSec(ctx, timeoutSec ?? 120);
+      if (limit === null) return OUT_OF_TIME;
       const ws = await syncedWorkspace(ctx);
-      const r = await ws.exec(command, { cwd, timeoutSec });
+      const r = await ws.exec(command, { cwd, timeoutSec: limit });
       ctx.evidence.commands.push({ command: command.slice(0, 200), exitCode: r.exitCode });
       if (r.exitCode === 0) ctx.evidence.lastExec = ctx.evidence.seq;
       return execOutput(r);
@@ -292,9 +304,11 @@ export const TOOLS = [
     handler: async ({ command, cwd, readyPath, port }, ctx) => {
       const blocked = checkCommand(command);
       if (blocked) return { ok: false, error: blocked };
+      const waitSec = clampTimeoutSec(ctx, 90);
+      if (waitSec === null) return OUT_OF_TIME;
       const ws = await syncedWorkspace(ctx);
       await ws.startBackground("server", command, cwd ?? ".");
-      const deadline = Date.now() + 90_000;
+      const deadline = Date.now() + waitSec * 1000;
       let last: { status: number; error?: string } = { status: 0 };
       while (Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 2_000));
@@ -311,7 +325,7 @@ export const TOOLS = [
         }
       }
       const logs = await ws.backgroundLogs("server");
-      return { ok: false, error: `Server didn't answer on port ${port ?? 8080} within 90s (${last.error ?? "no response"})`, log: redact(logs.output.slice(-6000)) };
+      return { ok: false, error: `Server didn't answer on port ${port ?? 8080} within ${waitSec}s (${last.error ?? "no response"})`, log: redact(logs.output.slice(-6000)) };
     },
   }),
 
@@ -422,9 +436,12 @@ export const TOOLS = [
       const envVars = requiredEnvVars(ctx.files).map((v) => v.key);
       let production: Record<string, unknown> | null = null;
       if ((runProductionBuild ?? true) && hasBuildScript(ctx.files)) {
+        const installSec = clampTimeoutSec(ctx, 240);
+        if (installSec === null) return OUT_OF_TIME;
         const ws = await syncedWorkspace(ctx);
-        const install = await ws.exec("npm install --no-audit --no-fund", { timeoutSec: 240 });
-        const build = install.exitCode === 0 ? await ws.exec("npm run build", { timeoutSec: 240 }) : install;
+        const install = await ws.exec("npm install --no-audit --no-fund", { timeoutSec: installSec });
+        const buildSec = clampTimeoutSec(ctx, 240);
+        const build = install.exitCode !== 0 ? install : buildSec === null ? { exitCode: 124, stdout: "", stderr: "Out of time before the build could run.", durationMs: 0, timedOut: true } : await ws.exec("npm run build", { timeoutSec: buildSec });
         production = { ok: build.exitCode === 0, exitCode: build.exitCode, output: redact(`${build.stdout}\n${build.stderr}`).slice(-4000) };
         if (build.exitCode !== 0) problems.push("production build failed (see output)");
       }

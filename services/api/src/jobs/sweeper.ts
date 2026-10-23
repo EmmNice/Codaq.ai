@@ -1,8 +1,8 @@
-import { safeRate } from "@codaq/core";
 import { QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { ddb } from "../lib/db.js";
 import { env } from "../lib/env.js";
-import { getProfile, RESERVATION_TTL_SECONDS, settle } from "../lib/ledger.js";
+import { RESERVATION_TTL_SECONDS } from "../lib/ledger.js";
+import { settleOrphan, type ReservationItem } from "./orphans.js";
 import { pruneWafIpSet } from "../lib/waf.js";
 import { sweepExpiredCredits } from "../admin/credit-allocation.js";
 
@@ -30,24 +30,7 @@ export async function main() {
     for (const r of res.Items ?? []) {
       // Code-runner reservations last as long as the run; the runner reaper settles them.
       if (r.modelId === "code-runner") continue;
-      const profile = await getProfile(String(r.sub));
-      const metered = Math.min(Number(r.meteredMicro ?? 0), Number(r.amountMicro));
-      // Use the exact rate this reservation was priced at (falls back to 3× for older records).
-      const rate = safeRate({ numerator: Number(r.rateNum), denominator: Number(r.rateDen) });
-      await settle({
-        sub: String(r.sub),
-        generationId: String(r.generationId),
-        reservedMicro: Number(r.amountMicro),
-        chargeMicro: metered,
-        // Raw cost unknown after a crash; derive from the task's own markup for analytics only.
-        rawCostMicro: Math.ceil((metered * rate.denominator) / rate.numerator),
-        modelId: String(r.modelId),
-        projectId: String(r.projectId),
-        inputTokens: 0,
-        outputTokens: 0,
-        plan: profile?.plan ?? "FREE",
-        reason: "swept",
-      });
+      await settleOrphan(r as ReservationItem, "swept");
       settled++;
     }
     lastKey = res.LastEvaluatedKey;

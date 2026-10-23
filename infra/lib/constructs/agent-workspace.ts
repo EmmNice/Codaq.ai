@@ -150,6 +150,12 @@ export class AgentWorkspace extends Construct {
     };
   }
 
+  /** Lets a function stop orphaned workspaces (worker failure handler, sweeper). */
+  grantStopWorkspaces(fn: ServiceFunction) {
+    fn.addEnvironment("RUNNER_CLUSTER", this.cluster.clusterName);
+    fn.addToRolePolicy(new iam.PolicyStatement({ actions: ["ecs:StopTask"], resources: ["*"], conditions: { ArnEquals: { "ecs:cluster": this.cluster.clusterArn } } }));
+  }
+
   /** Grants the worker everything it needs to start workspaces and invoke the helper Lambdas. */
   grantWorker(worker: ServiceFunction) {
     worker.addEnvironments(this.workerEnvironment);

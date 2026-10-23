@@ -55,7 +55,7 @@ export class Workspace {
   ) {}
 
   /** Starts a workspace container and waits until the daemon answers. */
-  static async start(opts: { language: "node" | "python" | "go"; tag: string }): Promise<Workspace> {
+  static async start(opts: { language: "node" | "python" | "go"; tag: string; generationId?: string }): Promise<Workspace> {
     const token = randomBytes(24).toString("base64url");
     const defs = JSON.parse(env.required("AGENT_TASK_DEFINITIONS")) as Record<string, string>;
     // The container has no AWS credentials, so it downloads the daemon via a short-lived presigned URL.
@@ -74,7 +74,7 @@ export class Workspace {
           awsvpcConfiguration: { subnets: env.runnerSubnets, securityGroups: [env.required("AGENT_SECURITY_GROUP")], assignPublicIp: "ENABLED" },
         },
         overrides: { containerOverrides: [{ name: "workspace", environment: [{ name: "SANDBOX_TOKEN", value: token }, { name: "CODAQ_DAEMON_URL", value: daemonUrl }] }] },
-        tags: [{ key: "codaq:agent", value: opts.tag.slice(0, 200) }],
+        tags: [{ key: "codaq:agent", value: opts.tag.slice(0, 200) }, ...(opts.generationId ? [{ key: "codaq:generation", value: opts.generationId }] : [])],
       }),
     );
     const taskArn = started.tasks?.[0]?.taskArn;

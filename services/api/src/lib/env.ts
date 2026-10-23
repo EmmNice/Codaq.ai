@@ -60,6 +60,10 @@ export const env = {
     return Math.round(Number(process.env.GLOBAL_DAILY_RAW_CAP_USD ?? "100") * 1_000_000);
   },
   // ── Code runner ──────────────────────────────────────────────────────────
+  /** The ECS cluster for workspaces and runs, or null where it isn't configured. */
+  get runnerClusterOrNull(): string | null {
+    return process.env.RUNNER_CLUSTER || null;
+  },
   get runnerCluster() {
     return required("RUNNER_CLUSTER");
   },
