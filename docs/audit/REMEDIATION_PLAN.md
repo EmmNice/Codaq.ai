@@ -28,7 +28,12 @@ Effort is in engineer-days for one person who knows the codebase. Running costs 
 
 ## C1: Network restrictions for untrusted code
 
-**Status: partial.** The browser-check SSRF hardening (metadata/credential/loopback protection + web security on) is **done, deployed and live-verified** on dev ([evidence/c1-browser-check.md](evidence/c1-browser-check.md)). The egress proxy + private-subnet migration below is **designed but not built** — it needs a go-ahead on the ~$33/mo/stage recurring cost and a coordinated deploy window (a wrong allowlist breaks every dependency install, and a second session currently redeploys this stack ~every 23 min).
+**Status: partial — two of three layers done, egress allowlisting staged.**
+- **Browser-check SSRF hardening** (metadata/credential/loopback protection + web security on): **done, deployed, live-verified** on dev.
+- **VPC flow logs**: **done, deployed, active** on the runner VPC (`ACTIVE / ALL / s3`; the audit found none). This is the detection layer.
+- **Egress allowlisting** (private subnets + proxy + endpoints): **not deployed.** It must ship on a **separate branch in a coordinated window**, because (a) this branch is auto-deployed to CodaqDev ~every 23 min, so committing a half-working VPC migration here would break every build within the hour; (b) a wrong allowlist breaks all dependency installs; (c) it adds ~$33/mo/stage. Runbook below.
+
+Evidence: [evidence/c1-browser-check.md](evidence/c1-browser-check.md).
 
 **Design.** The current design trusts a regex blocklist. This replaces it with default-deny enforced by AWS.
 - **Isolated subnets.** Agent workspaces and Console runs move to new `PRIVATE_ISOLATED` subnets: no internet route and no public IP. They are added alongside the existing public subnets, so the CIDRs of the existing subnets don't change.
@@ -59,6 +64,21 @@ Effort is in engineer-days for one person who knows the codebase. Running costs 
 That comes to **≈ $33/mo per stage, ≈ $66/mo for dev + prod**. Workspaces and runs also stop paying for their own public IPv4 addresses. A cheaper option exists, a NAT instance acting as a transparent SNI proxy (≈ $7/mo), but I rejected it. It adds an EC2 instance that someone has to patch and that would be a single point of failure, so it should only be used if cost outweighs operational simplicity.
 
 **Behaviour change.** Console-run backends can no longer call arbitrary external APIs, such as Stripe or OpenAI, at runtime. If you want that, an allowlist that staff can edit can follow later.
+
+**Why Fargate forces endpoints (not a cheaper shortcut).** You can't lock egress by only pointing containers at a proxy: Fargate pulls the task image over the task's own ENI *before* your code runs, so if the task subnet has no internet, the pull needs ECR interface endpoints + an S3 gateway endpoint (for layers) and a pull-through cache of `public.ecr.aws`. A DNS-firewall-only control (keeping tasks on the internet) is bypassable — untrusted code can query an external resolver (`dig @8.8.8.8`) or connect to a raw IP — so it is not sufficient on its own. The private-subnet + proxy design is the enforceable one.
+
+### Deploy/rollback runbook (do this on a separate branch, in a window)
+
+1. **Branch off** `feat/platform-foundation` as `feat/egress-proxy` and work there so the 23-minute reconciler (which deploys `feat/platform-foundation` HEAD) never auto-applies a partial migration.
+2. **Add to the runner VPC** (`code-runner.ts`): isolated subnets (`SubnetType.PRIVATE_ISOLATED`, one per AZ) alongside today's public subnets, so existing CIDRs don't move; interface endpoints `ecr.api`, `ecr.dkr`, `logs` and `sts` in **one** AZ (`subnets: { onePerAz: true, availabilityZones: [vpc.availabilityZones[0]] }`) with an SG allowing 443 from the task SGs; the S3 gateway endpoint already exists — scope its policy to the projects bucket and `prod-*-starport-layer-bucket` (ECR layers).
+3. **ECR pull-through cache**: `new ecr.CfnPullThroughCacheRule(this, "Public", { ecrRepositoryPrefix: "ecr-public", upstreamRegistryUrl: "public.ecr.aws" })`. Change the three `IMAGES` entries to `<acct>.dkr.ecr.<region>.amazonaws.com/ecr-public/docker/library/...` and grant the task execution roles `ecr:GetDownloadUrlForLayer`, `ecr:BatchGetImage`, `ecr:GetAuthorizationToken`, plus `ecr:BatchImportUpstreamImage` / `ecr:CreateRepository` for the cache.
+4. **Egress proxy** (`services/egress-proxy/proxy.mjs`, zero-dep Node HTTP/CONNECT forward proxy): allowlist hosts (below); for every CONNECT/absolute request, resolve the host itself and refuse if any resolved address is private/loopback/link-local (reuse the `isBlockedDestination` logic from `browser-check.ts`); log `{allow|deny, host, port}`. Run it as a Fargate service (0.25 vCPU / 0.5 GB ARM) in a **public** subnet with a public IP, behind ECS Service Connect / Cloud Map private DNS name `egress-proxy.codaq.internal:3128`.
+   - Allowlist: `registry.npmjs.org`, `*.npmjs.org`, `registry.yarnpkg.com`, `pypi.org`, `files.pythonhosted.org`, `proxy.golang.org`, `sum.golang.org`, `*.golang.org`, `deb.debian.org`, `security.debian.org`, `*.debian.org`, `esm.sh`, `cdn.jsdelivr.net`, `cdn.tailwindcss.com`, `fonts.googleapis.com`, `fonts.gstatic.com`, `picsum.photos`, `images.unsplash.com`, and `*.amazonaws.com` (presigned S3 for the daemon/project download).
+5. **Task networking**: move the agent-workspace and runner task `networkConfiguration` to the isolated subnets with `assignPublicIp: DISABLED`; set each task SG egress to allow only the proxy SG on 3128, the endpoint SG on 443, and the S3 gateway endpoint prefix list. Inject `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` (NO_PROXY = the endpoints + `169.254.169.254`) into the container env; add `Acquire::http::Proxy` for apt in the daemon's install step and `GOPROXY=https://proxy.golang.org` for Go.
+6. **DNS Firewall**: a `route53resolver` firewall rule group allowing only the allowlist domains + `*.amazonaws.com`, default BLOCK, associated with the VPC — defence in depth against hostname exfiltration even within the proxy path.
+7. **Deploy & verify** with `services/api/eval/egress.ts` (to be written, mirroring `forced-timeout.ts`): from a workspace **and** a Console run, assert `fetch("https://example.com")` fails, `curl 169.254.169.254` fails, a raw-IP connect fails, while `npm install react`, `pip install fastapi`, `go mod download` and apt all succeed; confirm flow logs + proxy logs recorded the denials; run the `run-node`/`run-python`/`run-go` eval cases.
+8. **Rollback**: the migration is additive except the task `networkConfiguration` + SG egress. If installs break, revert those two (back to public subnets + `allowAllOutbound`) and redeploy — image pulls and installs recover immediately; the endpoints/proxy/firewall can stay. Keep the old public subnets until the isolated path is proven.
+9. **Merge** to `feat/platform-foundation` only after the verification in step 7 passes, so the reconciler then keeps it applied.
 
 **Acceptance (dev, then prod):**
 1. From a workspace **and** from a Console run, each of these fails:
