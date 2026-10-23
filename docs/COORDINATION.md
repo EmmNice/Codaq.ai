@@ -1,0 +1,35 @@
+# Working in parallel: rules for agents and people
+
+Two agents work on this repository and the same AWS account (040949441432) at the same time. Earlier on 2026-10-23 they collided: both deployed `CodaqDev` within minutes of each other, so each deploy replaced the other's code (alarms disappeared, a spend cap was reset, live eval results were invalidated), and both live test suites used the same test account. These rules prevent that.
+
+## Who owns what
+
+| Area | Owner | Notes |
+|---|---|---|
+| Security and production-readiness remediation (`docs/audit/*`): C1 egress/VPC, C2 published-app isolation, C3 alarms/monitoring, C4 timeouts, E1 CI/lint, E3–E6 | **Remediation agent** | It owns `CodaqDev` deploys (it auto-deploys this branch about every 23 min) |
+| Agent quality and new capabilities: prompts, routing, design review, image library and generation, logo/brand kit, extended thinking, guardrails, per-app databases, support inbox, teams, plans, quality evals | **Capabilities agent** | Deploys only to `CodaqLab` (below) |
+| `CodaqProd` | **The user** | Nobody deploys prod without the user's explicit go-ahead in their own session |
+
+## AWS stacks
+
+- **`CodaqDev`**: only the remediation agent deploys it. The capabilities agent never runs `cdk deploy CodaqDev`.
+- **`CodaqLab`**: isolated stage for capability work and live evals. Every resource is named `codaq-lab-*` and nothing is shared with dev or prod. Deploy it with `npx cdk deploy CodaqLab -c lab=true`. Without `-c lab=true` it isn't even synthesized, so a normal dev or prod deploy can't touch it.
+- **`CodaqProd`**: only with the user's approval (see the table).
+- Never change another stage's settings with `-c` overrides; that is how the dev spend cap got reset.
+
+## Code that ships to dev before it's ready
+
+Because this branch auto-deploys to `CodaqDev`, every new capability is **off by default** and turned on per stage in `infra/config/stages.ts` (`capabilities` field). New capabilities are on for `lab` only, and on for dev or prod only once they're verified on lab. A half-finished feature must never break dev builds.
+
+## Git
+
+- `git fetch && git rebase origin/feat/platform-foundation` immediately before every commit, and push within minutes of committing. Never force-push.
+- Keep commits small and scoped to your area. Don't reformat or reorganize files you aren't changing.
+- **Shared hot files** (both areas touch them): `services/api/src/worker/agent-run.ts`, `services/api/src/agent/{tools,loop,browser-check}.ts`, `infra/lib/codaq-stack.ts`, `infra/lib/constructs/platform-api.ts`, `package-lock.json`. Make additive, local edits there, then rebase and push straight away. On a conflict, keep both sides' behaviour; never drop the other agent's change.
+- Lockfile: after changing dependencies run `npm install` at the root and commit `package-lock.json` in the same commit (CI runs `npm ci`).
+
+## Live tests
+
+- Live suites (`e2e/`, `eval/`) take the shared test-account lock (`eval/test-lock.ts`) and must not run in parallel.
+- Run capability evals against `CodaqLab` (`STACK=CodaqLab`). Remediation acceptance tests run against `CodaqDev`.
+- Test resources you create by hand (clusters, guardrails, sandboxes) are tagged `purpose=capability-test` and deleted in the same session.

@@ -62,6 +62,8 @@ export class ServiceFunction extends nodejs.NodejsFunction {
       },
       environment: {
         STAGE: props.config.stage,
+        // Comma list of enabled capabilities (infra/config/stages.ts); empty on dev/prod by default.
+        CODAQ_CAPABILITIES: Object.entries(props.config.capabilities ?? {}).filter(([, on]) => on).map(([k]) => k).join(","),
         TABLE_NAME: props.table.tableName,
         SUPPORT_EMAIL: props.config.supportEmail,
         PUBLIC_SITE_URL: props.config.publicSiteUrl,

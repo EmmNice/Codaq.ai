@@ -100,3 +100,10 @@ export const env = {
     return (process.env.ALLOWED_ORIGINS ?? "http://localhost:3000").split(",").map((s) => s.trim());
   },
 };
+
+export type Capability = "extendedThinking" | "imageGeneration" | "logoKit" | "guardrails" | "appDatabases";
+
+/** Capabilities enabled on this stage (infra/config/stages.ts). Off unless explicitly listed. */
+export function capability(name: Capability): boolean {
+  return (process.env.CODAQ_CAPABILITIES ?? "").split(",").map((s) => s.trim()).includes(name);
+}

@@ -6,7 +6,8 @@
  *   npx cdk deploy CodaqProd -c alertEmails=ops@codaq.com -c consoleOrigins=https://console.codaq.com
  */
 export interface StageConfig {
-  stage: "dev" | "prod";
+  /** "lab" is an isolated, opt-in stage for feature/eval work (see docs/COORDINATION.md). */
+  stage: "dev" | "prod" | "lab";
   /** Public marketing site. Used for redirects and links in emails/errors. */
   publicSiteUrl: string;
   /** Shown to users in error messages ("contact …"). */
@@ -37,7 +38,28 @@ export interface StageConfig {
   emailDomain: string;
   /** Turn on SES sending. Keep false until the domain's DNS (DKIM + MAIL FROM) is verified. */
   emailEnabled: boolean;
+  /**
+   * New agent capabilities, off by default and turned on per stage once verified on lab
+   * (docs/COORDINATION.md). Read by the services from the CODAQ_CAPABILITIES variable.
+   */
+  capabilities: Capabilities;
 }
+
+export interface Capabilities {
+  /** Extended thinking for the planning turn of complex builds (Claude). */
+  extendedThinking: boolean;
+  /** generate_image tool: text-to-image (Stability on Bedrock, us-west-2). */
+  imageGeneration: boolean;
+  /** create_logo tool: SVG logo / brand kit with a render-and-review loop. */
+  logoKit: boolean;
+  /** Bedrock Guardrails screen agent input for prompt attacks and sensitive data. */
+  guardrails: boolean;
+  /** provision_database tool: a real serverless Postgres (Aurora DSQL) per project. */
+  appDatabases: boolean;
+}
+
+const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false };
+const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true };
 
 export const STAGES: Record<StageConfig["stage"], StageConfig> = {
   dev: {
@@ -58,6 +80,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     // prod must not both own getcodaq.com). Dev sends from a subdomain.
     emailDomain: "dev.getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
+    capabilities: OFF,
   },
   prod: {
     stage: "prod",
@@ -74,6 +97,27 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     logRetentionDays: 30,
     emailDomain: "getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
+    capabilities: OFF,
+  },
+  // Isolated stage for agent-quality/feature work and live evals, so that work never redeploys
+  // CodaqDev under another session. Every resource is named codaq-lab-*; nothing is shared with
+  // dev/prod. Only synthesized with -c lab=true (see infra/bin/app.ts).
+  lab: {
+    stage: "lab",
+    publicSiteUrl: "https://getcodaq.com",
+    supportEmail: "support@getcodaq.com",
+    alertEmails: [], // experimental stage: no pager emails
+    globalDailyRawCapUsd: 40,
+    freeDailyRawCapUsd: 10,
+    extraPlatformOrigins: ["http://localhost:3000"],
+    consoleOrigins: ["http://localhost:3001"],
+    hostConsole: true,
+    enableWaf: false,
+    retainData: false,
+    logRetentionDays: 14,
+    emailDomain: "lab.getcodaq.com",
+    emailEnabled: false,
+    capabilities: ALL,
   },
 };
 
@@ -94,5 +138,7 @@ export function resolveStage(stage: StageConfig["stage"], context: (key: string)
     emailDomain: (context("emailDomain") as string | undefined) ?? base.emailDomain,
     // Enable sending once DNS is verified: npx cdk deploy CodaqProd -c emailEnabled=true
     emailEnabled: context("emailEnabled") === "true" || context("emailEnabled") === true || base.emailEnabled,
+    // Enable verified capabilities on a stage, e.g. -c capabilities=imageGeneration,logoKit
+    capabilities: list(context("capabilities")) ? { ...base.capabilities, ...Object.fromEntries(list(context("capabilities"))!.map((k) => [k, true])) } : base.capabilities,
   };
 }
