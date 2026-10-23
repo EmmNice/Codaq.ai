@@ -18,7 +18,7 @@ import { DeleteMessageCommand, PurgeQueueCommand, ReceiveMessageCommand, SQSClie
 const STACK = process.env.STACK ?? "CodaqDev";
 const stage = STACK === "CodaqProd" ? "prod" : "dev";
 const only = process.env.ALARMS?.split(",").map((s) => s.trim()).filter(Boolean);
-const cw = new CloudWatchClient({});
+const cw = new CloudWatchClient({ maxAttempts: 10 });
 const sqs = new SQSClient({});
 const sns = new SNSClient({});
 
@@ -44,6 +44,9 @@ const results: { alarm: string; delivered: boolean; seconds: number }[] = [];
 for (const a of selected) {
   const runId = `delivery-test-${Date.now().toString(36)}`;
   const started = Date.now();
+  // SNS notifies only on a state transition, so clear to OK first (ignore if already OK).
+  await cw.send(new SetAlarmStateCommand({ AlarmName: a.AlarmName!, StateValue: "OK", StateReason: `${runId}: reset before test` })).catch(() => undefined);
+  await new Promise((r) => setTimeout(r, 1_000));
   await cw.send(new SetAlarmStateCommand({ AlarmName: a.AlarmName!, StateValue: "ALARM", StateReason: `${runId}: automated alert delivery test` }));
   let delivered = false;
   while (!delivered && Date.now() - started < 90_000) {
@@ -56,6 +59,7 @@ for (const a of selected) {
   results.push({ alarm: a.AlarmName!, delivered, seconds: Math.round((Date.now() - started) / 1000) });
   // Back to OK; the next metric evaluation restores the real state if something is actually wrong.
   await cw.send(new SetAlarmStateCommand({ AlarmName: a.AlarmName!, StateValue: "OK", StateReason: `${runId}: test finished` }));
+  await new Promise((r) => setTimeout(r, 1_500)); // CloudWatch SetAlarmState is rate-limited
 }
 
 const subsResp = await sns.send(new ListSubscriptionsByTopicCommand({ TopicArn: topicArn }));
