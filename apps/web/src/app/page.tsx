@@ -11,7 +11,9 @@ export default function LandingPage() {
   return (
     <>
       <Navbar />
-      <main>
+      {/* Marketing content isn't selectable/copyable (feels like a product, not a document);
+          the prompt box re-enables selection so people can edit what they type. */}
+      <main className="select-none">
         <Hero />
         <MeetCodaq />
         <Templates />

@@ -59,7 +59,7 @@ export function Platform() {
 
         <div className="mt-5 grid gap-5 lg:grid-cols-2">
           <article data-reveal className="overflow-hidden rounded-[28px] bg-[#16161d] ring-1 ring-white/10">
-            <div className="relative h-56">
+            <div className="relative h-56 bg-[linear-gradient(135deg,#231526,#16161d)]">
               <Image src="/images/team-building.jpg" alt="Developers working at their desks" fill sizes="(min-width: 1024px) 560px, 100vw" className="object-cover" />
             </div>
             <div className="p-7 sm:p-9">
@@ -78,7 +78,7 @@ export function Platform() {
           </article>
 
           <article id="security" data-reveal className="scroll-mt-20 overflow-hidden rounded-[28px] bg-[#16161d] ring-1 ring-white/10">
-            <div className="relative h-56">
+            <div className="relative h-56 bg-[linear-gradient(135deg,#1a1430,#16161d)]">
               <Image src="/images/enterprise-infrastructure.jpg" alt="Engineers reviewing systems in a data center" fill sizes="(min-width: 1024px) 560px, 100vw" className="object-cover object-[50%_30%]" />
             </div>
             <div className="p-7 sm:p-9">
