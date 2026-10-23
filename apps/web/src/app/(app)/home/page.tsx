@@ -2,40 +2,80 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { ArrowUpRight, Clock, FolderOpen } from "lucide-react";
-import { CreditBadge } from "@/components/app/credit-badge";
+import { useEffect, useState } from "react";
+import { ArrowUp, ChevronRight, LayoutDashboard, Loader2, Plus, ShoppingBag, Sparkles, CalendarDays, Table2, X } from "lucide-react";
+import { Alert, cn } from "@codaq/ui";
 import { createProject, nameFromPrompt } from "@/components/app/new-project";
 import { useSession } from "@/components/app/session";
 import { AppShell } from "@/components/app/sidebar";
-import { PromptBox } from "@/components/prompt/prompt-box";
-import type { ModelChoice } from "@/components/prompt/model-picker";
-import { Alert } from "@codaq/ui";
-import { takePendingPrompt } from "@/lib/pending-prompt";
+import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker";
+import type { Project } from "@/lib/api";
 import { queueAutostart } from "@/lib/autostart";
+import { takePendingPrompt } from "@/lib/pending-prompt";
 import { timeAgo } from "@/lib/time";
 
-const QUICK_ACTIONS = [
-  "Generate a database system for an inventory app",
-  "Orchestrate an agentic workspace with task boards",
-  "Build a SaaS landing page with pricing and FAQ",
-  "Create a personal finance dashboard with charts",
+const SUGGESTIONS = [
+  { icon: LayoutDashboard, text: "Build a sales dashboard with charts and filters" },
+  { icon: CalendarDays, text: "Create a booking page for appointments" },
+  { icon: ShoppingBag, text: "Make an online store with a cart and checkout" },
+  { icon: Table2, text: "Turn my spreadsheet into a simple internal tool" },
 ];
+
+const BANNER_KEY = "codaq:hide-upgrade-banner";
+
+/** Two overlapping tiles that stand in for project thumbnails. */
+function JumpBackIn({ project }: { project: Project }) {
+  return (
+    <Link href={`/workspace?p=${project.projectId}`} className="block overflow-hidden rounded-2xl border border-line bg-charcoal transition hover:border-slate/50">
+      <div className="flex items-center justify-between px-5 pt-4">
+        <span className="text-[15px] text-white">Jump back in</span>
+        <ChevronRight className="size-5 text-slate" />
+      </div>
+      <div className="relative mt-3 h-36 overflow-hidden">
+        <div className="absolute top-6 left-[8%] h-40 w-[52%] -rotate-3 rounded-xl bg-gradient-to-br from-[#e6dcff] to-[#c9b8ff] shadow-xl" />
+        <div className="absolute top-3 right-[6%] h-40 w-[52%] rotate-2 rounded-xl bg-gradient-to-br from-[#fff1e6] to-[#ffd9c2] shadow-xl" />
+        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-charcoal via-charcoal/80 to-transparent px-5 pt-8 pb-3">
+          <p className="truncate text-sm font-medium text-white">{project.name}</p>
+          <p className="text-xs text-slate">Edited {timeAgo(project.updatedAt)}</p>
+        </div>
+      </div>
+    </Link>
+  );
+}
 
 export default function HomePage() {
   const { me, projects, refreshProjects } = useSession();
   const router = useRouter();
-  const [pending] = useState(() => (typeof window === "undefined" ? null : takePendingPrompt()));
+  const [prompt, setPrompt] = useState("");
+  const [model, setModel] = useState<ModelChoice>("auto");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const firstName = (me.name ?? me.email.split("@")[0] ?? "").split(" ")[0];
+  const [showBanner, setShowBanner] = useState(false);
 
-  async function start({ prompt, model }: { prompt: string; model: ModelChoice }) {
+  useEffect(() => {
+    // Browser-only state (sessionStorage/localStorage) can't be read during the static build,
+    // so it's restored once after mount: a prompt typed on the landing page, and the banner choice.
+    const pending = takePendingPrompt();
+    /* eslint-disable react-hooks/set-state-in-effect */
+    if (pending) {
+      setPrompt(pending.prompt);
+      setModel((pending.model as ModelChoice) ?? "auto");
+    }
+    setShowBanner(me.plan === "FREE" && localStorage.getItem(BANNER_KEY) !== "1");
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [me.plan]);
+
+  const firstName = (me.name || me.email.split("@")[0] || "").split(" ")[0]!;
+  const greetingName = firstName.charAt(0).toUpperCase() + firstName.slice(1);
+  const canSend = prompt.trim().length >= 3 && !busy && me.status === "ACTIVE";
+
+  async function start() {
+    if (!canSend) return;
     setBusy(true);
     setError(null);
     try {
       const p = await createProject(nameFromPrompt(prompt), prompt.slice(0, 500));
-      queueAutostart(p.projectId, { prompt, model });
+      queueAutostart(p.projectId, { prompt: prompt.trim(), model });
       await refreshProjects();
       router.push(`/workspace?p=${p.projectId}`);
     } catch (e) {
@@ -46,81 +86,104 @@ export default function HomePage() {
 
   return (
     <AppShell>
-      <div className="mx-auto max-w-4xl px-5 pt-20 pb-16 lg:pt-24">
-        <div className="flex justify-end">
-          <CreditBadge balanceMicro={me.balanceMicro} totalMicro={me.periodCreditsMicro} />
-        </div>
-        <h1 className="mt-6 text-center text-3xl font-bold tracking-tight text-white sm:text-4xl">
-          {firstName ? `${firstName.charAt(0).toUpperCase()}${firstName.slice(1)}, what` : "What"} are we building today?
-        </h1>
-        <p className="mt-3 text-center text-slate">Describe an app and Codaq will build it with a live preview.</p>
-
-        {me.status !== "ACTIVE" && (
-          <div className="mt-6">
-            <Alert>Your account is paused ({me.status.toLowerCase().replace(/_/g, " ")}). Contact support@codaq.com.</Alert>
-          </div>
-        )}
-        {me.balanceMicro < 100_000 && me.status === "ACTIVE" && (
-          <div className="mt-6">
-            <Alert kind="info">
-              You&apos;re out of credits.{" "}
-              <Link href="/billing" className="font-medium text-pink underline">
-                Upgrade your plan
-              </Link>{" "}
-              to keep building.
-            </Alert>
-          </div>
-        )}
-        {error && (
-          <div className="mt-6">
-            <Alert>{error}</Alert>
+      <div className="flex min-h-full flex-col">
+        {showBanner && (
+          <div className="relative border-b border-[#1d3b5c] bg-[#0f2740] px-12 py-4 text-center">
+            <p className="text-[15px] text-[#cfe3ff]">Upgrade to Pro to get $20 of AI credit every month.</p>
+            <Link href="/billing" className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-sm text-white hover:bg-white/15">
+              <Sparkles className="size-4" /> Upgrade
+            </Link>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => {
+                localStorage.setItem(BANNER_KEY, "1");
+                setShowBanner(false);
+              }}
+              className="absolute top-3 right-3 p-1.5 text-[#cfe3ff]/70 hover:text-white"
+            >
+              <X className="size-4" />
+            </button>
           </div>
         )}
 
-        <div className="mt-8">
-          <PromptBox
-            autoFocus
-            busy={busy}
-            showCategories={false}
-            submitLabel="Start building"
-            initialPrompt={pending?.prompt ?? ""}
-            initialModel={(pending?.model as ModelChoice) ?? "auto"}
-            quickActions={QUICK_ACTIONS}
-            onSubmit={start}
-          />
-        </div>
+        <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-5 pt-16 pb-6 lg:pt-20">
+          <h1 className="text-[2rem] leading-tight font-semibold tracking-tight text-white sm:text-4xl">
+            {greetingName ? `${greetingName}, what` : "What"} are we working on today?
+          </h1>
 
-        <section className="mt-16">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-white">Recent projects</h2>
-            {projects.length > 0 && (
-              <Link href="/projects" className="text-xs text-slate hover:text-white">
-                View all
-              </Link>
+          <div className="mt-8 space-y-3">
+            {me.status !== "ACTIVE" && <Alert>Your account is paused. Contact support for help.</Alert>}
+            {me.balanceMicro < 100_000 && me.status === "ACTIVE" && (
+              <Alert kind="info">
+                You&apos;re out of credit.{" "}
+                <Link href="/billing" className="font-medium text-pink underline">
+                  Choose a plan
+                </Link>{" "}
+                to keep building.
+              </Alert>
             )}
+            {error && <Alert>{error}</Alert>}
+
+            {projects[0] && <JumpBackIn project={projects[0]} />}
+
+            {SUGGESTIONS.map(({ icon: Icon, text }) => (
+              <button
+                key={text}
+                type="button"
+                onClick={() => setPrompt(text)}
+                className="flex w-full items-center gap-3 rounded-xl border border-line bg-charcoal px-4 py-3.5 text-left text-[15px] text-slate-2 transition hover:border-slate/50 hover:text-white"
+              >
+                <Icon className="size-[18px] text-slate" strokeWidth={1.75} /> {text}
+              </button>
+            ))}
           </div>
-          {projects.length === 0 ? (
-            <div className="mt-4 rounded-2xl border border-dashed border-line p-8 text-center text-sm text-slate">
-              <FolderOpen className="mx-auto mb-3 size-6 text-slate" />
-              Your projects will appear here.
+
+          <div className="flex-1" />
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void start();
+            }}
+            className="sticky bottom-4 mt-8 rounded-2xl border border-line bg-charcoal p-3 shadow-2xl shadow-black/40 transition focus-within:border-pink/60"
+          >
+            <label htmlFor="home-prompt" className="sr-only">
+              Describe what you want to build
+            </label>
+            <textarea
+              id="home-prompt"
+              rows={2}
+              value={prompt}
+              maxLength={8000}
+              onChange={(e) => setPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  void start();
+                }
+              }}
+              placeholder="Start chatting or describe an app…"
+              className="block w-full resize-none bg-transparent px-2 py-1 text-base text-white outline-none placeholder:text-slate focus-visible:outline-none"
+            />
+            <div className="mt-2 flex items-center justify-between">
+              <button type="button" disabled title="Attachments are coming soon" className="rounded-full p-2 text-slate disabled:opacity-60" aria-label="Attach (coming soon)">
+                <Plus className="size-5" />
+              </button>
+              <div className="flex items-center gap-2">
+                <ModelPicker value={model} onChange={setModel} align="right" direction="up" />
+                <button
+                  type="submit"
+                  disabled={!canSend}
+                  aria-label="Start"
+                  className={cn("flex size-9 items-center justify-center rounded-full transition", canSend ? "bg-pink text-white" : "bg-white/[0.06] text-slate")}
+                >
+                  {busy ? <Loader2 className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}
+                </button>
+              </div>
             </div>
-          ) : (
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {projects.slice(0, 6).map((p) => (
-                <Link key={p.projectId} href={`/workspace?p=${p.projectId}`} className="card card-hover group p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="truncate font-medium text-white">{p.name}</h3>
-                    <ArrowUpRight className="size-4 shrink-0 text-slate transition group-hover:text-pink" />
-                  </div>
-                  <p className="mt-1 line-clamp-2 min-h-[2.5rem] text-xs text-slate">{p.description ?? `${p.fileCount} files`}</p>
-                  <p className="mt-3 flex items-center gap-1.5 text-[11px] text-slate">
-                    <Clock className="size-3" /> {timeAgo(p.updatedAt)}
-                  </p>
-                </Link>
-              ))}
-            </div>
-          )}
-        </section>
+          </form>
+        </div>
       </div>
     </AppShell>
   );

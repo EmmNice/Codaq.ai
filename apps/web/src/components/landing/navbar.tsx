@@ -7,9 +7,9 @@ import { Logo } from "@codaq/ui";
 import { cn } from "@codaq/ui";
 
 const links = [
-  { href: "/#features", label: "Features" },
+  { href: "/#features", label: "Product" },
+  { href: "/#platform", label: "Platform" },
   { href: "/#pricing", label: "Pricing" },
-  { href: "/#security", label: "Security" },
   { href: "/docs", label: "Docs" },
 ];
 
@@ -49,7 +49,7 @@ export function Navbar() {
             Log in
           </Link>
           <Link href="/signup" className="btn-primary">
-            Start building free
+            Start building
           </Link>
         </div>
 
