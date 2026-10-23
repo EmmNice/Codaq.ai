@@ -1,26 +1,25 @@
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from "aws-lambda";
+import { creditLimitUsdForRoles, hasPermission, permissionsForRoles, primaryRole, type Permission } from "@codaq/core";
 import { HttpError } from "../lib/http.js";
 
 /**
- * Staff roles for the Codaq Console. Staff accounts live in a separate Cognito user pool
- * from customers, so a customer token can never reach the Admin API.
+ * Permission-based authorisation for the Codaq Console. Staff accounts live in a separate Cognito
+ * user pool from customers, and each account holds one or more role groups. The effective
+ * permission set is the union of those roles (see @codaq/core/admin-roles). Every protected action
+ * checks a PERMISSION, never a role name, so adding/retiring a role never weakens a check.
  *
- *   VIEWER   read-only: dashboards, users, fraud alerts, audit log
- *   SUPPORT  + activate/suspend accounts, credit adjustments up to SUPPORT_CREDIT_LIMIT_USD
- *   ADMIN    + ban, plan overrides, large adjustments, staff management
+ * Staff tokens are short-lived (30 min) with token revocation enabled; revoking an admin disables
+ * the Cognito user and globally signs them out, so existing sessions stop working immediately.
  */
-export const ROLES = ["VIEWER", "SUPPORT", "ADMIN"] as const;
-export type Role = (typeof ROLES)[number];
-
-const RANK: Record<Role, number> = { VIEWER: 1, SUPPORT: 2, ADMIN: 3 };
-
-export const SUPPORT_CREDIT_LIMIT_USD = 50;
-export const ADMIN_CREDIT_LIMIT_USD = 1000;
-
 export interface Staff {
   sub: string;
   email: string;
-  role: Role;
+  /** All role groups the account belongs to. */
+  roles: string[];
+  /** Highest-privilege role, for display and the audit log. */
+  role: string;
+  /** Effective permissions (union of all roles). */
+  perms: Set<Permission>;
 }
 
 export function staffFrom(event: APIGatewayProxyEventV2WithJWTAuthorizer): Staff {
@@ -28,19 +27,25 @@ export function staffFrom(event: APIGatewayProxyEventV2WithJWTAuthorizer): Staff
   const sub = String(claims.sub ?? "");
   if (!sub) throw new HttpError(401, "UNAUTHORIZED");
   const raw = claims["cognito:groups"];
-  const groups = Array.isArray(raw) ? raw.map(String) : String(raw ?? "").replace(/[[\]]/g, "").split(/[ ,]+/);
-  // Highest role wins if someone is in several groups.
-  const role = [...ROLES].reverse().find((r) => groups.includes(r));
-  if (!role) throw new HttpError(403, "NO_ROLE", "Your staff account has no role assigned.");
-  return { sub, email: String(claims.email ?? ""), role };
+  const roles = (Array.isArray(raw) ? raw.map(String) : String(raw ?? "").replace(/[[\]]/g, "").split(/[ ,]+/)).filter(Boolean);
+  const perms = permissionsForRoles(roles);
+  if (perms.size === 0) throw new HttpError(403, "NO_ROLE", "Your staff account has no role assigned.");
+  return { sub, email: String(claims.email ?? ""), roles, role: primaryRole(roles) ?? roles[0] ?? "", perms };
 }
 
-export function requireRole(staff: Staff, minimum: Role) {
-  if (RANK[staff.role] < RANK[minimum]) {
-    throw new HttpError(403, "FORBIDDEN", `This action requires the ${minimum} role.`);
+/** Throws 403 unless the staff member holds (one of) the required permission(s). */
+export function requirePermission(staff: Staff, needed: Permission | Permission[]) {
+  if (!hasPermission(staff.perms, needed)) {
+    const label = Array.isArray(needed) ? needed.join(" or ") : needed;
+    throw new HttpError(403, "FORBIDDEN", `This action requires the "${label}" permission.`);
   }
 }
 
-export function creditLimitFor(role: Role): number {
-  return role === "ADMIN" ? ADMIN_CREDIT_LIMIT_USD : role === "SUPPORT" ? SUPPORT_CREDIT_LIMIT_USD : 0;
+export function can(staff: Staff, needed: Permission | Permission[]): boolean {
+  return hasPermission(staff.perms, needed);
+}
+
+/** Per-role ceiling on direct credit adjustments; larger amounts use the Four-Eyes flow. */
+export function creditLimitFor(staff: Staff): number {
+  return creditLimitUsdForRoles(staff.roles);
 }

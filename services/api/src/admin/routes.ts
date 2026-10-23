@@ -41,6 +41,11 @@ export const ADMIN_ROUTES = [
   ["POST", "/v1/credit-requests/{id}/approve"],
   ["POST", "/v1/credit-requests/{id}/reject"],
   ["POST", "/v1/credit-requests/{id}/revoke"],
+  // Staff & access management (Super Admin)
+  ["GET", "/v1/staff"],
+  ["POST", "/v1/staff/invite"],
+  ["POST", "/v1/staff/{sub}/role"],
+  ["POST", "/v1/staff/{sub}/revoke"],
   // Audit & settings
   ["GET", "/v1/audit"],
   ["GET", "/v1/settings"],

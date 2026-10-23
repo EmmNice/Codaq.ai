@@ -12,3 +12,4 @@ export * from "./capabilities.js";
 export * from "./claims.js";
 export * from "./platform-config.js";
 export * from "./credit-allocation.js";
+export * from "./admin-roles.js";

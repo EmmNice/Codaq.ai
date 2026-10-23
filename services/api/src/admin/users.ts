@@ -13,7 +13,7 @@ import { env } from "../lib/env.js";
 import { HttpError } from "../lib/http.js";
 import { adminAdjust, getProfile } from "../lib/ledger.js";
 import { encodeCursor, decodeCursor, Reason, staffAudit } from "./common.js";
-import { creditLimitFor, requireRole, type Staff } from "./rbac.js";
+import { creditLimitFor, requirePermission, type Staff } from "./rbac.js";
 
 const cognito = new CognitoIdentityProviderClient({});
 
@@ -191,14 +191,15 @@ export async function userAction(staff: Staff, sub: string, body: UserAction, id
   }
 
   if (body.action === "SET_STATUS") {
-    if (body.status === "BANNED") requireRole(staff, "ADMIN");
+    if (body.status === "BANNED") requirePermission(staff, "users:ban");
     await setStatus(profile, body.status);
   } else if (body.action === "ADJUST_CREDITS") {
-    const limit = creditLimitFor(staff.role);
+    const limit = creditLimitFor(staff);
+    if (limit === 0) throw new HttpError(403, "FORBIDDEN", "Your role cannot adjust customer credit.");
     if (Math.abs(body.amountUsd) > limit) throw new HttpError(403, "OVER_LIMIT", `Your role can adjust at most $${limit} per action.`);
     await adminAdjust({ sub, amountMicro: usd(body.amountUsd), adminSub: staff.sub, note: body.reason });
   } else {
-    requireRole(staff, "ADMIN");
+    requirePermission(staff, "users:setplan");
     await ddb.send(
       new UpdateCommand({
         TableName: env.tableName,

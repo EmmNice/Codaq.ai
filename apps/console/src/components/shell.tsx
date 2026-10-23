@@ -3,24 +3,28 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Activity, Bot, Boxes, Cpu, CreditCard, HandCoins, LogOut, Menu, ScrollText, Settings, ShieldAlert, Sparkles, Users, X } from "lucide-react";
+import { Activity, Bot, Boxes, Cpu, CreditCard, HandCoins, LogOut, Menu, ScrollText, Settings, ShieldAlert, ShieldCheck, Sparkles, Users, X } from "lucide-react";
 import { cn, LogoMark } from "@codaq/ui";
 import { can } from "@/lib/admin-api";
 import { useStaff } from "./staff-session";
 import { Pill } from "./ui";
 
-const NAV = [
-  { href: "/", label: "Overview", icon: Activity, group: "Monitor" },
-  { href: "/users", label: "Users", icon: Users, group: "Monitor" },
-  { href: "/ai", label: "AI operations", icon: Sparkles, group: "AI" },
-  { href: "/agent", label: "Agent monitoring", icon: Bot, group: "AI" },
-  { href: "/runtime", label: "Runtime & previews", icon: Cpu, group: "Platform" },
-  { href: "/projects", label: "Projects & deployments", icon: Boxes, group: "Platform" },
-  { href: "/billing", label: "Billing & credits", icon: CreditCard, group: "Business" },
-  { href: "/credits", label: "Credit allocations", icon: HandCoins, group: "Business", adminOnly: true },
-  { href: "/security", label: "FraudShield & security", icon: ShieldAlert, group: "Business" },
-  { href: "/audit", label: "Audit log", icon: ScrollText, group: "Admin", adminOnly: true },
-  { href: "/settings", label: "Platform settings", icon: Settings, group: "Admin", adminOnly: true },
+import type { Permission } from "@codaq/core";
+
+// Each item declares the permission needed to see it, so every role sees only its own features.
+const NAV: { href: string; label: string; icon: typeof Activity; group: string; perm: Permission | Permission[] }[] = [
+  { href: "/", label: "Overview", icon: Activity, group: "Monitor", perm: "analytics:read" },
+  { href: "/users", label: "Users", icon: Users, group: "Monitor", perm: "users:read" },
+  { href: "/ai", label: "AI operations", icon: Sparkles, group: "AI", perm: "ai:read" },
+  { href: "/agent", label: "Agent monitoring", icon: Bot, group: "AI", perm: "ai:read" },
+  { href: "/runtime", label: "Runtime & previews", icon: Cpu, group: "Platform", perm: "runtime:read" },
+  { href: "/projects", label: "Projects & deployments", icon: Boxes, group: "Platform", perm: "projects:read" },
+  { href: "/billing", label: "Billing & credits", icon: CreditCard, group: "Business", perm: "billing:read" },
+  { href: "/credits", label: "Credit allocations", icon: HandCoins, group: "Business", perm: ["credit:request", "credit:approve"] },
+  { href: "/security", label: "FraudShield & security", icon: ShieldAlert, group: "Business", perm: "fraud:read" },
+  { href: "/audit", label: "Audit log", icon: ScrollText, group: "Admin", perm: "audit:read" },
+  { href: "/settings", label: "Platform settings", icon: Settings, group: "Admin", perm: "settings:read" },
+  { href: "/staff", label: "Staff & access", icon: ShieldCheck, group: "Admin", perm: "staff:manage" },
 ];
 
 export function Shell({ title, actions, children }: { title: string; actions?: React.ReactNode; children: React.ReactNode }) {
@@ -101,7 +105,7 @@ function SidebarContent({ prod, stage }: { prod: boolean; stage: string }) {
         <EnvBadge prod={prod} stage={stage} />
       </div>
       <nav className="mt-4 flex-1 space-y-0.5 overflow-y-auto px-3 pb-3" aria-label="Console">
-        {NAV.filter((n) => !n.adminOnly || can.audit(staff.role)).map(({ href, label, icon: Icon, group }, i, list) => {
+        {NAV.filter((n) => can.has(staff.role, n.perm)).map(({ href, label, icon: Icon, group }, i, list) => {
           const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
           return (
             <div key={href}>

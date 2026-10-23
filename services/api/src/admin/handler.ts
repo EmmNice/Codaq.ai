@@ -31,8 +31,11 @@ import {
   unpublish,
   updateSettings,
 } from "./platform.js";
-import { requireRole, staffFrom, type Role, type Staff } from "./rbac.js";
+import { requirePermission, staffFrom, type Staff } from "./rbac.js";
+import type { Permission } from "@codaq/core";
 import type { ADMIN_ROUTES } from "./routes.js";
+import { changeStaffRole, inviteAdmin, InviteBody, listStaffAndInvites, revokeAdmin, RoleChangeBody, StaffActionBody } from "./staff-mgmt.js";
+import { assertSessionActive } from "./session.js";
 import { listUsers, userAction, UserActionBody, userDetail } from "./users.js";
 import {
   approveCreditRequest,
@@ -50,47 +53,51 @@ type RouteKey = KeyOf<(typeof ADMIN_ROUTES)[number]>;
 type Ctx = { staff: Staff; event: AuthedEvent; p: Record<string, string>; q: Record<string, string> };
 const ReasonBody = z.object({ reason: Reason });
 
-/** Route → minimum role + implementation. The type forces every declared route to be handled. */
-const ROUTES: Record<RouteKey, [Role, (c: Ctx) => Promise<unknown>]> = {
-  "GET /v1/me": ["VIEWER", async ({ staff }) => ({ staff })],
-  "GET /v1/overview": ["VIEWER", () => overview()],
+/**
+ * Route → required permission + implementation. `null` means "any authenticated staff member with a
+ * role" (e.g. /v1/me). The type forces every declared route to be handled. Authorisation is by
+ * PERMISSION, so each role reaches only the features its permissions allow.
+ */
+const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Promise<unknown>]> = {
+  "GET /v1/me": [null, async ({ staff }) => ({ staff: { sub: staff.sub, email: staff.email, role: staff.role, roles: staff.roles, permissions: [...staff.perms] } })],
+  "GET /v1/overview": ["analytics:read", () => overview()],
 
-  "GET /v1/users": ["VIEWER", ({ q }) => listUsers(q.q?.trim(), q.status, q.plan, q.cursor)],
-  "GET /v1/users/{sub}": ["VIEWER", ({ p }) => userDetail(p.sub!)],
+  "GET /v1/users": ["users:read", ({ q }) => listUsers(q.q?.trim(), q.status, q.plan, q.cursor)],
+  "GET /v1/users/{sub}": ["users:read", ({ p }) => userDetail(p.sub!)],
   "POST /v1/users/{sub}/actions": [
-    "SUPPORT",
+    "users:write",
     async ({ staff, event, p }) => ({ user: await userAction(staff, p.sub!, parseBody(event, UserActionBody), event.headers["idempotency-key"]) }),
   ],
 
-  "GET /v1/ai": ["VIEWER", () => aiOperations()],
-  "GET /v1/evals": ["VIEWER", () => evalRuns()],
-  "GET /v1/generations": ["VIEWER", ({ q }) => listGenerations(q.day, q.cursor)],
-  "GET /v1/generations/detail": ["VIEWER", ({ q }) => generationDetail(q.key ?? "")],
-  "GET /v1/logs": ["SUPPORT", ({ q }) => recentLogs(q.fn, q.level, Number(q.hours ?? 24))],
+  "GET /v1/ai": ["ai:read", () => aiOperations()],
+  "GET /v1/evals": ["ai:read", () => evalRuns()],
+  "GET /v1/generations": ["ai:read", ({ q }) => listGenerations(q.day, q.cursor)],
+  "GET /v1/generations/detail": ["ai:read", ({ q }) => generationDetail(q.key ?? "")],
+  "GET /v1/logs": ["logs:read", ({ q }) => recentLogs(q.fn, q.level, Number(q.hours ?? 24))],
 
-  "GET /v1/runs": ["VIEWER", ({ q }) => listRuns(q.scope, q.cursor)],
-  "GET /v1/runs/{sub}/{runId}/logs": ["SUPPORT", ({ p }) => runLogs(p.sub!, p.runId!)],
-  "POST /v1/runs/{sub}/{runId}/stop": ["SUPPORT", ({ staff, event, p }) => stopRun(staff, p.sub!, p.runId!, parseBody(event, ReasonBody).reason)],
+  "GET /v1/runs": ["runtime:read", ({ q }) => listRuns(q.scope, q.cursor)],
+  "GET /v1/runs/{sub}/{runId}/logs": ["logs:read", ({ p }) => runLogs(p.sub!, p.runId!)],
+  "POST /v1/runs/{sub}/{runId}/stop": ["runtime:write", ({ staff, event, p }) => stopRun(staff, p.sub!, p.runId!, parseBody(event, ReasonBody).reason)],
 
-  "GET /v1/projects": ["VIEWER", ({ q }) => listProjects(q.cursor)],
-  "GET /v1/projects/{sub}/{projectId}": ["VIEWER", ({ p }) => projectDetail(p.sub!, p.projectId!)],
-  "POST /v1/projects/{sub}/{projectId}/unpublish": ["ADMIN", ({ staff, event, p }) => unpublish(staff, p.sub!, p.projectId!, parseBody(event, ReasonBody).reason)],
-  "GET /v1/deployments": ["VIEWER", ({ q }) => listDeployments(q.cursor)],
-  "GET /v1/published": ["VIEWER", ({ q }) => listPublished(q.cursor)],
+  "GET /v1/projects": ["projects:read", ({ q }) => listProjects(q.cursor)],
+  "GET /v1/projects/{sub}/{projectId}": ["projects:read", ({ p }) => projectDetail(p.sub!, p.projectId!)],
+  "POST /v1/projects/{sub}/{projectId}/unpublish": ["projects:write", ({ staff, event, p }) => unpublish(staff, p.sub!, p.projectId!, parseBody(event, ReasonBody).reason)],
+  "GET /v1/deployments": ["projects:read", ({ q }) => listDeployments(q.cursor)],
+  "GET /v1/published": ["projects:read", ({ q }) => listPublished(q.cursor)],
 
-  "GET /v1/billing": ["VIEWER", ({ q }) => billing(q.kind, q.cursor)],
+  "GET /v1/billing": ["billing:read", ({ q }) => billing(q.kind, q.cursor)],
 
-  "GET /v1/fraud": ["VIEWER", ({ q }) => listFraud(q.status ?? "OPEN", q.cursor)],
+  "GET /v1/fraud": ["fraud:read", ({ q }) => listFraud(q.status ?? "OPEN", q.cursor)],
   "POST /v1/fraud/{alertId}/resolve": [
-    "SUPPORT",
+    "fraud:write",
     async ({ staff, event, p }) => {
       await resolveFraud(staff, decodeURIComponent(p.alertId!), parseBody(event, ReasonBody).reason);
       return { ok: true };
     },
   ],
-  "GET /v1/security": ["VIEWER", () => security()],
+  "GET /v1/security": ["fraud:read", () => security()],
   "POST /v1/security/block-ip": [
-    "ADMIN",
+    "security:write",
     async ({ staff, event }) => {
       const { ip, reason } = parseBody(event, BlockIpBody);
       await blockIpByStaff(staff, ip, reason);
@@ -98,7 +105,7 @@ const ROUTES: Record<RouteKey, [Role, (c: Ctx) => Promise<unknown>]> = {
     },
   ],
   "POST /v1/security/unblock-ip": [
-    "ADMIN",
+    "security:write",
     async ({ staff, event }) => {
       const { ip, reason } = parseBody(event, BlockIpBody);
       await unblockIpByStaff(staff, ip, reason);
@@ -106,26 +113,35 @@ const ROUTES: Record<RouteKey, [Role, (c: Ctx) => Promise<unknown>]> = {
     },
   ],
 
-  // Credit allocation — Four-Eyes dual approval. Both request and approve require ADMIN, and the
-  // approver must be a different admin from the requester (enforced in approveCreditRequest).
-  "GET /v1/credit-requests": ["ADMIN", ({ q }) => listCreditRequests(q.status, q.cursor)],
-  "POST /v1/credit-requests": ["ADMIN", ({ staff, event }) => createCreditRequest(staff, parseBody(event, CreateCreditRequestBody))],
-  "GET /v1/credit-requests/{id}": ["ADMIN", ({ p }) => getCreditRequest(p.id!)],
-  "POST /v1/credit-requests/{id}/approve": ["ADMIN", ({ staff, event, p }) => approveCreditRequest(staff, p.id!, parseBody(event, DecisionBody).reason)],
-  "POST /v1/credit-requests/{id}/reject": ["ADMIN", ({ staff, event, p }) => rejectCreditRequest(staff, p.id!, parseBody(event, DecisionBody).reason)],
-  "POST /v1/credit-requests/{id}/revoke": ["ADMIN", ({ staff, event, p }) => revokeCreditAllocation(staff, p.id!, parseBody(event, DecisionBody).reason)],
+  // Credit allocation — Four-Eyes dual approval. Requesting needs credit:request; approving,
+  // rejecting and revoking need credit:approve. The approver must differ from the requester
+  // (enforced in approveCreditRequest).
+  "GET /v1/credit-requests": [["credit:request", "credit:approve"], ({ q }) => listCreditRequests(q.status, q.cursor)],
+  "POST /v1/credit-requests": ["credit:request", ({ staff, event }) => createCreditRequest(staff, parseBody(event, CreateCreditRequestBody))],
+  "GET /v1/credit-requests/{id}": [["credit:request", "credit:approve"], ({ p }) => getCreditRequest(p.id!)],
+  "POST /v1/credit-requests/{id}/approve": ["credit:approve", ({ staff, event, p }) => approveCreditRequest(staff, p.id!, parseBody(event, DecisionBody).reason)],
+  "POST /v1/credit-requests/{id}/reject": ["credit:approve", ({ staff, event, p }) => rejectCreditRequest(staff, p.id!, parseBody(event, DecisionBody).reason)],
+  "POST /v1/credit-requests/{id}/revoke": ["credit:approve", ({ staff, event, p }) => revokeCreditAllocation(staff, p.id!, parseBody(event, DecisionBody).reason)],
 
-  "GET /v1/audit": ["ADMIN", ({ q }) => auditLog(q.day, q.actor, q.cursor)],
-  "GET /v1/settings": ["ADMIN", () => settings()],
-  "PUT /v1/settings": ["ADMIN", ({ staff, event }) => updateSettings(staff, parseBody(event, SettingsBody))],
+  // Staff & access management — SUPER_ADMIN only (staff:manage). Invite, assign/change roles,
+  // enable/disable and revoke access. The privilege-escalation boundary.
+  "GET /v1/staff": ["staff:manage", () => listStaffAndInvites()],
+  "POST /v1/staff/invite": ["staff:manage", ({ staff, event }) => inviteAdmin(staff, parseBody(event, InviteBody))],
+  "POST /v1/staff/{sub}/role": ["staff:manage", ({ staff, event, p }) => changeStaffRole(staff, p.sub!, parseBody(event, RoleChangeBody))],
+  "POST /v1/staff/{sub}/revoke": ["staff:manage", ({ staff, event, p }) => revokeAdmin(staff, p.sub!, parseBody(event, StaffActionBody))],
+
+  "GET /v1/audit": ["audit:read", ({ q }) => auditLog(q.day, q.actor, q.cursor)],
+  "GET /v1/settings": ["settings:read", () => settings()],
+  "PUT /v1/settings": ["settings:write", ({ staff, event }) => updateSettings(staff, parseBody(event, SettingsBody))],
 };
 
 export const main = handler(async (event: AuthedEvent) => {
   const staff = staffFrom(event);
+  await assertSessionActive(staff.sub); // reject immediately if this session was revoked
   const route = ROUTES[event.routeKey as RouteKey];
   if (!route) throw new HttpError(404, "NOT_FOUND");
-  const [role, run] = route;
-  requireRole(staff, role);
+  const [permission, run] = route;
+  if (permission) requirePermission(staff, permission);
   const result = await run({
     staff,
     event,

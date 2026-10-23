@@ -3,11 +3,21 @@ import { Construct } from "constructs";
 import type { StageConfig } from "../../config/stages.js";
 import { resourceName } from "../shared.js";
 
-/** Staff roles, mirrored in services/api/src/admin/rbac.ts. */
+/**
+ * Staff roles (Cognito groups), mirrored in packages/core/src/admin-roles.ts (ROLE_PERMISSIONS).
+ * The seven enterprise roles plus three legacy roles kept for backward compatibility.
+ */
 export const STAFF_ROLES = {
-  VIEWER: "Read-only access to dashboards, users, fraud alerts",
-  SUPPORT: "Viewer + suspend/reactivate accounts, small credit adjustments, resolve fraud alerts",
-  ADMIN: "Full access including bans, plan overrides, large adjustments and the audit log",
+  SUPER_ADMIN: "Full control, including inviting admins, assigning roles and revoking access",
+  TECHNICAL_ADMIN: "Runtime, projects/deployments, logs and platform (technical) settings",
+  AI_OPERATIONS_ADMIN: "AI operations, agent monitoring, evals and generation logs",
+  BILLING_FINANCE_ADMIN: "Billing, plans, credit adjustments and Four-Eyes credit allocation",
+  CUSTOMER_SUPPORT_ADMIN: "Customer accounts, runs, fraud resolution and support operations",
+  SECURITY_COMPLIANCE_ADMIN: "FraudShield, IP blocking, audit log and compliance review",
+  ANALYTICS_ADMIN: "Read-only dashboards across the platform",
+  VIEWER: "Legacy: read-only dashboards, users, fraud alerts",
+  SUPPORT: "Legacy: customer support operations",
+  ADMIN: "Legacy: full access (treated as Super Admin)",
 } as const;
 
 /**

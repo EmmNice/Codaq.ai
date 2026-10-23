@@ -15,7 +15,10 @@ import { platformConfig, savePlatformConfig, spendCaps } from "../lib/platform-c
 import { appSecret } from "../lib/secrets.js";
 import { blockIp, unblockIp } from "../lib/waf.js";
 import { dailyCounters, globalCounters, gsi2Page, isDay, page, Reason, staffAudit } from "./common.js";
-import { ROLES, type Staff } from "./rbac.js";
+import { ASSIGNABLE_ROLES } from "@codaq/core";
+import type { Staff } from "./rbac.js";
+
+const STAFF_GROUPS = [...ASSIGNABLE_ROLES, "VIEWER", "SUPPORT", "ADMIN"];
 
 const s3 = new S3Client({});
 const cloudwatch = new CloudWatchClient({});
@@ -313,7 +316,7 @@ async function modelAccess() {
 async function staffMembers() {
   if (!process.env.STAFF_POOL_ID) return [];
   const groups = await Promise.all(
-    ROLES.map(async (role) => {
+    STAFF_GROUPS.map(async (role) => {
       const r = await cognito.send(new ListUsersInGroupCommand({ UserPoolId: process.env.STAFF_POOL_ID, GroupName: role, Limit: 60 }));
       return (r.Users ?? []).map((u) => ({
         email: u.Attributes?.find((a) => a.Name === "email")?.Value ?? u.Username,
