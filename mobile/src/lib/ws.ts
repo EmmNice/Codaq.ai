@@ -19,18 +19,24 @@ export type ServerMessage =
       checks?: BuildChecks;
     }
   | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number }
-  | { type: "notice"; generationId: string; message: string }
+  /** `requestId`: the notice is about a pending secret request (expired, couldn't save…). */
+  | { type: "notice"; generationId: string; message: string; requestId?: string }
   | { type: "steer_ack"; generationId: string; ids: string[] }
   | { type: "permission_request"; generationId: string; requestId: string; kind: string; title: string; detail: string; expiresAt: string }
   | { type: "permission_resolved"; generationId: string; requestId: string; decision: "approved" | "denied" | "timeout"; auto?: boolean }
   | { type: "question"; generationId: string; requestId: string; question: string; options: string[]; expiresAt: string }
-  | { type: "question_resolved"; generationId: string; requestId: string; answered: boolean };
+  | { type: "question_resolved"; generationId: string; requestId: string; answered: boolean }
+  /** The agent needs an API key; the value goes back as {action:"secret"} and is stored encrypted server-side. */
+  | { type: "secret_request"; generationId: string; requestId: string; name: string; description: string; link?: string; expiresAt: string }
+  | { type: "secret_resolved"; generationId: string; requestId: string; name: string; saved: boolean };
 
 export type ClientMessage =
   | { action: "generate"; projectId: string; prompt: string; model: string; fixError?: string; autonomy: "ask" | "auto" }
   | { action: "stop"; generationId: string }
   | { action: "steer"; generationId: string; clientId: string; text: string }
-  | { action: "permission"; generationId: string; requestId: string; decision: "approved" | "denied" };
+  | { action: "permission"; generationId: string; requestId: string; decision: "approved" | "denied" }
+  /** value null = skip. Never log this message: it carries the secret. */
+  | { action: "secret"; generationId: string; requestId: string; value: string | null };
 
 /**
  * One socket per open project. It connects lazily on the first send with a fresh ID token

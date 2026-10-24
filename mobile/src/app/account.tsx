@@ -1,6 +1,6 @@
 import * as WebBrowser from "expo-web-browser";
-import { useState } from "react";
-import { Alert as RNAlert, ScrollView, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Alert as RNAlert, ScrollView, Switch, View } from "react-native";
 import { formatUsd, PLANS } from "@codaq/core";
 import { Alert, Button, Card, Input, Text } from "@/components/ui";
 import { accountApi } from "@/lib/api";
@@ -24,12 +24,28 @@ export default function Account() {
   const [deleting, setDeleting] = useState(false);
   const [confirmEmail, setConfirmEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const plan = PLANS[me.plan];
+  const [renewal, setRenewal] = useState<{ planName: string; renewsOn: string } | null>(null);
+  const [cancelRenewal, setCancelRenewal] = useState(false);
+  // A plan id this build doesn't know (added on the server later) must not crash the screen.
+  const plan = (PLANS as Record<string, (typeof PLANS)[keyof typeof PLANS] | undefined>)[me.plan];
+
+  // Closing an account doesn't cancel a renewing plan by itself (server rule), so say so.
+  useEffect(() => {
+    if (!deleting) return;
+    accountApi
+      .billing()
+      .then(({ subscription: s }) => {
+        if (s && (s.status === "active" || s.status === "past_due") && !s.cancelAtPeriodEnd) {
+          setRenewal({ planName: s.planName, renewsOn: new Date(s.currentPeriodEnd).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }) });
+        }
+      })
+      .catch(() => undefined);
+  }, [deleting]);
 
   const deleteAccount = async () => {
     setError(null);
     try {
-      await accountApi.deleteAccount(confirmEmail.trim().toLowerCase());
+      await accountApi.deleteAccount(confirmEmail.trim().toLowerCase(), cancelRenewal);
       await signOut();
     } catch (e) {
       setError((e as Error).message);
@@ -43,10 +59,10 @@ export default function Account() {
         {me.name ? <Text tone="muted">{me.email}</Text> : null}
       </Card>
       <Card>
-        <Row label="Plan" value={plan.name} />
+        <Row label="Plan" value={plan?.name ?? me.plan} />
         <Row label="Balance" value={formatUsd(me.balanceMicro)} />
         {me.currentPeriodEnd ? <Row label="Renews" value={new Date(me.currentPeriodEnd).toLocaleDateString()} /> : null}
-        <Text tone="muted" style={{ fontSize: 13, marginTop: 6 }}>{plan.tagline}</Text>
+        {plan ? <Text tone="muted" style={{ fontSize: 13, marginTop: 6 }}>{plan.tagline}</Text> : null}
         {/* Plans are sold on the web (Stripe). A link to it is a store-policy decision: see
             config.purchaseLinks. Without it the app only shows the plan, with no call to action. */}
         {config.purchaseLinks ? (
@@ -71,6 +87,17 @@ export default function Account() {
         {deleting ? (
           <>
             {error ? <Alert>{error}</Alert> : null}
+            {renewal ? (
+              <View testID="renewal-warning" style={{ gap: 10 }}>
+                <Alert kind="info">
+                  Your {renewal.planName} plan renews on {renewal.renewsOn}. Closing your account doesn&apos;t cancel it: you&apos;re still charged unless you cancel the renewal.
+                </Alert>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                  <Switch value={cancelRenewal} onValueChange={setCancelRenewal} trackColor={{ true: t.pink }} accessibilityLabel="Cancel my plan's renewal too" />
+                  <Text style={{ flex: 1 }}>Cancel my plan&apos;s renewal too</Text>
+                </View>
+              </View>
+            ) : null}
             <Input label={`Type ${me.email} to confirm`} value={confirmEmail} onChangeText={setConfirmEmail} autoCapitalize="none" keyboardType="email-address" />
             <Button title="Delete my account" variant="danger" disabled={confirmEmail.trim().toLowerCase() !== me.email.toLowerCase()} onPress={deleteAccount} />
           </>
