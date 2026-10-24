@@ -423,6 +423,47 @@ export async function getDayStats(day = today()) {
   return (res.Item ?? {}) as { rawCostMicro?: number; freeRawCostMicro?: number; chargedMicro?: number };
 }
 
+/**
+ * Charges a usage fee that isn't tied to a task (e.g. one day of an app's database). Takes what
+ * the balance allows — the balance never goes below zero — and records the rest as shortfall.
+ * Idempotent per `idempotencyKey`: a re-run of the same day charges nothing.
+ */
+export async function chargeUsage(input: { sub: string; kind: LedgerKind; chargeMicro: number; rawMicro: number; idempotencyKey: string; details: Record<string, unknown> }): Promise<{ charged: number; shortfall: number; duplicate: boolean }> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const profile = await getProfile(input.sub);
+    if (!profile) return { charged: 0, shortfall: input.chargeMicro, duplicate: false };
+    const take = Math.max(0, Math.min(profile.balanceMicro, input.chargeMicro));
+    const shortfall = input.chargeMicro - take;
+    try {
+      await ddb.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            { Put: { TableName: env.tableName, Item: { PK: `USAGECHARGE#${input.idempotencyKey}`, SK: "CHARGE", sub: input.sub, createdAt: nowIso(), ttl: ttlIn(400 * 86400) }, ConditionExpression: "attribute_not_exists(PK)" } },
+            {
+              Update: {
+                TableName: env.tableName,
+                Key: keys.user(input.sub),
+                UpdateExpression: "SET balanceMicro = balanceMicro - :take, updatedAt = :now ADD lifetimeSpendMicro :take, lifetimeRawCostMicro :raw",
+                ConditionExpression: "attribute_exists(PK) AND balanceMicro >= :take",
+                ExpressionAttributeValues: { ":take": take, ":raw": input.rawMicro, ":now": nowIso() },
+              },
+            },
+            { Put: { TableName: env.tableName, Item: ledgerItem(input.sub, input.kind, -take, { ...input.details, rawMicro: input.rawMicro, shortfallMicro: shortfall }) } },
+          ],
+        }),
+      );
+      await addStats({ [`usage_${input.kind.toLowerCase()}_raw_micro`]: input.rawMicro, [`usage_${input.kind.toLowerCase()}_charged_micro`]: take, ...(shortfall ? { [`usage_${input.kind.toLowerCase()}_shortfall_micro`]: shortfall } : {}) });
+      return { charged: take, shortfall, duplicate: false };
+    } catch (err) {
+      const reasons = (err as { CancellationReasons?: { Code?: string }[] }).CancellationReasons;
+      if (reasons?.[0]?.Code === "ConditionalCheckFailed") return { charged: 0, shortfall: 0, duplicate: true };
+      if (!isConditionalFailure(err)) throw err;
+      // The balance changed between the read and the write (a task settled): retry with the new balance.
+    }
+  }
+  throw new Error("Could not charge usage: the balance kept changing.");
+}
+
 /** Admin credit top-up / deduction. Never takes a balance below zero. */
 export async function adminAdjust(input: { sub: string; amountMicro: number; adminSub: string; note: string }) {
   if (!Number.isSafeInteger(input.amountMicro) || input.amountMicro === 0) throw new RangeError("Invalid amount");

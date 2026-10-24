@@ -91,4 +91,5 @@ export type LedgerKind =
   | "REFUND"
   | "CREDIT_ALLOCATION"
   | "CREDIT_REVOKE"
-  | "CREDIT_EXPIRE";
+  | "CREDIT_EXPIRE"
+  | "DB_USAGE";
