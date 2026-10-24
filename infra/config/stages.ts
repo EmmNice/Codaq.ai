@@ -74,7 +74,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     supportEmail: "support@getcodaq.com",
     // Interim on-call: the AWS identity that operates this account. Replace with the on-call list.
     alertEmails: ["monigrantour@gmail.com"],
-    globalDailyRawCapUsd: 10,
+    globalDailyRawCapUsd: 25, // dev also carries live evals; prod has its own cap
     freeDailyRawCapUsd: 3,
     extraPlatformOrigins: ["http://localhost:3000"],
     consoleOrigins: ["http://localhost:3001"],
