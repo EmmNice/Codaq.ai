@@ -21,17 +21,17 @@ function OrbitDiagram() {
 }
 
 const SERVICES = [
-  { icon: KeyRound, title: "Sign-in", body: "Email and social sign-in for your users." },
-  { icon: Database, title: "Database", body: "Tables for your app's data, set up for you." },
-  { icon: Globe, title: "Hosting", body: "A live address with SSL when you publish." },
-  { icon: Activity, title: "Monitoring", body: "Requests, errors and logs for your app." },
+  { icon: Database, title: "Database", body: "A managed PostgreSQL-compatible database, set up by the agent when your app needs one." },
+  { icon: Globe, title: "Hosting", body: "A live HTTPS address when you publish, or deploy to Vercel or Netlify." },
+  { icon: KeyRound, title: "Secrets", body: "API keys go in an encrypted box, never into the chat or your code." },
+  { icon: Activity, title: "Run and test", body: "Run Python, Node and Go backends and check the app in a real browser." },
 ];
 
 const CONTROLS = [
   { icon: ShieldCheck, title: "Isolated previews", body: "Code you generate never runs with access to your account." },
-  { icon: Users, title: "Team workspaces", body: "Share projects and credits across your team." },
-  { icon: Lock, title: "Single sign-on", body: "SAML SSO and enforced two-factor sign-in." },
-  { icon: ScrollText, title: "Audit logs", body: "A record of every billing and admin action." },
+  { icon: Users, title: "Team workspaces", body: "Invite collaborators to build on shared projects." },
+  { icon: Lock, title: "Two-factor sign-in", body: "Protect your account with an authenticator app." },
+  { icon: ScrollText, title: "Security checks", body: "Generated code is scanned for leaked keys and common flaws." },
 ];
 
 export function Platform() {

@@ -1,0 +1,98 @@
+All paths are relative to the HTTP API URL. Every endpoint needs `Authorization: Bearer <id token>` unless it says otherwise. See [API overview](/docs/developers/api-overview) for authentication, errors and rate limits.
+
+## Account
+
+| Method and path | Body or query | Returns | Notable errors |
+| --- | --- | --- | --- |
+| `POST /auth/signup` (no auth) | `email`, `password` (10–128), optional `name`, `replaceDeleted` | `userConfirmed`, `delivery`, `destination` | `DISPOSABLE_EMAIL`, `EMAIL_EXISTS`, `RECENTLY_DELETED`, `TOO_MANY_SIGNUPS`, `WEAK_PASSWORD` |
+| `GET /me` | | Profile: `sub`, `customerId`, `email`, `name`, `firstName`, `lastName`, `username`, `plan`, `status`, `balanceMicro`, `periodCreditsMicro`, `purchasedMicro`, `currentPeriodEnd`, `models[]`, `limits` | `PROFILE_NOT_FOUND` |
+| `PUT /me` | Any of `name`, `firstName`, `lastName`, `username` | The saved values | `INVALID_USERNAME`, `USERNAME_TAKEN` |
+| `GET /me/username?u=` | | `available`, `reason` | |
+| `PUT /me/onboarding` | `step` and the welcome answers | `ok`, `step` | `USERNAME_TAKEN` |
+| `GET /me/ledger` | | `entries[]`: last 50 credit entries (`kind`, `amountUsd`, `modelId`, tokens, `createdAt`) | |
+| `DELETE /me` | `confirmEmail`, optional `cancelRenewal` (default false) | `purgeAfter` | `CONFIRMATION_MISMATCH`, `ACCOUNT_BLOCKED` |
+
+In `GET /me`, each entry in `models` has `id`, `label`, `provider`, `tier`, `available` (your plan includes it) and `minPlan` (the cheapest plan that does).
+
+## Projects
+
+| Method and path | Body or query | Returns | Notable errors |
+| --- | --- | --- | --- |
+| `GET /projects` | | `projects[]` with your `role` | |
+| `POST /projects` | `name`, optional `description`, `workspaceId` | `201` `project` | `PROJECT_LIMIT` |
+| `GET /projects/{projectId}` | | `project`, `files` (path → content) | `PROJECT_NOT_FOUND` |
+| `PUT /projects/{projectId}/files` | `files` (path → content), optional `baseVersion` | `version` | `VERSION_CONFLICT`, `INVALID_PATH`, `FILE_TOO_LARGE`, `TOO_MANY_FILES`, `PROJECT_TOO_LARGE` |
+| `GET /projects/{projectId}/generations` | optional `cursor` | Recent AI tasks, newest first (30 per page) | `INVALID_CURSOR` |
+| `POST /projects/{projectId}/restore/{version}` | | `version` (the new version) | `INVALID_VERSION` |
+| `PUT /projects/{projectId}/settings` | `hideBadge` or `workspaceId` | Saved values, `republishNeeded` | `PLAN_REQUIRED`, `OWNER_ONLY` |
+| `DELETE /projects/{projectId}` | | `ok`, `database` | `OWNER_ONLY` |
+| `POST /projects/{projectId}/publish` | | `url`, `slug` | `PUBLISH_LIMIT`, `BUILD_FAILED`, `NO_WEB_ENTRY`, `INSECURE`, `DOES_NOT_RENDER`, `RUNTIME_ERROR` |
+| `GET` / `PUT /projects/{projectId}/env` | `PUT`: `vars` (name → value, or `null` to delete) | Variable names (values are never returned) | `INVALID_KEY`, `TOO_MANY_VARS` |
+
+## Console runs
+
+| Method and path | Returns | Notable errors |
+| --- | --- | --- |
+| `GET /projects/{projectId}/runs` | Runs and today's minutes | |
+| `POST /projects/{projectId}/runs` | The new run | `RUN_LIMIT`, `NOTHING_TO_RUN`, `INSUFFICIENT_BALANCE`, `TOO_MANY_CONCURRENT`, `RUN_START_FAILED` |
+| `GET /projects/{projectId}/runs/{runId}` | The run, its status, output and `previewUrl` | `RUN_NOT_FOUND` |
+| `POST /projects/{projectId}/runs/{runId}/stop` | The stopped run | `RUN_NOT_ACTIVE` |
+
+## Workspaces
+
+| Method and path | Body | Returns | Notable errors |
+| --- | --- | --- | --- |
+| `GET /workspaces` | | `workspaces[]` | |
+| `POST /workspaces` | `name` (1–60) | `201` `workspace` | `PLAN_REQUIRED`, `WORKSPACE_LIMIT` |
+| `PUT` / `DELETE /workspaces/{workspaceId}` | `PUT`: `name` | `ok` | `WORKSPACE_NOT_FOUND` |
+| `GET /workspaces/{workspaceId}/members` | | Members and pending invitations | |
+| `POST /workspaces/{workspaceId}/invites` | `email` | `201` `inviteId`, `expiresAt`, `emailed`, `link` if not emailed | `PLAN_REQUIRED`, `SELF_INVITE`, `ALREADY_MEMBER`, `MEMBER_LIMIT` |
+| `DELETE /workspaces/{workspaceId}/invites/{inviteId}` | | `ok` | |
+| `DELETE /workspaces/{workspaceId}/members/{memberSub}` | | `ok` | `OWNER` |
+| `POST /invites/preview` | `token` | The workspace and inviter | `INVITE_NOT_FOUND` |
+| `POST /invites/accept` | `token` | `workspace` | `INVITE_EMAIL_MISMATCH`, `OWN_WORKSPACE`, `INVITE_UNAVAILABLE` |
+
+## Integrations, deploys and import
+
+| Method and path | Body | Returns | Notable errors |
+| --- | --- | --- | --- |
+| `GET /integrations` | | Connected providers (never the token) | |
+| `PUT /integrations/{provider}` | `token` | `provider`, `account`, `tokenHint` | `UNKNOWN_PROVIDER`, `TOKEN_REJECTED` |
+| `DELETE /integrations/{provider}` | | `ok` | |
+| `POST /projects/{projectId}/deploy/{provider}` | | `url`, `dashboardUrl`, `mode` (`source`, `static` or `setup-only`) | `NOT_CONNECTED`, `MISSING_ENV`, `TOKEN_REJECTED`, `PROVIDER_ERROR` |
+| `GET /import/git/{provider}/repos` | | `repos[]` | `NOT_CONNECTED` |
+| `POST /import/git` | `provider` (`github` or `gitlab`), `repo`, optional `ref`, `name` | `201` the project | `INVALID_REPO`, `REPO_TOO_LARGE`, `NOTHING_TO_IMPORT`, `BAD_ARCHIVE` |
+
+`provider` for deploys is `vercel`, `netlify` or `railway`; for integrations it can also be `github` or `gitlab`.
+
+## Billing
+
+| Method and path | Body or query | Returns | Notable errors |
+| --- | --- | --- | --- |
+| `GET /billing` | | `paymentsEnabled`, `subscription` (plan, interval, status, amount, `currentPeriodEnd`, `cancelAtPeriodEnd`, card brand and last 4), `payg` (`minUsd`, `maxUsd`, `presetsUsd`, `purchasedMicro`, `costVsPlan`, `currency`) | |
+| `GET /billing/quote?plan=&interval=` | `plan`: `PRO`, `SCALE`, `TEAM`; `interval`: `month`, `year` | `currency`, `amountMinor`, `usdRate` | |
+| `POST /billing/checkout` | `plan`, `interval` | `url` (Paystack page), `reference` | `ALREADY_SUBSCRIBED`, `PAYMENTS_NOT_CONFIGURED`, `ACCOUNT_BLOCKED` |
+| `POST /billing/topup` | `amountUsd` (5–500) | `url`, `reference` | `INVALID_AMOUNT`, `PAYMENTS_NOT_CONFIGURED` |
+| `POST /billing/verify` | `reference` | `status` and the billing view | `NOT_FOUND` |
+| `POST /billing/cancel` | | The billing view | `NO_SUBSCRIPTION` |
+| `POST /billing/resume` | | The billing view | `NO_SUBSCRIPTION`, `NO_CARD` |
+| `POST /billing/card/remove` | | The billing view | `NO_CARD` |
+| `POST /billing/webhook` | Paystack events, signed with `x-paystack-signature` | `received` | `INVALID_SIGNATURE` |
+
+`amountMinor` is in the currency's smallest unit (cents, kobo and so on).
+
+## Support
+
+| Method and path | Body | Returns | Notable errors |
+| --- | --- | --- | --- |
+| `POST /assistant/chat` (auth optional) | `sessionId` (8–64 characters), `turns[]` of `{ role, text }` with role `user` or `assistant` (1–20 turns, 2,000 characters each) | `reply`, `topic`, `needsHuman`, `handoff` (`available`, `reason`) | `RATE_LIMITED` |
+| `POST /assistant/handoff` | `sessionId`, `topic`, `turns` | `201` `ticket` (`id`, `ref`) | `SIGN_IN_REQUIRED`, `PLAN_REQUIRED`, `TOO_MANY` |
+| `GET /support/tickets` | | Your tickets, categories, priorities | |
+| `POST /support/tickets` | `subject` (4–140), `body` (10–8,000), `category`, optional `priority` (`low`, `normal`, `high`), `projectId`, `context` | `201` `ticket` | `TOO_MANY_TICKETS` |
+| `GET /support/tickets/{ticketId}` | | The ticket and messages | `TICKET_NOT_FOUND` |
+| `POST /support/tickets/{ticketId}/messages` | `body` | The ticket | `TICKET_CLOSED`, `TICKET_FULL` |
+| `POST /support/tickets/{ticketId}/status` | `status`: `open` or `closed` | The ticket | `INVALID_STATUS` |
+
+## Your app's database
+
+`POST /db/token` (no sign-in) with `projectId`, `secret` (your app's `CODAQ_DB_SECRET`) and optional `host` returns a database password valid for 15 minutes. Limited to 60 requests a minute per IP and 120 per project. A wrong secret returns `401 INVALID_CREDENTIALS`. The helper the agent writes (`server/db.js`) calls this for you.

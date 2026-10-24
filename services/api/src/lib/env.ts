@@ -15,7 +15,7 @@ export const env = {
   },
   /** Shown to users in error messages. Set per stage in infra/config/stages.ts. */
   get supportEmail() {
-    return process.env.SUPPORT_EMAIL ?? "support@codaq.com";
+    return process.env.SUPPORT_EMAIL ?? "support@getcodaq.com";
   },
   get publicSiteUrl() {
     return (process.env.PUBLIC_SITE_URL ?? "https://codaq.com").replace(/\/$/, "");
