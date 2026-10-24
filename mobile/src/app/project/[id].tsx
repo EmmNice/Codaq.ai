@@ -151,6 +151,8 @@ export default function ProjectScreen() {
           notice={agent.notice}
           permission={agent.permission}
           question={agent.question}
+          secret={agent.secret}
+          onSecret={agent.answerSecret}
           canBuild={me.limits?.agent ?? me.plan !== "FREE"}
           disabled={me.status !== "ACTIVE"}
           model={model}

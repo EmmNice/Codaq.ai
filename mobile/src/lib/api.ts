@@ -114,7 +114,9 @@ export const accountApi = {
   me: () => api<Me>("/me"),
   /** Public: runs FraudShield, then creates the Cognito user (which emails a 6-digit code). */
   signUp: (body: { email: string; password: string; name?: string; replaceDeleted?: boolean }) => api("/auth/signup", { body, auth: false }),
-  deleteAccount: (confirmEmail: string) => api<{ purgeAfter: string }>("/me", { method: "DELETE", body: { confirmEmail } }),
+  /** Closing an account doesn't cancel a renewing plan unless cancelRenewal is set (server default false). */
+  deleteAccount: (confirmEmail: string, cancelRenewal = false) => api<{ purgeAfter: string }>("/me", { method: "DELETE", body: { confirmEmail, cancelRenewal } }),
+  billing: () => api<{ subscription: { planName: string; status: string; cancelAtPeriodEnd: boolean; currentPeriodEnd: string } | null }>("/billing"),
 };
 
 export const projectsApi = {

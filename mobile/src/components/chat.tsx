@@ -4,7 +4,7 @@ import { formatUsd } from "@codaq/core";
 import type { Generation } from "@/lib/api";
 import { config } from "@/lib/config";
 import { radius, useTheme } from "@/lib/theme";
-import type { Notice, PendingPermission, PendingQuestion, SentMessage, StreamState } from "@/lib/use-agent";
+import type { Notice, PendingPermission, PendingQuestion, PendingSecret, SentMessage, StreamState } from "@/lib/use-agent";
 import { ModelPicker } from "./model-picker";
 import { Button, Text } from "./ui";
 
@@ -16,6 +16,50 @@ export function neutralUpgradeText(text: string): string {
     .join(" ")
     .trim();
   return kept || "This isn't included in your current plan.";
+}
+
+/**
+ * The agent asked for an API key. The value goes straight to the server, which stores it in the
+ * project's encrypted environment; it's never shown in the chat, logged, or kept in app state.
+ */
+function SecretBox({ secret, onAnswer }: { secret: PendingSecret; onAnswer: (requestId: string, value: string | null) => void }) {
+  const t = useTheme();
+  const [value, setValue] = useState("");
+  const send = (v: string | null) => {
+    onAnswer(secret.requestId, v);
+    setValue("");
+  };
+  return (
+    <View testID="secret-box" style={[styles.card, { borderColor: t.pink, backgroundColor: t.pinkTint }]}>
+      <Text style={{ fontWeight: "600" }}>Codaq needs a key: {secret.name}</Text>
+      <Text tone="body" style={{ marginTop: 6 }}>{secret.description}</Text>
+      {secret.link && /^https:\/\//i.test(secret.link) ? (
+        <Text tone="pink" style={{ marginTop: 6, fontSize: 13 }} accessibilityRole="link" onPress={() => void Linking.openURL(secret.link!)}>
+          Where to get it ›
+        </Text>
+      ) : null}
+      <TextInput
+        value={value}
+        onChangeText={setValue}
+        secureTextEntry
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="off"
+        importantForAutofill="no"
+        textContentType="none"
+        placeholder={secret.name}
+        placeholderTextColor={t.muted}
+        accessibilityLabel={`Value for ${secret.name}`}
+        style={[styles.secretInput, { color: t.text, borderColor: t.line, backgroundColor: t.card }]}
+      />
+      {secret.error ? <Text tone="danger" style={{ fontSize: 13, marginTop: 6 }}>{secret.error}</Text> : null}
+      <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+        <Button title="Save key" busy={secret.sending} disabled={!value.trim()} onPress={() => send(value.trim())} style={{ flex: 1, minHeight: 40 }} />
+        <Button title="Skip" variant="outline" disabled={secret.sending} onPress={() => send(null)} style={{ flex: 1, minHeight: 40 }} />
+      </View>
+      <Text tone="muted" style={{ fontSize: 12, marginTop: 8 }}>Stored encrypted in this project&apos;s environment variables. Codaq never shows it in the chat.</Text>
+    </View>
+  );
 }
 
 function UserBubble({ text }: { text: string }) {
@@ -119,6 +163,8 @@ export function Chat({
   notice,
   permission,
   question,
+  secret,
+  onSecret,
   canBuild,
   disabled,
   model,
@@ -134,6 +180,8 @@ export function Chat({
   notice: Notice | null;
   permission: PendingPermission | null;
   question: PendingQuestion | null;
+  secret: PendingSecret | null;
+  onSecret: (requestId: string, value: string | null) => void;
   /** False on the Free plan: chat only, no agent. */
   canBuild: boolean;
   disabled: boolean;
@@ -205,6 +253,8 @@ export function Chat({
           </View>
         ) : null}
 
+        {secret ? <SecretBox key={secret.requestId} secret={secret} onAnswer={onSecret} /> : null}
+
         {notice ? (
           <View
             accessibilityRole="alert"
@@ -268,6 +318,7 @@ const styles = StyleSheet.create({
   user: { alignSelf: "flex-end", maxWidth: "88%", borderRadius: 18, borderBottomRightRadius: 6, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 10 },
   reply: { borderRadius: radius.card, borderWidth: 1, padding: 14 },
   card: { borderRadius: radius.button, borderWidth: 1, padding: 14 },
+  secretInput: { minHeight: 44, borderWidth: 1, borderRadius: radius.input, paddingHorizontal: 12, fontSize: 15, marginTop: 10 },
   mono: { fontFamily: Platform.select({ ios: "Menlo", default: "monospace" }), fontSize: 12 },
   composer: { margin: 12, borderRadius: radius.card, borderWidth: 1, padding: 10, gap: 8 },
   input: { maxHeight: 140, minHeight: 44, fontSize: 16, paddingHorizontal: 4, textAlignVertical: "top" },

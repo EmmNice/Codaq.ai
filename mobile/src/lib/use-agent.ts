@@ -45,6 +45,14 @@ export interface PendingQuestion {
   question: string;
   options: string[];
 }
+export interface PendingSecret {
+  requestId: string;
+  name: string;
+  description: string;
+  link?: string;
+  sending?: boolean;
+  error?: string;
+}
 export interface SentMessage {
   id: string;
   text: string;
@@ -70,6 +78,7 @@ export function useAgent(projectId: string, model: string) {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [permission, setPermission] = useState<PendingPermission | null>(null);
   const [question, setQuestion] = useState<PendingQuestion | null>(null);
+  const [secret, setSecret] = useState<PendingSecret | null>(null);
   const [steers, setSteersState] = useState<SentMessage[]>([]);
 
   const socket = useRef<CodaqSocket | null>(null);
@@ -115,6 +124,7 @@ export function useAgent(projectId: string, model: string) {
     setStream(null);
     setPermission(null);
     setQuestion(null);
+    setSecret(null);
     streamText.current = "";
   }, [setStream]);
 
@@ -198,7 +208,19 @@ export function useAgent(projectId: string, model: string) {
       }
       switch (m.type) {
         case "notice":
+          if (m.requestId) {
+            // About the key box: shown in the box so the user can retry.
+            const { requestId, message } = m;
+            setSecret((s) => (s && s.requestId === requestId ? { ...s, sending: false, error: message } : s));
+            return;
+          }
           setNotice({ kind: "info", text: m.message });
+          return;
+        case "secret_request":
+          setSecret({ requestId: m.requestId, name: m.name, description: m.description, link: m.link });
+          return;
+        case "secret_resolved":
+          setSecret((s) => (s?.requestId === m.requestId ? null : s));
           return;
         case "status": {
           const mode = m.mode ?? cur.mode;
@@ -330,6 +352,7 @@ export function useAgent(projectId: string, model: string) {
       setSteers([]);
       setPermission(null);
       setQuestion(null);
+      setSecret(null);
       const now = Date.now();
       task.current = { generationId: null, baselineCreatedAt: latestCreatedAt.current, startedAt: now };
       lastEventAt.current = now;
@@ -374,6 +397,16 @@ export function useAgent(projectId: string, model: string) {
     setPermission(null);
   }, []);
 
+  /** Answers a secret request: the value (stored encrypted by the server) or null to skip. */
+  const answerSecret = useCallback((requestId: string, value: string | null) => {
+    const id = streamRef.current?.generationId;
+    if (!id) return;
+    setSecret((s) => (s?.requestId === requestId ? { ...s, sending: true, error: undefined } : s));
+    socket.current
+      ?.send({ action: "secret", generationId: id, requestId, value })
+      .catch(() => setSecret((s) => (s?.requestId === requestId ? { ...s, sending: false, error: "Couldn't reach Codaq. Try again." } : s)));
+  }, []);
+
   /** Runtime problems reported by the preview WebView after a build. */
   const onPreviewProblems = useCallback(
     (problems: string[]) => {
@@ -394,6 +427,8 @@ export function useAgent(projectId: string, model: string) {
     setNotice,
     permission,
     question,
+    secret,
+    answerSecret,
     steers,
     load,
     send,
