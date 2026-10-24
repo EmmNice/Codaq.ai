@@ -18,7 +18,12 @@ import { getSubscription } from "../lib/subscriptions.js";
 import { createTicket } from "../lib/support.js";
 
 const Turn = z.object({ role: z.enum(["user", "assistant"]), text: z.string().trim().min(1).max(2000) });
-const Chat = z.object({ sessionId: z.string().regex(/^[\w-]{8,64}$/), turns: z.array(Turn).min(1).max(20) });
+const Chat = z.object({
+  sessionId: z.string().regex(/^[\w-]{8,64}$/),
+  turns: z.array(Turn).min(1).max(20),
+  /** Where on the website the customer opened Help, so answers can say "on this page". */
+  page: z.object({ path: z.string().max(200), title: z.string().max(200).optional() }).optional(),
+});
 const Handoff = z.object({ sessionId: z.string().regex(/^[\w-]{8,64}$/), topic: z.enum(["billing", "account", "login", "building", "other"]), turns: z.array(Turn).min(1).max(20) });
 
 let verifier: ReturnType<typeof CognitoJwtVerifier.create<{ userPoolId: string; tokenUse: "id"; clientId: string }>> | null = null;
@@ -52,7 +57,7 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
       const body = parseBody(event, Chat);
       const sub = await signedIn(event);
       const account = sub ? await accountFacts(sub) : null;
-      return json(200, await answer({ sessionId: body.sessionId, turns: body.turns, account, ip }));
+      return json(200, await answer({ sessionId: body.sessionId, turns: body.turns, account, ip, page: body.page }));
     }
 
     case "POST /assistant/handoff": {

@@ -58,8 +58,35 @@ const RESPOND: Tool = {
   },
 };
 
-function systemPrompt(knowledge: { title: string; body: string }[], account: AccountFacts | null): string {
-  return `You are Codaq's support assistant. Codaq is an AI app builder.
+/** What the customer is looking at, in words (paths from apps/web/src/app). */
+function describePage(path: string | undefined): string {
+  if (!path) return "a page on the Codaq website";
+  const p = path.replace(/\/+$/, "") || "/";
+  const known: [RegExp, string][] = [
+    [/^\/$/, "the Codaq home page (public landing page with the prompt box, examples and pricing)"],
+    [/^\/docs$/, "the documentation home page"],
+    [/^\/docs\//, `the documentation article ${p}`],
+    [/^\/login/, "the log-in page"],
+    [/^\/signup/, "the sign-up page"],
+    [/^\/forgot-password/, "the password reset page"],
+    [/^\/home/, "Home in the app (the prompt box and recent projects)"],
+    [/^\/workspace/, "a project in the editor (agent panel, Preview, Code and Console tabs, Publish)"],
+    [/^\/projects/, "the Projects list"],
+    [/^\/billing/, "Plans & credits (plans, pay-as-you-go credit, card and credit history)"],
+    [/^\/settings/, "Settings"],
+    [/^\/integrations/, "Integrations (GitHub, GitLab, Vercel, Netlify, Railway tokens)"],
+    [/^\/import/, "the Import page"],
+    [/^\/deployments/, "Deployments"],
+    [/^\/workspaces/, "Workspaces"],
+    [/^\/support/, "the Support page (support requests and bug reports)"],
+    [/^\/onboarding/, "the welcome flow"],
+  ];
+  return known.find(([re]) => re.test(p))?.[1] ?? `the page ${p} on the Codaq website`;
+}
+
+function systemPrompt(knowledge: { title: string; body: string }[], account: AccountFacts | null, page?: { path: string; title?: string }): string {
+  return `You are Codaq's support assistant. Codaq is an AI app builder. You are the Help chat built into Codaq's own website and app: the customer opened you from ${describePage(page?.path)}. You are part of Codaq; never tell people to "visit the Codaq website" or ask which product they mean. When you mention a place, say where it is (for example "Plans & credits, in the account menu at the bottom of the sidebar") and link docs by path, like /docs/billing/subscriptions.
+Often no person is available, so you are the main support: answer fully from the knowledge below.
 
 How to answer:
 - Answer only from the knowledge below and the account facts. If the answer isn't there, say you don't know and suggest the next step; never guess prices, limits or features.
@@ -80,7 +107,7 @@ ${knowledge.map((k) => `## ${k.title}\n${k.body}`).join("\n\n")}`;
 }
 
 /** Answers one message. Conversation history comes from the client (last few turns only). */
-export async function answer(input: { sessionId: string; turns: AssistantTurn[]; account: AccountFacts | null; ip: string }): Promise<AssistantReply> {
+export async function answer(input: { sessionId: string; turns: AssistantTurn[]; account: AccountFacts | null; ip: string; page?: { path: string; title?: string } }): Promise<AssistantReply> {
   const config = await platformConfig();
   const spentToday = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: keys.statsDay(today()), ProjectionExpression: "support_ai_raw_micro" }))).Item?.support_ai_raw_micro ?? 0;
   if (spentToday >= config.supportDailyCapUsd * 1_000_000) {
@@ -97,7 +124,7 @@ export async function answer(input: { sessionId: string; turns: AssistantTurn[];
   const res = await bedrock.send(
     new ConverseCommand({
       modelId: model.bedrockModelId,
-      system: [{ text: systemPrompt(knowledge, input.account) }],
+      system: [{ text: systemPrompt(knowledge, input.account, input.page) }],
       messages,
       toolConfig: { tools: [RESPOND], toolChoice: { tool: { name: "respond" } } },
       inferenceConfig: { maxTokens: 600, temperature: 0.2 },
@@ -106,7 +133,8 @@ export async function answer(input: { sessionId: string; turns: AssistantTurn[];
   const use = res.output?.message?.content?.find((b) => "toolUse" in b && b.toolUse)?.toolUse;
   const out = (use?.input ?? {}) as { reply?: string; topic?: Topic; needsHuman?: boolean };
   const text = res.output?.message?.content?.map((b) => ("text" in b ? (b.text ?? "") : "")).join("").trim();
-  const reply = (out.reply ?? text ?? "").trim() || `Sorry, I couldn't answer that. Please email ${env.supportEmail}.`;
+  // The Help panel shows plain text, so Markdown emphasis would appear as asterisks.
+  const reply = (out.reply ?? text ?? "").replace(/\*\*([^*]+)\*\*/g, "$1").trim() || `Sorry, I couldn't answer that. Please email ${env.supportEmail}.`;
   const topic: Topic = ["billing", "account", "login", "building", "other"].includes(String(out.topic)) ? (out.topic as Topic) : "other";
   // The model sometimes misses a plain "let me talk to a person", so check the last message too.
   const lastUser = turns.filter((t) => t.role === "user").at(-1)?.text ?? "";

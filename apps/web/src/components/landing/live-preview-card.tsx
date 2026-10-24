@@ -3,22 +3,22 @@
 import { useEffect, useRef, useState } from "react";
 import { Monitor, RefreshCw, Smartphone, Tablet } from "lucide-react";
 import { cn } from "@codaq/ui";
-import { DashboardMock } from "./dashboard-mock";
+import { StoreMock } from "./store-mock";
 
 type Token = [className: string, text: string];
 
 /** The code that "streams" in the demo, for the dashboard shown beside it. */
 const CODE: Token[][] = [
-  [["text-pink-300", "export default function "], ["text-white", "Revenue"], ["text-slate", "() {"]],
-  [["text-slate", "  const "], ["text-white", "{ kpis, months, accounts }"], ["text-slate", " = "], ["text-amber-200", "useRevenue"], ["text-slate", "();"]],
+  [["text-pink-300", "export default function "], ["text-white", "Home"], ["text-slate", "() {"]],
   [["text-slate", "  return ("]],
-  [["text-slate", "    <"], ["text-pink-300", "Layout"], ["text-amber-200", " title"], ["text-slate", "="], ["text-emerald-300", '"Revenue overview"'], ["text-slate", ">"]],
-  [["text-slate", "      <"], ["text-pink-300", "KpiGrid"], ["text-amber-200", " items"], ["text-slate", "={kpis} />"]],
-  [["text-slate", "      <"], ["text-pink-300", "AreaChart"], ["text-amber-200", " data"], ["text-slate", "={months}"]],
-  [["text-amber-200", "        label"], ["text-slate", "="], ["text-emerald-300", '"Last 12 months"'], ["text-slate", " />"]],
-  [["text-slate", "      <"], ["text-pink-300", "AccountsTable"], ["text-amber-200", " rows"], ["text-slate", "={accounts} />"]],
-  [["text-slate", "      <"], ["text-pink-300", "ExportButton"], ["text-amber-200", " format"], ["text-slate", "="], ["text-emerald-300", '"csv"'], ["text-slate", " />"]],
-  [["text-slate", "    </"], ["text-pink-300", "Layout"], ["text-slate", ">"]],
+  [["text-slate", "    <"], ["text-pink-300", "main"], ["text-amber-200", " className"], ["text-slate", "="], ["text-emerald-300", '"bg-stone-50"'], ["text-slate", ">"]],
+  [["text-slate", "      <"], ["text-pink-300", "Nav"], ["text-amber-200", " brand"], ["text-slate", "="], ["text-emerald-300", '"Maison Noir"'], ["text-slate", " />"]],
+  [["text-slate", "      <"], ["text-pink-300", "Hero"]],
+  [["text-amber-200", "        title"], ["text-slate", "="], ["text-emerald-300", '"The autumn edit is here."']],
+  [["text-amber-200", "        image"], ["text-slate", "="], ["text-emerald-300", '"/rail.jpg"'], ["text-slate", " />"]],
+  [["text-slate", "      <"], ["text-pink-300", "ProductGrid"], ["text-amber-200", " items"], ["text-slate", "={newIn} />"]],
+  [["text-slate", "      <"], ["text-pink-300", "Cart"], ["text-amber-200", " checkout"], ["text-slate", "="], ["text-emerald-300", '"stripe"'], ["text-slate", " />"]],
+  [["text-slate", "    </"], ["text-pink-300", "main"], ["text-slate", ">"]],
   [["text-slate", "  );"]],
   [["text-slate", "}"]],
 ];
@@ -95,7 +95,7 @@ export function LivePreviewCard() {
       <div className="flex flex-col overflow-hidden rounded-xl border border-white/10 bg-[#0b0b0e]">
         <div className="flex items-center gap-2 border-b border-white/10 px-3 py-2">
           <RefreshCw className={cn("size-3.5 text-slate", !done && "animate-spin")} />
-          <span className="flex-1 truncate rounded-md bg-white/[0.06] px-2.5 py-1 font-mono text-[11px] text-slate">northwind-revenue.codaq.app</span>
+          <span className="flex-1 truncate rounded-md bg-white/[0.06] px-2.5 py-1 font-mono text-[11px] text-slate">maison-noir.codaq.app</span>
           {(Object.keys(VIEWPORTS) as (keyof typeof VIEWPORTS)[]).map((v) => {
             const Icon = VIEWPORTS[v].icon;
             return (
@@ -114,11 +114,11 @@ export function LivePreviewCard() {
         </div>
         <div className="flex flex-1 justify-center bg-[#16161d] p-3">
           <div
-            className="relative aspect-[4/3] overflow-hidden rounded-md bg-[#f7f8fb] shadow-xl transition-[width] duration-500"
+            className="relative aspect-[4/3] overflow-hidden rounded-md bg-[#faf8f5] shadow-xl transition-[width] duration-500"
             style={{ width: VIEWPORTS[viewport].width }}
           >
             <div className="absolute inset-0" style={{ clipPath: `inset(0 0 ${100 - reveal}% 0)`, transition: "clip-path 450ms ease" }}>
-              <DashboardMock compact={viewport === "mobile"} />
+              <StoreMock compact={viewport === "mobile"} />
             </div>
           </div>
         </div>
