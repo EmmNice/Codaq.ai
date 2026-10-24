@@ -56,7 +56,7 @@ All of Codaq's limits in one place.
 
 | What | Value |
 | --- | --- |
-| Pay-as-you-go purchase | $5 to $500 |
+| Pay-as-you-go purchase | $5 to $500 (once you have, or have had, a paid plan) |
 | Renewal retries | 3 more tries, 1, 3 and 5 days after each failed try (about 9 days in all) |
 | Restore window after closing an account | 14 days |
 | Workspace invitation | Valid 7 days |

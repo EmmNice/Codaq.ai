@@ -45,7 +45,7 @@ export function capabilitySummary(opts: { managedDatabase?: boolean } = {}): str
   return [
     "What Codaq can do with each kind of project (do not promise more than this):",
     ...rows,
-    ...(opts.managedDatabase ? ["Managed database: Codaq can give a project its own serverless PostgreSQL-compatible database (Aurora DSQL), with credentials managed automatically."] : []),
+    ...(opts.managedDatabase ? ["Managed database: Codaq can give a project its own serverless PostgreSQL-compatible database, with credentials managed automatically."] : []),
     `Not available yet: ${NOT_YET_AVAILABLE.filter((n) => !(opts.managedDatabase && n.startsWith("a managed database"))).join("; ")}.`,
   ].join("\n");
 }

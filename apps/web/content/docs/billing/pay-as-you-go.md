@@ -1,35 +1,31 @@
-Pay as you go lets you buy credit without a subscription. It suits people who build now and then, or who want the agent without a monthly fee.
+Pay as you go is extra credit you can buy from inside the app. It's for when your plan's credit runs out before the plan renews, or for carrying on after your plan has ended.
+
+## Who can buy it
+
+Pay as you go is available once you have, or have had, a paid plan (Pro, Scale or Team). It appears on **Plans & credits** for those accounts. Free accounts that have never had a paid plan can't buy it; choose a plan first.
+
+You can't pay for the same plan twice in one billing period. If the month's credit runs out before your plan renews, top up with Pay as you go, or switch to a bigger plan (see [Switching plans](/docs/billing/subscriptions#switching-plans)).
 
 ## What you get
 
 - Credit you buy, from **$5 to $500** per purchase (quick picks of $10, $25, $50 and $100, or any amount in cents). You get the dollar amount as credit.
-- The credit **never expires** while your account exists.
-- The **agent** and the Pro models (Claude Sonnet 4.6 and Haiku 4.5, plus the Free models).
-- The same limits as Pro: 2 tasks at once, 5 extra workspaces, 180 Console minutes a day, and the option to remove the badge. No collaborators.
-- Help from a person for billing questions.
-
-## What it costs
-
-Usage on Pay as you go costs about **a third more** credit than the same usage on a monthly plan. For example, a change that costs $1.98 on Pro costs $2.64 on Pay as you go. The per-model rates are in [Credits and how usage is charged](/docs/billing/credits-and-usage#rates-per-model).
-
-If you use Codaq every month, a plan usually works out cheaper: Pro's $20 buys $20 of credit at plan rates.
+- The credit **never expires** while your account exists, and it's kept when your plan renews or ends.
+- Usage is charged from your credit in the usual way. While you have a plan, the plan's credit is used first and bought credit after it. See [Credits and how usage is charged](/docs/billing/credits-and-usage).
 
 ## Buying credit
 
 1. Open **Plans & credits** and scroll to **Pay as you go**.
 2. Pick an amount or type one, then choose **Buy credit**.
-3. Pay on Paystack's page. Any method Paystack offers you works (card, bank transfer and others, depending on your country), because nothing is charged again later. No card is saved.
+3. Pay on our payment provider's secure checkout page, by card, bank transfer or another method offered in your country. Nothing is charged again later and no card is saved.
 4. Back on Codaq you'll see "Payment received. Your credit is ready."
 
-If your account is on Free, buying credit moves it to Pay as you go. Your free credit stays in the balance and is used at Pay-as-you-go rates.
+If the amount is charged in a currency other than US dollars, the checkout page shows the amount in that currency before you pay. You still get the dollar amount as credit.
 
-If prices are charged in a currency other than US dollars, the amount in that currency is shown on Paystack's page, at the exchange rate Codaq has set; you still get the dollar amount as credit.
+## When your plan ends
 
-## Pay as you go with a plan
+When a plan ends (you cancelled it, or a renewal couldn't be paid), plan credit is removed but bought credit stays. An account with bought credit left stays on Pay as you go and keeps the agent and the Pro models (Claude Sonnet 4.6 and Haiku 4.5, plus the Free models), with the same limits as Pro: 2 tasks at once, 5 extra workspaces, 180 Console minutes a day and the option to remove the badge. There are no collaborators, and billing questions go to a person.
 
-Subscribers can buy credit too, for example to finish a project before the plan renews. You keep your plan and its rates. Bought credit is used after the month's plan credit, and is kept when the plan renews or ends. See [Resets and renewals](/docs/billing/credits-and-usage#resets-and-renewals).
-
-If you later subscribe to a plan while on Pay as you go, your bought credit comes with you, on top of the plan's credit.
+You can buy more credit while you're on Pay as you go. If you subscribe to a plan again, your bought credit comes with you, on top of the plan's credit. See [Resets and renewals](/docs/billing/credits-and-usage#resets-and-renewals).
 
 ## Leaving Pay as you go
 

@@ -41,7 +41,7 @@
    "what",
    "codaq"
   ],
-  "body": "Every account starts with **$5 of free AI credit**, no card needed. AI work is paid from credit: each request is charged by the tokens it uses, plus workspace time when the agent builds. Paid plans add monthly credit and unlock the agent, stronger models and team features. You can also buy credit with no subscription on **Pay as you go**. See Plans and what they include (/docs/billing/plans) and Credits and how usage is charged (/docs/billing/credits-and-usage).\n\n> **Note:** On the Free plan you can chat with Codaq to ask questions and plan your app, but building and changing apps uses the agent, which needs Pay as you go or a paid plan."
+  "body": "Every account starts with **$5 of free AI credit**, no card needed. AI work is paid from credit: each request is charged by the tokens it uses, plus workspace time when the agent builds. Paid plans add monthly credit and unlock the agent, stronger models and team features. Subscribers can top up with extra credit if a month's credit runs out. See Plans and what they include (/docs/billing/plans) and Credits and how usage is charged (/docs/billing/credits-and-usage).\n\n> **Note:** On the Free plan you can chat with Codaq to ask questions and plan your app, but building and changing apps uses the agent, which needs a paid plan."
  },
  {
   "id": "docs:getting-started/introduction#next-steps",
@@ -64,7 +64,7 @@
    "your",
    "first"
   ],
-  "body": "This walk-through takes you from a new account to a published app. It assumes you'll use the agent, which is included on Pay as you go and the paid plans. On Free you can follow the same steps and Codaq will answer in chat instead of building."
+  "body": "This walk-through takes you from a new account to a published app. It assumes you'll use the agent, which is included on the paid plans. On Free you can follow the same steps and Codaq will answer in chat instead of building."
  },
  {
   "id": "docs:getting-started/quickstart#1-create-an-account",
@@ -79,8 +79,8 @@
   "body": "Go to the Codaq home page and choose **Start building**. Enter your email and a password (at least 10 characters with upper and lower case letters and a number), then enter the 6-digit code we email you. You're signed in straight away with $5 of free credit. Details are in Creating an account (/docs/account/create-account).\n\nA short welcome flow asks for your name, a username, how you heard about Codaq and what describes you best. You can skip ahead and change all of it later in **Settings → Profile**."
  },
  {
-  "id": "docs:getting-started/quickstart#2-choose-how-you-ll-pay-for-building",
-  "title": "Build your first app: 2. Choose how you'll pay for building",
+  "id": "docs:getting-started/quickstart#2-choose-a-plan",
+  "title": "Build your first app: 2. Choose a plan",
   "url": "/docs/getting-started/quickstart",
   "tags": [
    "getting started",
@@ -88,7 +88,7 @@
    "your",
    "first"
   ],
-  "body": "On **Plans & credits** (the billing page, also linked from the account menu at the bottom of the sidebar) you can:\n\n- buy pay-as-you-go credit from $5, with no subscription, or\n- choose Pro, Scale or Team for monthly credit and more features.\n\n> **Important:** Card payments are processed by Paystack. If the billing page says paid plans are launching soon, payments aren't switched on for this Codaq service yet; you can keep using your free credit."
+  "body": "On **Plans & credits** (the billing page, also linked from the account menu at the bottom of the sidebar), choose Pro, Scale or Team. Each plan gives you monthly credit, the agent and more features, and you pay on a secure checkout page. See Plans and what they include (/docs/billing/plans).\n\nOnce you're on a plan, Plans & credits also offers Pay as you go (/docs/billing/pay-as-you-go): extra credit you can buy if the month's credit runs out before your plan renews.\n\n> **Important:** If the billing page says paid plans are launching soon, plans can't be bought yet; you can keep using your free credit."
  },
  {
   "id": "docs:getting-started/quickstart#3-describe-your-app",
@@ -416,7 +416,7 @@
    "account",
    "security"
   ],
-  "body": "Staff can pause (suspend) or ban an account for abuse or fraud, and Codaq pauses an account automatically if it sends more than 10 messages to the AI in a minute. While paused, AI tasks and runs are refused with \"Your account is paused.\" Contact support if you think it's a mistake."
+  "body": "Codaq can pause (suspend) or ban an account for abuse or fraud, and Codaq pauses an account automatically if it sends more than 10 messages to the AI in a minute. While paused, AI tasks and runs are refused with \"Your account is paused.\" Contact support if you think it's a mistake."
  },
  {
   "id": "docs:account/sign-in-and-security#related",
@@ -494,7 +494,7 @@
    "profile",
    "settings"
   ],
-  "body": "- **Default model**: Auto (recommended) or any model your plan includes. Saved on this device.\n- **Autonomous mode**: off means the agent asks before sensitive steps; on means it carries on without asking. See Permissions and autonomous mode (/docs/building/permissions-and-autonomy).\n\nOn Free this tab explains that the agent is on Pay as you go and paid plans."
+  "body": "- **Default model**: Auto (recommended) or any model your plan includes. Saved on this device.\n- **Autonomous mode**: off means the agent asks before sensitive steps; on means it carries on without asking. See Permissions and autonomous mode (/docs/building/permissions-and-autonomy).\n\nOn Free this tab explains that the agent needs a paid plan."
  },
  {
   "id": "docs:account/profile-and-settings#connected-accounts",
@@ -538,7 +538,7 @@
    "workspaces",
    "collaborators"
   ],
-  "body": "A **workspace** groups projects. Everyone has a personal workspace. On Pay as you go and the paid plans you can create more, and on Scale and Team you can invite collaborators into them."
+  "body": "A **workspace** groups projects. Everyone has a personal workspace. On the paid plans (and on Pay as you go after a paid plan) you can create more, and on Scale and Team you can invite collaborators into them."
  },
  {
   "id": "docs:account/workspaces-and-collaborators#plan-limits",
@@ -669,7 +669,7 @@
    "your",
    "account"
   ],
-  "body": "After 14 days, or as soon as you verify a new account with the same email and choose to replace the old one, everything is deleted permanently: projects and their history, published apps, databases, files, workspaces you own (and your memberships in others), your support requests, your saved card (it's removed at Paystack too), your username and the account itself.\n\nWe keep the credit ledger (the record of charges and payments) for accounting, as financial records must be kept. It isn't linked to any usable account."
+  "body": "After 14 days, or as soon as you verify a new account with the same email and choose to replace the old one, everything is deleted permanently: projects and their history, published apps, databases, files, workspaces you own (and your memberships in others), your support requests, your saved card (it's removed from our payment provider too), your username and the account itself.\n\nWe keep the credit ledger (the record of charges and payments) for accounting, as financial records must be kept. It isn't linked to any usable account."
  },
  {
   "id": "docs:account/close-account#if-a-closed-account-is-still-being-charged",
@@ -693,7 +693,7 @@
    "models",
    "auto"
   ],
-  "body": "Codaq uses models from Anthropic, Amazon, Meta and OpenAI, all run through Amazon Bedrock. You can leave the choice to **Auto** or pick a model yourself in the model picker next to the prompt box."
+  "body": "Codaq offers models from Anthropic, Amazon, Meta and OpenAI. You can leave the choice to **Auto** or pick a model yourself in the model picker next to the prompt box."
  },
  {
   "id": "docs:building/ai-models#models-by-plan",
@@ -704,7 +704,7 @@
    "models",
    "auto"
   ],
-  "body": "| Model | Provider | Free | Pay as you go | Pro | Scale | Team | Status |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| Claude Opus 4.6 | Anthropic |  |  |  | ✓ | ✓ | Available |\n| Claude Sonnet 4.6 | Anthropic |  | ✓ | ✓ | ✓ | ✓ | Available |\n| Claude Haiku 4.5 | Anthropic |  | ✓ | ✓ | ✓ | ✓ | Available |\n| Llama 4 Maverick | Meta | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| Amazon Nova Pro | Amazon | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| OpenAI gpt-oss-120b | OpenAI | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| Claude Opus 5.5 | Anthropic |  |  |  | ✓ | ✓ | Waiting for AWS to enable it |\n| Claude Sonnet 5.5 | Anthropic |  |  |  |  | ✓ | Waiting for AWS to enable it |\n| Claude Fable 5.1 | Anthropic |  |  |  |  | ✓ | Waiting for AWS to enable it |\n| OpenAI GPT-6.1 Sol | OpenAI |  |  |  |  | ✓ | Waiting for AWS to enable it |\n| OpenAI GPT-6 Astra | OpenAI |  |  |  |  | ✓ | Waiting for AWS to enable it |\n| OpenAI GPT-6 Luna | OpenAI |  |  |  |  | ✓ | Waiting for AWS to enable it |\n\nThis is the standard setup. Codaq staff can add or remove models on a plan; when they do, every customer gets an email about it. The model picker always shows what your account can use right now.\n\nModels marked \"waiting for AWS\" are ones Codaq has ready but Amazon hasn't enabled for Codaq yet. They don't appear in the picker until they work; Codaq checks every hour and switches them on automatically."
+  "body": "| Model | Provider | Free | Pay as you go | Pro | Scale | Team | Status |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| Claude Opus 4.6 | Anthropic |  |  |  | ✓ | ✓ | Available |\n| Claude Sonnet 4.6 | Anthropic |  | ✓ | ✓ | ✓ | ✓ | Available |\n| Claude Haiku 4.5 | Anthropic |  | ✓ | ✓ | ✓ | ✓ | Available |\n| Llama 4 Maverick | Meta | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| Amazon Nova Pro | Amazon | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| OpenAI gpt-oss-120b | OpenAI | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| Claude Opus 5.5 | Anthropic |  |  |  | ✓ | ✓ | Coming soon |\n| Claude Sonnet 5.5 | Anthropic |  |  |  |  | ✓ | Coming soon |\n| Claude Fable 5.1 | Anthropic |  |  |  |  | ✓ | Coming soon |\n| OpenAI GPT-6.1 Sol | OpenAI |  |  |  |  | ✓ | Coming soon |\n| OpenAI GPT-6 Astra | OpenAI |  |  |  |  | ✓ | Coming soon |\n| OpenAI GPT-6 Luna | OpenAI |  |  |  |  | ✓ | Coming soon |\n\nThe models on a plan can change over time; when they do, every customer gets an email about it. The model picker always shows what your account can use right now.\n\nSome newer models in the table aren't available yet. They don't appear in the picker until they are, and then they're added automatically."
  },
  {
   "id": "docs:building/ai-models#auto",
@@ -726,7 +726,7 @@
    "models",
    "auto"
   ],
-  "body": "Open the picker and choose a model. Your choice is remembered on this device (change the default in **Settings → AI & agent**). Models your plan doesn't include show a lock with the plan that has them; selecting them does nothing. If a saved choice stops being available, the picker goes back to Auto.\n\nIf you pin a model that's been switched off or isn't on your plan, the request is refused with a message such as \"Claude Opus 4.6 needs the Scale plan or higher. Choose Auto or upgrade to use it.\""
+  "body": "Open the picker and choose a model. Your choice is remembered on this device (change the default in **Settings → AI & agent**). Models your plan doesn't include show a lock with the plan that has them; selecting them does nothing. If a saved choice stops being available, the picker goes back to Auto.\n\nIf you pin a model that's no longer available or isn't on your plan, the request is refused with a message such as \"Claude Opus 4.6 needs the Scale plan or higher. Choose Auto or upgrade to use it.\""
  },
  {
   "id": "docs:building/ai-models#which-model-costs-what",
@@ -748,7 +748,7 @@
    "models",
    "auto"
   ],
-  "body": "On Scale and Team, the **Boost** agent gives tasks more steps. Auto can also pick stronger models on these plans, because the plans include them. Extended \"thinking\" on the first planning step exists but is currently switched off."
+  "body": "On Scale and Team, the **Boost** agent gives tasks more steps. Auto can also pick stronger models on these plans, because the plans include them."
  },
  {
   "id": "docs:building/chat-and-agent",
@@ -803,7 +803,7 @@
    "chat",
    "agent"
   ],
-  "body": "On the Free plan every message is answered in chat. If you ask for a build, Codaq replies: \"Building and changing apps uses the Codaq agent, which is on Pay as you go and every paid plan. On Free you can chat: ask questions and plan your app. Upgrade to have the agent build it.\" Pay as you go also includes the agent. You can still edit files yourself, preview, publish (up to 3 apps) and import code on Free."
+  "body": "On the Free plan every message is answered in chat. If you ask for a build, Codaq explains that building and changing apps uses the Codaq agent, which needs a paid plan, and that on Free you can chat to ask questions and plan your app. You can still edit files yourself, preview, publish (up to 3 apps) and import code on Free."
  },
  {
   "id": "docs:building/chat-and-agent#secrets-in-chat",
@@ -825,7 +825,7 @@
    "agent",
    "works"
   ],
-  "body": "The agent is how Codaq builds and changes apps. It's available on Pay as you go, Pro, Scale and Team."
+  "body": "The agent is how Codaq builds and changes apps. It's available on Pro, Scale and Team, and on Pay as you go for accounts that have had a paid plan."
  },
  {
   "id": "docs:building/how-the-agent-works#what-happens-in-a-task",
@@ -985,7 +985,7 @@
    "editor",
    "versions"
   ],
-  "body": "- **Agent panel** (left): the conversation, the plan, each step of a running task, the credit used, Stop, and Restore points.\n- **Preview**: the web app, running in your browser in an isolated frame. Switch between desktop, tablet and phone widths, and reload.\n- **Code**: the file tree and an editor. Your edits save automatically (\"Saved\" in the top bar).\n- **Console**: run a backend server; see Running backends in the Console (/docs/building/running-code).\n- **Top bar**: Download as ZIP, Report a problem, and Publish (or Republish), which opens Codaq Cloud: Publishing, Your cloud (deploys and environment variables) and Database.\n\nThe preview builds React apps from `src/main.jsx` or `src/App.jsx` (TypeScript works too) and loads npm packages from a CDN. Plain HTML projects are shown as written, with their local CSS and JavaScript. Files that the app never imports, such as a `server/` folder, aren't part of the preview."
+  "body": "- **Agent panel** (left): the conversation, the plan, each step of a running task, the credit used, Stop, and Restore points.\n- **Preview**: the web app, running in your browser in an isolated frame. Switch between desktop, tablet and phone widths, and reload.\n- **Code**: the file tree and an editor. Your edits save automatically (\"Saved\" in the top bar).\n- **Console**: run a backend server; see Running backends in the Console (/docs/building/running-code).\n- **Top bar**: Download as ZIP, Report a problem, and Publish (or Republish), which opens Codaq Cloud: Publishing, Your cloud (deploys and environment variables) and Database.\n\nThe preview builds React apps from `src/main.jsx` or `src/App.jsx` (TypeScript works too) and loads npm packages in the browser. Plain HTML projects are shown as written, with their local CSS and JavaScript. Files that the app never imports, such as a `server/` folder, aren't part of the preview."
  },
  {
   "id": "docs:building/projects-and-editor#versions-and-restore",
@@ -1057,7 +1057,7 @@
    "environment",
    "variables"
   ],
-  "body": "In a project, open **Publish**, then the **Your cloud** tab, to reach **Environment variables**. There you can add, change or remove variables.\n\n- Names must be `UPPER_SNAKE_CASE`, for example `RESEND_API_KEY`.\n- Up to 100 variables per project, each up to 8,000 characters.\n- Values are encrypted with AWS KMS and tied to your account and project, and are never shown in full again (only a masked hint).\n- Only the project owner can see or change them.\n\nVariables are passed to Console runs, to agent workspaces and to deploys on Vercel, Netlify and Railway. A deploy stops with \"Set these variables before deploying: …\" if the app needs variables you haven't set.\n\nApps published on Codaq hosting are static front-ends: environment variables aren't available to them, and anything a browser app contains is visible to its visitors. Keep secret keys in a backend."
+  "body": "In a project, open **Publish**, then the **Your cloud** tab, to reach **Environment variables**. There you can add, change or remove variables.\n\n- Names must be `UPPER_SNAKE_CASE`, for example `RESEND_API_KEY`.\n- Up to 100 variables per project, each up to 8,000 characters.\n- Values are encrypted, tied to your account and project, and are never shown in full again (only a masked hint).\n- Only the project owner can see or change them.\n\nVariables are passed to Console runs, to agent workspaces and to deploys on Vercel, Netlify and Railway. A deploy stops with \"Set these variables before deploying: …\" if the app needs variables you haven't set.\n\nApps published on Codaq hosting are static front-ends: environment variables aren't available to them, and anything a browser app contains is visible to its visitors. Keep secret keys in a backend."
  },
  {
   "id": "docs:building/secrets-and-env#never-commit-a-env-file",
@@ -1139,7 +1139,7 @@
    "building with ai",
    "databases"
   ],
-  "body": "When an app needs to store data, the agent can give the project its own managed database: Amazon Aurora DSQL, which is PostgreSQL-compatible and serverless."
+  "body": "When an app needs to store data, the agent can give the project its own managed PostgreSQL-compatible database that scales with use."
  },
  {
   "id": "docs:building/databases#how-it-s-set-up",
@@ -1169,7 +1169,7 @@
    "building with ai",
    "databases"
   ],
-  "body": "Databases are charged from your credit once a day, for the previous day's use: compute (measured in DPUs) and storage (per GB-month, prorated). An idle database costs only its storage, which is very little for small apps. See the rate table (/docs/billing/credits-and-usage#workspace-runs-images-and-databases). If your balance can't cover a day's charge, what it can cover is taken and the rest isn't charged."
+  "body": "Databases are charged from your credit once a day, for the previous day's use: compute and storage (per GB-month, prorated). An idle database costs only its storage, which is very little for small apps. See the rate table (/docs/billing/credits-and-usage#workspace-runs-images-and-databases). If your balance can't cover a day's charge, what it can cover is taken and the rest isn't charged."
  },
  {
   "id": "docs:building/databases#deleting",
@@ -1278,7 +1278,7 @@
    "publishing",
    "codaq"
   ],
-  "body": "Apps published or deployed on Free show a small \"Made with Codaq\" badge. On Pay as you go and paid plans you can hide it in the project's settings; publish again for it to disappear. If you move back to Free, the badge returns the next time you publish."
+  "body": "Apps published or deployed on Free show a small \"Made with Codaq\" badge. On paid plans (and on Pay as you go) you can hide it in the project's settings; publish again for it to disappear. If you move back to Free, the badge returns the next time you publish."
  },
  {
   "id": "docs:publishing/publish#taking-an-app-offline",
@@ -1445,7 +1445,7 @@
    "they",
    "include"
   ],
-  "body": "Codaq has one free plan, a pay-as-you-go option with no subscription, and three monthly plans. Prices are in US dollars.\n\n|  | Free | Pay as you go | Pro | Scale | Team |\n| --- | --- | --- | --- | --- | --- |\n| Price | $0 | No fee, buy credit | $20/month or $216/year | $80/month or $864/year | $250/month or $2700/year |\n| Credit | $5.00 once | What you buy ($5–$500 at a time), never expires | $20 every month | $80 every month | $250 every month |\n| Usage rate | Standard | About a third more than plans | Standard | Standard | Standard |\n| The building agent | No, chat only | Yes | Yes | Yes | Yes |\n| Tasks at the same time | 1 | 2 | 2 | 4 | 6 |\n| Boost agent (bigger step budget on large tasks) | No | No | No | Yes | Yes |\n| Extra workspaces | 0 | 5 | 5 | 20 | 100 |\n| Collaborators per workspace | None | None | None | 5 | 25 |\n| Remove \"Made with Codaq\" badge | No | Yes | Yes | Yes | Yes |\n| Console running time per day | 15 min | 180 min | 180 min | 600 min | 1440 min |\n| Help from a person | No (assistant only) | Billing questions | Billing questions | Everything | Everything |\n\nYearly billing is 10% off: you pay for 12 months at once and get 12 months of credit at once."
+  "body": "Codaq has one free plan and three paid plans. Prices are in US dollars.\n\n|  | Free | Pay as you go | Pro | Scale | Team |\n| --- | --- | --- | --- | --- | --- |\n| Price | $0 | Extra credit, for accounts that have had a paid plan | $20/month or $216/year | $80/month or $864/year | $250/month or $2700/year |\n| Credit | $5.00 once | What you buy ($5–$500 at a time), never expires | $20 every month | $80 every month | $250 every month |\n| The building agent | No, chat only | Yes | Yes | Yes | Yes |\n| Tasks at the same time | 1 | 2 | 2 | 4 | 6 |\n| Boost agent (bigger step budget on large tasks) | No | No | No | Yes | Yes |\n| Extra workspaces | 0 | 5 | 5 | 20 | 100 |\n| Collaborators per workspace | None | None | None | 5 | 25 |\n| Remove \"Made with Codaq\" badge | No | Yes | Yes | Yes | Yes |\n| Console running time per day | 15 min | 180 min | 180 min | 600 min | 1440 min |\n| Help from a person | No (assistant only) | Billing questions | Billing questions | Everything | Everything |\n\nYearly billing is 10% off: you pay for 12 months at once and get 12 months of credit at once."
  },
  {
   "id": "docs:billing/plans#free",
@@ -1461,19 +1461,6 @@
   "body": "For trying Codaq. You get $5 of credit once and can chat with Codaq to ask questions and plan, edit code yourself, preview, import projects and publish up to 3 apps with the Codaq badge. Building and changing apps with the agent isn't included, and neither are Claude models."
  },
  {
-  "id": "docs:billing/plans#pay-as-you-go",
-  "title": "Plans and what they include: Pay as you go",
-  "url": "/docs/billing/plans",
-  "tags": [
-   "plans and billing",
-   "plans",
-   "what",
-   "they",
-   "include"
-  ],
-  "body": "No subscription. Buy credit when you need it (from $5) and it never expires. You get the agent and the Pro models. The same work costs about a third more credit than on a monthly plan, which suits occasional use. See Pay as you go (/docs/billing/pay-as-you-go)."
- },
- {
   "id": "docs:billing/plans#pro-scale-and-team",
   "title": "Plans and what they include: Pro, Scale and Team",
   "url": "/docs/billing/plans",
@@ -1484,7 +1471,7 @@
    "they",
    "include"
   ],
-  "body": "Your monthly fee becomes the same amount of AI credit, renewed each billing period. Higher plans add stronger models, more workspaces, collaborators, more tasks at once and help from a person.\n\n- **Pro**: the agent with Claude Sonnet 4.6 and Haiku 4.5, 5 extra workspaces, 2 tasks at once.\n- **Scale**: adds Claude Opus 4.6 (and Opus 5.5 once AWS enables it), 5 collaborators per workspace, the Boost agent and 4 tasks at once.\n- **Team**: adds every other newer model as AWS enables it, 25 collaborators per workspace and 6 tasks at once."
+  "body": "Your monthly fee becomes the same amount of AI credit, renewed each billing period. Higher plans add stronger models, more workspaces, collaborators, more tasks at once and help from a person.\n\n- **Pro**: the agent with Claude Sonnet 4.6 and Haiku 4.5, 5 extra workspaces, 2 tasks at once.\n- **Scale**: adds Claude Opus 4.6 (and Opus 5.5 when it becomes available), 5 collaborators per workspace, the Boost agent and 4 tasks at once.\n- **Team**: adds every other newer model as it becomes available, 25 collaborators per workspace and 6 tasks at once.\n\nIf your plan's credit runs out before it renews, you can top up with Pay as you go (/docs/billing/pay-as-you-go) from Plans & credits, or switch to a bigger plan. Pay as you go is for accounts that have, or have had, a paid plan."
  },
  {
   "id": "docs:billing/plans#models-on-each-plan",
@@ -1497,7 +1484,7 @@
    "they",
    "include"
   ],
-  "body": "| Model | Provider | Free | Pay as you go | Pro | Scale | Team | Status |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| Claude Opus 4.6 | Anthropic |  |  |  | ✓ | ✓ | Available |\n| Claude Sonnet 4.6 | Anthropic |  | ✓ | ✓ | ✓ | ✓ | Available |\n| Claude Haiku 4.5 | Anthropic |  | ✓ | ✓ | ✓ | ✓ | Available |\n| Llama 4 Maverick | Meta | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| Amazon Nova Pro | Amazon | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| OpenAI gpt-oss-120b | OpenAI | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| Claude Opus 5.5 | Anthropic |  |  |  | ✓ | ✓ | Waiting for AWS to enable it |\n| Claude Sonnet 5.5 | Anthropic |  |  |  |  | ✓ | Waiting for AWS to enable it |\n| Claude Fable 5.1 | Anthropic |  |  |  |  | ✓ | Waiting for AWS to enable it |\n| OpenAI GPT-6.1 Sol | OpenAI |  |  |  |  | ✓ | Waiting for AWS to enable it |\n| OpenAI GPT-6 Astra | OpenAI |  |  |  |  | ✓ | Waiting for AWS to enable it |\n| OpenAI GPT-6 Luna | OpenAI |  |  |  |  | ✓ | Waiting for AWS to enable it |\n\nStaff can change which models a plan includes; customers are normally emailed when that happens. See AI models and Auto (/docs/building/ai-models)."
+  "body": "| Model | Provider | Free | Pay as you go | Pro | Scale | Team | Status |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| Claude Opus 4.6 | Anthropic |  |  |  | ✓ | ✓ | Available |\n| Claude Sonnet 4.6 | Anthropic |  | ✓ | ✓ | ✓ | ✓ | Available |\n| Claude Haiku 4.5 | Anthropic |  | ✓ | ✓ | ✓ | ✓ | Available |\n| Llama 4 Maverick | Meta | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| Amazon Nova Pro | Amazon | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| OpenAI gpt-oss-120b | OpenAI | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| Claude Opus 5.5 | Anthropic |  |  |  | ✓ | ✓ | Coming soon |\n| Claude Sonnet 5.5 | Anthropic |  |  |  |  | ✓ | Coming soon |\n| Claude Fable 5.1 | Anthropic |  |  |  |  | ✓ | Coming soon |\n| OpenAI GPT-6.1 Sol | OpenAI |  |  |  |  | ✓ | Coming soon |\n| OpenAI GPT-6 Astra | OpenAI |  |  |  |  | ✓ | Coming soon |\n| OpenAI GPT-6 Luna | OpenAI |  |  |  |  | ✓ | Coming soon |\n\nThe models included in a plan can change over time; customers are emailed when that happens. See AI models and Auto (/docs/building/ai-models)."
  },
  {
   "id": "docs:billing/plans#choosing-or-changing-a-plan",
@@ -1510,7 +1497,7 @@
    "they",
    "include"
   ],
-  "body": "Plans are bought and changed on **Plans & credits**. See Subscriptions, renewals and cancelling (/docs/billing/subscriptions).\n\n> **Important:** If Plans & credits says \"Paid plans are launching soon\", card payments aren't switched on for this Codaq service yet, and plans can't be bought. Your free credit keeps working."
+  "body": "Plans are bought and changed on **Plans & credits**. See Subscriptions, renewals and cancelling (/docs/billing/subscriptions).\n\n> **Important:** If Plans & credits says \"Paid plans are launching soon\", plans can't be bought yet. Your free credit keeps working."
  },
  {
   "id": "docs:billing/credits-and-usage",
@@ -1534,7 +1521,7 @@
    "usage",
    "charged"
   ],
-  "body": "| Source | Amount | Expires |\n| --- | --- | --- |\n| Free credit | $5.00 once, when you verify your email (once per email address, ever) | It never refills, and whatever is left is replaced when you start a plan |\n| Plan credit (Pro, Scale, Team) | The plan's monthly amount, at each payment | Replaced at the next renewal; unused plan credit doesn't roll over |\n| Pay-as-you-go credit | What you buy | Never, while the account exists |\n| Credit from Codaq (goodwill, promotions) | Varies | Has an end date; whatever is unspent at that date is removed. Like free credit, it's replaced when a plan starts, renews or ends |\n\nAll of it goes into one balance. How the parts combine when plans renew or end is explained under [Resets and renewals](#resets-and-renewals)."
+  "body": "| Source | Amount | Expires |\n| --- | --- | --- |\n| Free credit | $5.00 once, when you verify your email (once per email address, ever) | It never refills, and whatever is left is replaced when you start a plan |\n| Plan credit (Pro, Scale, Team) | The plan's monthly amount, at each payment | Replaced at the next renewal; unused plan credit doesn't roll over |\n| Pay-as-you-go credit (for accounts that have, or have had, a paid plan) | What you buy, $5 to $500 at a time | Never, while the account exists |\n| Credit from Codaq (goodwill, promotions) | Varies | Has an end date; whatever is unspent at that date is removed. Like free credit, it's replaced when a plan starts, renews or ends |\n\nAll of it goes into one balance. How the parts combine when plans renew or end is explained under [Resets and renewals](#resets-and-renewals)."
  },
  {
   "id": "docs:billing/credits-and-usage#what-uses-credit",
@@ -1558,7 +1545,7 @@
    "usage",
    "charged"
   ],
-  "body": "Models charge per **token** (roughly 4 characters of English or code). Every request has input tokens (your message, the project context and the conversation so far) and output tokens (what the model writes). Codaq uses the exact token counts reported by Amazon Bedrock, multiplies them by the model's rate and rounds the total **up** to the nearest $0.000001.\n\nAgent tasks send the same project context on every step, so Claude models use prompt caching: input the model has already seen in this task costs a tenth of the normal input rate, and the first time it's stored costs 1.25 times the input rate.\n\n### Rates per model\n\nCredit per million tokens:\n\n| Model | Input, per 1M tokens (plans) | Output, per 1M tokens (plans) | Input (Pay as you go) | Output (Pay as you go) |\n| --- | --- | --- | --- | --- |\n| Claude Opus 4.6 | $16.50 | $82.50 | $22.00 | $110.00 |\n| Claude Sonnet 4.6 | $9.90 | $49.50 | $13.20 | $66.00 |\n| Claude Haiku 4.5 | $3.30 | $16.50 | $4.40 | $22.00 |\n| Llama 4 Maverick | $0.72 | $2.91 | $0.96 | $3.88 |\n| Amazon Nova Pro | $2.40 | $9.60 | $3.20 | $12.80 |\n| OpenAI gpt-oss-120b | $0.45 | $1.80 | $0.60 | $2.40 |\n| Claude Opus 5.5 (not yet available) | $13.20 | $66.00 | $17.60 | $88.00 |\n| Claude Sonnet 5.5 (not yet available) | $6.60 | $33.00 | $8.80 | $44.00 |\n| Claude Fable 5.1 (not yet available) | $33.00 | $165.00 | $44.00 | $220.00 |\n| OpenAI GPT-6.1 Sol (not yet available) | $6.60 | $33.00 | $8.80 | $44.00 |\n| OpenAI GPT-6 Astra (not yet available) | $33.00 | $165.00 | $44.00 | $220.00 |\n| OpenAI GPT-6 Luna (not yet available) | $0.33 | $1.65 | $0.44 | $2.20 |\n\nThese are the standard rates; the rate in force when a task starts is used for the whole task, even if it changes while the task runs.\n\n**Example.** A change on Claude Sonnet 4.6 that reads 100,000 input tokens and writes 20,000 output tokens costs 0.1 × $9.90 + 0.02 × $49.50 = **$1.98** on a plan, or **$2.64** on Pay as you go, plus workspace time.\n\n### Workspace, runs, images and databases\n\n| What | Plans | Pay as you go | How it's measured |\n| --- | --- | --- | --- |\n| Agent workspace (while the agent builds and tests) | $0.0020/min | $0.0026/min | Per started minute, at least 1 minute per task that uses it |\n| Console run (your backend) | $0.0007/min | $0.0010/min | Per started minute, at least 1 minute |\n| Generated image | $0.12 | $0.16 | Per image |\n| Database storage | $0.99 per GB-month | $1.32 per GB-month | Charged daily for the previous day |\n| Database compute | $0.000024 per DPU | $0.000032 per DPU | Charged daily for the previous day; an idle database uses none |"
+  "body": "Models charge per **token** (roughly 4 characters of English or code). Every request has input tokens (your message, the project context and the conversation so far) and output tokens (what the model writes). Codaq uses the exact token counts reported for each request, multiplies them by the model's rate and rounds the total **up** to the nearest $0.000001.\n\nAgent tasks send the same project context on every step, so Claude models use prompt caching: input the model has already seen in this task costs a tenth of the normal input rate, and the first time it's stored costs 1.25 times the input rate.\n\n### Rates per model\n\nCredit per million tokens:\n\n| Model | Input, per 1M tokens | Output, per 1M tokens |\n| --- | --- | --- |\n| Claude Opus 4.6 | $16.50 | $82.50 |\n| Claude Sonnet 4.6 | $9.90 | $49.50 |\n| Claude Haiku 4.5 | $3.30 | $16.50 |\n| Llama 4 Maverick | $0.72 | $2.91 |\n| Amazon Nova Pro | $2.40 | $9.60 |\n| OpenAI gpt-oss-120b | $0.45 | $1.80 |\n| Claude Opus 5.5 (coming soon) | $13.20 | $66.00 |\n| Claude Sonnet 5.5 (coming soon) | $6.60 | $33.00 |\n| Claude Fable 5.1 (coming soon) | $33.00 | $165.00 |\n| OpenAI GPT-6.1 Sol (coming soon) | $6.60 | $33.00 |\n| OpenAI GPT-6 Astra (coming soon) | $33.00 | $165.00 |\n| OpenAI GPT-6 Luna (coming soon) | $0.33 | $1.65 |\n\nThe rate in force when a task starts is used for the whole task, even if it changes while the task runs.\n\n**Example.** A change on Claude Sonnet 4.6 that reads 100,000 input tokens and writes 20,000 output tokens costs 0.1 × $9.90 + 0.02 × $49.50 = **$1.98**, plus workspace time.\n\n### Workspace, runs, images and databases\n\n| What | Rate | How it's measured |\n| --- | --- | --- |\n| Agent workspace (while the agent builds and tests) | $0.0020/min | Per started minute, at least 1 minute per task that uses it |\n| Console run (your backend) | $0.0007/min | Per started minute, at least 1 minute |\n| Generated image | $0.12 | Per image |\n| Database storage | $0.99 per GB-month | Charged daily for the previous day |\n| Database compute | By use | Charged daily for the previous day; an idle database costs only its storage |"
  },
  {
   "id": "docs:billing/credits-and-usage#how-a-task-is-charged",
@@ -1582,7 +1569,7 @@
    "usage",
    "charged"
   ],
-  "body": "- **Free credit** doesn't reset. Buying a plan replaces your balance with the plan's credit plus any bought credit, so leftover free credit (and credit from Codaq) isn't kept.\n- **Plan credit** is set to the plan's amount each time the plan is paid for, at the start of each billing period. Monthly periods run from the day you paid to the same day next month (the 31st becomes the last day of shorter months). Unused plan credit from the previous period is replaced, not added.\n- **Yearly plans** get 12 months of credit at the start of the year, and it's replaced at the yearly renewal.\n- **Bought credit is never removed by a renewal.** Plan credit is always used first; at renewal, whatever is left on your balance, up to the amount you've bought and not used, is kept on top of the new plan credit.\n- **Switching plans** starts a new period: the new plan's credit plus this period's unused plan credit, which lasts until the new plan's first renewal. If your last renewal payment failed (past due), the unused credit doesn't come with you.\n- **When a plan ends** (cancelled, or payment failed), everything except bought credit is removed. Bought credit stays, and the account moves to Pay as you go; with no bought credit it moves to Free with a $0 balance.\n\nExample: you're on Pro and bought $25 of credit. Your balance is $45. You use $30: the $20 of plan credit goes first, then $10 of bought credit. At renewal your balance becomes $20 (new plan credit) + $15 (bought credit left) = $35."
+  "body": "- **Free credit** doesn't reset. Buying a plan replaces your balance with the plan's credit plus any bought credit, so leftover free credit (and credit from Codaq) isn't kept.\n- **Plan credit** is set to the plan's amount each time the plan is paid for, at the start of each billing period. Monthly periods run from the day you paid to the same day next month (the 31st becomes the last day of shorter months). Unused plan credit from the previous period is replaced, not added.\n- **Yearly plans** get 12 months of credit at the start of the year, and it's replaced at the yearly renewal.\n- **Bought credit is never removed by a renewal.** Plan credit is always used first; at renewal, whatever is left on your balance, up to the amount you've bought and not used, is kept on top of the new plan credit.\n- **Switching plans** starts a new period: the new plan's credit plus this period's unused plan credit, which lasts until the new plan's first renewal. If your last renewal payment failed (past due), the unused credit doesn't come with you.\n- **When a plan ends** (cancelled, or payment failed), everything except bought credit is removed. Bought credit stays, and the account moves to Pay as you go, keeping the agent and the Pro models; with no bought credit it moves to Free with a $0 balance. You can buy more credit at any time after that.\n\nExample: you're on Pro and bought $25 of credit. Your balance is $45. You use $30: the $20 of plan credit goes first, then $10 of bought credit. At renewal your balance becomes $20 (new plan credit) + $15 (bought credit left) = $35."
  },
  {
   "id": "docs:billing/credits-and-usage#when-credit-runs-out",
@@ -1594,11 +1581,11 @@
    "usage",
    "charged"
   ],
-  "body": "- New tasks are refused with \"You're out of credits. Upgrade your plan to keep building.\" and Console runs with \"You're out of credit. Upgrade your plan to run code.\"\n- A task that's running stops when its hold is used up. Files written so far are kept.\n- A database's daily charge takes what the balance has; the rest isn't charged.\n\nAdd credit with Pay as you go or a plan on **Plans & credits**."
+  "body": "- New tasks are refused with \"You're out of credits. Upgrade your plan to keep building.\" and Console runs with \"You're out of credit. Upgrade your plan to run code.\"\n- A task that's running stops when its hold is used up. Files written so far are kept.\n- A database's daily charge takes what the balance has; the rest isn't charged.\n\nAdd credit on **Plans & credits**: choose a plan, or, if you have or have had a paid plan, top up with Pay as you go (/docs/billing/pay-as-you-go). You can't pay for the same plan twice in one billing period, so when a plan's credit runs out before renewal, Pay as you go (or a bigger plan) is the way to continue."
  },
  {
-  "id": "docs:billing/credits-and-usage#daily-capacity",
-  "title": "Credits and how usage is charged: Daily capacity",
+  "id": "docs:billing/credits-and-usage#busy-times",
+  "title": "Credits and how usage is charged: Busy times",
   "url": "/docs/billing/credits-and-usage",
   "tags": [
    "plans and billing",
@@ -1606,7 +1593,7 @@
    "usage",
    "charged"
   ],
-  "body": "To protect the service, Codaq has a daily ceiling on total AI spend across all customers, and a lower one for Free accounts. When it's reached you'll see \"Codaq is at capacity right now. Please try again later.\" or \"Free capacity for today is used up. Upgrade for priority access.\" These reset at 00:00 UTC. Nothing is charged for a refused request."
+  "body": "At very busy times Codaq may briefly turn away new AI requests, Free accounts first. You'll see \"Codaq is at capacity right now. Please try again later.\" or \"Free capacity for today is used up. Upgrade for priority access.\" Try again later. Nothing is charged for a refused request."
  },
  {
   "id": "docs:billing/credits-and-usage#seeing-your-usage",
@@ -1642,7 +1629,7 @@
    "renewals",
    "cancelling"
   ],
-  "body": "Pro, Scale and Team are subscriptions: you pay with a card, Codaq saves the card with Paystack, and renews the plan with it at the end of each period until you cancel.\n\n> **Important:** Codaq never cancels a plan for you. A plan only stops renewing when you cancel it or remove your card, or when our team cancels it because you asked them to in writing. Closing your account doesn't cancel it. The one exception is a renewal that can't be paid (see [When a payment fails](#when-a-payment-fails))."
+  "body": "Pro, Scale and Team are subscriptions: you pay with a card, the card is saved securely with our payment provider, and Codaq renews the plan with it at the end of each period until you cancel.\n\n> **Important:** Codaq never cancels a plan for you. A plan only stops renewing when you cancel it or remove your card, or when our team cancels it because you asked them to in writing. Closing your account doesn't cancel it. The one exception is a renewal that can't be paid (see [When a payment fails](#when-a-payment-fails))."
  },
  {
   "id": "docs:billing/subscriptions#buying-a-plan",
@@ -1654,7 +1641,7 @@
    "renewals",
    "cancelling"
   ],
-  "body": "1. Open **Plans & credits**, choose **Monthly** or **Yearly** (10% off) and **Get Pro**, **Get Scale** or **Get Team**.\n2. You're taken to Paystack's secure payment page. Pay by card. (Only cards can be charged again for renewals, so subscriptions are card only.)\n3. Paystack sends you back to Codaq, which confirms the payment with Paystack. You'll see \"Payment received. Your credit is ready.\" If Paystack is slow to confirm, the page says so and the plan appears within a few minutes, once Paystack's confirmation reaches Codaq.\n\nYour plan, its credit and a new billing period start at that moment. Codaq never sees or stores your card number: Paystack keeps the card and gives Codaq a reusable token, and the billing page shows only the brand, the last 4 digits and the expiry date."
+  "body": "1. Open **Plans & credits**, choose **Monthly** or **Yearly** (10% off) and **Get Pro**, **Get Scale** or **Get Team**.\n2. You're taken to a secure checkout page. Pay by card. (Only cards can be charged again for renewals, so subscriptions are card only.)\n3. You're sent back to Codaq, which confirms the payment. You'll see \"Payment received. Your credit is ready.\" If the confirmation is slow, the page says so and the plan appears within a few minutes.\n\nYour plan, its credit and a new billing period start at that moment. Codaq never sees or stores your card number: our payment provider keeps the card and gives Codaq a reusable token, and the billing page shows only the brand, the last 4 digits and the expiry date."
  },
  {
   "id": "docs:billing/subscriptions#renewals",
@@ -1666,7 +1653,7 @@
    "renewals",
    "cancelling"
   ],
-  "body": "At the end of each period Codaq charges the saved card for the next period. Renewals are checked every hour, so the charge happens within about an hour of the period ending. Each successful renewal replaces your unused plan credit with a fresh month (or year) of credit; bought pay-as-you-go credit is kept. See Resets and renewals (/docs/billing/credits-and-usage#resets-and-renewals).\n\nSome banks ask for confirmation of a charge. When that happens the renewal waits for the bank and is checked again each hour; your plan stays active meanwhile.\n\nEach charge attempt has its own reference with Paystack, so a renewal can never be charged twice."
+  "body": "At the end of each period Codaq charges the saved card for the next period. The charge happens shortly after the period ends. Each successful renewal replaces your unused plan credit with a fresh month (or year) of credit; bought pay-as-you-go credit is kept. See Resets and renewals (/docs/billing/credits-and-usage#resets-and-renewals).\n\nSome banks ask for confirmation of a charge. When that happens the renewal waits for the bank; your plan stays active meanwhile.\n\nEach charge attempt has its own reference, so a renewal can never be charged twice."
  },
  {
   "id": "docs:billing/subscriptions#when-a-payment-fails",
@@ -1678,7 +1665,7 @@
    "renewals",
    "cancelling"
   ],
-  "body": "If the card is declined, your plan becomes **past due** but stays active, and Codaq tries again:\n\n1. 1 day after the previous failed attempt\n2. 3 days after the previous failed attempt\n3. 5 days after the previous failed attempt\n\nThat's up to four attempts over about nine days. The billing page shows \"Your last payment didn't go through\" with the date of the next try. To pay with a different card, choose your plan again on Plans & credits and pay with the new card. That pays for a new period starting that day, and replaces the saved card.\n\nIf every attempt fails, the plan ends: everything on the balance except bought credit is removed and the account moves to Free (or to Pay as you go if you have bought credit left)."
+  "body": "If the card is declined, your plan becomes **past due** but stays active, and Codaq tries again:\n\n1. 1 day after the previous failed attempt\n2. 3 days after the previous failed attempt\n3. 5 days after the previous failed attempt\n\nThat's up to four attempts over about nine days. The billing page shows \"Your last payment didn't go through\" with the date of the next try. To pay with a different card, choose your plan again on Plans & credits and pay with the new card (a past-due plan is the one case where you can buy the plan you already have). That pays for a new period starting that day, and replaces the saved card.\n\nIf every attempt fails, the plan ends: everything on the balance except bought credit is removed and the account moves to Free (or to Pay as you go (/docs/billing/pay-as-you-go) if you have bought credit left)."
  },
  {
   "id": "docs:billing/subscriptions#cancelling",
@@ -1690,7 +1677,7 @@
    "renewals",
    "cancelling"
   ],
-  "body": "On **Plans & credits**, choose **Cancel renewal**. Nothing is charged again. Your plan and its credit stay usable until the end of the period you've paid for, then the plan ends as described above.\n\nChanged your mind before the period ends? Choose **Keep my plan** and it renews as normal.\n\n> **Note:** If you've cancelled and want to stay on the same plan, use **Keep my plan** rather than buying the plan again. Buying again starts a new period straight away and charges you for it."
+  "body": "On **Plans & credits**, choose **Cancel renewal**. Nothing is charged again. Your plan and its credit stay usable until the end of the period you've paid for, then the plan ends as described above.\n\nChanged your mind before the period ends? Choose **Keep my plan** and it renews as normal.\n\n> **Note:** You can't buy the plan you're on again while it's active, even after cancelling renewal. To stay on it, use **Keep my plan**."
  },
  {
   "id": "docs:billing/subscriptions#removing-your-card",
@@ -1702,7 +1689,7 @@
    "renewals",
    "cancelling"
   ],
-  "body": "**Remove card** deletes the card at Paystack and here. It also cancels renewal: the plan runs to the end of the period, then ends. To renew again later, buy the plan again with a card."
+  "body": "**Remove card** deletes the saved card. It also cancels renewal: the plan runs to the end of the period, then ends. To renew again later, buy the plan again with a card."
  },
  {
   "id": "docs:billing/subscriptions#switching-plans",
@@ -1714,7 +1701,7 @@
    "renewals",
    "cancelling"
   ],
-  "body": "Choose another plan (or switch between monthly and yearly) on Plans & credits. Switching:\n\n- charges the full price of the new plan straight away and starts a new period from today;\n- brings this period's unused plan credit with you, on top of the new plan's credit, until the new plan's first renewal (not if the plan is past due);\n- doesn't refund or credit the unused time on your old plan. This applies to downgrades too.\n\nThere's no proration. If you want to move to a cheaper plan without paying twice in one month, cancel renewal and buy the new plan when the current period ends."
+  "body": "Choose another plan (or switch between monthly and yearly) on Plans & credits. Switching:\n\n- charges the full price of the new plan straight away and starts a new period from today;\n- brings this period's unused plan credit with you, on top of the new plan's credit, until the new plan's first renewal (not if the plan is past due);\n- doesn't refund or credit the unused time on your old plan. This applies to downgrades too.\n\nThere's no proration. If you want to move to a cheaper plan without paying twice in one month, cancel renewal and buy the new plan when the current period ends.\n\nYou can't pay for the same plan twice in one billing period. If the month's credit runs out before renewal, top up with Pay as you go (/docs/billing/pay-as-you-go) or switch to a bigger plan."
  },
  {
   "id": "docs:billing/subscriptions#closing-your-account-while-subscribed",
@@ -1738,7 +1725,7 @@
    "renewals",
    "cancelling"
   ],
-  "body": "If Codaq suspends or bans an account, renewal isn't charged and isn't cancelled: it waits, and is checked again every day. If the account is reactivated it renews then. If the wait was longer than a week, the new period starts on the day it renews, so you don't pay for time you couldn't use."
+  "body": "If Codaq suspends or bans an account, renewal isn't charged and isn't cancelled: it waits. If the account is reactivated it renews then. If the wait was longer than a week, the new period starts on the day it renews, so you don't pay for time you couldn't use."
  },
  {
   "id": "docs:billing/subscriptions#when-our-team-changes-a-subscription",
@@ -1750,7 +1737,7 @@
    "renewals",
    "cancelling"
   ],
-  "body": "Support can cancel renewal, end a plan immediately or refund a payment, but only when you ask in writing (a support request or an email from the account's address). Every staff action is recorded with its reason."
+  "body": "Our support team can cancel renewal, end a plan immediately or refund a payment, but only when you ask in writing (a support request or an email from the account's address). Every change is recorded with its reason."
  },
  {
   "id": "docs:billing/pay-as-you-go",
@@ -1759,7 +1746,16 @@
   "tags": [
    "plans and billing"
   ],
-  "body": "Pay as you go lets you buy credit without a subscription. It suits people who build now and then, or who want the agent without a monthly fee."
+  "body": "Pay as you go is extra credit you can buy from inside the app. It's for when your plan's credit runs out before the plan renews, or for carrying on after your plan has ended."
+ },
+ {
+  "id": "docs:billing/pay-as-you-go#who-can-buy-it",
+  "title": "Pay as you go: Who can buy it",
+  "url": "/docs/billing/pay-as-you-go",
+  "tags": [
+   "plans and billing"
+  ],
+  "body": "Pay as you go is available once you have, or have had, a paid plan (Pro, Scale or Team). It appears on **Plans & credits** for those accounts. Free accounts that have never had a paid plan can't buy it; choose a plan first.\n\nYou can't pay for the same plan twice in one billing period. If the month's credit runs out before your plan renews, top up with Pay as you go, or switch to a bigger plan (see Switching plans (/docs/billing/subscriptions#switching-plans))."
  },
  {
   "id": "docs:billing/pay-as-you-go#what-you-get",
@@ -1768,16 +1764,7 @@
   "tags": [
    "plans and billing"
   ],
-  "body": "- Credit you buy, from **$5 to $500** per purchase (quick picks of $10, $25, $50 and $100, or any amount in cents). You get the dollar amount as credit.\n- The credit **never expires** while your account exists.\n- The **agent** and the Pro models (Claude Sonnet 4.6 and Haiku 4.5, plus the Free models).\n- The same limits as Pro: 2 tasks at once, 5 extra workspaces, 180 Console minutes a day, and the option to remove the badge. No collaborators.\n- Help from a person for billing questions."
- },
- {
-  "id": "docs:billing/pay-as-you-go#what-it-costs",
-  "title": "Pay as you go: What it costs",
-  "url": "/docs/billing/pay-as-you-go",
-  "tags": [
-   "plans and billing"
-  ],
-  "body": "Usage on Pay as you go costs about **a third more** credit than the same usage on a monthly plan. For example, a change that costs $1.98 on Pro costs $2.64 on Pay as you go. The per-model rates are in Credits and how usage is charged (/docs/billing/credits-and-usage#rates-per-model).\n\nIf you use Codaq every month, a plan usually works out cheaper: Pro's $20 buys $20 of credit at plan rates."
+  "body": "- Credit you buy, from **$5 to $500** per purchase (quick picks of $10, $25, $50 and $100, or any amount in cents). You get the dollar amount as credit.\n- The credit **never expires** while your account exists, and it's kept when your plan renews or ends.\n- Usage is charged from your credit in the usual way. While you have a plan, the plan's credit is used first and bought credit after it. See Credits and how usage is charged (/docs/billing/credits-and-usage)."
  },
  {
   "id": "docs:billing/pay-as-you-go#buying-credit",
@@ -1786,16 +1773,16 @@
   "tags": [
    "plans and billing"
   ],
-  "body": "1. Open **Plans & credits** and scroll to **Pay as you go**.\n2. Pick an amount or type one, then choose **Buy credit**.\n3. Pay on Paystack's page. Any method Paystack offers you works (card, bank transfer and others, depending on your country), because nothing is charged again later. No card is saved.\n4. Back on Codaq you'll see \"Payment received. Your credit is ready.\"\n\nIf your account is on Free, buying credit moves it to Pay as you go. Your free credit stays in the balance and is used at Pay-as-you-go rates.\n\nIf prices are charged in a currency other than US dollars, the amount in that currency is shown on Paystack's page, at the exchange rate Codaq has set; you still get the dollar amount as credit."
+  "body": "1. Open **Plans & credits** and scroll to **Pay as you go**.\n2. Pick an amount or type one, then choose **Buy credit**.\n3. Pay on our payment provider's secure checkout page, by card, bank transfer or another method offered in your country. Nothing is charged again later and no card is saved.\n4. Back on Codaq you'll see \"Payment received. Your credit is ready.\"\n\nIf the amount is charged in a currency other than US dollars, the checkout page shows the amount in that currency before you pay. You still get the dollar amount as credit."
  },
  {
-  "id": "docs:billing/pay-as-you-go#pay-as-you-go-with-a-plan",
-  "title": "Pay as you go: Pay as you go with a plan",
+  "id": "docs:billing/pay-as-you-go#when-your-plan-ends",
+  "title": "Pay as you go: When your plan ends",
   "url": "/docs/billing/pay-as-you-go",
   "tags": [
    "plans and billing"
   ],
-  "body": "Subscribers can buy credit too, for example to finish a project before the plan renews. You keep your plan and its rates. Bought credit is used after the month's plan credit, and is kept when the plan renews or ends. See Resets and renewals (/docs/billing/credits-and-usage#resets-and-renewals).\n\nIf you later subscribe to a plan while on Pay as you go, your bought credit comes with you, on top of the plan's credit."
+  "body": "When a plan ends (you cancelled it, or a renewal couldn't be paid), plan credit is removed but bought credit stays. An account with bought credit left stays on Pay as you go and keeps the agent and the Pro models (Claude Sonnet 4.6 and Haiku 4.5, plus the Free models), with the same limits as Pro: 2 tasks at once, 5 extra workspaces, 180 Console minutes a day and the option to remove the badge. There are no collaborators, and billing questions go to a person.\n\nYou can buy more credit while you're on Pay as you go. If you subscribe to a plan again, your bought credit comes with you, on top of the plan's credit. See Resets and renewals (/docs/billing/credits-and-usage#resets-and-renewals)."
  },
  {
   "id": "docs:billing/pay-as-you-go#leaving-pay-as-you-go",
@@ -1807,8 +1794,8 @@
   "body": "There's nothing to cancel. Your credit stays until you use it. If you close your account, unused credit is lost when the account is permanently deleted; contact support before closing if you have a question about it (see refunds (/docs/billing/payments-and-refunds#refunds))."
  },
  {
-  "id": "docs:billing/payments-and-refunds#who-processes-payments",
-  "title": "Payments, receipts and refunds: Who processes payments",
+  "id": "docs:billing/payments-and-refunds#how-payments-work",
+  "title": "Payments, receipts and refunds: How payments work",
   "url": "/docs/billing/payments-and-refunds",
   "tags": [
    "plans and billing",
@@ -1816,7 +1803,7 @@
    "receipts",
    "refunds"
   ],
-  "body": "All payments go through **Paystack**. You pay on Paystack's own secure page; Codaq never sees your card number. For subscriptions Paystack keeps your card and gives Codaq a token it can charge for renewals.\n\nPrices are set in US dollars. Codaq can charge in another currency Paystack supports (such as NGN, GHS, KES or ZAR) at an exchange rate it sets; the amount and currency are always shown on Paystack's page before you pay. Your credit is always the dollar amount.\n\nCodaq gives Paystack your email and customer ID when you buy a plan or credit, so Paystack's receipts can be matched to your account."
+  "body": "All payments go through our payment provider. You pay on a secure checkout page; Codaq never sees your card number. For subscriptions the provider keeps your card and gives Codaq a token it can charge for renewals. Plans are paid by card; Pay-as-you-go credit can also be paid by bank transfer and other methods, depending on your country.\n\nPrices are set in US dollars. In some countries you may be charged in your local currency; the amount and currency are always shown on the checkout page before you pay. Your credit is always the dollar amount.\n\nCodaq shares your email and customer ID with the payment provider when you buy a plan or credit, so its receipts can be matched to your account."
  },
  {
   "id": "docs:billing/payments-and-refunds#receipts-and-invoices",
@@ -1828,7 +1815,7 @@
    "receipts",
    "refunds"
   ],
-  "body": "After a successful payment Codaq sends a receipt email (\"Your Codaq receipt\") with the plan or credit and the amount, and Paystack may send its own. Codaq's own emails aren't switched on for the live service yet (see Service status (/docs/help/status-and-availability)), so for now use Paystack's receipt and your credit history. Codaq doesn't issue PDF invoices or tax invoices yet; if you need one, contact support with your customer ID.\n\nYour payments and credit appear under **Plans & credits → Credit history**."
+  "body": "After a successful payment you get a receipt email from our payment provider, and the payment appears in your credit history. Codaq doesn't issue PDF invoices or tax invoices yet; if you need one, contact support with your customer ID.\n\nYour payments and credit appear under **Plans & credits → Credit history**."
  },
  {
   "id": "docs:billing/payments-and-refunds#failed-payments",
@@ -1852,7 +1839,7 @@
    "receipts",
    "refunds"
   ],
-  "body": "Refunds aren't automatic, and there's no refund button in the app. A person handles them on request:\n\n- Ask the assistant (Help) for a person, open a billing support request, or email support@getcodaq.com from your account's email. Include your customer ID and what you'd like refunded. Billing requests from Pay as you go, Pro, Scale and Team go to a person; on Free, email support.\n- For subscriptions, support can refund the most recent payment in full or in part, or end the plan immediately and refund it.\n- Pay-as-you-go purchases are refunded by support directly in Paystack.\n- Refunds go back to the original payment method through Paystack. How long they take to appear depends on your bank.\n\nIssuing a refund doesn't change your credit balance by itself. Credit that has been used has been spent on AI work and isn't paid back as money.\n\nAgent tasks that fail are already charged only for the work actually done, so a failed task usually doesn't need a refund."
+  "body": "Refunds aren't automatic, and there's no refund button in the app. A person handles them on request:\n\n- Ask the assistant (Help) for a person, open a billing support request, or email support@getcodaq.com from your account's email. Include your customer ID and what you'd like refunded. Billing requests from Pay as you go, Pro, Scale and Team go to a person; on Free, email support.\n- For subscriptions, support can refund the most recent payment in full or in part, or end the plan immediately and refund it.\n- Pay-as-you-go purchases can be refunded by support too.\n- Refunds go back to the original payment method. How long they take to appear depends on your bank.\n\nIssuing a refund doesn't change your credit balance by itself. Credit that has been used has been spent on AI work and isn't paid back as money.\n\nAgent tasks that fail are already charged only for the work actually done, so a failed task usually doesn't need a refund."
  },
  {
   "id": "docs:billing/payments-and-refunds#chargebacks",
@@ -1864,7 +1851,7 @@
    "receipts",
    "refunds"
   ],
-  "body": "If you dispute a charge with your bank instead, the payment is reversed by Paystack. Please contact support first; it's usually faster."
+  "body": "If you dispute a charge with your bank instead, the payment is reversed through our payment provider. Please contact support first; it's usually faster."
  },
  {
   "id": "docs:billing/limits#by-plan",
@@ -1930,7 +1917,7 @@
    "limits",
    "reference"
   ],
-  "body": "| What | Value |\n| --- | --- |\n| Pay-as-you-go purchase | $5 to $500 |\n| Renewal retries | 3 more tries, 1, 3 and 5 days after each failed try (about 9 days in all) |\n| Restore window after closing an account | 14 days |\n| Workspace invitation | Valid 7 days |"
+  "body": "| What | Value |\n| --- | --- |\n| Pay-as-you-go purchase | $5 to $500 (once you have, or have had, a paid plan) |\n| Renewal retries | 3 more tries, 1, 3 and 5 days after each failed try (about 9 days in all) |\n| Restore window after closing an account | 14 days |\n| Workspace invitation | Valid 7 days |"
  },
  {
   "id": "docs:security/security-and-privacy",
@@ -1952,7 +1939,7 @@
    "security",
    "privacy"
   ],
-  "body": "- Sign-in uses Amazon Cognito. Passwords are never stored by Codaq; they're checked with the SRP protocol, so the password itself isn't sent to the server.\n- Optional two-factor authentication with an authenticator app. See Signing in and account security (/docs/account/sign-in-and-security).\n- Sessions last up to 30 days. **Sign out of all devices** revokes them all.\n- Sign-up is protected against disposable emails, duplicate accounts and bulk sign-ups from one network. On the live service, AWS WAF blocks known bad IP addresses and limits each address to 300 sign-in requests per 5 minutes.\n- Closed accounts can't sign in or use the API, even with a session that hasn't expired."
+  "body": "- Passwords are never stored by Codaq, and sign-in uses a secure protocol in which the password itself isn't sent to the server.\n- Optional two-factor authentication with an authenticator app. See Signing in and account security (/docs/account/sign-in-and-security).\n- Sessions last up to 30 days. **Sign out of all devices** revokes them all.\n- Sign-up is protected against disposable emails, duplicate accounts and bulk sign-ups from one network. Known bad IP addresses are blocked, and each address is limited to 300 sign-in requests per 5 minutes.\n- Closed accounts can't sign in or use the API, even with a session that hasn't expired."
  },
  {
   "id": "docs:security/security-and-privacy#your-code-and-the-workspace",
@@ -1963,7 +1950,7 @@
    "security",
    "privacy"
   ],
-  "body": "- The agent works in a single-use container that has no access to your Codaq account or to Codaq's AWS resources (it has no cloud credentials, and cloud metadata endpoints are blocked).\n- On the live service the workspace has no open internet access: package registries (npm, PyPI, Go modules) are reached through a filtering proxy, and other outbound connections are blocked.\n- Commands that try to reach metadata services, open listeners or run cloud and container tools are refused.\n- Every file the agent writes is scanned for leaked keys (AWS, GitHub, Slack, Stripe, OpenAI and private keys), hard-coded passwords, SQL and shell injection, `eval`, unsafe HTML, insecure cookies, disabled TLS checks, weak password hashing and more. Serious findings make the agent fix them, and block publishing.\n- Your files are stored in Amazon S3 and your account data in Amazon DynamoDB, with point-in-time recovery."
+  "body": "- The agent works in a single-use container that has no access to your Codaq account or to Codaq's cloud infrastructure (it has no cloud credentials, and cloud metadata endpoints are blocked).\n- On the live service the workspace has no open internet access: package registries (npm, PyPI, Go modules) are reached through a filtering proxy, and other outbound connections are blocked.\n- Commands that try to reach metadata services, open listeners or run cloud and container tools are refused.\n- Every file the agent writes is scanned for leaked keys (cloud provider, GitHub, Slack, Stripe, OpenAI and private keys), hard-coded passwords, SQL and shell injection, `eval`, unsafe HTML, insecure cookies, disabled TLS checks, weak password hashing and more. Serious findings make the agent fix them, and block publishing.\n- Your files and account data are stored encrypted in our cloud infrastructure, with point-in-time recovery."
  },
  {
   "id": "docs:security/security-and-privacy#secrets",
@@ -1974,7 +1961,7 @@
    "security",
    "privacy"
   ],
-  "body": "- API keys and environment variables are encrypted with AWS KMS. The encryption is tied to your account and project, so a value copied elsewhere can't be decrypted.\n- Values are never shown again in full, are never sent to AI models, and are masked in command output.\n- Hosting and Git tokens you connect are encrypted the same way.\n\nSee API keys and environment variables (/docs/building/secrets-and-env)."
+  "body": "- API keys and environment variables are encrypted. The encryption is tied to your account and project, so a value copied elsewhere can't be decrypted.\n- Values are never shown again in full, are never sent to AI models, and are masked in command output.\n- Hosting and Git tokens you connect are encrypted the same way.\n\nSee API keys and environment variables (/docs/building/secrets-and-env)."
  },
  {
   "id": "docs:security/security-and-privacy#ai-safety",
@@ -1985,7 +1972,7 @@
    "security",
    "privacy"
   ],
-  "body": "- Messages are screened by an Amazon Bedrock guardrail that blocks prompt attacks aimed at Codaq's instructions or your secrets, blocks abusive content, and masks credentials and card numbers. If the screening service is unavailable, messages are allowed through rather than blocking your work.\n- Messages that try to override Codaq's instructions are answered in chat and never reach the agent.\n- AI models run on Amazon Bedrock. Your prompts and code are sent to the model chosen for each request."
+  "body": "- Messages are screened by a safety filter that blocks prompt attacks aimed at Codaq's instructions or your secrets, blocks abusive content, and masks credentials and card numbers. If the screening service is unavailable, messages are allowed through rather than blocking your work.\n- Messages that try to override Codaq's instructions are answered in chat and never reach the agent.\n- Your prompts and code are sent to the AI model chosen for each request."
  },
  {
   "id": "docs:security/security-and-privacy#published-apps",
@@ -2007,7 +1994,7 @@
    "security",
    "privacy"
   ],
-  "body": "Card details are handled by Paystack and never reach Codaq. Codaq keeps only a reusable token, the card brand, the last 4 digits and the expiry date, and removes the card at Paystack when you remove it or your account is permanently deleted."
+  "body": "Card details are handled by our payment provider and never reach Codaq. Codaq keeps only a reusable token, the card brand, the last 4 digits and the expiry date, and has the card removed when you remove it or your account is permanently deleted."
  },
  {
   "id": "docs:security/security-and-privacy#how-long-data-is-kept",
@@ -2018,18 +2005,18 @@
    "security",
    "privacy"
   ],
-  "body": "| Data | Kept |\n| --- | --- |\n| Your account, projects and versions | Until you delete them or close your account |\n| A closed account | 14 days, then permanently deleted |\n| Support assistant conversations | 30 days |\n| Support requests | 2 years |\n| Unfinished sign-ups | Up to 7 days |\n| The credit ledger (charges and payments) | Kept after account deletion, as a financial record |\n| Audit log of staff and billing actions | 400 days |"
+  "body": "| Data | Kept |\n| --- | --- |\n| Your account, projects and versions | Until you delete them or close your account |\n| A closed account | 14 days, then permanently deleted |\n| Support assistant conversations | 30 days |\n| Support requests | 2 years |\n| Unfinished sign-ups | Up to 7 days |\n| The credit ledger (charges and payments) | Kept after account deletion, as a financial record |\n| Audit log of account and billing actions | 400 days |"
  },
  {
-  "id": "docs:security/security-and-privacy#staff-access",
-  "title": "Security and privacy: Staff access",
+  "id": "docs:security/security-and-privacy#access-by-our-team",
+  "title": "Security and privacy: Access by our team",
   "url": "/docs/security/security-and-privacy",
   "tags": [
    "security and privacy",
    "security",
    "privacy"
   ],
-  "body": "Codaq staff use a separate console with its own sign-in that requires two-factor authentication. Each staff role can do only what it needs (support can't change billing, billing can't edit the knowledge base). Credit grants need a second person to approve them. Every staff action on an account is recorded with the person and their reason."
+  "body": "Only Codaq team members who need it can access account details, using a separate sign-in with two-factor authentication. Every action they take on an account is recorded with the person and their reason."
  },
  {
   "id": "docs:security/security-and-privacy#reporting-a-security-problem",
@@ -2060,7 +2047,7 @@
    "developers",
    "overview"
   ],
-  "body": "Each Codaq service has its own API addresses. The web app reads them from `/config.json` on the site it's served from:\n\n```\nGET https://<codaq site>/config.json\n```\n\nThe relevant fields are the HTTP API URL (all paths in this reference are relative to it), the WebSocket URL, and the Cognito user pool and client IDs used to sign in."
+  "body": "Each Codaq service has its own API addresses. The web app reads them from `/config.json` on the site it's served from:\n\n```\nGET https://<codaq site>/config.json\n```\n\nThe relevant fields are the HTTP API URL (all paths in this reference are relative to it), the WebSocket URL, and the sign-in settings (user pool and client IDs)."
  },
  {
   "id": "docs:developers/api-overview#authentication",
@@ -2070,7 +2057,7 @@
    "developers",
    "overview"
   ],
-  "body": "Sign in through Amazon Cognito (SRP) with the user pool and client ID from `config.json`; any Cognito SDK works. Use the **ID token** you receive:\n\n```\nAuthorization: Bearer <id token>\n```\n\nID tokens last one hour. Refresh them with the refresh token (valid 30 days). For the WebSocket, pass the ID token as a query parameter: `wss://…/live?token=<id token>`.\n\nPublic endpoints that need no token: `POST /auth/signup`, `POST /assistant/chat`, `POST /billing/webhook` (Paystack only) and `POST /db/token` (your app's database secret)."
+  "body": "Sign in with your email and password using the sign-in settings from `config.json`, the same way the web app does. Use the **ID token** you receive:\n\n```\nAuthorization: Bearer <id token>\n```\n\nID tokens last one hour. Refresh them with the refresh token (valid 30 days). For the WebSocket, pass the ID token as a query parameter: `wss://…/live?token=<id token>`.\n\nPublic endpoints that need no token: `POST /auth/signup`, `POST /assistant/chat`, `POST /billing/webhook` (payment provider only) and `POST /db/token` (your app's database secret)."
  },
  {
   "id": "docs:developers/api-overview#requests-and-responses",
@@ -2187,7 +2174,7 @@
    "http",
    "reference"
   ],
-  "body": "| Method and path | Body or query | Returns | Notable errors |\n| --- | --- | --- | --- |\n| `GET /billing` | | `paymentsEnabled`, `subscription` (plan, interval, status, amount, `currentPeriodEnd`, `cancelAtPeriodEnd`, card brand and last 4), `payg` (`minUsd`, `maxUsd`, `presetsUsd`, `purchasedMicro`, `costVsPlan`, `currency`) | |\n| `GET /billing/quote?plan=&interval=` | `plan`: `PRO`, `SCALE`, `TEAM`; `interval`: `month`, `year` | `currency`, `amountMinor`, `usdRate` | |\n| `POST /billing/checkout` | `plan`, `interval` | `url` (Paystack page), `reference` | `ALREADY_SUBSCRIBED`, `PAYMENTS_NOT_CONFIGURED`, `ACCOUNT_BLOCKED` |\n| `POST /billing/topup` | `amountUsd` (5–500, whole cents) | `url`, `reference` | `INVALID_AMOUNT`, `PAYMENTS_NOT_CONFIGURED` |\n| `POST /billing/verify` | `reference` | `status` and the billing view | `NOT_FOUND` |\n| `POST /billing/cancel` | | The billing view | `NO_SUBSCRIPTION` |\n| `POST /billing/resume` | | The billing view | `NO_SUBSCRIPTION`, `NO_CARD` |\n| `POST /billing/card/remove` | | The billing view | `NO_CARD` |\n| `POST /billing/webhook` | Paystack events, signed with `x-paystack-signature` | `received` | `INVALID_SIGNATURE` |\n\n`amountMinor` is in the currency's smallest unit (cents, kobo and so on)."
+  "body": "| Method and path | Body or query | Returns | Notable errors |\n| --- | --- | --- | --- |\n| `GET /billing` | | `paymentsEnabled`, `subscription` (plan, interval, status, amount, `currentPeriodEnd`, `cancelAtPeriodEnd`, card brand and last 4), `payg` (`available`, `minUsd`, `maxUsd`, `presetsUsd`, `purchasedMicro`, `currency`) | |\n| `GET /billing/quote?plan=&interval=` | `plan`: `PRO`, `SCALE`, `TEAM`; `interval`: `month`, `year` | `currency`, `amountMinor`, `usdRate` | |\n| `POST /billing/checkout` | `plan`, `interval` | `url` (secure checkout page), `reference` | `ALREADY_SUBSCRIBED`, `PAYMENTS_NOT_CONFIGURED`, `ACCOUNT_BLOCKED` |\n| `POST /billing/topup` | `amountUsd` (5–500, whole cents) | `url`, `reference` | `INVALID_AMOUNT`, `PAYG_NOT_AVAILABLE`, `PAYMENTS_NOT_CONFIGURED` |\n| `POST /billing/verify` | `reference` | `status` and the billing view | `NOT_FOUND` |\n| `POST /billing/cancel` | | The billing view | `NO_SUBSCRIPTION` |\n| `POST /billing/resume` | | The billing view | `NO_SUBSCRIPTION`, `NO_CARD` |\n| `POST /billing/card/remove` | | The billing view | `NO_CARD` |\n| `POST /billing/webhook` | Payment provider events, signed by the provider | `received` | `INVALID_SIGNATURE` |\n\n`amountMinor` is in the currency's smallest unit (cents, kobo and so on).\n\n`payg.available` is `true` once the account has, or has had, a paid plan. For other accounts `POST /billing/topup` returns `403 PAYG_NOT_AVAILABLE` (\"Pay as you go is available once you've had a paid plan.\").\n\n`POST /billing/checkout` for the plan you already have, while it's active (even if renewal is cancelled), returns `409 ALREADY_SUBSCRIBED`; use `POST /billing/resume` to keep a cancelled plan. A past-due plan can be bought again, to pay with another card."
  },
  {
   "id": "docs:developers/http-api#support",
@@ -2275,7 +2262,7 @@
    "error",
    "codes"
   ],
-  "body": "| Code | Meaning |\n| --- | --- |\n| `UNAUTHORIZED` | The token has no user. A missing or expired token is usually refused before it reaches Codaq, with `401 { \"message\": \"Unauthorized\" }` and no `error` code. Sign in again or refresh the token. |\n| `INVALID_SIGNATURE` | The webhook signature check failed (Paystack only). |\n| `SIGN_IN_REQUIRED` | This action needs you to be signed in. |\n| `INVALID_CREDENTIALS` | Your app's database secret is wrong. |"
+  "body": "| Code | Meaning |\n| --- | --- |\n| `UNAUTHORIZED` | The token has no user. A missing or expired token is usually refused before it reaches Codaq, with `401 { \"message\": \"Unauthorized\" }` and no `error` code. Sign in again or refresh the token. |\n| `INVALID_SIGNATURE` | The webhook signature check failed (payment provider only). |\n| `SIGN_IN_REQUIRED` | This action needs you to be signed in. |\n| `INVALID_CREDENTIALS` | Your app's database secret is wrong. |"
  },
  {
   "id": "docs:developers/error-codes#402-payment-required",
@@ -2297,7 +2284,7 @@
    "error",
    "codes"
   ],
-  "body": "| Code | Meaning |\n| --- | --- |\n| `ACCOUNT_CLOSED` | The account is closed. Support can restore it within 14 days. |\n| `ACCOUNT_BLOCKED` | The account is paused or banned. Contact support. |\n| `PLAN_REQUIRED` | Your plan doesn't include this; `details.requiredPlan` says which does. |\n| `AGENT_NOT_IN_PLAN` | Building uses the agent, which needs Pay as you go or a paid plan. |\n| `MODEL_NOT_IN_PLAN` | The model you chose isn't on your plan. Choose Auto or upgrade. |\n| `WORKSPACE_LIMIT`, `MEMBER_LIMIT`, `PROJECT_LIMIT`, `PUBLISH_LIMIT`, `RUN_LIMIT` | A plan limit is reached. |\n| `OWNER_ONLY` | Only the project's owner can do this. |\n| `INVITE_EMAIL_MISMATCH`, `INVITE_UNAVAILABLE` | The invitation is for another email, or the owner's plan no longer allows members. |\n| `SIGNUP_BLOCKED` | Sign-ups from your network are blocked for a while. |"
+  "body": "| Code | Meaning |\n| --- | --- |\n| `ACCOUNT_CLOSED` | The account is closed. Support can restore it within 14 days. |\n| `ACCOUNT_BLOCKED` | The account is paused or banned. Contact support. |\n| `PLAN_REQUIRED` | Your plan doesn't include this; `details.requiredPlan` says which does. |\n| `AGENT_NOT_IN_PLAN` | Building uses the agent, which needs a paid plan. |\n| `PAYG_NOT_AVAILABLE` | Pay as you go is available once you've had a paid plan. Choose a plan first. |\n| `MODEL_NOT_IN_PLAN` | The model you chose isn't on your plan. Choose Auto or upgrade. |\n| `WORKSPACE_LIMIT`, `MEMBER_LIMIT`, `PROJECT_LIMIT`, `PUBLISH_LIMIT`, `RUN_LIMIT` | A plan limit is reached. |\n| `OWNER_ONLY` | Only the project's owner can do this. |\n| `INVITE_EMAIL_MISMATCH`, `INVITE_UNAVAILABLE` | The invitation is for another email, or the owner's plan no longer allows members. |\n| `SIGNUP_BLOCKED` | Sign-ups from your network are blocked for a while. |"
  },
  {
   "id": "docs:developers/error-codes#404-not-found",
@@ -2319,7 +2306,7 @@
    "error",
    "codes"
   ],
-  "body": "| Code | Meaning |\n| --- | --- |\n| `EMAIL_EXISTS` | That email already has an account, or a sign-up is in progress. |\n| `RECENTLY_DELETED` | The email belonged to an account closed in the last 14 days. |\n| `USERNAME_TAKEN` | Someone else has that username. |\n| `VERSION_CONFLICT` | The project changed since you loaded it. Reload. |\n| `ALREADY_SUBSCRIBED` | You're already on that plan and interval. |\n| `ALREADY_MEMBER` | That person is already in the workspace. |\n| `TOO_MANY_CONCURRENT` | Too many tasks or runs at once for your plan. Wait for one to finish. |\n| `TICKET_CLOSED`, `TICKET_FULL`, `INVALID_STATUS` | Support request state. |"
+  "body": "| Code | Meaning |\n| --- | --- |\n| `EMAIL_EXISTS` | That email already has an account, or a sign-up is in progress. |\n| `RECENTLY_DELETED` | The email belonged to an account closed in the last 14 days. |\n| `USERNAME_TAKEN` | Someone else has that username. |\n| `VERSION_CONFLICT` | The project changed since you loaded it. Reload. |\n| `ALREADY_SUBSCRIBED` | You're already on that plan and interval, and it's active (even if renewal is cancelled). Use Keep my plan instead. A past-due plan can be bought again. |\n| `ALREADY_MEMBER` | That person is already in the workspace. |\n| `TOO_MANY_CONCURRENT` | Too many tasks or runs at once for your plan. Wait for one to finish. |\n| `TICKET_CLOSED`, `TICKET_FULL`, `INVALID_STATUS` | Support request state. |"
  },
  {
   "id": "docs:developers/error-codes#413-429-5xx",
@@ -2330,7 +2317,7 @@
    "error",
    "codes"
   ],
-  "body": "| Code | Status | Meaning |\n| --- | --- | --- |\n| `PAYLOAD_TOO_LARGE` | 413 | The request is too big. |\n| `REPO_TOO_LARGE` | 413 | The repository is too big, or has too many files, to import. |\n| `RATE_LIMITED` | 429 | Too many requests. Wait and try again. |\n| `TOO_MANY_SIGNUPS`, `TOO_MANY_TICKETS`, `TOO_MANY` | 429 | Daily or hourly limits for sign-ups, support requests or hand-offs. |\n| `INTERNAL` | 500 | Something went wrong on our side. Try again; contact support if it continues. |\n| `PROVIDER_ERROR`, `BAD_ARCHIVE`, `RUN_START_FAILED` | 502 | A provider or container failed. Try again. |\n| `FEATURE_DISABLED` | 503 | That part of Codaq is switched off for maintenance; the message says which. |\n| `PAYMENTS_NOT_CONFIGURED` | 503 | Payments aren't available yet on this service. |"
+  "body": "| Code | Status | Meaning |\n| --- | --- | --- |\n| `PAYLOAD_TOO_LARGE` | 413 | The request is too big. |\n| `REPO_TOO_LARGE` | 413 | The repository is too big, or has too many files, to import. |\n| `RATE_LIMITED` | 429 | Too many requests. Wait and try again. |\n| `TOO_MANY_SIGNUPS`, `TOO_MANY_TICKETS`, `TOO_MANY` | 429 | Daily or hourly limits for sign-ups, support requests or hand-offs. |\n| `INTERNAL` | 500 | Something went wrong on our side. Try again; contact support if it continues. |\n| `PROVIDER_ERROR`, `BAD_ARCHIVE`, `RUN_START_FAILED` | 502 | A provider or container failed. Try again. |\n| `FEATURE_DISABLED` | 503 | That part of Codaq is briefly unavailable for maintenance; the message says which. |\n| `PAYMENTS_NOT_CONFIGURED` | 503 | Payments aren't available yet on this service. |"
  },
  {
   "id": "docs:developers/error-codes#task-errors-websocket-",
@@ -2361,7 +2348,7 @@
    "help",
    "troubleshooting"
   ],
-  "body": "**Codaq answers but doesn't build.** On Free, Codaq only chats. Buy pay-as-you-go credit or choose a plan to use the agent. On other plans, say plainly what to build or change (\"add a contact form to the home page\").\n\n**\"You're out of credits.\"** Your balance is below $0.10. See Credits (/docs/billing/credits-and-usage#when-credit-runs-out).\n\n**\"Codaq is at capacity right now.\"** The service's daily AI limit was reached. It resets at 00:00 UTC; nothing was charged.\n\n**\"Another generation is still running.\"** Your plan's limit of tasks at once is reached. Wait or press Stop on the other task.\n\n**The task stopped before finishing.** It hit its credit budget, time or step limit. The files written so far are saved; send \"continue\" or a smaller next step.\n\n**\"The same step failed 5 times.\"** The agent was stuck on one error. Describe the problem in more detail, or try a stronger model.\n\n**A model I want is locked.** The lock shows the plan that includes it. Choose Auto, or upgrade."
+  "body": "**Codaq answers but doesn't build.** On Free, Codaq only chats. Choose a paid plan to use the agent. On other plans, say plainly what to build or change (\"add a contact form to the home page\").\n\n**\"You're out of credits.\"** Your balance is below $0.10. See Credits (/docs/billing/credits-and-usage#when-credit-runs-out).\n\n**\"Codaq is at capacity right now.\"** Codaq is very busy at the moment. Try again a little later; nothing was charged.\n\n**\"Another generation is still running.\"** Your plan's limit of tasks at once is reached. Wait or press Stop on the other task.\n\n**The task stopped before finishing.** It hit its credit budget, time or step limit. The files written so far are saved; send \"continue\" or a smaller next step.\n\n**\"The same step failed 5 times.\"** The agent was stuck on one error. Describe the problem in more detail, or try a stronger model.\n\n**A model I want is locked.** The lock shows the plan that includes it. Choose Auto, or upgrade."
  },
  {
   "id": "docs:help/troubleshooting#preview",
@@ -2371,7 +2358,7 @@
    "help",
    "troubleshooting"
   ],
-  "body": "**The preview is blank.** Open the Code tab and check `src/main.jsx` or `src/App.jsx` exists and that the app renders something. Choose **Fix with AI** if errors are listed.\n\n**A package doesn't load in the preview.** The preview loads packages from a CDN for React 18. Packages that need Node.js or a build step won't run there; ask the agent to use a browser-friendly alternative.\n\n**Backend code isn't in the preview.** That's expected: the preview runs the front-end. Run backends in the **Console**."
+  "body": "**The preview is blank.** Open the Code tab and check `src/main.jsx` or `src/App.jsx` exists and that the app renders something. Choose **Fix with AI** if errors are listed.\n\n**A package doesn't load in the preview.** The preview loads browser builds of packages for React 18. Packages that need Node.js or a build step won't run there; ask the agent to use a browser-friendly alternative.\n\n**Backend code isn't in the preview.** That's expected: the preview runs the front-end. Run backends in the **Console**."
  },
  {
   "id": "docs:help/troubleshooting#console",
@@ -2401,7 +2388,7 @@
    "help",
    "troubleshooting"
   ],
-  "body": "**I paid but my plan didn't change.** Wait a few minutes and reload Plans & credits; Paystack's confirmation can be delayed. If it still hasn't changed, contact support with the payment reference from Paystack's email.\n\n**My renewal failed.** See When a payment fails (/docs/billing/subscriptions#when-a-payment-fails).\n\n**I closed my account and was charged.** Closing doesn't cancel a plan. Email support from the account's email; see Closing your account (/docs/account/close-account).\n\n**\"Paid plans are launching soon.\"** Payments aren't switched on for this Codaq service yet."
+  "body": "**I paid but my plan didn't change.** Wait a few minutes and reload Plans & credits; the payment confirmation can be delayed. If it still hasn't changed, contact support with the payment reference from your receipt email.\n\n**My renewal failed.** See When a payment fails (/docs/billing/subscriptions#when-a-payment-fails).\n\n**I closed my account and was charged.** Closing doesn't cancel a plan. Email support from the account's email; see Closing your account (/docs/account/close-account).\n\n**\"Paid plans are launching soon.\"** Plans can't be bought yet. Your free credit keeps working."
  },
  {
   "id": "docs:help/faq#do-i-own-the-code-",
@@ -2425,7 +2412,7 @@
    "asked",
    "questions"
   ],
-  "body": "Yes. Free includes $5 of credit once, AI chat, the editor, preview, import and up to 3 published apps. Building with the agent needs Pay as you go or a paid plan."
+  "body": "Yes. Free includes $5 of credit once, AI chat, the editor, preview, import and up to 3 published apps. Building with the agent needs a paid plan."
  },
  {
   "id": "docs:help/faq#does-unused-credit-roll-over-",
@@ -2437,7 +2424,7 @@
    "asked",
    "questions"
   ],
-  "body": "Plan credit doesn't: each renewal replaces it. Pay-as-you-go credit never expires and is kept across renewals. See Resets and renewals (/docs/billing/credits-and-usage#resets-and-renewals)."
+  "body": "Plan credit doesn't: each renewal replaces it. If you're on a plan and run out before renewal, you can buy extra Pay-as-you-go credit, which never expires and is kept across renewals. See Resets and renewals (/docs/billing/credits-and-usage#resets-and-renewals)."
  },
  {
   "id": "docs:help/faq#how-much-does-a-change-cost-",
@@ -2569,7 +2556,7 @@
    "asked",
    "questions"
   ],
-  "body": "Payments go through Paystack, so what you can pay with depends on Paystack's support for your country and card."
+  "body": "Payments go through our payment provider, and the checkout page shows the payment methods available in your country. Plans are paid by card."
  },
  {
   "id": "docs:help/support#the-support-assistant",
@@ -2591,7 +2578,7 @@
    "getting",
    "help"
   ],
-  "body": "When a question needs a person, the assistant offers to pass it on. Whether a person is included depends on your plan:\n\n| Plan | Help from a person |\n| --- | --- |\n| Free | No. The assistant and the docs are your support. |\n| Pay as you go, Pro | Billing questions |\n| Scale, Team | Anything |\n\nPassing a conversation to a person creates a support request with the conversation attached, and you get a reference like **#K7Q2M9**. You can do this up to 5 times a day. Replies appear on the **Support** page (email notifications aren't switched on yet). There's no guaranteed response time."
+  "body": "When a question needs a person, the assistant offers to pass it on. Whether a person is included depends on your plan:\n\n| Plan | Help from a person |\n| --- | --- |\n| Free | No. The assistant and the docs are your support. |\n| Pay as you go, Pro | Billing questions |\n| Scale, Team | Anything |\n\nPassing a conversation to a person creates a support request with the conversation attached, and you get a reference like **#K7Q2M9**. You can do this up to 5 times a day. Replies appear on the **Support** page. There's no guaranteed response time."
  },
  {
   "id": "docs:help/support#support-requests",
@@ -2627,8 +2614,8 @@
   "body": "support@getcodaq.com. Write from your account's email and include your customer ID (Settings → Profile). Security issues: security@getcodaq.com."
  },
  {
-  "id": "docs:help/status-and-availability#capacity-limits",
-  "title": "Service status and availability: Capacity limits",
+  "id": "docs:help/status-and-availability#busy-times",
+  "title": "Service status and availability: Busy times",
   "url": "/docs/help/status-and-availability",
   "tags": [
    "help",
@@ -2636,11 +2623,11 @@
    "status",
    "availability"
   ],
-  "body": "Codaq caps total AI spend per day, with a lower cap for Free accounts, so a sudden surge can't take the service down. When a cap is reached, new requests get \"Codaq is at capacity right now. Please try again later.\" or \"Free capacity for today is used up.\" Caps reset at 00:00 UTC. Nothing is charged for a refused request."
+  "body": "At very busy times new AI requests may get \"Codaq is at capacity right now. Please try again later.\" or, on Free, \"Free capacity for today is used up.\" Try again a little later. Nothing is charged for a refused request."
  },
  {
-  "id": "docs:help/status-and-availability#maintenance-switches",
-  "title": "Service status and availability: Maintenance switches",
+  "id": "docs:help/status-and-availability#maintenance",
+  "title": "Service status and availability: Maintenance",
   "url": "/docs/help/status-and-availability",
   "tags": [
    "help",
@@ -2648,7 +2635,7 @@
    "status",
    "availability"
   ],
-  "body": "Codaq can switch off parts of the service for maintenance: sign-ups, AI generation, the code runner (Console tab), publishing to Codaq hosting, and deploys to Vercel, Netlify and Railway. While one is off you'll see its name with a maintenance message, for example \"Publishing to Codaq hosting: This feature is temporarily unavailable. Please try again soon.\" Everything else keeps working."
+  "body": "Parts of Codaq can be briefly unavailable for maintenance. While one is, you'll see its name with a maintenance message, for example \"Publishing to Codaq hosting: This feature is temporarily unavailable. Please try again soon.\" Everything else keeps working."
  },
  {
   "id": "docs:help/status-and-availability#what-s-live-and-what-isn-t-yet",
@@ -2660,7 +2647,7 @@
    "status",
    "availability"
   ],
-  "body": "As of October 2026:\n\n| Area | Status |\n| --- | --- |\n| Building, chat, preview, Console, publishing, deploys, import | Live |\n| Managed databases, image generation, logo kit, safety screening | Live |\n| Card payments for plans and Pay-as-you-go credit (Paystack) | Built; switched on once Codaq's Paystack account is connected. Until then the billing page says paid plans are launching soon. |\n| Codaq's own emails (receipts, failed-payment and plan notices, invitations, support replies) | Built; not yet switched on. Verification and password reset codes are delivered. |\n| Newer models (Claude 5.5 family, Claude Fable, GPT-6 family) | Waiting for AWS to enable them; they appear automatically when it does |\n| Sign-in with Google, GitHub, X and Apple | Not available yet |\n| Custom domains for Codaq-hosted apps | Not available yet |\n| Pushing to GitHub or GitLab | Not available yet |\n| Running automated test suites | Not available yet |\n| PDF invoices | Not available yet |\n| Personal API keys | Not available yet |\n\nThere's no public status page yet. If something seems down, ask the assistant or email support@getcodaq.com."
+  "body": "As of October 2026:\n\n| Area | Status |\n| --- | --- |\n| Building, chat, preview, Console, publishing, deploys, import | Live |\n| Managed databases, image generation, logo kit, safety screening | Live |\n| Verification and password reset emails | Live |\n| Paid plans and Pay-as-you-go credit | Coming soon; the billing page says paid plans are launching soon |\n| Email notices (receipts, failed-payment and plan notices, invitations, support replies) | Not available yet |\n| Newer models (Claude 5.5 family, Claude Fable, GPT-6 family) | Not available yet; they appear in the model picker automatically when they are |\n| Sign-in with Google, GitHub, X and Apple | Not available yet |\n| Custom domains for Codaq-hosted apps | Not available yet |\n| Pushing to GitHub or GitLab | Not available yet |\n| Running automated test suites | Not available yet |\n| PDF invoices | Not available yet |\n| Personal API keys | Not available yet |\n\nThere's no public status page yet. If something seems down, ask the assistant or email support@getcodaq.com."
  },
  {
   "id": "docs:help/changelog#october-2026",
@@ -2670,6 +2657,6 @@
    "help",
    "changelog"
   ],
-  "body": "- **Pay as you go.** Buy credit from $5 with no subscription; it never expires. Usage costs about a third more than on a monthly plan. Subscribers can buy credit too, and bought credit is kept when a plan renews or ends.\n- **No automatic cancellation.** Closing an account no longer cancels its plan; the close dialog lets you cancel renewal. Suspended accounts' renewals wait instead of being cancelled.\n- **Usernames** can be changed in Settings → Profile and show as @username in the app. Usernames now really need 3 to 30 characters.\n- **Documentation**: these docs, with search.\n- The public site (home, docs, sign-in) always uses the light design; your theme applies inside the app.\n- The support assistant gives shorter answers that stick to the question.\n- **Paystack billing** with saved-card renewals, retries after failed payments and staff tools for refunds.\n- **Customer IDs** (`cdq_…`) on every account.\n- **Support assistant** on every page, with hand-off to a person on Pay as you go, Pro (billing), Scale and Team.\n- **Secure key box**: the agent asks for API keys in a box the AI never sees.\n- **Plans**: Free is chat only; Pro gets Claude Sonnet 4.6 and Haiku 4.5; Scale adds Opus 4.6; newer models go to Scale and Team as AWS enables them. OpenAI gpt-oss-120b added.\n- **Managed databases**, image generation and the logo kit for the agent.\n- Workspaces isolated from the internet except package registries.\n- Mobile companion app for iOS and Android.\n- Fixed: Vercel team tokens and Railway workspace tokens."
+  "body": "- **Pay as you go.** If you have, or have had, a paid plan, you can buy extra credit from $5 on Plans & credits when your plan's credit runs out. It never expires and is kept when a plan renews or ends.\n- **No automatic cancellation.** Closing an account no longer cancels its plan; the close dialog lets you cancel renewal. Suspended accounts' renewals wait instead of being cancelled.\n- **Usernames** can be changed in Settings → Profile and show as @username in the app. Usernames now really need 3 to 30 characters.\n- **Documentation**: these docs, with search.\n- The public site (home, docs, sign-in) always uses the light design; your theme applies inside the app.\n- The support assistant gives shorter answers that stick to the question.\n- **Billing** with saved-card renewals, retries after failed payments, and refunds through support.\n- **Customer IDs** (`cdq_…`) on every account.\n- **Support assistant** on every page, with hand-off to a person on Pay as you go, Pro (billing), Scale and Team.\n- **Secure key box**: the agent asks for API keys in a box the AI never sees.\n- **Plans**: Free is chat only; Pro gets Claude Sonnet 4.6 and Haiku 4.5; Scale adds Opus 4.6; newer models go to Scale and Team as they become available. OpenAI gpt-oss-120b added.\n- **Managed databases**, image generation and the logo kit for the agent.\n- Workspaces isolated from the internet except package registries.\n- Mobile companion app for iOS and Android.\n- Fixed: Vercel team tokens and Railway workspace tokens."
  }
 ]

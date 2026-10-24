@@ -87,13 +87,12 @@ export function Templates() {
           {list.map((t) => (
             <div key={t.slug}>
               <div className="relative aspect-[4/3] overflow-hidden rounded-2xl border border-line bg-charcoal">
-                {/* Zoomed to the top of the page so its text is readable on a phone. */}
                 <Image
                   src={`/images/templates/${t.slug}.jpg`}
                   alt={`${t.title} example`}
                   fill
-                  sizes="(min-width: 1024px) 480px, (min-width: 640px) 66vw, 130vw"
-                  className="origin-top scale-[1.35] object-cover object-top"
+                  sizes="(min-width: 1024px) 370px, (min-width: 640px) 50vw, 100vw"
+                  className="object-cover object-top"
                 />
               </div>
               <div className="mt-4">

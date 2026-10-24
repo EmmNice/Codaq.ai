@@ -8,7 +8,6 @@ import {
   AGENT_WORKSPACE,
   computeCharge,
   DEFAULT_MARKUP_X,
-  DEFAULT_PAYG_MARKUP_X,
   defaultPlanModels,
   DSQL_PRICE,
   FREE_SIGNUP_CREDIT,
@@ -44,9 +43,8 @@ const TABLES: Record<string, () => string> = {
     table(
       ["", ...PLAN_ORDER.map(planName)],
       [
-        ["Price", ...PLAN_ORDER.map((p) => (p === "FREE" ? "$0" : p === "PAYG" ? "No fee, buy credit" : `${money(PLANS[p].priceMicro, 0)}/month or ${money(yearlyPriceMicro(PLANS[p].priceMicro), 0)}/year`))],
+        ["Price", ...PLAN_ORDER.map((p) => (p === "FREE" ? "$0" : p === "PAYG" ? "Extra credit, for accounts that have had a paid plan" : `${money(PLANS[p].priceMicro, 0)}/month or ${money(yearlyPriceMicro(PLANS[p].priceMicro), 0)}/year`))],
         ["Credit", ...PLAN_ORDER.map((p) => (p === "FREE" ? `${money(FREE_SIGNUP_CREDIT)} once` : p === "PAYG" ? `What you buy (${money(PAYG_TOPUP.minUsd * 1e6, 0)}–${money(PAYG_TOPUP.maxUsd * 1e6, 0)} at a time), never expires` : `${money(PLANS[p].creditsMicro, 0)} every month`))],
-        ["Usage rate", ...PLAN_ORDER.map((p) => (p === "PAYG" ? "About a third more than plans" : "Standard"))],
         ["The building agent", ...PLAN_ORDER.map((p) => (PLAN_LIMITS[p].agent ? "Yes" : "No, chat only"))],
         ["Tasks at the same time", ...PLAN_ORDER.map((p) => PLAN_LIMITS[p].parallelTasks)],
         ["Boost agent (bigger step budget on large tasks)", ...PLAN_ORDER.map((p) => yes(PLAN_LIMITS[p].boost))],
@@ -62,35 +60,27 @@ const TABLES: Record<string, () => string> = {
     const pm = defaultPlanModels();
     return table(
       ["Model", "Provider", ...PLAN_ORDER.map(planName), "Status"],
-      SELECTABLE_MODELS.map((m) => [m.label, m.provider, ...PLAN_ORDER.map((p) => (pm[p].includes(m.id) ? "✓" : "")), m.access === "pending" ? "Waiting for AWS to enable it" : "Available"]),
+      SELECTABLE_MODELS.map((m) => [m.label, m.provider, ...PLAN_ORDER.map((p) => (pm[p].includes(m.id) ? "✓" : "")), m.access === "pending" ? "Coming soon" : "Available"]),
     );
   },
 
   "model-rates": () =>
     table(
-      ["Model", "Input, per 1M tokens (plans)", "Output, per 1M tokens (plans)", "Input (Pay as you go)", "Output (Pay as you go)"],
-      SELECTABLE_MODELS.map((m) => [
-        m.label + (m.access === "pending" ? " (not yet available)" : ""),
-        money(perMillion(m.pricing.input, DEFAULT_MARKUP_X)),
-        money(perMillion(m.pricing.output, DEFAULT_MARKUP_X)),
-        money(perMillion(m.pricing.input, DEFAULT_PAYG_MARKUP_X)),
-        money(perMillion(m.pricing.output, DEFAULT_PAYG_MARKUP_X)),
-      ]),
+      ["Model", "Input, per 1M tokens", "Output, per 1M tokens"],
+      SELECTABLE_MODELS.map((m) => [m.label + (m.access === "pending" ? " (coming soon)" : ""), money(perMillion(m.pricing.input, DEFAULT_MARKUP_X)), money(perMillion(m.pricing.output, DEFAULT_MARKUP_X))]),
     ),
 
-  "compute-rates": () => {
-    const gbMonth = (DSQL_PRICE.storageGbMonthNano / 1000) * DEFAULT_MARKUP_X;
-    return table(
-      ["What", "Plans", "Pay as you go", "How it's measured"],
+  "compute-rates": () =>
+    table(
+      ["What", "Rate", "How it's measured"],
       [
-        ["Agent workspace (while the agent builds and tests)", money(AGENT_WORKSPACE.rawMicroPerMinute * DEFAULT_MARKUP_X, 4) + "/min", money(AGENT_WORKSPACE.rawMicroPerMinute * DEFAULT_PAYG_MARKUP_X, 4) + "/min", "Per started minute, at least 1 minute per task that uses it"],
-        ["Console run (your backend)", money(RUNNER_RAW_MICRO_PER_MINUTE * DEFAULT_MARKUP_X, 4) + "/min", money(RUNNER_RAW_MICRO_PER_MINUTE * DEFAULT_PAYG_MARKUP_X, 4) + "/min", "Per started minute, at least 1 minute"],
-        ["Generated image", money(40_000 * DEFAULT_MARKUP_X), money(40_000 * DEFAULT_PAYG_MARKUP_X), "Per image"],
-        ["Database storage", `${money(gbMonth)} per GB-month`, `${money((DSQL_PRICE.storageGbMonthNano / 1000) * DEFAULT_PAYG_MARKUP_X)} per GB-month`, "Charged daily for the previous day"],
-        ["Database compute", `$${((DSQL_PRICE.dpuNano * DEFAULT_MARKUP_X) / 1e9).toFixed(6)} per DPU`, `$${((DSQL_PRICE.dpuNano * DEFAULT_PAYG_MARKUP_X) / 1e9).toFixed(6)} per DPU`, "Charged daily for the previous day; an idle database uses none"],
+        ["Agent workspace (while the agent builds and tests)", money(AGENT_WORKSPACE.rawMicroPerMinute * DEFAULT_MARKUP_X, 4) + "/min", "Per started minute, at least 1 minute per task that uses it"],
+        ["Console run (your backend)", money(RUNNER_RAW_MICRO_PER_MINUTE * DEFAULT_MARKUP_X, 4) + "/min", "Per started minute, at least 1 minute"],
+        ["Generated image", money(40_000 * DEFAULT_MARKUP_X), "Per image"],
+        ["Database storage", `${money((DSQL_PRICE.storageGbMonthNano / 1000) * DEFAULT_MARKUP_X)} per GB-month`, "Charged daily for the previous day"],
+        ["Database compute", "By use", "Charged daily for the previous day; an idle database costs only its storage"],
       ],
-    );
-  },
+    ),
 
   "plan-limits": () =>
     table(

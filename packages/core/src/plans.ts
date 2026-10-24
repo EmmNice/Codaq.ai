@@ -47,13 +47,12 @@ export const PLANS: Record<PlanId, Plan> = {
     priceMicro: 0,
     creditsMicro: 0,
     recurring: false,
-    tagline: "No subscription. Buy credit when you need it.",
+    tagline: "Extra credit for customers who have had a paid plan.",
     features: [
       "Buy credit from $5, it doesn't expire",
       "The Codaq agent builds and fixes your apps",
       "Claude Sonnet 4.6 and Haiku 4.5",
       "Remove the \"Made with Codaq\" badge",
-      "Usage costs more than on a monthly plan",
     ],
   },
   PRO: {

@@ -1,4 +1,4 @@
-When an app needs to store data, the agent can give the project its own managed database: Amazon Aurora DSQL, which is PostgreSQL-compatible and serverless.
+When an app needs to store data, the agent can give the project its own managed PostgreSQL-compatible database that scales with use.
 
 ## How it's set up
 
@@ -18,7 +18,7 @@ Your app exchanges that secret for a short-lived (15-minute) database password t
 
 ## Cost
 
-Databases are charged from your credit once a day, for the previous day's use: compute (measured in DPUs) and storage (per GB-month, prorated). An idle database costs only its storage, which is very little for small apps. See [the rate table](/docs/billing/credits-and-usage#workspace-runs-images-and-databases). If your balance can't cover a day's charge, what it can cover is taken and the rest isn't charged.
+Databases are charged from your credit once a day, for the previous day's use: compute and storage (per GB-month, prorated). An idle database costs only its storage, which is very little for small apps. See [the rate table](/docs/billing/credits-and-usage#workspace-runs-images-and-databases). If your balance can't cover a day's charge, what it can cover is taken and the rest isn't charged.
 
 ## Deleting
 

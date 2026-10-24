@@ -104,4 +104,7 @@ export const PLAN_LIMITS: Record<PlanId, PlanLimits> = {
   TEAM: { agent: true, extraWorkspaces: 100, membersPerWorkspace: 25, removeBadge: true, parallelTasks: 6, boost: true },
 };
 
+/** The plan to point a customer to: Pay as you go can't be bought first, so models on it point to Pro. */
+export const purchasablePlan = (p: PlanId | null): PlanId | null => (p === "PAYG" ? "PRO" : p);
+
 export const limitsFor = (plan: PlanId | string | undefined): PlanLimits => PLAN_LIMITS[(plan as PlanId) in PLAN_LIMITS ? (plan as PlanId) : "FREE"];

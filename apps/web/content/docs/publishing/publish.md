@@ -31,7 +31,7 @@ Custom domains for Codaq-hosted apps aren't available yet. Use Vercel or Netlify
 
 ## The "Made with Codaq" badge
 
-Apps published or deployed on Free show a small "Made with Codaq" badge. On Pay as you go and paid plans you can hide it in the project's settings; publish again for it to disappear. If you move back to Free, the badge returns the next time you publish.
+Apps published or deployed on Free show a small "Made with Codaq" badge. On paid plans (and on Pay as you go) you can hide it in the project's settings; publish again for it to disappear. If you move back to Free, the badge returns the next time you publish.
 
 ## Taking an app offline
 

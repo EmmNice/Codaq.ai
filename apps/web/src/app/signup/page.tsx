@@ -55,7 +55,6 @@ function SignupForm() {
 
   const nextUrl = () => {
     const plan = params.get("plan");
-    if (plan === "PAYG") return "/billing#payg";
     if (plan) return `/billing?plan=${encodeURIComponent(plan)}${params.get("price") ? `&price=${params.get("price")}` : ""}`;
     return "/home";
   };

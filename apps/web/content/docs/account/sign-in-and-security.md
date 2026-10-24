@@ -45,7 +45,7 @@ To turn it off, choose **Turn off** in the same place and confirm. If codes are 
 
 ## Paused or suspended accounts
 
-Staff can pause (suspend) or ban an account for abuse or fraud, and Codaq pauses an account automatically if it sends more than 10 messages to the AI in a minute. While paused, AI tasks and runs are refused with "Your account is paused." Contact support if you think it's a mistake.
+Codaq can pause (suspend) or ban an account for abuse or fraud, and Codaq pauses an account automatically if it sends more than 10 messages to the AI in a minute. While paused, AI tasks and runs are refused with "Your account is paused." Contact support if you think it's a mistake.
 
 ## Related
 

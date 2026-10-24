@@ -10,11 +10,11 @@
 
 ## Building
 
-**Codaq answers but doesn't build.** On Free, Codaq only chats. Buy pay-as-you-go credit or choose a plan to use the agent. On other plans, say plainly what to build or change ("add a contact form to the home page").
+**Codaq answers but doesn't build.** On Free, Codaq only chats. Choose a paid plan to use the agent. On other plans, say plainly what to build or change ("add a contact form to the home page").
 
 **"You're out of credits."** Your balance is below $0.10. See [Credits](/docs/billing/credits-and-usage#when-credit-runs-out).
 
-**"Codaq is at capacity right now."** The service's daily AI limit was reached. It resets at 00:00 UTC; nothing was charged.
+**"Codaq is at capacity right now."** Codaq is very busy at the moment. Try again a little later; nothing was charged.
 
 **"Another generation is still running."** Your plan's limit of tasks at once is reached. Wait or press Stop on the other task.
 
@@ -28,7 +28,7 @@
 
 **The preview is blank.** Open the Code tab and check `src/main.jsx` or `src/App.jsx` exists and that the app renders something. Choose **Fix with AI** if errors are listed.
 
-**A package doesn't load in the preview.** The preview loads packages from a CDN for React 18. Packages that need Node.js or a build step won't run there; ask the agent to use a browser-friendly alternative.
+**A package doesn't load in the preview.** The preview loads browser builds of packages for React 18. Packages that need Node.js or a build step won't run there; ask the agent to use a browser-friendly alternative.
 
 **Backend code isn't in the preview.** That's expected: the preview runs the front-end. Run backends in the **Console**.
 
@@ -52,10 +52,10 @@
 
 ## Billing
 
-**I paid but my plan didn't change.** Wait a few minutes and reload Plans & credits; Paystack's confirmation can be delayed. If it still hasn't changed, contact support with the payment reference from Paystack's email.
+**I paid but my plan didn't change.** Wait a few minutes and reload Plans & credits; the payment confirmation can be delayed. If it still hasn't changed, contact support with the payment reference from your receipt email.
 
 **My renewal failed.** See [When a payment fails](/docs/billing/subscriptions#when-a-payment-fails).
 
 **I closed my account and was charged.** Closing doesn't cancel a plan. Email support from the account's email; see [Closing your account](/docs/account/close-account).
 
-**"Paid plans are launching soon."** Payments aren't switched on for this Codaq service yet.
+**"Paid plans are launching soon."** Plans can't be bought yet. Your free credit keeps working.

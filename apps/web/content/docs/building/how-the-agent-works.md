@@ -1,4 +1,4 @@
-The agent is how Codaq builds and changes apps. It's available on Pay as you go, Pro, Scale and Team.
+The agent is how Codaq builds and changes apps. It's available on Pro, Scale and Team, and on Pay as you go for accounts that have had a paid plan.
 
 ## What happens in a task
 

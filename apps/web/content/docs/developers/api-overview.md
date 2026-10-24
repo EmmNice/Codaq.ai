@@ -10,11 +10,11 @@ Each Codaq service has its own API addresses. The web app reads them from `/conf
 GET https://<codaq site>/config.json
 ```
 
-The relevant fields are the HTTP API URL (all paths in this reference are relative to it), the WebSocket URL, and the Cognito user pool and client IDs used to sign in.
+The relevant fields are the HTTP API URL (all paths in this reference are relative to it), the WebSocket URL, and the sign-in settings (user pool and client IDs).
 
 ## Authentication
 
-Sign in through Amazon Cognito (SRP) with the user pool and client ID from `config.json`; any Cognito SDK works. Use the **ID token** you receive:
+Sign in with your email and password using the sign-in settings from `config.json`, the same way the web app does. Use the **ID token** you receive:
 
 ```
 Authorization: Bearer <id token>
@@ -22,7 +22,7 @@ Authorization: Bearer <id token>
 
 ID tokens last one hour. Refresh them with the refresh token (valid 30 days). For the WebSocket, pass the ID token as a query parameter: `wss://…/live?token=<id token>`.
 
-Public endpoints that need no token: `POST /auth/signup`, `POST /assistant/chat`, `POST /billing/webhook` (Paystack only) and `POST /db/token` (your app's database secret).
+Public endpoints that need no token: `POST /auth/signup`, `POST /assistant/chat`, `POST /billing/webhook` (payment provider only) and `POST /db/token` (your app's database secret).
 
 ## Requests and responses
 

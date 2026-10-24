@@ -1,5 +1,5 @@
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { isPaidPlan, keys, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
+import { isPaidPlan, keys, purchasablePlan, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
 import { z } from "zod";
 import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
@@ -130,7 +130,7 @@ export const main = handler(async (event: AuthedEvent) => {
         purgeAfter: (p as { purgeAfter?: string }).purgeAfter,
         // Models AWS hasn't enabled yet are left out entirely until the access check confirms them.
         models: SELECTABLE_MODELS.filter((m) => !disabledModels.includes(m.id) && modelReachable(m.id, approved) && minPlanForModel(m.id, pm ?? undefined))
-          .map((m) => ({ id: m.id, label: m.label, provider: m.provider, description: m.description, tier: m.tier, available: planAllowsModel(p.plan, m.id, pm ?? undefined), minPlan: minPlanForModel(m.id, pm ?? undefined) })),
+          .map((m) => ({ id: m.id, label: m.label, provider: m.provider, description: m.description, tier: m.tier, available: planAllowsModel(p.plan, m.id, pm ?? undefined), minPlan: purchasablePlan(minPlanForModel(m.id, pm ?? undefined)) })),
         limits: limitsFor(p.plan),
         onboardedAt: (p as { onboardedAt?: string }).onboardedAt,
         onboardingStep: (p as { onboardingStep?: string }).onboardingStep,
@@ -183,7 +183,7 @@ export const main = handler(async (event: AuthedEvent) => {
       if (body.hideBadge === undefined) return json(200, { workspaceId: body.workspaceId });
       if (body.hideBadge === true) {
         const p = await getProfile(me.sub);
-        if (!limitsFor(p?.plan).removeBadge) throw new HttpError(403, "PLAN_REQUIRED", "Removing the \"Made with Codaq\" badge needs Pay as you go or a paid plan.", { requiredPlan: "PAYG" });
+        if (!limitsFor(p?.plan).removeBadge) throw new HttpError(403, "PLAN_REQUIRED", "Removing the \"Made with Codaq\" badge needs a paid plan.", { requiredPlan: "PRO" });
       }
       await ddb.send(
         new UpdateCommand({

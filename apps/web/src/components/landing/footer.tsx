@@ -60,7 +60,6 @@ export function Footer() {
       <div className="border-t border-line-soft">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-5 py-6 text-xs text-slate sm:flex-row lg:px-8">
           <p>© {new Date().getFullYear()} Codaq.ai. All rights reserved.</p>
-          <p>Built on AWS.</p>
         </div>
       </div>
     </footer>

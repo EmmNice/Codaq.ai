@@ -128,7 +128,7 @@ export async function createWorkspace(sub: string, name: string) {
   const profile = await getProfile(sub);
   if (!profile) throw new HttpError(404, "PROFILE_NOT_FOUND");
   const limit = limitsFor(profile.plan).extraWorkspaces;
-  if (limit === 0) throw new HttpError(403, "PLAN_REQUIRED", "New workspaces are available on Pay as you go and every paid plan.", { requiredPlan: "PAYG" });
+  if (limit === 0) throw new HttpError(403, "PLAN_REQUIRED", "New workspaces are available on the paid plans.", { requiredPlan: "PRO" });
   const owned = (await listWorkspaces(sub)).filter((w) => w.role === "owner");
   if (owned.length >= limit) throw new HttpError(403, "WORKSPACE_LIMIT", `Your plan includes ${limit} workspaces.`);
   const id = newId();

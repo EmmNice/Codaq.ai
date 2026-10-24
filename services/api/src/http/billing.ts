@@ -3,7 +3,7 @@
  * Codaq renews it (lib/subscriptions.ts). Credits are only granted for payments Paystack confirms:
  * on the return page (verify) and by the signed webhook, whichever comes first.
  */
-import { PAID_PLANS, PAYG_TOPUP, PLANS, purchasedCreditKept, rateForPlan, multiplierOf, type PaidPlanId } from "@codaq/core";
+import { PAID_PLANS, PAYG_TOPUP, PLANS, purchasedCreditKept, type PaidPlanId } from "@codaq/core";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { z } from "zod";
 import { audit } from "../lib/audit.js";
@@ -25,11 +25,11 @@ async function billingView(sub: string) {
   return {
     paymentsEnabled: await paymentsEnabled(),
     payg: {
+      /** Shown only to accounts that have or had a paid plan. */
+      available: Boolean(s) || (profile ? profile.plan !== "FREE" : false),
       ...PAYG_TOPUP,
       /** Bought credit still on the balance. It never resets. */
       purchasedMicro: profile ? purchasedCreditKept(profile.purchasedMicro, profile.balanceMicro) : 0,
-      /** How much more the same usage costs on Pay as you go than on a monthly plan (e.g. 1.33). */
-      costVsPlan: Math.round((multiplierOf(rateForPlan(config, "PAYG")) / multiplierOf(rateForPlan(config, "PRO"))) * 100) / 100,
       currency: config.billingCurrency,
     },
     subscription: s && {
