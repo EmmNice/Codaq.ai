@@ -160,3 +160,47 @@ export async function downloadArchive(host: GitHost, path: string, ref: string, 
   }
   return out;
 }
+
+const TREE_SKIP = /(^|\/)(node_modules|\.git|dist|build|out|\.next|vendor|__pycache__|\.venv|venv|target|coverage)(\/|$)/;
+const TREE_BINARY = /\.(png|jpe?g|gif|webp|avif|ico|bmp|psd|mp[34]|mov|webm|wav|ogg|woff2?|ttf|otf|eot|zip|gz|tgz|tar|rar|7z|pdf|docx?|xlsx?|pptx?|exe|dll|so|dylib|bin|class|jar|wasm|pyc|db|sqlite3?)$/i;
+
+/**
+ * GitLab fallback when its archive endpoints refuse the request (they answer 406 to some cloud
+ * IPs, AWS Lambda included): list the tree and fetch the likely-useful files one by one through
+ * the JSON API, which isn't blocked. Bounded to `maxFiles` downloads, 8 at a time.
+ */
+export async function gitlabFilesViaApi(path: string, ref: string, token: string | undefined, maxFiles = 240): Promise<{ path: string; bytes: Uint8Array }[]> {
+  const id = encodeURIComponent(path);
+  const blobs: { path: string }[] = [];
+  for (let page = 1; page <= 20; page++) {
+    const items = (await getJson("gitlab", `${GITLAB}/projects/${id}/repository/tree?recursive=true&per_page=100&page=${page}&ref=${encodeURIComponent(ref)}`, token)) as { type: string; path: string }[];
+    for (const i of items) if (i.type === "blob" && !TREE_SKIP.test(i.path) && !TREE_BINARY.test(i.path)) blobs.push({ path: i.path });
+    if (items.length < 100) break;
+  }
+  // Shallow paths first (root config, then src/…), like the import ranking.
+  blobs.sort((a, b) => a.path.split("/").length - b.path.split("/").length || a.path.localeCompare(b.path));
+  const wanted = blobs.slice(0, maxFiles);
+  const out: { path: string; bytes: Uint8Array }[] = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < wanted.length) {
+      const f = wanted[next++]!;
+      try {
+        const res = await fetch(`${GITLAB}/projects/${id}/repository/files/${encodeURIComponent(f.path)}/raw?ref=${encodeURIComponent(ref)}`, {
+          headers: headers("gitlab", token),
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+        if (!res.ok) {
+          await res.body?.cancel();
+          continue;
+        }
+        out.push({ path: f.path, bytes: new Uint8Array(await res.arrayBuffer()) });
+      } catch {
+        /* skip this file */
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, worker));
+  if (out.length === 0) throw new GitHostError("gitlab", "GitLab refused the download. Try again in a few minutes, or upload the project as a zip.", 502);
+  return out;
+}

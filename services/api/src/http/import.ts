@@ -21,7 +21,7 @@ import { caller, handler, HttpError, json, parseBody, type AuthedEvent } from ".
 import { getProfile } from "../lib/ledger.js";
 import { createProject, LIMITS, saveVersion, validateFiles } from "../lib/projects.js";
 import { hit, HOUR, MINUTE } from "../lib/rate.js";
-import { downloadArchive, GIT_HOST_LABEL, GitHostError, isGitHost, listRepos, repoInfo, type GitHost } from "../git/hosts.js";
+import { downloadArchive, gitlabFilesViaApi, GIT_HOST_LABEL, GitHostError, isGitHost, listRepos, repoInfo, type GitHost } from "../git/hosts.js";
 
 const ImportBody = z.object({
   provider: z.enum(["github", "gitlab"]),
@@ -101,8 +101,15 @@ export const main = handler(async (event: AuthedEvent) => {
       const info = await repoInfo(host, parsed.path, token).catch(toHttp);
       const ref = body.ref ?? parsed.ref ?? info.defaultBranch;
 
-      const zip = await downloadArchive(host, parsed.path, ref, token).catch(toHttp);
-      const { entries, preSkipped } = readArchive(zip);
+      let entries: ImportEntry[];
+      let preSkipped: ReturnType<typeof readArchive>["preSkipped"] = [];
+      try {
+        ({ entries, preSkipped } = readArchive(await downloadArchive(host, parsed.path, ref, token)));
+      } catch (e) {
+        // GitLab sometimes refuses archive downloads from cloud IPs; read the files via its API instead.
+        if (!(host === "gitlab" && e instanceof GitHostError && e.status === 502)) toHttp(e);
+        entries = await gitlabFilesViaApi(parsed.path, ref, token).catch(toHttp);
+      }
       const result = selectImportFiles(entries);
       const skipped = [...preSkipped, ...result.skipped];
       if (Object.keys(result.files).length === 0) {
