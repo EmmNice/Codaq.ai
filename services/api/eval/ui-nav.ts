@@ -25,6 +25,8 @@ const shot = (p: Page, name: string) => p.screenshot({ path: `${OUT}${name}.png`
 try {
   await h.setup(1_000_000);
   const site = h.out.SiteUrl!;
+  // This suite covers navigation; onboarding has its own suite (ui-onboarding.ts).
+  await h.api("PUT", "/me/onboarding", { step: "done" });
   const names = ["Coffee shop landing", "Fitness tracker", "CRM pipeline", "Portfolio site", "Restaurant menu", "Analytics dashboard"];
   const ids: string[] = [];
   for (const n of names) ids.push(await h.createProject(n, { "index.html": `<h1>${n}</h1>` }));
@@ -37,7 +39,8 @@ try {
 
   // ── Login page ────────────────────────────────────────────────────────────
   await page.goto(`${site}/login`);
-  await page.getByRole("heading", { name: "Welcome back" }).waitFor();
+  await page.getByRole("heading", { name: "Log in to Codaq" }).waitFor();
+  await page.getByRole("button", { name: "Continue with Email" }).click();
   await shot(page, "phone-login");
   check("login: password show/hide toggle exists", (await page.getByRole("button", { name: "Show password" }).count()) === 1);
   await page.getByLabel("Email").fill(creds.email);
@@ -89,7 +92,7 @@ try {
   await page.getByRole("button", { name: /Security/ }).waitFor();
   await shot(page, "phone-settings-menu");
   const sections = await page.locator('nav[aria-label="Settings"] button').count();
-  check("settings: 7 sections", sections === 7, sections);
+  check("settings: 8 sections (incl. Appearance)", sections === 8, sections);
   await page.getByRole("button", { name: /Security/ }).click();
   await page.waitForURL(/tab=security/);
   await page.getByRole("heading", { name: "Password" }).waitFor();
@@ -153,7 +156,7 @@ try {
   const anon = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const a = await anon.newPage();
   await a.goto(`${site}/login`);
-  await a.getByRole("heading", { name: "Welcome back" }).waitFor();
+  await a.getByRole("heading", { name: "Log in to Codaq" }).waitFor();
   await a.waitForTimeout(400);
   await shot(a, "desktop-login");
 
