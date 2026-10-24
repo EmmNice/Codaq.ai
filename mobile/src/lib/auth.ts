@@ -1,5 +1,6 @@
 import { AuthenticationDetails, CognitoUser, CognitoUserPool, type CognitoUserSession } from "amazon-cognito-identity-js";
 import { config } from "./config";
+import { userMessage } from "./errors";
 import { hydrate, secureStorage } from "./secure-storage";
 
 /**
@@ -28,7 +29,7 @@ export class AuthError extends Error {
 }
 
 function friendly(err: unknown): AuthError {
-  const e = err as { code?: string; name?: string; message?: string };
+  const e = (err ?? {}) as { code?: string; name?: string; message?: string };
   const code = e.code ?? e.name ?? "UNKNOWN";
   const map: Record<string, string> = {
     NotAuthorizedException: "Incorrect email or password.",
@@ -39,9 +40,14 @@ function friendly(err: unknown): AuthError {
     LimitExceededException: "Too many attempts. Please wait a few minutes.",
     TooManyRequestsException: "Too many attempts. Please wait a few minutes.",
     InvalidPasswordException: "Password needs 10+ characters with upper and lower case letters and a number.",
-    NetworkError: "No connection. Check your internet and try again.",
+    UsernameExistsException: "An account with this email already exists.",
+    InvalidParameterException: "Check the details you entered and try again.",
+    PasswordResetRequiredException: "You need to reset your password. Use \"Forgot password?\" to choose a new one.",
+    UserLambdaValidationException: "We couldn't complete that right now. Please try again in a moment.",
+    CodeDeliveryFailureException: "We couldn't send the code. Check the email address and try again.",
+    NO_SESSION: "Please log in again.",
   };
-  let message = map[code] ?? e.message ?? "Something went wrong.";
+  let message = userMessage(err, map);
   if (code === "NotAuthorizedException" && /disabled/i.test(e.message ?? "")) {
     message = "This account has been suspended. Contact support@codaq.com.";
   }
@@ -114,4 +120,13 @@ export async function signOut() {
     await new Promise<void>((resolve) => u.globalSignOut({ onSuccess: () => resolve(), onFailure: () => resolve() }));
   }
   u.signOut();
+}
+
+/** Same as the web's changePassword (Settings → Security → Password). */
+export async function changePassword(oldPassword: string, newPassword: string) {
+  const u = (await userPool()).getCurrentUser();
+  const session = await currentSession();
+  if (!u || !session) throw new AuthError("NO_SESSION", "Please log in again.");
+  u.setSignInUserSession(session);
+  await new Promise<void>((resolve, reject) => u.changePassword(oldPassword, newPassword, (err) => (err ? reject(friendly(err)) : resolve())));
 }

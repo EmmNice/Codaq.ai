@@ -153,21 +153,132 @@ try {
     await driver.terminateApp(PKG);
     await driver.activateApp(PKG);
 
-    await test("sign-in", async () => {
-      // A cold start lands on sign-in (signed out); diagnostics was a separate screen.
-      const email = await waitFor(byId("signin-email"), 60_000);
-      await email.setValue(cfg.email);
-      await (await driver.$(byId("signin-password"))).setValue(cfg.password);
+    const byText = (x) => `android=new UiSelector().text("${x}")`;
+    const tap = async (sel, label, timeout = 15_000) => (await waitFor(sel, timeout, label)).click();
+    const link = (url) => driver.execute("mobile: deepLink", { url, package: PKG });
+
+    // Retries a tap until `next` appears (a first tap can land while a screen is still animating).
+    const tapUntil = async (sel, next, label) => {
+      for (let i = 0; i < 3; i++) {
+        await (await waitFor(sel, 15_000, label)).click();
+        if (await (await driver.$(next)).waitForExist({ timeout: 4_000 }).catch(() => false)) return;
+      }
+      throw new Error(`tapping ${label} didn't open the next screen`);
+    };
+    const emailForm = async () => {
+      if (await (await driver.$(byId("signin-email"))).isExisting()) return;
+      await tapUntil(byDesc("Continue with Email"), byId("signin-email"), "Continue with Email");
+    };
+
+    // Signed-out screens, as the web shows them: options, more options, email form, sign-up.
+    await test("auth-screens", async () => {
+      await waitFor(byDesc("Continue with Email"), 60_000, "Continue with Email");
+      await driver.pause(1000);
+      await shot("ui-login-options");
+      await tapUntil(byText("View more options"), byDesc("Continue with GitHub"), "View more options");
+      await shot("ui-login-more");
+      await tapUntil(byDesc("Continue with Google"), `android=new UiSelector().textContains("sign-in is coming soon")`, "Google");
+      await shot("ui-login-google-note");
+      await tapUntil(byText("Create an account"), byText("Create a Codaq account"), "Create an account");
+      await shot("ui-signup-options");
+      await tapUntil(byDesc("Continue with Email"), byText("Sign up with email"), "Email (sign-up)");
+      await driver.pause(800);
+      await shot("ui-signup-email-keyboard");
       await driver.hideKeyboard().catch(() => undefined);
-      await (await driver.$(byId("signin-submit"))).click();
-      const balance = await waitFor(byId("home-balance"), 60_000, "home screen");
-      const text = await balance.getText();
-      await shot("home");
-      if (cfg.expectBalanceText && text !== cfg.expectBalanceText) throw new Error(`balance shows "${text}", expected "${cfg.expectBalanceText}"`);
-      return `balance ${text}`;
+      await driver.pause(600);
+      await shot("ui-signup-email");
+      await tapUntil(byDesc("Back"), byText("Create a Codaq account"), "Back");
+      await tapUntil(byText("Log in"), byText("Log in to Codaq"), "Log in link");
+      await emailForm();
+      await shot("ui-login-email");
+      return "options, more, Google note, sign-up, email forms";
     });
 
-    await test("build-with-drop-and-background", async () => {
+    // No network: the error must be a plain sentence, never the raw Java exception.
+    await test("offline-sign-in-message", async () => {
+      try {
+        await driver.execute("mobile: setConnectivity", { wifi: false, data: false });
+      } catch (e) {
+        return `skipped: can't switch connectivity on this device (${String(e.message).slice(0, 80)})`;
+      }
+      try {
+        await driver.pause(3000);
+        await emailForm();
+        await (await driver.$(byId("signin-email"))).setValue("offline@example.com");
+        await (await driver.$(byId("signin-password"))).setValue("Offline-test-1");
+        await driver.hideKeyboard().catch(() => undefined);
+        await (await driver.$(byId("signin-submit"))).click();
+        const alert = await waitFor(`android=new UiSelector().textContains("connected to the internet")`, 30_000, "offline message");
+        const text = await alert.getText();
+        await shot("ui-login-offline");
+        const raw = await driver.$(`android=new UiSelector().textMatches("(?i).*(java\\.|exception|fetch failed).*")`);
+        if (await raw.isExisting()) throw new Error(`raw error shown: ${await raw.getText()}`);
+        return text;
+      } finally {
+        await driver.execute("mobile: setConnectivity", { wifi: true, data: true }).catch(() => undefined);
+        await driver.pause(15000);
+      }
+    });
+
+    await test("sign-in", async () => {
+      await waitFor(`android=new UiSelector().textMatches("Log in to Codaq|Two-factor.*")`, 60_000, "log-in screen");
+      await emailForm();
+      const email = await waitFor(byId("signin-email"), 10_000);
+      await email.clearValue().catch(() => undefined);
+      await email.setValue(cfg.email);
+      const pw = await driver.$(byId("signin-password"));
+      await pw.clearValue().catch(() => undefined);
+      await pw.setValue(cfg.password);
+      await driver.hideKeyboard().catch(() => undefined);
+      // Retry while the network comes back after the offline test (the app shows "Can't reach Codaq").
+      for (let i = 0; ; i++) {
+        await (await driver.$(byId("signin-submit"))).click();
+        if (await (await driver.$(byId("home-prompt"))).waitForExist({ timeout: 30_000 }).catch(() => false)) break;
+        if (i === 2) throw new Error("home screen didn't open after 3 sign-in attempts");
+        await driver.pause(5000);
+      }
+      // The balance is in the menu's "Manage your plan" card, as on the web.
+      await (await driver.$(byDesc("Open menu"))).click();
+      const credit = await waitFor(`android=new UiSelector().textContains("credit left")`, 10_000, "credit left");
+      const text = await credit.getText();
+      await (await driver.$(byDesc("Close menu"))).click();
+      await driver.pause(500);
+      if (cfg.expectBalanceText && !text.startsWith(cfg.expectBalanceText)) throw new Error(`balance shows "${text}", expected "${cfg.expectBalanceText} credit left"`);
+      return text;
+    });
+
+    // Signed-in screens next to their web versions: home, menu, library, settings, dark theme.
+    await test("app-screens", async () => {
+      await shot("ui-home");
+      await tapUntil(byDesc("Open menu"), byDesc("Close menu"), "menu");
+      await waitFor(`android=new UiSelector().textMatches("(?i)recent projects")`, 10_000, "drawer");
+      await driver.pause(500);
+      await shot("ui-menu");
+      await tap(byDesc("Close menu"), "close menu");
+      await link("codaq://projects");
+      await waitFor(byText("All your projects."), 15_000, "library");
+      await shot("ui-library");
+      await link("codaq://settings");
+      await waitFor(byText("Manage your account, security and how Codaq works for you."), 15_000, "settings");
+      await shot("ui-settings");
+      await link("codaq://settings/billing");
+      await waitFor(byText("Credits"), 15_000, "usage & billing");
+      await shot("ui-settings-billing");
+      await link("codaq://settings/appearance");
+      await tap(byText("Dark"), "Dark theme", 15_000);
+      await driver.pause(800);
+      await link("codaq://");
+      await waitFor(byId("home-prompt"), 15_000, "home");
+      await shot("ui-home-dark");
+      await link("codaq://settings");
+      await waitFor(byText("Settings"), 15_000);
+      await shot("ui-settings-dark");
+      await link("codaq://");
+      await waitFor(byId("home-prompt"), 15_000, "home");
+      return "home, menu, library, settings, billing, dark theme";
+    });
+
+    if (!cfg.skipBuild) await test("build-with-drop-and-background", async () => {
       await (await waitFor(byId("home-prompt"), 10_000)).setValue(cfg.prompt);
       await driver.hideKeyboard().catch(() => undefined);
       await (await driver.$(byId("home-build"))).click();
@@ -205,7 +316,7 @@ try {
       return "result appeared after drop + background";
     });
 
-    await test("background-with-live-socket", async () => {
+    if (!cfg.skipBuild) await test("background-with-live-socket", async () => {
       const chat = await driver.$(`android=new UiSelector().text("Chat")`);
       if (await chat.isExisting()) await chat.click();
       const input = await waitFor(`android=new UiSelector().descriptionContains("Message Codaq")`, 10_000, "chat input");
@@ -217,6 +328,9 @@ try {
       await waitFor(byDesc("task-idle turns-2"), 15 * 60_000, "second task finished");
       await driver.pause(6000);
       await shot("followup-done");
+      await (await driver.$(byText("Chat"))).click().catch(() => undefined);
+      await driver.pause(1500);
+      await shot("ui-chat-dark");
       return "result appeared after 60s in background";
     });
   }

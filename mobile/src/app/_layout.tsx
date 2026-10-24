@@ -1,73 +1,97 @@
+import { Geist_400Regular, Geist_500Medium, Geist_600SemiBold, Geist_700Bold } from "@expo-google-fonts/geist";
+import { GeistMono_400Regular } from "@expo-google-fonts/geist-mono";
+import { Nunito_800ExtraBold } from "@expo-google-fonts/nunito";
+import { useFonts } from "expo-font";
 import { Stack, type ErrorBoundaryProps } from "expo-router";
-import * as Updates from "expo-updates";
+import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
+import * as Updates from "expo-updates";
+import { AlertTriangle } from "lucide-react-native";
+import { useEffect } from "react";
+import { View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { Button, Center, Spinner, Text } from "@/components/ui";
+import { LogoMark } from "@/components/logo";
+import { ShellProvider } from "@/components/sidebar";
+import { Button, Text } from "@/components/ui";
+import { userMessage } from "@/lib/errors";
 import { SessionProvider, useSession } from "@/lib/session";
-import { useIsDark, useTheme } from "@/lib/theme";
-
-function RootStack() {
-  const { status } = useSession();
-  const t = useTheme();
-  if (status === "loading") {
-    return (
-      <Center>
-        <Spinner />
-      </Center>
-    );
-  }
-  const signedIn = status === "signedIn";
-  return (
-    <Stack
-      screenOptions={{
-        headerStyle: { backgroundColor: t.bg },
-        headerTintColor: t.text,
-        headerShadowVisible: false,
-        contentStyle: { backgroundColor: t.bg },
-      }}
-    >
-      <Stack.Protected guard={signedIn}>
-        <Stack.Screen name="index" options={{ title: "Codaq", headerShown: false }} />
-        <Stack.Screen name="project/[id]" options={{ title: "" }} />
-        <Stack.Screen name="account" options={{ title: "Account", presentation: "modal" }} />
-      </Stack.Protected>
-      <Stack.Screen name="diagnostics" options={{ title: "Diagnostics" }} />
-      <Stack.Protected guard={!signedIn}>
-        <Stack.Screen name="sign-in" options={{ headerShown: false }} />
-        <Stack.Screen name="sign-up" options={{ title: "Create account" }} />
-        <Stack.Screen name="forgot-password" options={{ title: "Reset password" }} />
-      </Stack.Protected>
-    </Stack>
-  );
-}
+import { palettes, useAppScheme, useTheme } from "@/lib/theme";
 
 // Which JS is running (shipped in the build, or an OTA update). Goes to logcat / the iOS log:
 // support and the device tests read it. No user data.
 console.log(`[codaq] js=${Updates.isEmbeddedLaunch ? "embedded" : Updates.updateId} channel=${Updates.channel ?? "-"} runtime=${Updates.runtimeVersion ?? "-"}`);
 
+void SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
 /**
- * Any render error lands here instead of closing the app (release builds have no red screen;
- * a missing field from an older API deploy crashed the whole app on device, 2026-10-24).
+ * Any render error lands here instead of closing the app (release builds have no red screen).
+ * Styled like the web's error page: "This page couldn't load · Reload / Back".
  */
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  const t = useTheme();
   return (
-    <Center>
-      <Text style={{ fontSize: 17, fontWeight: "600" }}>Something went wrong</Text>
-      <Text tone="muted" style={{ textAlign: "center" }} testID="error-boundary">
-        {error.message}
-      </Text>
-      <Button title="Try again" variant="outline" onPress={() => void retry()} />
-    </Center>
+    <View style={{ flex: 1, justifyContent: "center", padding: 32, gap: 12, backgroundColor: t.obsidian }}>
+      <AlertTriangle size={32} color={t.white} />
+      <Text tone="white" weight="500" style={{ fontSize: 24 }}>This page couldn&apos;t load</Text>
+      <Text testID="error-boundary" style={{ fontSize: 15 }}>{userMessage(error)}</Text>
+      <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
+        <Button title="Reload" variant="invert" onPress={() => void retry()} />
+      </View>
+    </View>
+  );
+}
+
+function Loading() {
+  const t = palettes[useAppScheme()];
+  return (
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: t.obsidian }}>
+      <LogoMark size={48} />
+    </View>
+  );
+}
+
+function RootStack() {
+  const { status } = useSession();
+  const scheme = useAppScheme();
+  const t = palettes[scheme];
+  if (status === "loading") return <Loading />;
+  const signedIn = status === "signedIn";
+  return (
+    <>
+      {/* Auth screens are always light (like the web's public pages); the app follows the theme. */}
+      <StatusBar style={signedIn && scheme === "dark" ? "light" : "dark"} />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: signedIn ? t.obsidian : palettes.light.obsidian }, animation: "slide_from_right" }}>
+        <Stack.Protected guard={signedIn}>
+          <Stack.Screen name="index" />
+          <Stack.Screen name="projects" />
+          <Stack.Screen name="project/[id]" />
+          <Stack.Screen name="settings/index" />
+          <Stack.Screen name="settings/[section]" />
+        </Stack.Protected>
+        <Stack.Screen name="diagnostics" options={{ headerShown: true, title: "Diagnostics" }} />
+        <Stack.Protected guard={!signedIn}>
+          <Stack.Screen name="sign-in" />
+          <Stack.Screen name="sign-up" />
+          <Stack.Screen name="forgot-password" />
+        </Stack.Protected>
+      </Stack>
+    </>
   );
 }
 
 export default function RootLayout() {
-  const dark = useIsDark();
+  const [loaded, fontError] = useFonts({ Geist_400Regular, Geist_500Medium, Geist_600SemiBold, Geist_700Bold, GeistMono_400Regular, Nunito_800ExtraBold });
+  const ready = loaded || Boolean(fontError); // never block the app on a font
+  useEffect(() => {
+    if (ready) void SplashScreen.hideAsync().catch(() => undefined);
+  }, [ready]);
+  if (!ready) return null;
   return (
     <SafeAreaProvider>
       <SessionProvider>
-        <StatusBar style={dark ? "light" : "dark"} />
-        <RootStack />
+        <ShellProvider>
+          <RootStack />
+        </ShellProvider>
       </SessionProvider>
     </SafeAreaProvider>
   );

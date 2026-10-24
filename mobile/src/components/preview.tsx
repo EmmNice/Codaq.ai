@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Linking, Pressable, StyleSheet, View } from "react-native";
+import { AlertTriangle, Monitor, RefreshCw, Wand2 } from "lucide-react-native";
+import { Linking, Pressable, View } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { buildApp, previewDocument, type FileMap } from "@codaq/core/preview";
-import { useTheme } from "@/lib/theme";
+import { radius, useTheme } from "@/lib/theme";
 import { Button, Text } from "./ui";
 
 /**
@@ -73,58 +74,51 @@ export function Preview({
     }
   };
 
-  if (!hasFiles || !doc) {
-    return (
-      <View style={[styles.empty, { backgroundColor: t.bg }]}>
-        <Text tone="muted">{hasFiles ? "Building preview…" : "Your app will appear here."}</Text>
-      </View>
-    );
-  }
-
+  const busy = !hasFiles || !doc;
   return (
-    <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <WebView
-        key={`${nonce}:${doc.html.length}`}
-        source={{ html: doc.html }}
-        originWhitelist={["*"]}
-        injectedJavaScriptBeforeContentLoaded={BRIDGE}
-        onMessage={onMessage}
-        incognito
-        setSupportMultipleWindows={false}
-        allowsBackForwardNavigationGestures={false}
-        onShouldStartLoadWithRequest={(req) => {
-          if (!req.isTopFrame || req.url.startsWith("about:") || req.url.startsWith("data:")) return true;
-          if (/^https?:/i.test(req.url)) void Linking.openURL(req.url);
-          return false;
-        }}
-        style={{ flex: 1, backgroundColor: "#ffffff" }}
-      />
-      <View style={[styles.bar, { borderColor: t.lineSoft, backgroundColor: t.card }]}>
-        {problems.length && !streaming ? (
-          <>
-            <Text tone="danger" numberOfLines={2} style={{ flex: 1, fontSize: 13 }}>
-              {problems[0]}
-            </Text>
-            <Button title="Fix with AI" onPress={() => onFix(problems)} style={{ minHeight: 36 }} />
-          </>
-        ) : (
-          <>
-            <Text tone="muted" style={{ flex: 1, fontSize: 12 }}>
-              {streaming ? "Updating as Codaq writes…" : "Preview · sandboxed"}
-            </Text>
-            <Pressable accessibilityRole="button" onPress={() => setNonce((n) => n + 1)} hitSlop={8}>
-              <Text tone="pink" style={{ fontSize: 13, fontWeight: "600" }}>
-                Reload
-              </Text>
-            </Pressable>
-          </>
-        )}
+    <View style={{ flex: 1, backgroundColor: t.obsidian }}>
+      {/* Toolbar: reload + address pill (the web also offers viewport sizes; a phone is the viewport). */}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, borderBottomWidth: 1, borderBottomColor: t.lineSoft, paddingHorizontal: 8, paddingVertical: 6 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Reload preview" onPress={() => setNonce((n) => n + 1)} hitSlop={6} style={{ padding: 6, borderRadius: radius.lg }}>
+          <RefreshCw size={14} color={t.slate2} />
+        </Pressable>
+        <View style={{ flex: 1, borderRadius: 6, backgroundColor: t.charcoal, paddingHorizontal: 10, paddingVertical: 4 }}>
+          <Text tone="slate" mono numberOfLines={1} style={{ fontSize: 11 }}>{streaming ? "preview · updating as Codaq writes" : "preview · sandboxed"}</Text>
+        </View>
       </View>
+      {busy ? (
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 32, backgroundColor: t.obsidian }}>
+          <Monitor size={32} color={t.line} />
+          <Text tone="slate" style={{ marginTop: 12, fontSize: 14, textAlign: "center" }}>{hasFiles ? "Building preview…" : "Your app will appear here."}</Text>
+        </View>
+      ) : (
+        <WebView
+          key={`${nonce}:${doc.html.length}`}
+          source={{ html: doc.html }}
+          originWhitelist={["*"]}
+          injectedJavaScriptBeforeContentLoaded={BRIDGE}
+          onMessage={onMessage}
+          incognito
+          setSupportMultipleWindows={false}
+          allowsBackForwardNavigationGestures={false}
+          onShouldStartLoadWithRequest={(req) => {
+            if (!req.isTopFrame || req.url.startsWith("about:") || req.url.startsWith("data:")) return true;
+            if (/^https?:/i.test(req.url)) void Linking.openURL(req.url);
+            return false;
+          }}
+          style={{ flex: 1, backgroundColor: "#ffffff" }}
+        />
+      )}
+      {!busy && problems.length && !streaming ? (
+        <View accessibilityRole="alert" style={{ borderTopWidth: 1, borderTopColor: `${t.danger}4d`, backgroundColor: `${t.danger}14`, paddingHorizontal: 12, paddingVertical: 10, gap: 8 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <AlertTriangle size={16} color={t.danger} />
+            <Text weight="500" style={{ flex: 1, fontSize: 13, color: t.danger }}>{problems.length === 1 ? "1 problem" : `${problems.length} problems`} in the preview</Text>
+            <Button title="Fix with AI" icon={<Wand2 size={14} color="#fff" />} onPress={() => onFix(problems)} style={{ minHeight: 32, paddingVertical: 4, paddingHorizontal: 12 }} textStyle={{ fontSize: 12 }} />
+          </View>
+          <Text mono numberOfLines={3} style={{ fontSize: 11 }}>{problems[0]}</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  empty: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
-  bar: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderTopWidth: 1 },
-});

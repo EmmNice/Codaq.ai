@@ -1,6 +1,7 @@
 import type { FileMap } from "@codaq/core/preview";
 import { idToken } from "./auth";
 import { config } from "./config";
+import { OFFLINE_MESSAGE, TIMEOUT_MESSAGE, userMessage } from "./errors";
 
 /**
  * Platform API client. Same contract as apps/web/src/lib/api.ts (Bearer Cognito ID token,
@@ -26,17 +27,27 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
     headers.authorization = `Bearer ${token}`;
   }
   let res: Response;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 30_000);
   try {
     res = await fetch(`${config.httpApiUrl}${path}`, {
       method: init.method ?? (init.body !== undefined ? "POST" : "GET"),
       headers,
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      signal: abort.signal,
     });
-  } catch {
-    throw new ApiError(0, "NETWORK", "No connection. Check your internet and try again.");
+  } catch (e) {
+    throw abort.signal.aborted ? new ApiError(0, "TIMEOUT", TIMEOUT_MESSAGE) : new ApiError(0, "NETWORK", OFFLINE_MESSAGE, { cause: userMessage(e) });
+  } finally {
+    clearTimeout(timer);
   }
   const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string; details?: Record<string, unknown> };
-  if (!res.ok) throw new ApiError(res.status, data.error ?? "ERROR", data.message ?? `Request failed (${res.status})`, data.details);
+  if (!res.ok) {
+    // Server messages are written for customers; anything else gets a plain sentence.
+    const fallback =
+      res.status === 429 ? "You're doing that too often. Wait a moment and try again." : res.status >= 500 ? "Codaq is having trouble right now. Please try again in a moment." : res.status === 401 ? "Please log in again." : `Request failed (${res.status}).`;
+    throw new ApiError(res.status, data.error ?? "ERROR", data.message ? userMessage({ message: data.message }) : fallback, data.details);
+  }
   return data as T;
 }
 
@@ -68,6 +79,10 @@ export interface Me {
   models: ModelOption[];
   limits?: { agent: boolean; extraWorkspaces: number; membersPerWorkspace: number; removeBadge: boolean; parallelTasks: number; boost: boolean };
   firstName?: string;
+  lastName?: string;
+  username?: string;
+  /** Public customer ID (cdq_…) to quote to support. */
+  customerId?: string | null;
 }
 
 export interface Project {
@@ -114,6 +129,8 @@ export const accountApi = {
   me: () => api<Me>("/me"),
   /** Public: runs FraudShield, then creates the Cognito user (which emails a 6-digit code). */
   signUp: (body: { email: string; password: string; name?: string; replaceDeleted?: boolean; termsVersion?: string }) => api("/auth/signup", { body, auth: false }),
+  updateProfile: (body: { firstName?: string; lastName?: string; username?: string }) => api<{ name?: string; firstName?: string; lastName?: string; username?: string }>("/me", { method: "PUT", body }),
+  usernameAvailable: (u: string) => api<{ available: boolean; reason?: string }>(`/me/username?u=${encodeURIComponent(u)}`),
   /** Closing an account doesn't cancel a renewing plan unless cancelRenewal is set (server default false). */
   deleteAccount: (confirmEmail: string, cancelRenewal = false) => api<{ purgeAfter: string }>("/me", { method: "DELETE", body: { confirmEmail, cancelRenewal } }),
   billing: () => api<{ subscription: { planName: string; status: string; cancelAtPeriodEnd: boolean; currentPeriodEnd: string } | null }>("/billing"),

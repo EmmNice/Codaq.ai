@@ -101,19 +101,19 @@ export default function Diagnostics() {
   if (!config.diagnostics) {
     return (
       <Center>
-        <Text tone="muted">Diagnostics are only available in test builds.</Text>
+        <Text tone="slate">Diagnostics are only available in test builds.</Text>
       </Center>
     );
   }
   const all = results && preview ? [...results, preview] : null;
   const failed = all?.filter((r) => !r.ok && !r.name.endsWith("(info)")) ?? [];
   return (
-    <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 16, gap: 8 }}>
+    <ScrollView style={{ backgroundColor: t.obsidian }} contentContainerStyle={{ padding: 16, gap: 8 }}>
       <Text testID="diag-summary" accessibilityLabel="diag-summary" style={{ fontWeight: "700", fontSize: 17 }}>
         {all ? (failed.length ? `DIAGNOSTICS FAIL ${failed.map((f) => f.name).join(", ")}` : `DIAGNOSTICS PASS ${all.length}`) : "DIAGNOSTICS RUNNING"}
       </Text>
       {(all ?? results ?? []).map((r) => (
-        <Text key={r.name} testID={`diag-${r.name}`} tone={r.ok ? "body" : "danger"} style={{ fontSize: 13 }}>
+        <Text key={r.name} testID={`diag-${r.name}`} tone={r.ok ? "slate2" : "danger"} style={{ fontSize: 13 }}>
           {r.ok ? "PASS" : "FAIL"} {r.name} {r.detail}
         </Text>
       ))}

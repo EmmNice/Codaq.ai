@@ -1,30 +1,77 @@
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useEffect, useRef, useState } from "react";
-import { Alert as RNAlert, Pressable, Share, StyleSheet, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ArrowLeft, Check, Code2, Eye, FileCode2, Globe, MessageSquare, Rocket } from "lucide-react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Alert as RNAlert, Pressable, ScrollView, Share, View } from "react-native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { buildApp, previewDocument } from "@codaq/core/preview";
 import { Chat } from "@/components/chat";
 import { Preview } from "@/components/preview";
 import { Button, Center, Spinner, Text } from "@/components/ui";
 import { projectsApi } from "@/lib/api";
 import { config } from "@/lib/config";
-import { useModelChoice } from "@/lib/model-choice";
+import { userMessage } from "@/lib/errors";
+import { useAutonomy, useModelChoice } from "@/lib/prefs";
 import { useMe, useSession } from "@/lib/session";
-import { useTheme } from "@/lib/theme";
+import { radius, useTheme } from "@/lib/theme";
 import { useAgent } from "@/lib/use-agent";
 
-type Pane = "chat" | "preview";
+/** Port of apps/web/src/app/(app)/workspace/page.tsx in its phone layout. */
+type Pane = "chat" | "preview" | "code";
+const TABS: { id: Pane; label: string; icon: typeof Eye }[] = [
+  { id: "chat", label: "Chat", icon: MessageSquare },
+  { id: "preview", label: "Preview", icon: Eye },
+  { id: "code", label: "Code", icon: Code2 },
+];
+
+function CodePane({ files, active, onOpen }: { files: Record<string, string>; active: string | null; onOpen: (f: string | null) => void }) {
+  const t = useTheme();
+  const paths = useMemo(() => Object.keys(files).sort(), [files]);
+  if (!paths.length)
+    return (
+      <Center>
+        <Text tone="slate" style={{ fontSize: 14 }}>No files yet.</Text>
+      </Center>
+    );
+  if (active && active in files)
+    return (
+      <View style={{ flex: 1, backgroundColor: t.obsidian }}>
+        <Pressable accessibilityRole="button" onPress={() => onOpen(null)} style={{ flexDirection: "row", alignItems: "center", gap: 8, borderBottomWidth: 1, borderBottomColor: t.lineSoft, paddingHorizontal: 12, paddingVertical: 10 }}>
+          <ArrowLeft size={14} color={t.slate2} />
+          <Text mono numberOfLines={1} style={{ flex: 1, fontSize: 12 }}>{active}</Text>
+        </Pressable>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 12 }}>
+          <ScrollView horizontal>
+            <Text mono selectable style={{ fontSize: 12, lineHeight: 18 }}>{files[active]}</Text>
+          </ScrollView>
+        </ScrollView>
+        <Text tone="slate" style={{ borderTopWidth: 1, borderTopColor: t.lineSoft, padding: 10, fontSize: 12, textAlign: "center" }}>Read-only here. Ask Codaq for changes, or edit on the web.</Text>
+      </View>
+    );
+  return (
+    <ScrollView style={{ flex: 1, backgroundColor: t.obsidian }} contentContainerStyle={{ paddingVertical: 6 }}>
+      {paths.map((p) => (
+        <Pressable key={p} accessibilityRole="button" onPress={() => onOpen(p)} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: pressed ? t.fill : "transparent" })}>
+          <FileCode2 size={14} color={t.slate} />
+          <Text mono numberOfLines={1} style={{ fontSize: 13 }}>{p}</Text>
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
+}
 
 export default function ProjectScreen() {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ id: string; prompt?: string }>();
   const projectId = params.id;
   const me = useMe();
   const { refreshProjects } = useSession();
   const [model, setModel] = useModelChoice();
-  const agent = useAgent(projectId, model);
+  const [autonomy, setAutonomy] = useAutonomy();
+  const agent = useAgent(projectId, model, autonomy);
   const [pane, setPane] = useState<Pane>("chat");
+  const [openFile, setOpenFile] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
   const autostarted = useRef(false);
   const { load, send, setLoadError } = agent;
@@ -39,9 +86,18 @@ export default function ProjectScreen() {
           void send(params.prompt);
         }
       })
-      .catch((e: Error) => setLoadError(e.message));
+      .catch((e: unknown) => setLoadError(userMessage(e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per project
   }, [projectId]);
+
+  // When the agent finishes building, show the result.
+  const wasBusy = useRef(false);
+  const lastGeneration = agent.generations[agent.generations.length - 1];
+  useEffect(() => {
+    const isBusy = Boolean(agent.stream);
+    if (wasBusy.current && !isBusy && lastGeneration?.mode === "agent" && lastGeneration.files?.length) setPane("preview");
+    wasBusy.current = isBusy;
+  }, [agent.stream, lastGeneration]);
 
   const publish = async () => {
     setPublishing(true);
@@ -58,92 +114,90 @@ export default function ProjectScreen() {
         { text: "Done", style: "cancel" },
       ]);
     } catch (e) {
-      RNAlert.alert("Couldn't publish", (e as Error).message);
+      RNAlert.alert("Couldn't publish", userMessage(e));
     } finally {
       setPublishing(false);
     }
   };
 
-  // When the agent finishes building, show the result.
-  const wasBusy = useRef(false);
-  const lastGeneration = agent.generations[agent.generations.length - 1];
-  useEffect(() => {
-    const isBusy = Boolean(agent.stream);
-    if (wasBusy.current && !isBusy && lastGeneration?.mode === "agent" && lastGeneration.files?.length) setPane("preview");
-    wasBusy.current = isBusy;
-  }, [agent.stream, lastGeneration]);
-
   if (agent.loadError) {
     return (
       <Center>
-        <Text tone="muted" style={{ textAlign: "center" }}>{agent.loadError}</Text>
-        <Button title="Back" variant="outline" onPress={() => router.back()} />
+        <Text tone="slate" style={{ textAlign: "center", fontSize: 14 }}>{agent.loadError}</Text>
+        <Button title="Back to dashboard" variant="outline" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />
       </Center>
     );
   }
   if (!agent.project) {
     return (
       <Center>
-        <Spinner />
+        <Spinner size="large" />
       </Center>
     );
   }
 
   const busy = Boolean(agent.stream);
   const hasFiles = Object.keys(agent.files).length > 0;
+  const project = agent.project;
   const fix = (problems: string[]) => {
     setPane("chat");
     void send("Fix these problems so the app runs. Find the root cause and don't change unrelated code.", { fixError: problems.slice(0, 8).join("\n") });
   };
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={["bottom"]}>
-      <Stack.Screen
-        options={{
-          title: agent.project.name,
-          headerRight: () =>
-            hasFiles ? (
-              <View style={{ flexDirection: "row", gap: 16, alignItems: "center" }}>
-                {agent.project?.publishedUrl ? (
-                  <Pressable accessibilityRole="link" hitSlop={8} onPress={() => void WebBrowser.openBrowserAsync(agent.project!.publishedUrl!)}>
-                    <Text tone="body" style={{ fontWeight: "600" }}>Open</Text>
-                  </Pressable>
-                ) : null}
-                <Pressable accessibilityRole="button" hitSlop={8} disabled={busy || publishing} onPress={publish} style={{ opacity: busy || publishing ? 0.4 : 1 }}>
-                  <Text tone="pink" style={{ fontWeight: "700" }}>{publishing ? "Publishing…" : agent.project?.publishedUrl ? "Update" : "Publish"}</Text>
-                </Pressable>
+    <View style={{ flex: 1, backgroundColor: t.obsidian }}>
+      <Stack.Screen options={{ headerShown: false }} />
+      {/* Header: back, name + save status, publish (web workspace header) */}
+      <View style={{ paddingTop: insets.top, borderBottomWidth: 1, borderBottomColor: t.lineSoft, backgroundColor: t.obsidian }}>
+        <View style={{ height: 56, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} style={{ padding: 8 }}>
+            <ArrowLeft size={16} color={t.slate2} />
+          </Pressable>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text tone="white" weight="500" numberOfLines={1} style={{ fontSize: 14 }}>{project.name}</Text>
+            {busy ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <ActivityIndicator size={10} color={t.pink} />
+                <Text tone="pink" style={{ fontSize: 11 }}>Building</Text>
               </View>
-            ) : null,
-        }}
-      />
-      {/* Markers for the device tests in mobile/devicefarm (invisible). */}
-      <View
-        testID={busy ? "task-busy" : "task-idle"}
-        accessible
-        accessibilityLabel={`${busy ? "task-busy" : "task-idle"} turns-${agent.generations.length}`}
-        style={{ height: 1 }}
-      />
+            ) : (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                <Check size={12} color={t.slate} />
+                <Text tone="slate" style={{ fontSize: 11 }}>Saved · version {project.version}</Text>
+              </View>
+            )}
+          </View>
+          {project.publishedUrl ? (
+            <Pressable accessibilityRole="link" accessibilityLabel="Open live app" onPress={() => void WebBrowser.openBrowserAsync(project.publishedUrl!)} style={{ padding: 8 }}>
+              <Globe size={16} color={t.success} />
+            </Pressable>
+          ) : null}
+          {project.role === "editor" ? (
+            <View style={{ borderRadius: radius.full, backgroundColor: t.fill, paddingHorizontal: 10, paddingVertical: 4 }}>
+              <Text style={{ fontSize: 12 }}>Shared</Text>
+            </View>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={project.publishedUrl ? "Update the live app" : "Publish"}
+              disabled={!hasFiles || busy || publishing}
+              onPress={() => void publish()}
+              style={{ width: 40, height: 36, borderRadius: radius.xl, backgroundColor: t.pink, alignItems: "center", justifyContent: "center", opacity: !hasFiles || busy || publishing ? 0.5 : 1, shadowColor: t.pink, shadowOpacity: 0.45, shadowRadius: 10, elevation: 3 }}
+            >
+              {publishing ? <ActivityIndicator size="small" color="#fff" /> : <Rocket size={16} color="#fff" />}
+            </Pressable>
+          )}
+        </View>
+      </View>
+
+      <View testID={busy ? "task-busy" : "task-idle"} accessible accessibilityLabel={`${busy ? "task-busy" : "task-idle"} turns-${agent.generations.length}`} style={{ height: 1 }} />
       {config.diagnostics ? (
-        <Pressable testID="diag-drop" accessibilityLabel="diag-drop" onPress={agent.simulateDrop} style={{ alignSelf: "flex-end", paddingHorizontal: 12 }}>
-          <Text tone="muted" style={{ fontSize: 12 }}>Simulate connection loss</Text>
+        <Pressable testID="diag-drop" accessibilityLabel="diag-drop" onPress={agent.simulateDrop} style={{ alignSelf: "flex-end", paddingHorizontal: 12, paddingVertical: 2 }}>
+          <Text tone="slate" style={{ fontSize: 11 }}>Simulate connection loss</Text>
         </Pressable>
       ) : null}
-      <View style={[styles.tabs, { backgroundColor: t.card, borderColor: t.line }]} accessibilityRole="tablist">
-        {(["chat", "preview"] as const).map((p) => (
-          <Pressable
-            key={p}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: pane === p }}
-            onPress={() => setPane(p)}
-            style={[styles.tab, pane === p && { backgroundColor: t.card2 }]}
-          >
-            <Text tone={pane === p ? "text" : "muted"} style={{ fontWeight: "600", fontSize: 14 }}>
-              {p === "chat" ? "Chat" : busy && agent.stream?.mode === "agent" ? "Preview •" : "Preview"}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-      <View style={{ flex: 1, display: pane === "chat" ? "flex" : "none" }}>
+
+      <View style={{ flex: 1, display: pane === "chat" ? "flex" : "none", backgroundColor: t.charcoal }}>
         <Chat
           generations={agent.generations}
           stream={agent.stream}
@@ -152,28 +206,44 @@ export default function ProjectScreen() {
           permission={agent.permission}
           question={agent.question}
           secret={agent.secret}
-          onSecret={agent.answerSecret}
           canBuild={me.limits?.agent ?? me.plan !== "FREE"}
           disabled={me.status !== "ACTIVE"}
           model={model}
           onModelChange={setModel}
+          autonomy={autonomy}
+          onAutonomyChange={setAutonomy}
           onSend={(p) => void send(p)}
           onSteer={agent.steer}
           onStop={agent.stop}
           onDecide={agent.decide}
+          onSecret={agent.answerSecret}
+          onOpenFile={(f) => {
+            setOpenFile(f);
+            setPane("code");
+          }}
         />
       </View>
       {/* Mounted only when visible: a WebView per rebuild is expensive while hidden. */}
-      {pane === "preview" ? (
-        <View style={{ flex: 1 }}>
-          <Preview files={agent.files} streaming={busy} onProblems={agent.onPreviewProblems} onFix={fix} />
+      {pane === "preview" ? <Preview files={agent.files} streaming={busy} onProblems={agent.onPreviewProblems} onFix={fix} /> : null}
+      {pane === "code" ? <CodePane files={agent.files} active={openFile} onOpen={setOpenFile} /> : null}
+
+      {/* Phone tab bar (web: grid-cols-4 nav; Console stays on the web) */}
+      <SafeAreaView edges={["bottom"]} style={{ borderTopWidth: 1, borderTopColor: t.lineSoft, backgroundColor: t.charcoal }}>
+        <View accessibilityRole="tablist" style={{ flexDirection: "row" }}>
+          {TABS.map(({ id, label, icon: Icon }) => {
+            const active = pane === id;
+            return (
+              <Pressable key={id} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: active }} onPress={() => setPane(id)} style={{ flex: 1, alignItems: "center", gap: 2, paddingVertical: 8 }}>
+                <View>
+                  <Icon size={20} strokeWidth={1.75} color={active ? t.pink : t.slate} />
+                  {id === "preview" && busy && agent.stream?.mode === "agent" ? <View style={{ position: "absolute", top: -1, right: -3, width: 7, height: 7, borderRadius: 4, backgroundColor: t.pink }} /> : null}
+                </View>
+                <Text style={{ fontSize: 11, color: active ? t.white : t.slate }}>{label}</Text>
+              </Pressable>
+            );
+          })}
         </View>
-      ) : null}
-    </SafeAreaView>
+      </SafeAreaView>
+    </View>
   );
 }
-
-const styles = StyleSheet.create({
-  tabs: { flexDirection: "row", margin: 12, marginBottom: 0, borderWidth: 1, borderRadius: 12, padding: 3 },
-  tab: { flex: 1, alignItems: "center", paddingVertical: 8, borderRadius: 9 },
-});

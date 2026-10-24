@@ -3,6 +3,7 @@ import { AppState } from "react-native";
 import { MIN_BALANCE_TO_GENERATE, WORKER_TIMEOUT_SECONDS } from "@codaq/core";
 import type { FileMap } from "@codaq/core/preview";
 import { accountApi, projectsApi, type Generation, type Project } from "./api";
+import { userMessage } from "./errors";
 import { liveParse } from "./live-parse";
 import { useSession } from "./session";
 import { taskOutcome, type TaskSnapshot } from "./task-status";
@@ -29,6 +30,8 @@ export interface StreamState {
   message: string;
   writing: string | null;
   filesWritten: string[];
+  /** Files this task created (the rest of filesWritten were edited). */
+  created: string[];
   summarizing: boolean;
   costMicro: number;
 }
@@ -68,7 +71,7 @@ const CHECK_EVERY_MS = 10_000;
 const MAX_TASK_MS = (WORKER_TIMEOUT_SECONDS + 90) * 1000;
 const newId = () => `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
-export function useAgent(projectId: string, model: string) {
+export function useAgent(projectId: string, model: string, autonomy: "ask" | "auto" = "ask") {
   const { me, setBalance, refreshProjects, setMe } = useSession();
   const [project, setProject] = useState<Project | null>(null);
   const [files, setFiles] = useState<FileMap>({});
@@ -95,6 +98,10 @@ export function useAgent(projectId: string, model: string) {
   const autoFixUsed = useRef(false);
   const awaitingCheck = useRef(false);
   const modelRef = useRef(model);
+  const autonomyRef = useRef(autonomy);
+  useEffect(() => {
+    autonomyRef.current = autonomy;
+  }, [autonomy]);
   const sendRef = useRef<(prompt: string, opts?: { fixError?: string; auto?: boolean }) => Promise<void>>(async () => undefined);
   useEffect(() => {
     modelRef.current = model;
@@ -270,6 +277,7 @@ export function useAgent(projectId: string, model: string) {
             message: parsed.message,
             writing: parsed.writing,
             filesWritten: Object.keys(parsed.files).filter((f) => f !== parsed.writing),
+            created: Object.keys(parsed.files).filter((f) => !(f in baseFiles.current)),
             summarizing: parsed.summarizing,
             costMicro: m.costMicro,
           });
@@ -358,13 +366,13 @@ export function useAgent(projectId: string, model: string) {
       lastEventAt.current = now;
       lastCheckAt.current = now;
       idleChecks.current = 0;
-      setStream({ generationId: null, stage: "connecting", prompt, plan: [], message: "", writing: null, filesWritten: [], summarizing: false, costMicro: 0 });
+      setStream({ generationId: null, stage: "connecting", prompt, plan: [], message: "", writing: null, filesWritten: [], created: [], summarizing: false, costMicro: 0 });
       try {
-        await socket.current!.send({ action: "generate", projectId, prompt, model: modelRef.current, fixError: opts.fixError, autonomy: "ask" });
+        await socket.current!.send({ action: "generate", projectId, prompt, model: modelRef.current, fixError: opts.fixError, autonomy: autonomyRef.current });
       } catch (e) {
         task.current = null;
         setStream(null);
-        setNotice({ kind: "error", text: (e as Error).message });
+        setNotice({ kind: "error", text: userMessage(e) });
       }
     },
     [me?.balanceMicro, projectId, setSteers, setStream],
