@@ -5,7 +5,8 @@
  * anything that changes what the user keeps or ships:
  *   - deleting a file the user already had,
  *   - replacing most of a substantial existing file in one go,
- *   - adding a third-party dependency that isn't a well-known package (supply-chain risk),
+ *   - adding a dependency that is obscure, brand new or doesn't exist (supply-chain risk) — judged
+ *     by real weekly downloads, so ordinary tooling (vite plugins, postcss…) never prompts,
  *   - writing migrations/SQL that destroy data (DROP TABLE, DROP COLUMN, TRUNCATE…),
  *   - commands that destroy data or rewrite history wherever they point (prisma migrate reset,
  *     DROP DATABASE, git push --force…).
@@ -29,7 +30,12 @@ export interface PermissionContext {
   startFiles: Record<string, string>;
   /** Files right now. */
   files: Record<string, string>;
+  /** Weekly downloads (0 = doesn't exist, null = unknown). Without it, dependencies never prompt. */
+  popularity?: (name: string, ecosystem: "npm" | "pypi") => Promise<number | null>;
 }
+
+/** Below this many weekly downloads a new dependency needs the user's OK. */
+export const MIN_WEEKLY_DOWNLOADS = 5_000;
 
 const REWRITE_MIN_LINES = 80;
 const REWRITE_CHANGED_FRACTION = 0.6;
@@ -66,10 +72,28 @@ const manifestDeps = (path: string, content: string | undefined): Set<string> =>
 const known = (name: string, python: boolean) =>
   python ? POPULAR_PYPI.includes(name.toLowerCase()) : POPULAR_NPM.includes(name) || name.startsWith("@types/") || name.startsWith("@radix-ui/") || name.startsWith("@tanstack/");
 
-function unknownDependencies(path: string, before: string | undefined, after: string): string[] {
+function newDependencies(path: string, before: string | undefined, after: string): { names: string[]; python: boolean } {
   const python = /requirements/.test(path);
   const old = manifestDeps(path, before);
-  return [...manifestDeps(path, after)].filter((d) => !old.has(d) && !known(d, python));
+  return { names: [...manifestDeps(path, after)].filter((d) => !old.has(d) && !known(d, python)), python };
+}
+
+/** Packages that are rare or missing on their registry. Unknown popularity (registry down) doesn't prompt. */
+async function riskyPackages(names: string[], python: boolean, ctx: PermissionContext): Promise<{ name: string; downloads: number }[]> {
+  if (!ctx.popularity || !names.length) return [];
+  const checked = await Promise.all(names.slice(0, 10).map(async (name) => ({ name, downloads: await ctx.popularity!(name, python ? "pypi" : "npm") })));
+  return checked.filter((c): c is { name: string; downloads: number } => c.downloads !== null && c.downloads < MIN_WEEKLY_DOWNLOADS);
+}
+
+function dependencyRequest(risky: { name: string; downloads: number }[], where: string): PermissionRequest {
+  const names = risky.map((r) => r.name);
+  const describe = risky.map((r) => (r.downloads === 0 ? `${r.name} (not found on the registry)` : `${r.name} (~${r.downloads.toLocaleString("en-US")} downloads/week)`)).join(", ");
+  return {
+    key: `dependency:${names.sort().join(",")}`,
+    kind: "dependency",
+    title: `Add ${names.length === 1 ? "an uncommon package" : `${names.length} uncommon packages`}: ${names.join(", ")}`,
+    detail: `${where}: ${describe}. Rarely used or missing packages are a common way malicious code gets into projects, so check before allowing.`,
+  };
 }
 
 function changedLineFraction(before: string, after: string): number {
@@ -93,7 +117,7 @@ function installedPackages(command: string): { names: string[]; python: boolean 
 }
 
 /** The permission a tool call needs, or null when it can run without asking. */
-export function assessRisk(tool: string, input: Record<string, unknown>, ctx: PermissionContext): PermissionRequest | null {
+export async function assessRisk(tool: string, input: Record<string, unknown>, ctx: PermissionContext): Promise<PermissionRequest | null> {
   if (tool === "delete_file") {
     const path = String(input.path ?? "");
     if (!(path in ctx.startFiles)) return null; // created in this task
@@ -105,15 +129,9 @@ export function assessRisk(tool: string, input: Record<string, unknown>, ctx: Pe
     const before = ctx.files[path];
     const after = tool === "write_file" ? String(input.content ?? "") : before === undefined ? "" : before.replace(String(input.oldText ?? ""), () => String(input.newText ?? ""));
 
-    const deps = unknownDependencies(path, before, after);
-    if (deps.length) {
-      return {
-        key: `dependency:${deps.sort().join(",")}`,
-        kind: "dependency",
-        title: `Add ${deps.length === 1 ? "a less common package" : `${deps.length} less common packages`}: ${deps.join(", ")}`,
-        detail: `Codaq wants to add ${deps.join(", ")} to ${path}. ${deps.length === 1 ? "It isn't" : "They aren't"} among the widely used packages Codaq trusts by default, so check ${deps.length === 1 ? "it" : "them"} before allowing.`,
-      };
-    }
+    const deps = newDependencies(path, before, after);
+    const risky = await riskyPackages(deps.names, deps.python, ctx);
+    if (risky.length) return dependencyRequest(risky, `Codaq wants to add to ${path}`);
     if (DESTRUCTIVE_SQL.test(after) && !DESTRUCTIVE_SQL.test(before ?? "") && /\.(sql|prisma|py|js|ts|mjs|cjs|go)$/.test(path)) {
       return { key: `sql:${path}`, kind: "destructive-data", title: `Write a data-destroying migration in ${path}`, detail: `${path} would contain a statement that deletes data (DROP / TRUNCATE / DELETE FROM). If it runs against a real database, that data is gone.` };
     }
@@ -133,10 +151,8 @@ export function assessRisk(tool: string, input: Record<string, unknown>, ctx: Pe
       if (re.test(command)) return { key: `command:${command.slice(0, 120)}`, kind: "destructive-command", title: `Run a command that may ${what}`, detail: `$ ${command.slice(0, 300)}` };
     }
     const { names, python } = installedPackages(command);
-    const unknown = names.filter((n) => !known(n, python));
-    if (unknown.length) {
-      return { key: `dependency:${unknown.sort().join(",")}`, kind: "dependency", title: `Install less common package${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")}`, detail: `$ ${command.slice(0, 300)}\n${unknown.join(", ")} ${unknown.length === 1 ? "isn't" : "aren't"} among the widely used packages Codaq trusts by default.` };
-    }
+    const risky = await riskyPackages(names.filter((n) => !known(n, python)), python, ctx);
+    if (risky.length) return dependencyRequest(risky, `$ ${command.slice(0, 200)}`);
   }
   return null;
 }

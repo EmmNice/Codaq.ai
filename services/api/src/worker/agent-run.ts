@@ -53,7 +53,7 @@ import { newId } from "../lib/db.js";
 import { mergeTaskChanges } from "../lib/merge.js";
 import { checkBackend } from "../agent/backend-check.js";
 import { send } from "../lib/ws.js";
-import { vetDependencies } from "../agent/packages.js";
+import { vetDependencies, weeklyDownloads } from "../agent/packages.js";
 import type { BrowserReport, BrowserRequest } from "../agent/browser-check.js";
 import { runAgentLoop, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
 import { TOOL_AGENT_SYSTEM_PROMPT } from "../agent/tool-prompt.js";
@@ -231,7 +231,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     return pendingMessages.splice(0);
   };
   /** How long the agent may wait for the user: up to 3 minutes, never into the finishing reserve. */
-  const waitMs = () => Math.max(0, Math.min(180_000, hard - Date.now() - 60_000));
+  const waitMs = () => Math.max(0, Math.min(120_000, hard - Date.now() - 60_000));
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
   const approve = async (req: PermissionRequest): Promise<Decision> => {
@@ -241,8 +241,10 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
       await stream(`+ Auto-approved (autonomous mode): ${req.title}\n`);
       return "approved";
     }
-    const until = Date.now() + waitMs();
-    await send(job.connectionId, { type: "permission_request", generationId: job.generationId, requestId, kind: req.kind, title: req.title, detail: req.detail, expiresAt: new Date(until).toISOString() });
+    let until = Date.now() + waitMs();
+    const delivered = await send(job.connectionId, { type: "permission_request", generationId: job.generationId, requestId, kind: req.kind, title: req.title, detail: req.detail, expiresAt: new Date(until).toISOString() });
+    // Nobody is watching (tab closed): don't stall the task — skip the step and carry on.
+    if (!delivered) until = Date.now();
     await stream(`? Waiting for your permission: ${req.title}\n`);
     let decision: Decision = "timeout";
     while (Date.now() < until) {
@@ -266,8 +268,9 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
       return null;
     }
     const requestId = newId();
-    const until = Date.now() + waitMs();
-    await send(job.connectionId, { type: "question", generationId: job.generationId, requestId, question: q.question, options: q.options, expiresAt: new Date(until).toISOString() });
+    let until = Date.now() + waitMs();
+    const delivered = await send(job.connectionId, { type: "question", generationId: job.generationId, requestId, question: q.question, options: q.options, expiresAt: new Date(until).toISOString() });
+    if (!delivered) until = Date.now();
     await stream(`? Question for you: ${q.question}\n`);
     let answer: { id: string; text: string } | undefined;
     while (Date.now() < until && !answer) {
@@ -296,6 +299,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     timeLeftMs: () => hard - Date.now(),
     startFiles,
     approve: (req) => approve(req),
+    popularity: weeklyDownloads,
     ask: (q) => ask(q),
   };
 

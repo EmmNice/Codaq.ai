@@ -105,6 +105,8 @@ export interface ToolContext {
   approve?: (req: PermissionRequest) => Promise<Decision>;
   /** Asks the user a question mid-task; resolves with their answer, or null (no answer / autonomous mode). */
   ask?: (q: { question: string; options: string[] }) => Promise<string | null>;
+  /** Weekly downloads of a package, for judging whether a new dependency is risky. */
+  popularity?: (name: string, ecosystem: "npm" | "pypi") => Promise<number | null>;
   /** Decisions already made in this task, by request key (never ask twice for the same thing). */
   approvals?: Map<string, Decision>;
 }
@@ -802,7 +804,7 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
   }
   const summary = (tool.summary as (i: unknown) => string)(parsed.data);
   if (ctx.approve) {
-    const risk = assessRisk(name, parsed.data as Record<string, unknown>, { startFiles: ctx.startFiles ?? {}, files: ctx.files });
+    const risk = await assessRisk(name, parsed.data as Record<string, unknown>, { startFiles: ctx.startFiles ?? {}, files: ctx.files, popularity: ctx.popularity });
     if (risk) {
       const approvals = (ctx.approvals ??= new Map());
       const decision = approvals.get(risk.key) ?? (await ctx.approve(risk));
