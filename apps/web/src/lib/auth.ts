@@ -47,7 +47,7 @@ function friendly(err: unknown): AuthError {
   };
   let message = map[code] ?? e.message ?? "Something went wrong.";
   if (code === "NotAuthorizedException" && /disabled/i.test(e.message ?? "")) {
-    message = "This account has been suspended. Contact support@codaq.com.";
+    message = "This account has been suspended. Contact support@getcodaq.com.";
   }
   return new AuthError(code, message);
 }

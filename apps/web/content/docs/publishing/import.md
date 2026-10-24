@@ -1,0 +1,36 @@
+Bring an existing project into Codaq from GitHub, GitLab or a ZIP file on the **Import** page. Import is available on every plan.
+
+## From GitHub or GitLab
+
+1. Connect the host on **Integrations** with a token:
+   - GitHub: a fine-grained personal access token with read-only **Contents** and **Metadata** access to the repositories you want.
+   - GitLab: a personal access token with the `read_api` and `read_repository` scopes.
+2. On **Import**, choose the repository (and optionally a branch or tag) and a project name.
+
+Bitbucket isn't supported. Pushing changes back to GitHub or GitLab isn't available yet; download a ZIP instead.
+
+## From a ZIP
+
+Choose a ZIP of your project on the Import page.
+
+## What gets imported
+
+Only files that fit Codaq's [project limits](/docs/building/projects-and-editor#projects) (200 files, 200 KB per file, 2 MB in total) are imported. Codaq skips dependencies and build output (such as `node_modules`), binary files, and `.env` files with secrets, and tells you what it skipped.
+
+| Limit | Value |
+| --- | --- |
+| Archive size | 30 MB zipped |
+| Entries in the archive | 20,000 |
+| Imports | 20 per hour |
+
+## Common errors
+
+| Message | What to do |
+| --- | --- |
+| This repository is too large to import (over 30 MB zipped). | Import a smaller part, or remove large files from the repository. |
+| Downloading from GitHub timed out. | Large repositories may be too big; try again or upload a ZIP. |
+| This GitLab repository is empty. | Push code first. |
+| GitLab refused the download. | Wait a few minutes, or upload a ZIP. |
+| The token was rejected / repository not found | Check the token's access and scopes, and the repository name. |
+
+Imported projects count toward your project limit (10 on Free, 200 otherwise).

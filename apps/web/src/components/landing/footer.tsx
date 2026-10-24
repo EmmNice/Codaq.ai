@@ -31,7 +31,7 @@ export function FinalCta() {
 const COLUMNS = [
   { title: "Product", links: [["Features", "/#features"], ["Platform", "/#platform"], ["Pricing", "/#pricing"], ["Docs", "/docs"]] },
   { title: "Get started", links: [["Sign up free", "/signup"], ["Log in", "/login"]] },
-  { title: "Company", links: [["Contact", "mailto:hello@codaq.com"]] },
+  { title: "Company", links: [["Contact", "mailto:support@getcodaq.com"]] },
 ] as const;
 
 export function Footer() {
