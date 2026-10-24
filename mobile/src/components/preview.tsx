@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Monitor, RefreshCw, Wand2 } from "lucide-react-native";
 import { Linking, Pressable, View } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
-import { buildApp, previewDocument, type FileMap } from "@codaq/core/preview";
+import { buildApp, previewDocument, withBadge, type FileMap } from "@codaq/core/preview";
 import { radius, useTheme } from "@/lib/theme";
 import { Button, Text } from "./ui";
 
@@ -25,12 +25,15 @@ export function Preview({
   streaming,
   onProblems,
   onFix,
+  badge = true,
 }: {
   files: FileMap;
   streaming: boolean;
   /** Build/runtime problems once the agent has finished (used for the automatic fix). */
   onProblems?: (problems: string[]) => void;
   onFix: (problems: string[]) => void;
+  /** Show the "Made with Codaq" badge, as the published app will (off when a paid plan hides it). */
+  badge?: boolean;
 }) {
   const t = useTheme();
   const [doc, setDoc] = useState<{ html: string; buildErrors: string[] } | null>(null);
@@ -50,13 +53,16 @@ export function Preview({
       const build = buildApp(files, "preview", { streaming });
       setRuntimeErrors([]);
       setDoc({
-        html: previewDocument(build, { reportErrors: !streaming, quietErrors: streaming }),
+        html: (() => {
+          const html = previewDocument(build, { reportErrors: !streaming, quietErrors: streaming });
+          return badge ? withBadge(html) : html;
+        })(),
         buildErrors: build.errors.map((e) => `${e.file}: ${e.message}`),
       });
     }, 400);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `signature` stands for `files`
-  }, [signature, streaming, nonce, hasFiles]);
+  }, [signature, streaming, nonce, hasFiles, badge]);
 
   const problems = useMemo(() => [...(doc?.buildErrors ?? []), ...runtimeErrors], [doc, runtimeErrors]);
   useEffect(() => {

@@ -97,6 +97,7 @@ export interface Project {
   publishedAt?: string;
   workspaceId?: string;
   role?: "owner" | "editor";
+  hideBadge?: boolean;
 }
 
 export interface BuildChecks {
