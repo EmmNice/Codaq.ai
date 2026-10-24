@@ -5,6 +5,7 @@ import { formatUsd, PLANS } from "@codaq/core";
 import { Alert, Button, Card, Input, Text } from "@/components/ui";
 import { accountApi } from "@/lib/api";
 import { config } from "@/lib/config";
+import { openLegal, type LegalSlug } from "@/lib/legal";
 import { useMe, useSession } from "@/lib/session";
 import { useTheme } from "@/lib/theme";
 
@@ -104,6 +105,20 @@ export default function Account() {
         ) : (
           <Button title="Delete account…" variant="ghost" onPress={() => setDeleting(true)} />
         )}
+      </Card>
+      <Card style={{ gap: 4 }}>
+        <Text style={{ fontWeight: "600", marginBottom: 4 }}>Legal</Text>
+        {([
+          ["terms", "Terms of Service"],
+          ["privacy", "Privacy Policy"],
+          ["ai", "AI Usage and Disclaimer"],
+          ["acceptable-use", "Acceptable Use Policy"],
+          ["billing", "Billing and Refund Policy"],
+        ] as [LegalSlug, string][]).map(([slug, title]) => (
+          <Text key={slug} tone="pink" accessibilityRole="link" style={{ paddingVertical: 6 }} onPress={() => void openLegal(slug)}>
+            {title}
+          </Text>
+        ))}
       </Card>
       <Text tone="muted" style={{ fontSize: 12, textAlign: "center" }}>Codaq · {config.stage}</Text>
     </ScrollView>
