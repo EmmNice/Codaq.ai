@@ -162,6 +162,28 @@ describe("agent loop", () => {
     expect(seen.at(-1)!.model).toBe(haiku.id);
   });
 
+  it("continues a build on the next Claude model when throttling persists mid-task", async () => {
+    const ctx = context({ "a.txt": "x" });
+    const { converse, seen } = scripted([
+      { tools: [{ name: "read_file", input: { path: "a.txt" } }] },
+      ...Array.from({ length: 4 }, () => ({ error: "ThrottlingException" })),
+      { text: "<summary>Finished on the fallback.</summary>" },
+    ]);
+    const r = await runAgentLoop({ system: "s", history: [], userText: "go" }, deps({ converse, ctx, models: [sonnet, haiku], retryBaseMs: 1 }));
+    expect(r.stopped).toBeUndefined();
+    expect(seen.at(-1)!.model).toBe(haiku.id);
+    expect(JSON.stringify(seen.at(-1)!.messages)).toContain("a.txt"); // same conversation, continued
+    expect(r.modelsUsed).toEqual([sonnet.id, haiku.id]);
+  });
+
+  it("does not switch to another provider mid-task", async () => {
+    const ctx = context({ "a.txt": "x" });
+    const nova = { ...haiku, id: "nova-pro", provider: "Amazon" } as ModelSpec;
+    const { converse } = scripted([{ tools: [{ name: "read_file", input: { path: "a.txt" } }] }, ...Array.from({ length: 4 }, () => ({ error: "ThrottlingException" }))]);
+    const r = await runAgentLoop({ system: "s", history: [], userText: "go" }, deps({ converse, ctx, models: [sonnet, nova], retryBaseMs: 1 }));
+    expect(r.stopped).toBe("model_error");
+  });
+
   it("runs a repair round when the platform check fails, then accepts the fix", async () => {
     const ctx = context({ "src/App.jsx": "broken" });
     let checks = 0;

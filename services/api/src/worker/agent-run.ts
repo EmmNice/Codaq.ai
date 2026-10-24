@@ -66,7 +66,12 @@ import { createLogoKit, LOGO_MODEL, type LogoBrief } from "../agent/logo-kit.js"
 import { IMAGE_MODEL, MAX_IMAGES_PER_TASK, generateImage, imageChargeMicro, imageGenerationConfigured, type AspectRatio } from "../lib/image-gen.js";
 
 /** Cheaper models Auto steps down to if the routed model is unavailable. */
-const FALLBACK_MODELS = ["claude-haiku-4-5", "nova-pro"] as const;
+/**
+ * Tried in order when the routed model is unavailable or throttled. Only models cheaper than the
+ * routed one are used (so the reserved credit always covers them); Sonnet first, because it can
+ * finish an Opus build at nearly the same quality.
+ */
+const FALLBACK_MODELS = ["claude-sonnet-4-6", "claude-haiku-4-5", "nova-pro"] as const;
 
 const lambda = new LambdaClient({});
 
@@ -131,7 +136,8 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
   const startFiles = { ...files };
 
   // Models for the loop: the routed model, then cheaper enabled fallbacks (Auto resilience).
-  const models = [model, ...FALLBACK_MODELS.filter((m: string) => !config.disabledModels.includes(m) && m !== model.id).map(getModel)];
+  const cheaper = (m: ModelSpec) => m.pricing.output <= model.pricing.output;
+  const models = [model, ...FALLBACK_MODELS.filter((m: string) => !config.disabledModels.includes(m) && m !== model.id).map(getModel).filter(cheaper)];
 
   // Lazily start one workspace container; stopped in the finally below.
   // Managed database (capability "appDatabases"): existing variables are loaded up front so the
