@@ -10,28 +10,50 @@ import { platformConfig, spendCaps } from "../lib/platform-config.js";
 import { ACTIVE_RUNS, finishRun, getRun } from "../runner/runs.js";
 import { dailyCounters, globalCounters, gsi2Page, isDay, page, rate, staffAudit } from "./common.js";
 import type { Staff } from "./rbac.js";
-import { alarmStates } from "./platform.js";
+import { alarmStates, customerTotals } from "./platform.js";
+
+/** Counts every matching item across all pages. */
+async function countAll(input: Omit<import("@aws-sdk/lib-dynamodb").QueryCommandInput, "TableName" | "Select">): Promise<number> {
+  let n = 0;
+  let start: Record<string, unknown> | undefined;
+  do {
+    const r = await ddb.send(new QueryCommand({ TableName: env.tableName, ...input, Select: "COUNT", ExclusiveStartKey: start }));
+    n += r.Count ?? 0;
+    start = r.LastEvaluatedKey;
+  } while (start);
+  return n;
+}
 
 const logs = new CloudWatchLogsClient({});
 
 // ───────────────────────── Overview ─────────────────────────
 
 export async function overview() {
-  const [g, { daily, total }, todayStats, caps, config, activeRuns, openFraud, alarms] = await Promise.all([
+  const [g, { daily, total }, todayStats, caps, config, activeRuns, openFraud, alarms, customers] = await Promise.all([
     globalCounters(),
     dailyCounters(30),
     getDayStats(),
     spendCaps(),
     platformConfig(),
-    ddb.send(new QueryCommand({ TableName: env.tableName, IndexName: "GSI1", KeyConditionExpression: "GSI1PK = :pk", ExpressionAttributeValues: { ":pk": ACTIVE_RUNS }, Select: "COUNT" })),
-    ddb.send(new QueryCommand({ TableName: env.tableName, KeyConditionExpression: "PK = :pk", FilterExpression: "#s = :o", ExpressionAttributeNames: { "#s": "status" }, ExpressionAttributeValues: { ":pk": "FRAUD", ":o": "OPEN" }, Select: "COUNT", Limit: 500 })),
+    countAll({ IndexName: "GSI1", KeyConditionExpression: "GSI1PK = :pk", ExpressionAttributeValues: { ":pk": ACTIVE_RUNS } }),
+    // Every alert, not just the oldest page: a filter applies after a page is read.
+    countAll({ KeyConditionExpression: "PK = :pk", FilterExpression: "#s = :o", ExpressionAttributeNames: { "#s": "status" }, ExpressionAttributeValues: { ":pk": "FRAUD", ":o": "OPEN" } }),
     alarmStates(),
+    customerTotals(),
   ]);
   const raw = g.rawCostMicro ?? 0;
   const charged = g.chargedMicro ?? 0;
   const builds = (total.build_passed ?? 0) + (total.build_failed ?? 0);
   return {
-    users: { total: g.totalUsers ?? 0, signups30d: total.signups ?? null },
+    // Accounts that exist now. The all-time sign-up counter also includes deleted accounts.
+    users: {
+      total: customers.counted,
+      complete: customers.complete,
+      closing: customers.byStatus.PENDING_DELETION ?? 0,
+      everSignedUp: g.totalUsers ?? 0,
+      signups30d: total.signups ?? null,
+      byPlan: customers.byPlan,
+    },
     revenue: { totalMicro: g.revenueMicro ?? 0, last30dMicro: total.revenueMicro ?? 0, invoices30d: total.invoices_paid ?? 0 },
     ai: {
       rawCostMicro: raw,
@@ -41,13 +63,18 @@ export async function overview() {
       grossMarginPct: charged > 0 ? Math.round(((charged - raw) / charged) * 1000) / 10 : null,
       shortfallMicro: g.shortfallMicro ?? 0,
       freeTierRawMicro: g.freeRawCostMicro ?? 0,
+      last30dFreeRawMicro: total.freeRawCostMicro ?? 0,
+      outstandingCreditMicro: customers.outstandingCreditMicro,
       creditsGrantedMicro: g.creditsGrantedMicro ?? 0,
     },
     agent: {
       requests30d: (total.mode_chat ?? 0) + (total.mode_agent ?? 0),
       builds30d: builds,
       buildSuccessPct: rate(total.build_passed ?? 0, builds),
-      modelErrors30d: total.model_errors ?? 0,
+      // Every failed AI task: chat stream errors, agent crashes, and workers stopped by a timeout.
+      modelErrors30d: (total.model_errors ?? 0) + (total.agent_errors ?? 0) + (total.worker_failures ?? 0),
+      errors30d: { model: total.model_errors ?? 0, agent: total.agent_errors ?? 0, worker: total.worker_failures ?? 0 },
+      agentRefusedFree30d: total.agent_refused_free ?? 0,
     },
     health: {
       stage: env.stage,
@@ -57,9 +84,10 @@ export async function overview() {
       globalCapMicro: caps.globalMicro,
       todayFreeRawMicro: todayStats.freeRawCostMicro ?? 0,
       freeCapMicro: caps.freeMicro,
-      activeRuns: activeRuns.Count ?? 0,
-      openFraudAlerts: openFraud.Count ?? 0,
-      alarms,
+      activeRuns,
+      openFraudAlerts: openFraud,
+      alarms: [...alarms],
+      alarmsUnavailable: Boolean(alarms.unavailable),
     },
     daily: daily.map((d) => ({
       day: d.day,

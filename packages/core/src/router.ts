@@ -1,4 +1,4 @@
-import { isModelId, MODELS, type ModelId } from "./models.js";
+import { isModelId, MODELS, modelReachable, type ModelId } from "./models.js";
 import { minPlanForModel, planAllowsModel } from "./entitlements.js";
 import type { PlanId } from "./plans.js";
 
@@ -157,18 +157,32 @@ export function heuristicIntent(
 // Agent builds never use the cheapest model: a real build is a senior-engineer task. Complex,
 // full-stack/dashboard/commerce apps go to Opus; everything else builds on Sonnet. Only tiny
 // existing-file changes (change/debug sized "light") stay on Haiku for cost.
-const AUTO_MODEL: Record<Mode, Record<Complexity, ModelId>> = {
-  chat: { light: "claude-haiku-4-5", standard: "claude-haiku-4-5", heavy: "claude-sonnet-4-6" },
-  agent: { light: "claude-haiku-4-5", standard: "claude-sonnet-4-6", heavy: "claude-opus-4-6" },
+//
+// Each entry is a preference list: Auto takes the first model the plan includes and AWS has
+// enabled. Newer models (Opus 5.5 for Scale, Sonnet 5.5 for Team) lead their lists so they're used
+// as soon as access arrives; until then the 4.x models run, exactly as before.
+const AUTO_MODELS: Record<Mode, Record<Complexity, ModelId[]>> = {
+  chat: {
+    light: ["claude-haiku-4-5", "nova-pro"],
+    standard: ["claude-haiku-4-5", "nova-pro"],
+    heavy: ["claude-sonnet-5-5", "claude-sonnet-4-6", "nova-pro"],
+  },
+  agent: {
+    light: ["claude-haiku-4-5", "claude-sonnet-4-6"],
+    standard: ["claude-sonnet-5-5", "claude-sonnet-4-6"],
+    heavy: ["claude-opus-5-5", "claude-opus-4-6", "claude-sonnet-5-5", "claude-sonnet-4-6"],
+  },
 };
 
-/** Auto's pick within what the plan includes: the default table, else the best allowed step down. */
-export function autoModelFor(plan: PlanId, mode: Mode, complexity: Complexity): ModelId {
-  const preferred = AUTO_MODEL[mode][complexity];
-  if (planAllowsModel(plan, preferred)) return preferred;
-  // Pro has Opus and Sonnet but not Haiku: light work runs on Sonnet.
+/**
+ * Auto's pick within what the plan includes and what AWS has enabled (`approved` lists pending
+ * models the access check confirmed). Free never runs the agent (the worker refuses it), so its
+ * agent fallback is only a placeholder.
+ */
+export function autoModelFor(plan: PlanId, mode: Mode, complexity: Complexity, approved: readonly string[] = []): ModelId {
+  const pick = AUTO_MODELS[mode][complexity].find((id) => planAllowsModel(plan, id) && modelReachable(id, approved));
+  if (pick) return pick;
   if (planAllowsModel(plan, "claude-sonnet-4-6")) return "claude-sonnet-4-6";
-  // Free: no Claude. Nova Pro handles tool use and long context best of the rest.
   return "nova-pro";
 }
 
@@ -221,10 +235,13 @@ export function decideRoute(input: {
   project?: { hasBackend?: boolean; totalChars?: number };
   /** The account's plan: which models Auto may pick and which can be requested. */
   plan?: PlanId;
+  /** Pending models AWS has since enabled (from the access check). */
+  approvedModels?: readonly string[];
 }): RouteDecision {
   const plan = input.plan ?? "SCALE";
+  const approved = input.approvedModels ?? [];
   if (input.requestedModel && input.requestedModel !== "auto") {
-    if (!isModelId(input.requestedModel) || !MODELS[input.requestedModel].selectable) {
+    if (!isModelId(input.requestedModel) || !MODELS[input.requestedModel].selectable || !modelReachable(input.requestedModel, approved)) {
       throw new Error(`Model not available: ${input.requestedModel}`);
     }
     if (!planAllowsModel(plan, input.requestedModel)) throw new PlanModelError(input.requestedModel, minPlanForModel(input.requestedModel));
@@ -258,6 +275,6 @@ export function decideRoute(input: {
   }
 
   const model =
-    input.requestedModel && input.requestedModel !== "auto" ? (input.requestedModel as ModelId) : autoModelFor(plan, mode, effComplexity);
+    input.requestedModel && input.requestedModel !== "auto" ? (input.requestedModel as ModelId) : autoModelFor(plan, mode, effComplexity, approved);
   return { intent: finalIntent, mode, complexity: effComplexity, model, reason: classified ? "classifier" : "heuristic" };
 }

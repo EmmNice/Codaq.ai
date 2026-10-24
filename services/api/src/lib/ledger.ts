@@ -354,7 +354,7 @@ export async function settle(input: {
           ],
         }),
       );
-      await recordStats({ rawCostMicro: input.rawCostMicro, chargeMicro: charge, plan: input.plan, shortfallMicro: shortfall });
+      await recordStats({ rawCostMicro: input.rawCostMicro, chargeMicro: charge, plan: input.plan, shortfallMicro: shortfall, modelId: input.modelId });
       return {
         chargedMicro: charge,
         shortfallMicro: shortfall,
@@ -379,12 +379,13 @@ export async function settle(input: {
 }
 
 /** Aggregated platform financials for the admin dashboard and the spend kill-switch. */
-async function recordStats(s: { rawCostMicro: number; chargeMicro: number; plan: string; shortfallMicro: number }) {
+async function recordStats(s: { rawCostMicro: number; chargeMicro: number; plan: string; shortfallMicro: number; modelId?: string }) {
   const values = {
     ":raw": s.rawCostMicro,
     ":rev": s.chargeMicro,
     ":short": s.shortfallMicro,
-    ":one": 1,
+    // Code-runner sessions are compute, not AI requests.
+    ":one": s.modelId === "code-runner" ? 0 : 1,
     ":freeRaw": s.plan === "FREE" ? s.rawCostMicro : 0,
   };
   const expr =

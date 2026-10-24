@@ -1,6 +1,6 @@
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { DeleteCommand, GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { errorSignature, FRAUD_LIMITS, isModelId, keys, MODELS, shouldBreakLoop } from "@codaq/core";
+import { errorSignature, FRAUD_LIMITS, isModelId, keys, modelReachable, MODELS, shouldBreakLoop } from "@codaq/core";
 import type { APIGatewayProxyResultV2, APIGatewayProxyWebsocketEventV2 } from "aws-lambda";
 import { CognitoJwtVerifier } from "aws-jwt-verify";
 import { z } from "zod";
@@ -14,6 +14,7 @@ import { send } from "../lib/ws.js";
 import { putDecision, putSteer } from "../lib/interaction.js";
 import { cancelKey, type GenerateJob } from "../worker/generate.js";
 import { isModelEnabled, platformConfig } from "../lib/platform-config.js";
+import { approvedModels } from "../lib/model-access.js";
 
 const lambda = new LambdaClient({});
 let verifier: ReturnType<typeof CognitoJwtVerifier.create<{ userPoolId: string; tokenUse: "id"; clientId: string }>> | null = null;
@@ -141,7 +142,10 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     return ok;
   }
   const req = parsed.data;
-  if (req.model !== "auto" && !(isModelId(req.model) && MODELS[req.model].selectable && (await isModelEnabled(req.model)))) {
+  if (
+    req.model !== "auto" &&
+    !(isModelId(req.model) && MODELS[req.model].selectable && (await isModelEnabled(req.model)) && modelReachable(req.model, await approvedModels().catch(() => [])))
+  ) {
     await send(connectionId, { type: "error", code: "INVALID_MODEL", message: "That model isn't available right now. Choose another model or Auto." });
     return ok;
   }

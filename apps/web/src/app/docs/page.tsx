@@ -30,7 +30,7 @@ const SECTIONS = [
     title: "AI models",
     body: [
       "Auto picks the best model for each request — cheap models for small edits, stronger ones for full builds.",
-      "You can choose a model yourself: Claude Opus 4.6, Claude Sonnet 4.6, Claude Haiku 4.5, Llama 4 Maverick or Amazon Nova Pro.",
+      "You can choose a model yourself. Free: Amazon Nova Pro, Llama 4 Maverick and OpenAI gpt-oss-120b (chat only). Pro adds the Codaq agent with Claude Sonnet 4.6 and Haiku 4.5. Scale adds Claude Opus 4.6. Newer models (Claude 5.5, GPT-6) arrive on Scale and Team as they become available.",
     ],
   },
   {

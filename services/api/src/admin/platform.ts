@@ -6,7 +6,8 @@ import { DeleteObjectsCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/c
 import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront";
 import { ListSubscriptionsByTopicCommand, SNSClient } from "@aws-sdk/client-sns";
 import { DeleteCommand, GetCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { FEATURES, MAX_MARKUP_X, MIN_MARKUP_X, MODELS, PLANS, SELECTABLE_MODELS, keys, normalizeConfig, type PlatformConfig } from "@codaq/core";
+import { FEATURES, MAX_MARKUP_X, MIN_MARKUP_X, MODELS, PLANS, SELECTABLE_MODELS, keys, minPlanForModel, normalizeConfig, type PlatformConfig } from "@codaq/core";
+import { modelAccess as recordedModelAccess } from "../lib/model-access.js";
 import { z } from "zod";
 import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
@@ -130,7 +131,7 @@ export async function unpublish(staff: Staff, sub: string, projectId: string, re
 // ───────────────────────── Billing & credits ─────────────────────────
 
 /** Pages through every customer profile (bounded) to total balances and subscribers. */
-async function customerTotals() {
+export async function customerTotals() {
   let cursor: Record<string, unknown> | undefined;
   const byPlan: Record<string, number> = {};
   const byStatus: Record<string, number> = {};
@@ -298,17 +299,32 @@ export const SettingsBody = z.object({
   reason: Reason,
 });
 
-export async function alarmStates() {
-  const res = await cloudwatch.send(new DescribeAlarmsCommand({ AlarmNamePrefix: `codaq-${env.stage}-`, MaxRecords: 50 })).catch((e) => {
+export async function alarmStates(): Promise<{ name?: string; state?: string; description: string | null; updatedAt: string | null }[] & { unavailable?: boolean }> {
+  const out: { name?: string; state?: string; description: string | null; updatedAt: string | null }[] & { unavailable?: boolean } = [];
+  let token: string | undefined;
+  try {
+    do {
+      const res = await cloudwatch.send(new DescribeAlarmsCommand({ AlarmNamePrefix: `codaq-${env.stage}-`, MaxRecords: 100, NextToken: token }));
+      for (const a of res.MetricAlarms ?? []) out.push({ name: a.AlarmName, state: a.StateValue, description: a.AlarmDescription ?? null, updatedAt: a.StateUpdatedTimestamp?.toISOString() ?? null });
+      token = res.NextToken;
+    } while (token);
+  } catch (e) {
     console.warn("describe alarms failed", e);
-    return { MetricAlarms: [] };
-  });
-  return (res.MetricAlarms ?? []).map((a) => ({ name: a.AlarmName, state: a.StateValue, description: a.AlarmDescription ?? null, updatedAt: a.StateUpdatedTimestamp?.toISOString() ?? null }));
+    out.unavailable = true;
+  }
+  return out;
 }
 
 async function modelAccess() {
+  const checked = await recordedModelAccess().catch(() => ({}) as Awaited<ReturnType<typeof recordedModelAccess>>);
   return Promise.all(
     SELECTABLE_MODELS.map(async (m) => {
+      // Newer models: Bedrock's availability API says AVAILABLE even while calls are refused, so
+      // the hourly access check (a real call) is the only trustworthy answer.
+      if (m.access === "pending") {
+        const a = checked[m.id];
+        return { id: m.id, label: m.label, pending: true, access: a?.ok ? "available" : a ? "waiting for AWS" : "not checked yet", checkedAt: a?.checkedAt ?? null };
+      }
       const id = m.bedrockModelId.replace(/^(us|global)\./, "");
       try {
         const r = await bedrock.send(new GetFoundationModelAvailabilityCommand({ modelId: id }));
@@ -362,12 +378,15 @@ export async function settings() {
   return {
     config,
     features: FEATURES,
-    selectableModels: SELECTABLE_MODELS.map((m) => ({ id: m.id, label: m.label })),
+    selectableModels: SELECTABLE_MODELS.map((m) => {
+      const a = models.find((x) => x.id === m.id);
+      return { id: m.id, label: m.label, provider: m.provider, minPlan: minPlanForModel(m.id), awaitingAccess: m.access === "pending" && a?.access !== "available" };
+    }),
     hardCaps: { globalDailyRawCapMicro: env.globalDailyRawCapMicro, freeDailyRawCapMicro: env.freeDailyRawCapMicro },
     effectiveCaps: { globalDailyRawCapMicro: caps.globalMicro, freeDailyRawCapMicro: caps.freeMicro },
     markupBounds: { min: MIN_MARKUP_X, max: MAX_MARKUP_X },
     integrations: [
-      { name: "Amazon Bedrock (AI models)", status: models.every((m) => m.access === "available") ? "ok" : "attention", detail: models },
+      { name: "Amazon Bedrock (AI models)", status: models.every((m) => m.access === "available" || ("pending" in m && m.pending)) ? "ok" : "attention", detail: models },
       { name: "Stripe payments", status: secrets.stripeSecretKey && secrets.stripeWebhookSecret ? "ok" : "not configured", detail: { secretKey: Boolean(secrets.stripeSecretKey), webhookSecret: Boolean(secrets.stripeWebhookSecret) } },
       { name: "Alert email (CloudWatch alarms)", status: alerts.confirmed > 0 ? "ok" : alerts.configured ? "pending confirmation" : "not configured", detail: alerts },
       { name: "AWS WAF (edge IP blocking)", status: env.wafIpSet ? "ok" : "off on this stage", detail: null },

@@ -57,7 +57,7 @@ export class Harness {
       new UpdateCommand({
         TableName: this.out.TableName,
         Key: { PK: `USER#${this.sub}`, SK: "PROFILE" },
-        UpdateExpression: "SET balanceMicro = :b, #p = :plan",
+        UpdateExpression: "SET balanceMicro = :b, #p = :plan", ConditionExpression: "attribute_exists(PK)",
         ExpressionAttributeNames: { "#p": "plan" },
         ExpressionAttributeValues: { ":b": balanceMicro, ":plan": "PRO" },
       }),

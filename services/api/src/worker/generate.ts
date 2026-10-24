@@ -54,6 +54,7 @@ import {
   TooManyConcurrentError,
 } from "../lib/ledger.js";
 import { platformConfig, spendCaps } from "../lib/platform-config.js";
+import { approvedModels } from "../lib/model-access.js";
 import { getFiles, getProject, renameProject, saveVersion, validatePath } from "../lib/projects.js";
 import { deploymentStatusBlock } from "../agent/deployment-status.js";
 import { send } from "../lib/ws.js";
@@ -204,7 +205,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   }
 
   // Platform kill-switches: hard daily caps on raw AWS spend protect against runaway cost.
-  const [day, caps, config] = await Promise.all([getDayStats(), spendCaps(), platformConfig()]);
+  const [day, caps, config, approved] = await Promise.all([getDayStats(), spendCaps(), platformConfig(), approvedModels().catch(() => [] as string[])]);
   if (!config.features.generation) return void (await fail(job, "FEATURE_DISABLED", config.maintenanceMessage));
   // Capture the platform markup once, at the start of the task; the whole task is priced at this
   // exact rate even if staff change the setting while it runs.
@@ -262,6 +263,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   try {
     route = decideRoute({
     plan: profile.plan,
+    approvedModels: approved,
     requestedModel: job.model,
     classifierOutput: c.text,
     prompt: job.prompt,
@@ -277,10 +279,20 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     throw e;
   }
   const chat = route.mode === "chat";
+  // Free is chat only: the building agent (files, commands, checks) is on Pro and above. Nothing
+  // is reserved or charged for the refused request.
+  if (!chat && !limitsFor(profile.plan).agent) {
+    await addStats({ agent_refused_free: 1 }).catch(() => undefined);
+    return void (await fail(
+      job,
+      "AGENT_NOT_IN_PLAN",
+      "Building and changing apps uses the Codaq agent, which is on Pro and above. On Free you can chat: ask questions and plan your app. Upgrade to have the agent build it.",
+    ));
+  }
   let model: ModelSpec = getModel(route.model);
   // Auto never routes to a model staff switched off; it steps down to the next enabled one.
   if (job.model === "auto" && config.disabledModels.includes(model.id)) {
-    const alt = FALLBACK_MODELS.find((m) => !config.disabledModels.includes(m) && planAllowsModel(profile.plan, m));
+    const alt = FALLBACK_MODELS.find((m) => !config.disabledModels.includes(m) && planAllowsModel(profile.plan, m) && (chat || limitsFor(profile.plan).agent));
     if (!alt) return void (await fail(job, "MODEL_UNAVAILABLE", "No AI model is available right now. Please try again soon."));
     model = getModel(alt);
   }
@@ -295,7 +307,8 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
       route,
       model,
       priorMessages,
-      { disabledModels: config.disabledModels, rate, plan: profile.plan },
+      // The intent classification is part of the task: settled (charged and counted) with it.
+      { disabledModels: config.disabledModels, rate, plan: profile.plan, router: routerCharge ? { chargeMicro: routerCharge.userChargeMicro, rawMicro: routerCharge.rawCostMicro } : undefined },
     );
   }
 

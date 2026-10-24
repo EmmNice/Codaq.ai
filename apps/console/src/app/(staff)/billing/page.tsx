@@ -55,12 +55,12 @@ export default function BillingPage() {
             <MetricGrid>
               <Metric label="Revenue (30 days)" value={usd(data.revenue.last30dMicro)} hint={`${num(data.revenue.invoices30d)} paid invoices`} />
               <Metric label="Revenue (all time)" value={usd(data.revenue.totalMicro)} />
-              <Metric label="Customer credit outstanding" value={usd(c.outstandingCreditMicro)} hint={`${usd(c.reservedMicro, 4)} held for running jobs`} />
-              <Metric label="Free credit granted" value={usd(c.grantedFreeMicro)} hint={`AI usage charged all time ${usd(c.chargedMicro)}`} />
+              <Metric label="Customer credit outstanding" value={usd(c.outstandingCreditMicro)} hint={`Unused credit in ${num(c.counted)} existing account(s) · ${usd(c.reservedMicro, 4)} held for running jobs`} />
+              <Metric label="Free credit granted (all time)" value={usd(c.grantedFreeMicro)} hint={`Incl. accounts since deleted · usage charged all time ${usd(c.chargedMicro)}`} />
             </MetricGrid>
 
             <div className="grid gap-4 xl:grid-cols-[1fr_380px]">
-              <Card title="Last 30 days: revenue vs AI usage charged">
+              <Card title="Last 30 days: revenue vs usage charged">
                 <Bars data={data.revenue.daily} a="revenueMicro" b="chargedMicro" labelA="Revenue" labelB="Usage charged" format={(n) => usd(n)} />
               </Card>
               <Card title="Plans">

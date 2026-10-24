@@ -24,7 +24,7 @@ import { CustomerAuth } from "./constructs/customer-auth.js";
 import { Monitoring } from "./constructs/monitoring.js";
 import { Data } from "./constructs/data.js";
 import { SesEmail } from "./constructs/email.js";
-import { PlatformApi } from "./constructs/platform-api.js";
+import { BEDROCK_MODELS, PlatformApi } from "./constructs/platform-api.js";
 import { PublishedApps } from "./constructs/published-apps.js";
 import { StaffAuth } from "./constructs/staff-auth.js";
 import { StaticSite } from "./constructs/static-site.js";
@@ -182,6 +182,19 @@ export class CodaqStack extends Stack {
       fn.addEnvironment("ACCOUNT_PURGE_FUNCTION", purgeName);
       fn.addToRolePolicy(new iam.PolicyStatement({ actions: ["lambda:InvokeFunction"], resources: [`arn:aws:lambda:${Aws.REGION}:${Aws.ACCOUNT_ID}:function:${purgeName}`] }));
     }
+
+    // Hourly check for newer models AWS has enabled (Claude 5.5, GPT-6.x); see lib/model-access.ts.
+    const modelAccess = new ServiceFunction(this, "ModelAccess", { config, table: data.table, entry: "jobs/model-access.ts", handler: "main", timeout: Duration.minutes(3) });
+    modelAccess.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["bedrock:InvokeModel"],
+        resources: [
+          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:*::foundation-model/${m}`),
+          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.${m}`),
+        ],
+      }),
+    );
+    new events.Rule(this, "ModelAccessSchedule", { schedule: events.Schedule.rate(Duration.hours(1)), targets: [new targets.LambdaFunction(modelAccess, { retryAttempts: 1 })] });
 
     web.deploy(path.join(REPO_ROOT, "apps/web/out"), {
       stage: config.stage,

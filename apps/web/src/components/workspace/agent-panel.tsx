@@ -106,7 +106,10 @@ export function AgentPanel({
   autonomy?: Autonomy;
   onAutonomyChange?: (a: Autonomy) => void;
 }) {
-  const access = useSession().me.models;
+  const { me } = useSession();
+  const access = me.models;
+  // Free is chat only: no building agent, so no autonomy control.
+  const canBuild = me.limits?.agent !== false;
   const [prompt, setPrompt] = useState("");
   // Remembered across refreshes, so a chosen model doesn't snap back to Auto.
   const [model, setModel] = useModelChoice();
@@ -134,8 +137,17 @@ export function AgentPanel({
       <div ref={scroller} className="flex-1 space-y-6 overflow-y-auto px-4 py-5">
         {generations.length === 0 && !stream && (
           <div className="px-1 pt-6">
-            <p className="text-lg font-medium text-white">What should we build?</p>
-            <p className="mt-1 text-sm text-slate">Describe the app or the change you want. You&apos;ll see the plan, each file as it&apos;s written, and the app running on the right.</p>
+            <p className="text-lg font-medium text-white">{canBuild ? "What should we build?" : "Plan your app with Codaq"}</p>
+            <p className="mt-1 text-sm text-slate">
+              {canBuild
+                ? "Describe the app or the change you want. You'll see the plan, each file as it's written, and the app running on the right."
+                : "On the Free plan you can chat with Codaq: ask questions and plan your app. The Codaq agent, which writes and fixes the code, is on Pro and above."}
+            </p>
+            {!canBuild && (
+              <a href="/billing" className="btn-primary mt-3 inline-flex px-3 py-1.5 text-xs">
+                Upgrade to build
+              </a>
+            )}
           </div>
         )}
 
@@ -283,13 +295,13 @@ export function AgentPanel({
                 submit();
               }
             }}
-            placeholder={busy ? (question ? "Type your answer…" : "Message Codaq while it works…") : generations.length ? "Ask for a change…" : "Describe your app…"}
+            placeholder={busy ? (question ? "Type your answer…" : "Message Codaq while it works…") : !canBuild ? "Ask Codaq a question…" : generations.length ? "Ask for a change…" : "Describe your app…"}
             className="block w-full resize-none bg-transparent px-1.5 py-1 text-base text-white sm:text-[15px] outline-none placeholder:text-slate focus-visible:outline-none"
           />
           <div className="mt-1.5 flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <ModelPicker value={model} onChange={setModel} direction="up" access={access} />
-              {onAutonomyChange && (
+              {onAutonomyChange && canBuild && (
                 <button
                   type="button"
                   onClick={() => onAutonomyChange(autonomy === "auto" ? "ask" : "auto")}
