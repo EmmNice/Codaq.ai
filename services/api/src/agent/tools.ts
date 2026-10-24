@@ -715,6 +715,11 @@ export const TOOLS = [
     summary: (i) => `look at the page (${i.viewport ?? "desktop"}${i.scrollTo ? `, scrolled ${Math.round(i.scrollTo * 100)}%` : ""})`,
     handler: async ({ viewport, scrollTo, actions }, ctx) => {
       if (!buildApp(ctx.files, "preview").entry) return { ok: false, error: "There's no web app to look at (no src/main.jsx or src/App.jsx)." };
+      // Bounded: each screenshot is resent with every later turn's context, and an unbounded
+      // agent re-checked one page 24 times ($2.75 for a tip calculator).
+      const n = (looks.get(ctx) ?? 0) + 1;
+      looks.set(ctx, n);
+      if (n > MAX_LOOKS) return { ok: false, error: `You've already looked at the page ${MAX_LOOKS} times in this task. Stop re-checking: fix anything you saw, then finish.` };
       const r = await ctx.browser({
         files: ctx.files,
         viewport: viewport === "mobile" ? { width: 390, height: 844 } : { width: 1280, height: 800 },
@@ -896,6 +901,9 @@ export function syncBack(
   }
   return { added, updated, skipped };
 }
+
+const MAX_LOOKS = 4;
+const looks = new WeakMap<ToolContext, number>();
 
 const CODE_FILE = /\.(m?[jt]sx?|cjs)$/;
 const SPEC_RE = /(\bimport\s*(?:[\w*{}\s,$]+?\s*from\s*)?|\bexport\s*(?:\*(?:\s+as\s+\w+)?|\{[^}]*\})\s*from\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)(["'])([^"']+)\2/g;
