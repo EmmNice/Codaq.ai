@@ -269,7 +269,9 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
         } catch (e) {
           const n = (e as { name?: string }).name ?? "";
           if (!TRANSIENT.has(n) || attempt >= TRANSIENT_RETRIES || Date.now() > Math.min(deps.deadline, hard)) throw e;
-          await new Promise((r) => setTimeout(r, (deps.retryBaseMs ?? 1500) * 2 ** attempt));
+          // Throttling is a shared account quota: back off longer (with jitter) than for a blip.
+          const base = (deps.retryBaseMs ?? 1500) * (n === "ThrottlingException" ? 2 : 1);
+          await new Promise((r) => setTimeout(r, base * 2 ** attempt * (0.75 + Math.random() * 0.5)));
           attempt++;
         }
       }
@@ -278,8 +280,15 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       if (name === "AbortError" && (await deps.isCancelled())) return done("user");
       if (Date.now() >= hard || name === "TimeoutError" || name === "AbortError") return done("time", "The task ran out of time during a model call.");
       // Still failing after retries: on the first call, step down to the next model (Auto).
-      if (!anySuccess && (UNAVAILABLE.has(name) || TRANSIENT.has(name)) && modelIndex + 1 < deps.models.length) {
+      // Mid-task, only a model of the same provider can continue: the conversation (tool calls,
+      // reasoning blocks) is portable between Claude models but not to other providers. Without this,
+      // throttling on Opus halfway through ended the whole build (seen 6x in the quality eval).
+      const next = deps.models[modelIndex + 1];
+      const canSwitch = next && (!anySuccess || (next.provider === model.provider && TRANSIENT.has(name)));
+      if (canSwitch && (UNAVAILABLE.has(name) || TRANSIENT.has(name))) {
         modelIndex++;
+        // Reasoning blocks are signed by the model that wrote them; another model must not get them.
+        if (anySuccess) for (const m of messages) if (m.content) m.content = m.content.filter((b) => !("reasoningContent" in b && b.reasoningContent));
         await deps.onEvent({ kind: "model", model: deps.models[modelIndex]!.id, text: `${model.label} unavailable (${name}); switching to ${deps.models[modelIndex]!.label}` });
         turn--;
         continue;
