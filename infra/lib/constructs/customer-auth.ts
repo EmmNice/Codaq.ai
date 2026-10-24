@@ -1,4 +1,4 @@
-import { Duration, RemovalPolicy, aws_cognito as cognito, aws_iam as iam, aws_wafv2 as waf, type aws_dynamodb as dynamodb, type aws_secretsmanager as secrets } from "aws-cdk-lib";
+import { Duration, RemovalPolicy, Stack, aws_cognito as cognito, aws_iam as iam, aws_wafv2 as waf, type aws_dynamodb as dynamodb, type aws_secretsmanager as secrets } from "aws-cdk-lib";
 import { Construct } from "constructs";
 import type { StageConfig } from "../../config/stages.js";
 import { resourceName, ServiceFunction } from "../shared.js";
@@ -26,7 +26,15 @@ export class CustomerAuth extends Construct {
 
     const preSignUp = new ServiceFunction(this, "PreSignUp", { config, table, entry: "auth/triggers.ts", handler: "preSignUp" });
     const postConfirmation = new ServiceFunction(this, "PostConfirmation", { config, table, entry: "auth/triggers.ts", handler: "postConfirmation" });
+    const customMessage = new ServiceFunction(this, "CustomMessage", { config, table, entry: "auth/triggers.ts", handler: "customMessage" });
     preSignUp.addEnvironment("APP_SECRET_ARN", appSecret.secretArn);
+    // Post-confirmation deletes a just-confirmed duplicate account (one account per email). A
+    // pool-ARN reference here would be circular (the pool references this function), so the
+    // grant is scoped to user pools in this account/region and to the one action.
+    const { region, account } = Stack.of(this);
+    postConfirmation.addToRolePolicy(
+      new iam.PolicyStatement({ actions: ["cognito-idp:AdminDeleteUser"], resources: [`arn:aws:cognito-idp:${region}:${account}:userpool/*`] }),
+    );
     appSecret.grantRead(preSignUp);
 
     this.userPool = new cognito.UserPool(this, "UserPool", {
@@ -47,7 +55,10 @@ export class CustomerAuth extends Construct {
         emailBody: "Welcome to Codaq! Your verification code is {####}",
         emailStyle: cognito.VerificationEmailStyle.CODE,
       },
-      lambdaTriggers: { preSignUp, postConfirmation },
+      // The email is the account identity: a change would only apply after it is verified, and
+      // the custom-message trigger refuses to send that verification (see auth/triggers.ts).
+      keepOriginal: { email: true },
+      lambdaTriggers: { preSignUp, postConfirmation, customMessage },
     });
 
     this.webClient = this.userPool.addClient("WebClient", {

@@ -1,4 +1,4 @@
-import { GetCommand, PutCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { DeleteCommand, GetCommand, PutCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { canonicalEmail, FREE_SIGNUP_CREDIT, keys, safeRate, type LedgerKind, type UserProfile } from "@codaq/core";
 import { ddb, isConditionalFailure, newId, nowIso, today, ttlIn } from "./db.js";
 import { env } from "./env.js";
@@ -65,6 +65,23 @@ export async function createProfileWithSignupCredit(input: {
     if (!isConditionalFailure(err)) throw err;
     credited = false;
   }
+  // An owner record left behind by a deleted account must not block the email forever.
+  const owner = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `EMAILOWNER#${canonical}`, SK: "OWNER" }, ConsistentRead: true }))).Item;
+  if (owner && owner.sub !== input.sub && !(await getProfile(String(owner.sub)))) {
+    await ddb
+      .send(
+        new DeleteCommand({
+          TableName: env.tableName,
+          Key: { PK: `EMAILOWNER#${canonical}`, SK: "OWNER" },
+          ConditionExpression: "#s = :old",
+          ExpressionAttributeNames: { "#s": "sub" },
+          ExpressionAttributeValues: { ":old": owner.sub },
+        }),
+      )
+      .catch((err) => {
+        if (!isConditionalFailure(err)) throw err;
+      });
+  }
   const credit = credited ? FREE_SIGNUP_CREDIT : 0;
   const iso = nowIso();
   const profile: UserProfile = {
@@ -99,6 +116,17 @@ export async function createProfileWithSignupCredit(input: {
               TableName: env.tableName,
               Item: { ...profile, type: "USER", activeGenerations: 0, reservedMicro: 0 },
               ConditionExpression: "attribute_not_exists(PK)",
+            },
+          },
+          {
+            // One account per (canonical) email, enforced atomically: the profile can only be
+            // written if no other account owns this email.
+            Put: {
+              TableName: env.tableName,
+              Item: { PK: `EMAILOWNER#${canonical}`, SK: "OWNER", type: "EMAIL_OWNER", sub: input.sub, createdAt: iso },
+              ConditionExpression: "attribute_not_exists(PK) OR #s = :sub",
+              ExpressionAttributeNames: { "#s": "sub" },
+              ExpressionAttributeValues: { ":sub": input.sub },
             },
           },
           {
