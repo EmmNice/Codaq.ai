@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { AuthScreen } from "@/components/auth-screen";
-import { Alert, Button, Input } from "@/components/ui";
+import { Alert, Button, Input, Text } from "@/components/ui";
 import { accountApi, ApiError } from "@/lib/api";
 import { confirmSignUp, resendCode, signIn } from "@/lib/auth";
+import { openLegal, TERMS_VERSION } from "@/lib/legal";
 import { useSession } from "@/lib/session";
 
 const PASSWORD_RULE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{10,128}$/;
@@ -81,11 +82,22 @@ export default function SignUp() {
         disabled={!valid}
         onPress={() =>
           run(async () => {
-            await accountApi.signUp({ email: email.trim().toLowerCase(), password, name: name.trim() || undefined, replaceDeleted: replaceDeleted || undefined });
+            await accountApi.signUp({ email: email.trim().toLowerCase(), password, name: name.trim() || undefined, replaceDeleted: replaceDeleted || undefined, termsVersion: TERMS_VERSION });
             setStep("verify");
           })
         }
       />
+      <Text tone="muted" style={{ fontSize: 12, textAlign: "center", lineHeight: 18 }}>
+        By creating an account you agree to the{" "}
+        <Text tone="pink" style={{ fontSize: 12 }} accessibilityRole="link" onPress={() => void openLegal("terms")}>
+          Terms of Service
+        </Text>{" "}
+        and{" "}
+        <Text tone="pink" style={{ fontSize: 12 }} accessibilityRole="link" onPress={() => void openLegal("privacy")}>
+          Privacy Policy
+        </Text>
+        .
+      </Text>
     </AuthScreen>
   );
 }
