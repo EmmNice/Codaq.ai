@@ -14,6 +14,7 @@ import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DeleteCommand, DynamoDBDocumentClient, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { AuthenticationDetails, CognitoUser, CognitoUserPool } from "amazon-cognito-identity-js";
 import { TestLock } from "./test-lock.js";
+import { deleteOwnerDatabases } from "../src/lib/app-db.js";
 
 export type FileMap = Record<string, string>;
 
@@ -87,6 +88,9 @@ export class Harness {
     const users = await cognito.send(new ListUsersCommand({ UserPoolId: this.out.UserPoolId, Filter: `email = "${this.email}"` }));
     for (const u of users.Users ?? []) await cognito.send(new AdminDeleteUserCommand({ UserPoolId: this.out.UserPoolId, Username: u.Username! }));
     if (this.sub) {
+      // Managed databases the test builds created (capability "appDatabases") must not outlive the run.
+      const dbs = await deleteOwnerDatabases(this.sub, this.out.TableName).catch((e) => (console.warn("app database cleanup failed", e), []));
+      if (dbs.length) console.log(`deleted ${dbs.length} test database(s)`);
       const items = await ddb.send(
         new QueryCommand({ TableName: this.out.TableName, KeyConditionExpression: "PK = :pk", ExpressionAttributeValues: { ":pk": `USER#${this.sub}` } }),
       );

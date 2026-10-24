@@ -84,3 +84,39 @@ describe("create_logo tool", () => {
     expect(c.changed.has("src/brand/icon.svg")).toBe(true);
   });
 });
+
+describe("provision_database tool", () => {
+  const db = { created: true, host: "abc.dsql.us-east-1.on.aws", envVars: ["CODAQ_DB_HOST", "CODAQ_DB_SECRET"], rules: ["use uuid"], helper: "export const query = 1;\n" };
+
+  it("is hidden without the capability", () => {
+    expect(names(ctx())).not.toContain("provision_database");
+  });
+
+  it("writes the helper, adds pg next to it, and never returns secret values", async () => {
+    const c = ctx({ provisionDatabase: vi.fn().mockResolvedValue(db) });
+    c.files["server/package.json"] = JSON.stringify({ name: "api", dependencies: { express: "^4" } });
+    const r = await runTool("provision_database", {}, c);
+    expect(r.ok).toBe(true);
+    expect(c.files["server/db.js"]).toBe(db.helper);
+    expect(JSON.parse(c.files["server/package.json"]!).dependencies).toEqual({ express: "^4", pg: "^8.13.0" });
+    expect(r.result.environmentVariables).toEqual(["CODAQ_DB_HOST", "CODAQ_DB_SECRET"]);
+    expect(JSON.stringify(r.result)).not.toMatch(/secret-value/);
+  });
+
+  it("keeps an existing helper file", async () => {
+    const c = ctx({ provisionDatabase: vi.fn().mockResolvedValue(db) });
+    c.files["server/db.js"] = "// mine";
+    await runTool("provision_database", {}, c);
+    expect(c.files["server/db.js"]).toBe("// mine");
+  });
+});
+
+describe("task secret redaction", () => {
+  it("masks registered secrets in any output", async () => {
+    const { registerSecret, clearSecrets, redact } = await import("./tools.js");
+    registerSecret("s3cr3t-value-abcdefgh");
+    expect(redact("token=s3cr3t-value-abcdefgh ok")).toBe("token=[REDACTED] ok");
+    clearSecrets();
+    expect(redact("s3cr3t-value-abcdefgh")).toBe("s3cr3t-value-abcdefgh");
+  });
+});

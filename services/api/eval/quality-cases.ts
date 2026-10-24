@@ -114,6 +114,14 @@ export const QUALITY_CASES: QualityCase[] = [
     flow: { actions: [{ type: "clickText", text: "(book|reserve) (a )?table|book now|reserv" }], expect: "date|guests|time|party" },
   },
   {
+    // Needs the "appDatabases" capability (CodaqLab): data must persist in the managed database.
+    id: "fullstack-db",
+    category: "fullstack",
+    prompt: "Build a full-stack booking app for Harbor Physio, a physiotherapy clinic: a React frontend where patients pick a treatment and time slot and book, and a Node.js Express backend with GET /api/bookings and POST /api/bookings. Bookings must be saved in a real database so they survive restarts.",
+    mustShow: [["harbor"], ["book"]],
+    backendPath: "/api/bookings",
+  },
+  {
     // Needs the "logoKit" capability (CodaqLab).
     id: "brand-logo",
     category: "saas",

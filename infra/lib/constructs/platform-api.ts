@@ -214,6 +214,28 @@ export class PlatformApi extends Construct {
       worker.addToRolePolicy(new iam.PolicyStatement({ actions: ["bedrock:ApplyGuardrail"], resources: [guardrail.attrGuardrailArn] }));
     }
 
+    // ── Managed app databases (capability "appDatabases") ────────────────────
+    // One Aurora DSQL cluster per project that needs one. Users' backends exchange a per-project
+    // secret at the public token broker for a 15-minute IAM token; no AWS keys leave Codaq. The
+    // worker and broker may only act on clusters tagged with this stage.
+    if (config.capabilities?.appDatabases) {
+      const clusters = `arn:aws:dsql:${Aws.REGION}:${Aws.ACCOUNT_ID}:cluster/*`;
+      const stageTag = { "aws:ResourceTag/codaq-stage": config.stage };
+      const dbToken = fn("DbToken", "http/db-token.ts", "main");
+      dbToken.addToRolePolicy(new iam.PolicyStatement({ actions: ["dsql:DbConnect"], resources: [clusters], conditions: { StringEquals: stageTag } }));
+      route("/db/token", apigw.HttpMethod.POST, new integrations.HttpLambdaIntegration("DbTokenInt", dbToken), true);
+      worker.addEnvironments({ APPDB_BROKER_ROLE_ARN: dbToken.role!.roleArn, APPDB_TOKEN_URL: `${http.apiEndpoint}/db/token`, SECRETS_KEY_ID: props.userSecretsKey.keyArn });
+      props.userSecretsKey.grantEncryptDecrypt(worker);
+      worker.addToRolePolicy(
+        new iam.PolicyStatement({
+          actions: ["dsql:CreateCluster", "dsql:TagResource"],
+          resources: [clusters],
+          conditions: { StringEquals: { "aws:RequestTag/codaq-stage": config.stage } },
+        }),
+      );
+      worker.addToRolePolicy(new iam.PolicyStatement({ actions: ["dsql:GetCluster", "dsql:DbConnectAdmin"], resources: [clusters], conditions: { StringEquals: stageTag } }));
+    }
+
     // ── Generated images (capability "imageGeneration") ──────────────────────
     // Stability on Bedrock runs in us-west-2 (Nova Canvas v1 is end-of-life); the PNGs/WebPs are
     // stored in a dedicated assets bucket + CDN so their URLs are permanent.

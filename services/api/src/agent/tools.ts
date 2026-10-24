@@ -40,9 +40,18 @@ const SECRET_PATTERNS = [
   /\bxox[abpr]-[A-Za-z0-9-]{10,}\b/g,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
 ];
+/** Secrets issued during this task (e.g. a database secret); masked wherever output is shown. */
+const TASK_SECRETS = new Set<string>();
+export function registerSecret(value: string) {
+  if (value.length >= 12) TASK_SECRETS.add(value);
+}
+export function clearSecrets() {
+  TASK_SECRETS.clear();
+}
 export function redact(text: string): string {
   let out = text;
   for (const re of SECRET_PATTERNS) out = out.replace(re, "[REDACTED]");
+  for (const v of TASK_SECRETS) out = out.split(v).join("[REDACTED]");
   return out;
 }
 
@@ -107,6 +116,8 @@ export interface MediaTools {
   generateImage?: (req: { prompt: string; negativePrompt?: string; aspectRatio: string }) => Promise<{ url: string }>;
   /** Images still allowed in this task. */
   imagesLeft?: () => number;
+  /** Creates/returns the project's managed Postgres database (capability "appDatabases"). */
+  provisionDatabase?: () => Promise<{ created: boolean; host: string; envVars: string[]; rules: string[]; helper: string }>;
   /** Designs, renders and reviews an SVG logo kit (capability "logoKit"). */
   createLogo?: (brief: { brand: string; description: string; style?: string; colors?: string; tagline?: string }) => Promise<{
     logo: string; logoDark: string; icon: string; palette: { name: string; hex: string }[]; fontSuggestion: string; rationale: string; review: { score: number; problems: string[]; rounds: number };
@@ -712,6 +723,51 @@ export const TOOLS = [
       if (!r.screenshot) return { ok: false, error: "The screenshot failed.", pageErrors: r.pageErrors.slice(0, 3) };
       // The loop turns _image into an image block the model can see.
       return { ok: true, rendered: r.rendered, pageErrors: r.pageErrors.slice(0, 3), brokenImages: r.brokenImages.slice(0, 3), overflowPx: r.horizontalOverflowPx, _image: r.screenshot };
+    },
+  }),
+
+  define({
+    name: "provision_database",
+    description:
+      "Give this project a managed PostgreSQL database (Amazon Aurora DSQL, serverless, PostgreSQL-compatible) when the app needs to store data on a backend (users, orders, bookings, posts…). Creates it on first call (about 20-60 s) and returns it on later calls. Connection settings are injected as environment variables (into the workspace now, and into deploys) — you never see or write credentials. Writes a ready connection helper (default server/db.js, `import { query } from './db.js'`) and adds the `pg` dependency. Read the returned rules: DSQL differs from Postgres in a few ways.",
+    schema: z.object({ helperPath: z.string().max(120).optional() }),
+    jsonSchema: {
+      type: "object",
+      properties: { helperPath: { type: "string", description: "Where to write the connection helper (default server/db.js)" } },
+    },
+    summary: () => "provision database",
+    available: (ctx) => Boolean(ctx.media?.provisionDatabase),
+    handler: async (input, ctx) => {
+      if (!ctx.media?.provisionDatabase) return { ok: false, error: "Managed databases aren't available here." };
+      const helperPath = validatePath(input.helperPath ?? "server/db.js");
+      const db = await ctx.media.provisionDatabase();
+      if (!ctx.files[helperPath]) putFile(ctx, helperPath, db.helper);
+      // pg goes into the package.json that owns the helper (server/package.json, else the root one).
+      const dir = helperPath.includes("/") ? helperPath.slice(0, helperPath.lastIndexOf("/")) : "";
+      const pkgPath = [dir && `${dir}/package.json`, "package.json"].find((p) => p && ctx.files[p]);
+      let dependencyAdded: string | null = null;
+      if (pkgPath) {
+        try {
+          const pkg = JSON.parse(ctx.files[pkgPath]!) as { dependencies?: Record<string, string> };
+          if (!pkg.dependencies?.pg) {
+            pkg.dependencies = { ...(pkg.dependencies ?? {}), pg: "^8.13.0" };
+            putFile(ctx, pkgPath, JSON.stringify(pkg, null, 2) + "\n");
+            dependencyAdded = pkgPath;
+          }
+        } catch {
+          /* leave an unparsable package.json for the model to fix */
+        }
+      }
+      return {
+        ok: true,
+        created: db.created,
+        engine: "Aurora DSQL (PostgreSQL 16 compatible)",
+        environmentVariables: db.envVars,
+        helper: helperPath,
+        dependencyAdded: dependencyAdded ?? (pkgPath ? "pg already present" : "no package.json found: create one with the pg dependency"),
+        rules: db.rules,
+        usage: `import { query } from "./db.js"; const rows = await query("SELECT * FROM todos WHERE done = $1", [false]); The variables are already set in the workspace: run your server/migrations with run_command/start_server to test against the real database. Never print or log the environment variables.`,
+      };
     },
   }),
 

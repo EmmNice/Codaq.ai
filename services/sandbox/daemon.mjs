@@ -43,9 +43,17 @@ if (!TOKEN || TOKEN.length < 24) {
 }
 mkdirSync(ROOT, { recursive: true });
 
+/**
+ * Project environment variables set by the platform (POST /env/set), e.g. the managed database
+ * connection. Kept in memory only, so they are never written into the workspace or snapshotted.
+ */
+const userEnv = {};
+const RESERVED_ENV = new Set(["PATH", "HOME", "LANG", "CI", "NODE_ENV", "SANDBOX_TOKEN", "CODAQ_DAEMON_URL", "LD_PRELOAD", "LD_LIBRARY_PATH", "NODE_OPTIONS"]);
+
 /** Only these variables reach user commands. Nothing from the daemon's own environment leaks. */
 function commandEnv() {
   return {
+    ...userEnv,
     PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
     HOME: "/root",
     LANG: "C.UTF-8",
@@ -247,6 +255,18 @@ const routes = {
   },
 
   "POST /files/snapshot": async ({ maxBytes }) => ({ files: snapshot(maxBytes) }),
+
+  "POST /env/set": async ({ vars = {} }) => {
+    if (typeof vars !== "object" || vars === null) throw httpError(400, "vars must be an object");
+    const entries = Object.entries(vars);
+    if (entries.length > 50) throw httpError(400, "too many variables");
+    for (const [k, v] of entries) {
+      if (!/^[A-Z_][A-Z0-9_]{0,63}$/.test(k) || RESERVED_ENV.has(k)) throw httpError(400, `invalid variable name: ${k}`);
+      if (typeof v !== "string" || v.length > 8000) throw httpError(400, `invalid value for ${k}`);
+    }
+    for (const [k, v] of entries) userEnv[k] = v;
+    return { set: entries.map(([k]) => k) };
+  },
 
   "POST /exec": async ({ command, cwd = ".", timeoutSec = 60 }) => {
     if (typeof command !== "string" || !command.trim()) throw httpError(400, "command required");
