@@ -54,6 +54,45 @@ Every native module the app uses ships in Expo Go. For store builds use EAS
 `eas.json`: the `preview` profile builds an internal APK against **CodaqDev**. `production` has no
 stage config yet; add it (and store credentials) before the first store build.
 
+## Local builds and OTA updates
+
+- **Local release APK** (~1–5 min, no EAS queue): `npx expo prebuild --platform android --clean`
+  then `cd android && ./gradlew assembleRelease`. It uses `.env`, takes its update channel from
+  `CODAQ_PROFILE` (default `lab`, see `app.config.js`), and is **signed with the debug key**, so it
+  is for testing only and can never go to Google Play.
+- **OTA (EAS Update)**: `node scripts/publish-update.mjs <lab|preview> "what changed"`. It takes the
+  stage settings from that eas.json profile and ignores `.env`. It refuses `production`.
+  `runtimeVersion` uses the `fingerprint` policy, so an update only reaches builds with the same
+  native code. A change to native modules or the app config needs a new build. Installed apps
+  download the update on launch and run it from the next cold start.
+  Verified on real devices: the Pixel 8 and Redmi Note 13 switched from the embedded JS to the
+  published update after one restart.
+
+## Google Play readiness (Android)
+
+`scripts/release-guard.mjs` runs before every EAS build (`eas-build-pre-install`) and with
+`npm run release:check`. A `production` build stops if any of these is wrong:
+- the config isn't the CodaqProd stack, or is a dev/lab/placeholder value;
+- diagnostics are on;
+- the build isn't an AAB on the `production` channel with auto-incremented version codes;
+- the target SDK is below Play's minimum (API 36 since 31 Aug 2026).
+
+Checked on the release build: target SDK 36; 25/25 native libraries 16 KB page-aligned. The
+permissions are INTERNET, ACCESS_NETWORK_STATE and VIBRATE; `blockedPermissions` drops
+overlay/storage/biometric. `allowBackup=false`, so tokens and the Keychain-backed session aren't
+copied to backups.
+
+Before the first Play upload (not code):
+- **Signing**: let EAS create the upload keystore, and enrol in Play App Signing. Keep the upload
+  key in EAS; losing it means a key reset with Google.
+- **Play Console**: privacy policy URL, Data safety form (email and account data; AI prompts and
+  project code sent to the backend), an account deletion URL (Play requires a web link as well
+  as the in-app option), and a content rating.
+- **Payments**: keep `EXPO_PUBLIC_PURCHASE_LINKS` off unless enrolled in Play's US external-links
+  programme, or add Play Billing.
+- `EXPO_PUBLIC_SITE_URL` for production is the CloudFront URL, because getcodaq.com didn't
+  resolve when checked. Switch it once the domain is live.
+
 ## Task status after backgrounding or network loss
 
 The worker posts events only to the WebSocket connection that started the task. A watchdog

@@ -62,6 +62,7 @@ try {
       liveDevices: (process.env.DF_LIVE_DEVICES ?? "").split(",").filter(Boolean),
       prompt: "Build a one-page counter app: a big heading that says Hello from Android and a button that counts clicks.",
       followUp: "Make the heading pink.",
+      otaUpdateId: process.env.DF_OTA_UPDATE_ID || undefined,
     }),
   );
   execFileSync("npm", ["pack", "--silent"], { cwd: work });

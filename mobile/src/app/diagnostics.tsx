@@ -1,4 +1,5 @@
 import * as SecureStore from "expo-secure-store";
+import * as Updates from "expo-updates";
 import * as Cognito from "amazon-cognito-identity-js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, ScrollView, View } from "react-native";
@@ -37,6 +38,8 @@ async function runChecks(): Promise<Result[]> {
   };
 
   await check("engine", () => `${(globalThis as { HermesInternal?: unknown }).HermesInternal ? "Hermes" : "not Hermes"} · ${Platform.OS} ${Platform.Version}`);
+  // "embedded" = the JS shipped in the APK; otherwise the id of the OTA update now running.
+  await check("ota (info)", () => `${Updates.isEmbeddedLaunch ? "embedded" : `update ${Updates.updateId}`} · channel ${Updates.channel ?? "-"} · runtime ${Updates.runtimeVersion ?? "-"}`);
   await check("intl (info)", () => `Intl ${typeof Intl}; toLocaleString → ${(20).toLocaleString("en-US", { minimumFractionDigits: 2 })}`);
   await check("formatUsd", () => {
     const cases: [number, string, number?][] = [[20_000_000, "$20.00"], [4_850_000, "$4.85"], [1_234_567_890_000, "$1,234,567.89"], [123, "$0.0001", 4], [0, "$0.00"], [-1_500_000, "$-1.50"]];

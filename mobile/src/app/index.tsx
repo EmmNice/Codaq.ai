@@ -141,7 +141,7 @@ export default function Home() {
             </View>
             {me.plan === "FREE" ? (
               <Text tone="muted" style={{ fontSize: 13 }}>
-                Free plan: chat with Codaq to plan your app. The agent that writes the code is on Pro and above.
+                Free plan: chat with Codaq to plan your app. The agent that writes the code is on Pay as you go and paid plans.
               </Text>
             ) : null}
             <Text style={{ fontSize: 17, fontWeight: "600", marginTop: 8 }}>Your projects</Text>
