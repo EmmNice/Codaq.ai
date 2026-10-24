@@ -33,8 +33,8 @@ export class StaticSite extends Construct {
       autoDeleteObjects: true,
     }));
 
-    const headers = new cloudfront.ResponseHeadersPolicy(this, "Headers", {
-      responseHeadersPolicyName: resourceName(config, `${siteName}-headers`),
+    const policy = (id: string, name: string, cacheControl?: string) => new cloudfront.ResponseHeadersPolicy(this, id, {
+      responseHeadersPolicyName: resourceName(config, name),
       securityHeadersBehavior: {
         contentSecurityPolicy: { contentSecurityPolicy: props.contentSecurityPolicy, override: true },
         strictTransportSecurity: { accessControlMaxAge: Duration.days(730), includeSubdomains: true, preload: true, override: true },
@@ -43,9 +43,17 @@ export class StaticSite extends Construct {
         referrerPolicy: { referrerPolicy: cloudfront.HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN, override: true },
       },
       customHeadersBehavior: {
-        customHeaders: [{ header: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()", override: true }],
+        customHeaders: [
+          { header: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()", override: true },
+          ...(cacheControl ? [{ header: "Cache-Control", value: cacheControl, override: true }] : []),
+        ],
       },
     });
+    const headers = policy("Headers", `${siteName}-headers`);
+    // Browsers keep the build's hashed files for a year (a new build has new names) and images
+    // for a week, so returning visitors and phones don't download the app again.
+    const immutable = policy("ImmutableHeaders", `${siteName}-immutable`, "public, max-age=31536000, immutable");
+    const images = policy("ImageHeaders", `${siteName}-images`, "public, max-age=604800");
 
     const cleanUrls = new cloudfront.Function(this, "CleanUrls", {
       functionName: resourceName(config, `${siteName}-urls`),
@@ -60,19 +68,26 @@ function handler(event) {
 }`),
     });
 
+    const origin = origins.S3BucketOrigin.withOriginAccessControl(bucket);
     this.distribution = new cloudfront.Distribution(this, "Cdn", {
       comment: resourceName(config, siteName),
       defaultRootObject: "index.html",
       priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
       httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
       defaultBehavior: {
-        origin: origins.S3BucketOrigin.withOriginAccessControl(bucket),
+        origin,
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
         responseHeadersPolicy: headers,
         compress: true,
         functionAssociations: [{ function: cleanUrls, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }],
       },
+      additionalBehaviors: Object.fromEntries(
+        ([["/_next/static/*", immutable], ["/images/*", images]] as const).map(([pattern, responseHeadersPolicy]) => [
+          pattern,
+          { origin, viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS, cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED, responseHeadersPolicy, compress: true },
+        ]),
+      ),
       // S3 behind OAC answers 403 for missing keys.
       errorResponses: [403, 404].map((httpStatus) => ({ httpStatus, responseHttpStatus: 404, responsePagePath: "/404.html", ttl: Duration.minutes(5) })),
     });

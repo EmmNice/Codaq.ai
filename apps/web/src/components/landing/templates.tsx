@@ -1,11 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowUpRight } from "lucide-react";
 import { cn } from "@codaq/ui";
-import { savePendingPrompt } from "@/lib/pending-prompt";
 
 type Category = "Featured" | "Websites" | "Dashboards" | "Mobile" | "Internal tools";
 
@@ -17,15 +14,8 @@ interface Template {
   prompt: string;
 }
 
-/** Each template is a starting prompt. Covers live in /public/images/templates/<slug>.jpg. */
+/** Examples of what Codaq builds. Covers live in /public/images/templates/<slug>.jpg. */
 const TEMPLATES: Template[] = [
-  {
-    slug: "coffee-landing",
-    title: "Coffee roaster",
-    description: "Landing page with products and subscriptions",
-    categories: ["Featured", "Websites"],
-    prompt: "Build a landing page for an artisan coffee roaster with a hero, three featured coffees with prices, a subscription section and a footer.",
-  },
   {
     slug: "analytics-dashboard",
     title: "SaaS analytics",
@@ -67,7 +57,6 @@ const CATEGORIES: Category[] = ["Featured", "Websites", "Dashboards", "Mobile", 
 
 export function Templates() {
   const [category, setCategory] = useState<Category>("Featured");
-  const router = useRouter();
   const list = TEMPLATES.filter((t) => t.categories.includes(category));
 
   return (
@@ -96,32 +85,22 @@ export function Templates() {
 
         <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {list.map((t) => (
-            <button
-              key={t.slug}
-              type="button"
-              onClick={() => {
-                savePendingPrompt({ prompt: t.prompt, model: "auto", category: t.categories[0] });
-                router.push("/signup?intent=template");
-              }}
-              className="group text-left"
-            >
+            <div key={t.slug}>
               <div className="relative aspect-[4/3] overflow-hidden rounded-2xl border border-line bg-charcoal">
+                {/* Zoomed to the top of the page so its text is readable on a phone. */}
                 <Image
                   src={`/images/templates/${t.slug}.jpg`}
-                  alt={`${t.title} template`}
+                  alt={`${t.title} example`}
                   fill
-                  sizes="(min-width: 1024px) 370px, (min-width: 640px) 50vw, 100vw"
-                  className="object-cover object-top transition duration-500 group-hover:scale-[1.03]"
+                  sizes="(min-width: 1024px) 480px, (min-width: 640px) 66vw, 130vw"
+                  className="origin-top scale-[1.35] object-cover object-top"
                 />
               </div>
-              <div className="mt-4 flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-lg text-white">{t.title}</p>
-                  <p className="text-sm text-slate">{t.description}</p>
-                </div>
-                <ArrowUpRight className="mt-1 size-5 text-slate transition group-hover:text-pink" />
+              <div className="mt-4">
+                <p className="text-lg text-white">{t.title}</p>
+                <p className="text-sm text-slate">{t.description}</p>
               </div>
-            </button>
+            </div>
           ))}
         </div>
       </div>

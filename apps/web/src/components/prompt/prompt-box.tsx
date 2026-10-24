@@ -4,13 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Code2, Globe, LayoutTemplate, Loader2, Paperclip, Smartphone } from "lucide-react";
 import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker";
 import { useModelChoice } from "@/lib/agent-prefs";
-import { cn } from "@codaq/ui";
+import { cn, LogoMark } from "@codaq/ui";
 
 export const CATEGORIES = [
   { id: "fullstack", label: "Full-Stack", icon: Globe, example: "Build a CRM with contacts, deals pipeline and login" },
   { id: "mobile", label: "Mobile", icon: Smartphone, example: "Create a habit tracker mobile app with streaks" },
   { id: "api", label: "API Backend", icon: Code2, example: "Generate a REST API for orders with auth and Postgres" },
-  { id: "ui", label: "UI & Landing Pages", icon: LayoutTemplate, example: "Design a landing page for a coffee subscription" },
+  { id: "ui", label: "UI & Landing Pages", icon: LayoutTemplate, example: "Design a landing page for a B2B analytics product" },
 ] as const;
 
 const DEFAULT_PLACEHOLDERS = [
@@ -70,6 +70,7 @@ export function PromptBox({
   initialModel = "auto",
   quickActions,
   className,
+  showModelPicker = true,
 }: {
   onSubmit: (v: { prompt: string; model: ModelChoice; category?: string }) => void | Promise<void>;
   submitLabel?: string;
@@ -81,6 +82,8 @@ export function PromptBox({
   initialModel?: ModelChoice;
   quickActions?: readonly string[];
   className?: string;
+  /** The public home page shows "Codaq" instead of the model list (people choose models after signing in). */
+  showModelPicker?: boolean;
 }) {
   const [prompt, setPrompt] = useState(initialPrompt);
   const [savedModel, setModel] = useModelChoice();
@@ -100,7 +103,10 @@ export function PromptBox({
   const canSubmit = prompt.trim().length >= 3 && !busy;
 
   const submit = () => {
-    if (!canSubmit) return;
+    if (!canSubmit) {
+      ref.current?.focus();
+      return;
+    }
     void onSubmit({ prompt: prompt.trim(), model, category });
   };
 
@@ -151,7 +157,13 @@ export function PromptBox({
 
         <div className="mt-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            <ModelPicker value={model} onChange={setModel} />
+            {showModelPicker ? (
+              <ModelPicker value={model} onChange={setModel} />
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs font-medium text-white">
+                <LogoMark className="size-3.5" glow={false} /> Codaq
+              </span>
+            )}
             <button
               type="button"
               className="hidden rounded-full p-2 text-slate transition hover:bg-white/5 hover:text-white sm:inline-flex"
@@ -162,7 +174,8 @@ export function PromptBox({
               <Paperclip className="size-4" />
             </button>
           </div>
-          <button type="submit" disabled={!canSubmit} className="btn-primary rounded-xl px-4 py-2">
+          {/* Stays clickable when empty (it focuses the box): a faded button reads as broken. */}
+          <button type="submit" disabled={busy} className="btn-primary shrink-0 rounded-xl px-4 py-2">
             {busy ? <Loader2 className="size-4 animate-spin" /> : null}
             {submitLabel}
             {!busy && <ArrowRight className="size-4" />}
