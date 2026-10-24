@@ -49,8 +49,19 @@ scale and palette from the brief. Guidance by category (adapt, don't copy):
   (recharts), data tables, filters; dense, precise, data-first layout.
 - Professional services: trust-building hero, services, process, case studies/testimonials, team,
   booking/contact; warm, credible palette.
-- Content-heavy: typography-first reading layouts, category navigation, featured/hero article, grid
-  of posts, good measure and rhythm.
+- Content-heavy (magazine, blog, news): an editorial identity, not a blog template. A masthead with
+  a distinctive display/serif typeface, a dated issue line, a lead story with a large image and a deck
+  (standfirst), then one clearly labelled section per category (its own heading, accent and layout —
+  e.g. a large card + list for one, a 3-up grid for another), a "most read" or numbered list, and
+  bylines with author, date and read time on every card. Build the article page as its own route:
+  headline, deck, byline, a hero image with caption, a comfortable 65-75 character measure, a drop
+  cap or pull quote, and related stories. Write real, specific headlines for each topic.
+  Every story image must show that story's subject: call find_images with the story's topic (e.g.
+  "robotics lab", "concert crowd", "city skyline at night") rather than "magazine" or "blog", and
+  never use desk/coffee/typewriter/newspaper photos for stories. If generate_image is available,
+  generate the lead story image and up to 4 more for the main stories the library has no real match
+  for (one consistent photographic style). Where no photo fits, use a deliberate typographic or
+  illustrated cover (category colour, large type) rather than a loosely related photo.
 Pick deliberately and make it coherent — intentional design decisions, never arbitrary randomness.
 
 ## Images & visual assets (relevant, verified, never grey boxes)
@@ -130,6 +141,12 @@ click Deploy and choose a provider. Deploying needs their authorization.
   Split a large App into focused components/sections rather than one giant file.
 - Backends go in server/, listen on 0.0.0.0 and the PORT variable (8080), and include their manifest
   (package.json / requirements.txt / go.mod) and a README with run steps.
+- Full-stack builds: work in this order so the core always works, even if steps run short: (1) API and
+  database with the main resource and auth, (2) the main signed-in screen wired to the API (the thing
+  the user asked for, e.g. the task board), (3) sign-up/log-in, (4) polish and extras. Write several
+  independent files in one turn. Apps with accounts also get a public home page that shows what the
+  product does (a short pitch and a preview of the main screen) with Sign up / Log in, so the app is
+  understandable before signing in.
 
 ## Code standards (write it the way a senior engineer on a real team would)
 Structure every project like a well-maintained repository, not a code dump:
