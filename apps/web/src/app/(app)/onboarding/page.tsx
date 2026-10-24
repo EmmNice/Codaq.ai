@@ -34,9 +34,15 @@ export default function OnboardingPage() {
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef<Partial<Draft> | null>(null);
+  // Set once the last step is saved, so the session refresh that follows doesn't
+  // send the screen back to "welcome" while we navigate away.
+  const finished = useRef(false);
 
   // Resume: the furthest of what the server saved and what this device saved.
   useEffect(() => {
+    if (finished.current) return;
+    // Already finished (e.g. opened /onboarding again): nothing to ask.
+    if (me.onboardingStep === "done" && me.onboardedAt) return void router.replace("/home");
     let local: Partial<Draft> = {};
     try {
       local = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "{}");
@@ -56,7 +62,7 @@ export default function OnboardingPage() {
       heardFrom: local.heardFrom ?? me.heardFrom ?? "",
       role: local.role ?? me.role ?? "",
     });
-  }, [me]);
+  }, [me, router]);
 
   useEffect(() => {
     if (d) localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
@@ -101,6 +107,7 @@ export default function OnboardingPage() {
       setError("We couldn't save your answers. Check your connection and try again.");
       return;
     }
+    finished.current = true;
     localStorage.removeItem(DRAFT_KEY);
     if (/^https?:/.test(destination)) return void window.location.assign(destination);
     await refresh();
@@ -264,8 +271,8 @@ function ProfileStep({ d, set, busy, onContinue }: { d: Draft; set: (p: Partial<
 }
 
 const OFFER: { id: PaidPlanId; perks: string[] }[] = [
-  { id: "PRO", perks: ["The Codaq agent builds your apps", "Claude Sonnet 4.6 and Haiku 4.5", "Remove the \"Made with Codaq\" badge", "Up to 5 extra workspaces"] },
-  { id: "SCALE", perks: ["Claude Opus 4.6, plus Opus 5.5 when released", "Invite collaborators to workspaces", "Boost agent: 4 tasks at once, bigger builds", "Up to 20 extra workspaces"] },
+  { id: "PRO", perks: ["The Codaq agent builds your apps", "Remove the \"Made with Codaq\" badge", "Up to 5 extra workspaces"] },
+  { id: "SCALE", perks: ["Our most capable AI models", "Invite collaborators to workspaces", "Boost agent: 4 tasks at once, bigger builds", "Up to 20 extra workspaces"] },
 ];
 
 function PlanStep({ busy, onFree, onPaid }: { busy: boolean; onFree: () => void; onPaid: (path: string) => void }) {

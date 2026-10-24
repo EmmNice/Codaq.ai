@@ -15,7 +15,7 @@ export const viewport: Viewport = { themeColor: "#0B1120", colorScheme: "dark" }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${sans.variable} ${mono.variable} ${wordmark.variable}`}>
+    <html lang="en" data-scroll-behavior="smooth" className={`${sans.variable} ${mono.variable} ${wordmark.variable}`}>
       <body>{children}</body>
     </html>
   );
