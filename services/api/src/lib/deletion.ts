@@ -271,6 +271,7 @@ export async function purgeAccount(sub: string, actor = "system"): Promise<{ pro
   if (profile?.email) {
     const canonical = canonicalEmail(String(profile.email));
     await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: { PK: `EMAILOWNER#${canonical}`, SK: "OWNER" }, ConditionExpression: "#s = :sub", ExpressionAttributeNames: { "#s": "sub" }, ExpressionAttributeValues: { ":sub": sub } })).catch(() => undefined);
+    await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: { PK: `PENDING#${canonical}`, SK: "SIGNUP" }, ConditionExpression: "email = :e", ExpressionAttributeValues: { ":e": String(profile.email).toLowerCase() } })).catch(() => undefined);
   }
   if (profile?.purgeAfter) await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: queueKey(String(profile.purgeAfter), sub) })).catch(() => undefined);
   if (profile?.username) await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: { PK: `USERNAME#${profile.username}`, SK: "OWNER" }, ConditionExpression: "#s = :sub", ExpressionAttributeNames: { "#s": "sub" }, ExpressionAttributeValues: { ":sub": sub } })).catch(() => undefined);
