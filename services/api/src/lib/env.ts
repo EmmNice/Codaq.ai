@@ -59,6 +59,14 @@ export const env = {
   get globalDailyRawCapMicro() {
     return Math.round(Number(process.env.GLOBAL_DAILY_RAW_CAP_USD ?? "100") * 1_000_000);
   },
+  /** The most the console may raise the all-customers cap to (defaults to no raise). */
+  get globalDailyRawCapCeilingMicro() {
+    return Math.round(Number(process.env.GLOBAL_DAILY_RAW_CAP_CEILING_USD ?? process.env.GLOBAL_DAILY_RAW_CAP_USD ?? "100") * 1_000_000);
+  },
+  /** The most the console may raise the Free cap to (defaults to no raise). */
+  get freeDailyRawCapCeilingMicro() {
+    return Math.round(Number(process.env.FREE_DAILY_RAW_CAP_CEILING_USD ?? process.env.FREE_DAILY_RAW_CAP_USD ?? "20") * 1_000_000);
+  },
   // ── Code runner ──────────────────────────────────────────────────────────
   /** The ECS cluster for workspaces and runs, or null where it isn't configured. */
   get runnerClusterOrNull(): string | null {

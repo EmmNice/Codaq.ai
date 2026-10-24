@@ -134,7 +134,8 @@ export class CodaqStack extends Stack {
     const alerts = new sns.Topic(this, "Alerts", { topicName: resourceName(config, "alerts") });
     // New support tickets notify on-call staff.
     // New support tickets (and assistant hand-offs) notify on-call staff.
-    for (const fn of [platform.functions.support, platform.functions.assistant]) {
+    // Functions that record AI spend also alert at 80% / 100% of the daily caps.
+    for (const fn of [platform.functions.support, platform.functions.assistant, platform.functions.worker, platform.functions.sweeper, runner.functions.api, runner.functions.reaper]) {
       alerts.grantPublish(fn);
       fn.addEnvironment("ALERT_TOPIC_ARN", alerts.topicArn);
     }

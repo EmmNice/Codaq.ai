@@ -43,12 +43,15 @@ export async function isModelEnabled(id: ModelId): Promise<boolean> {
   return !(await platformConfig()).disabledModels.includes(id);
 }
 
-/** Daily raw-spend caps actually in force (deployed hard caps, optionally lowered in the console). */
+/** Daily raw-spend caps actually in force: the deployed defaults, or the console setting (up to the ceiling). */
 export async function spendCaps(): Promise<{ globalMicro: number; freeMicro: number }> {
-  const c = await platformConfig();
+  return capsFor(await platformConfig());
+}
+
+export function capsFor(c: Pick<PlatformConfig, "globalDailyRawCapUsd" | "freeDailyRawCapUsd">): { globalMicro: number; freeMicro: number } {
   return {
-    globalMicro: effectiveCapMicro(env.globalDailyRawCapMicro, c.globalDailyRawCapUsd),
-    freeMicro: effectiveCapMicro(env.freeDailyRawCapMicro, c.freeDailyRawCapUsd),
+    globalMicro: effectiveCapMicro(env.globalDailyRawCapMicro, env.globalDailyRawCapCeilingMicro, c.globalDailyRawCapUsd),
+    freeMicro: effectiveCapMicro(env.freeDailyRawCapMicro, env.freeDailyRawCapCeilingMicro, c.freeDailyRawCapUsd),
   };
 }
 

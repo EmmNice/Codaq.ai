@@ -17,9 +17,15 @@ export interface StageConfig {
    * Override with -c alertEmails=a@x.com,b@y.com
    */
   alertEmails: string[];
-  /** Hard daily caps on raw AWS Bedrock spend (USD). Generation pauses when reached. */
+  /**
+   * Default daily caps on raw AI spend (USD). Generation pauses when reached. Staff can change
+   * them in the console: anyone with cap access can lower them, only owners/admins can raise them.
+   */
   globalDailyRawCapUsd: number;
   freeDailyRawCapUsd: number;
+  /** The most the console may raise each cap to. Going above this needs a deploy. */
+  globalDailyRawCapCeilingUsd: number;
+  freeDailyRawCapCeilingUsd: number;
   /** Extra origins allowed to call the platform API (e.g. local development). */
   extraPlatformOrigins: string[];
   /**
@@ -76,6 +82,8 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     alertEmails: ["monigrantour@gmail.com"],
     globalDailyRawCapUsd: 25, // dev also carries live evals; prod has its own cap
     freeDailyRawCapUsd: 3,
+    globalDailyRawCapCeilingUsd: 100,
+    freeDailyRawCapCeilingUsd: 20,
     extraPlatformOrigins: ["http://localhost:3000"],
     consoleOrigins: ["http://localhost:3001"],
     hostConsole: true,
@@ -95,9 +103,12 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     supportEmail: "support@getcodaq.com",
     alertEmails: ["monigrantour@gmail.com"],
     // Launch levels: a safety net against runaway cost, high enough not to stop normal use.
-    // Paid usage is prepaid credit; staff can lower either cap in the console at any time.
+    // Paid usage is prepaid credit. Staff can lower either cap in the console at any time;
+    // owners/admins can raise them up to the ceilings below.
     globalDailyRawCapUsd: 1000,
     freeDailyRawCapUsd: 100,
+    globalDailyRawCapCeilingUsd: 10_000,
+    freeDailyRawCapCeilingUsd: 2_000,
     extraPlatformOrigins: [],
     consoleOrigins: [],
     hostConsole: true,
@@ -119,6 +130,8 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     alertEmails: [], // experimental stage: no pager emails
     globalDailyRawCapUsd: 40,
     freeDailyRawCapUsd: 10,
+    globalDailyRawCapCeilingUsd: 200,
+    freeDailyRawCapCeilingUsd: 50,
     extraPlatformOrigins: ["http://localhost:3000"],
     consoleOrigins: ["http://localhost:3001"],
     hostConsole: true,
@@ -146,6 +159,8 @@ export function resolveStage(stage: StageConfig["stage"], context: (key: string)
     consoleOrigins: list(context("consoleOrigins")) ?? base.consoleOrigins,
     globalDailyRawCapUsd: num(context("globalDailyRawCapUsd")) ?? base.globalDailyRawCapUsd,
     freeDailyRawCapUsd: num(context("freeDailyRawCapUsd")) ?? base.freeDailyRawCapUsd,
+    globalDailyRawCapCeilingUsd: num(context("globalDailyRawCapCeilingUsd")) ?? base.globalDailyRawCapCeilingUsd,
+    freeDailyRawCapCeilingUsd: num(context("freeDailyRawCapCeilingUsd")) ?? base.freeDailyRawCapCeilingUsd,
     emailDomain: (context("emailDomain") as string | undefined) ?? base.emailDomain,
     // Enable sending once DNS is verified: npx cdk deploy CodaqProd -c emailEnabled=true
     emailEnabled: context("emailEnabled") === "true" || context("emailEnabled") === true || base.emailEnabled,

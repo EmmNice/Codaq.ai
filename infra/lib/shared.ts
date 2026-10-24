@@ -91,6 +91,12 @@ export class ServiceFunction extends nodejs.NodejsFunction {
         TABLE_NAME: props.table.tableName,
         SUPPORT_EMAIL: props.config.supportEmail,
         PUBLIC_SITE_URL: props.config.publicSiteUrl,
+        // Daily AI spend caps: read by the worker (enforcement), the ledger (80% alerts) and the
+        // admin API (console), so every function needs the same values.
+        GLOBAL_DAILY_RAW_CAP_USD: String(props.config.globalDailyRawCapUsd),
+        FREE_DAILY_RAW_CAP_USD: String(props.config.freeDailyRawCapUsd),
+        GLOBAL_DAILY_RAW_CAP_CEILING_USD: String(props.config.globalDailyRawCapCeilingUsd),
+        FREE_DAILY_RAW_CAP_CEILING_USD: String(props.config.freeDailyRawCapCeilingUsd),
         NODE_OPTIONS: "--enable-source-maps",
         ...props.environment,
       },

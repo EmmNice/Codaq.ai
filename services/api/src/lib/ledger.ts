@@ -3,6 +3,8 @@ import { canonicalEmail, FREE_SIGNUP_CREDIT, keys, safeRate, type LedgerKind, ty
 import { ddb, isConditionalFailure, newId, nowIso, today, ttlIn } from "./db.js";
 import { customerIdReservation, generateCustomerId } from "./customer-id.js";
 import { env } from "./env.js";
+import { notifyStaff } from "./notify.js";
+import { spendCaps } from "./platform-config.js";
 
 /**
  * Credit ledger. Every balance change is a single DynamoDB transaction that both updates the
@@ -400,15 +402,44 @@ async function recordStats(s: { rawCostMicro: number; chargeMicro: number; plan:
     "ADD rawCostMicro :raw, chargedMicro :rev, shortfallMicro :short, generations :one, freeRawCostMicro :freeRaw";
   await Promise.all([
     ddb.send(new UpdateCommand({ TableName: env.tableName, Key: keys.statsGlobal(), UpdateExpression: expr, ExpressionAttributeValues: values })),
-    ddb.send(
-      new UpdateCommand({
-        TableName: env.tableName,
-        Key: keys.statsDay(today()),
-        UpdateExpression: expr,
-        ExpressionAttributeValues: values,
-      }),
-    ),
+    ddb
+      .send(
+        new UpdateCommand({
+          TableName: env.tableName,
+          Key: keys.statsDay(today()),
+          UpdateExpression: expr,
+          ExpressionAttributeValues: values,
+          ReturnValues: "UPDATED_NEW",
+        }),
+      )
+      .then((r) => alertOnCapCrossings(r.Attributes, s.rawCostMicro, s.plan === "FREE" ? s.rawCostMicro : 0)),
   ]).catch((e) => console.error("stats update failed", e));
+}
+
+/**
+ * Tells staff when today's spend passes 80% and 100% of a daily cap. Each update adds a distinct
+ * slice to an atomic counter, so exactly one update crosses each line: no duplicate alerts.
+ */
+async function alertOnCapCrossings(totals: Record<string, unknown> | undefined, addedMicro: number, addedFreeMicro: number) {
+  if (!totals || addedMicro <= 0) return;
+  const caps = await spendCaps().catch(() => null);
+  if (!caps) return;
+  const usd = (m: number) => `$${(m / 1e6).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+  const check = async (label: string, after: number, added: number, cap: number) => {
+    if (cap <= 0 || added <= 0) return;
+    const before = after - added;
+    for (const pct of [80, 100]) {
+      const line = (cap * pct) / 100;
+      if (before < line && after >= line) {
+        const what = pct === 100 ? `reached its cap of ${usd(cap)}. New AI requests are paused until midnight UTC.` : `has used ${pct}% of its ${usd(cap)} cap (${usd(after)} so far).`;
+        await notifyStaff(`Codaq ${env.stage}: ${label} spend at ${pct}% of today's cap`, `${label} AI spend today ${what} Owners and admins can raise the cap in Console → Settings → Daily AI spend caps.`);
+      }
+    }
+  };
+  await Promise.all([
+    check("All customers", Number(totals.rawCostMicro ?? 0), addedMicro, caps.globalMicro),
+    check("Free tier", Number(totals.freeRawCostMicro ?? 0), addedFreeMicro, caps.freeMicro),
+  ]);
 }
 
 /**

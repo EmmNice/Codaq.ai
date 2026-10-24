@@ -24,7 +24,10 @@ export interface PlatformConfig {
   features: Record<Feature, boolean>;
   /** User-selectable models that are switched off. Auto routing skips them too. */
   disabledModels: ModelId[];
-  /** Optional lower caps (USD per UTC day of raw AWS AI cost). null = use the deployed cap. */
+  /**
+   * Console-set daily caps (USD of raw AI cost per UTC day). null = use the deployed default.
+   * May be lower or higher than the default, never above the deployed ceiling.
+   */
   globalDailyRawCapUsd: number | null;
   freeDailyRawCapUsd: number | null;
   /**
@@ -129,8 +132,12 @@ export function rateForPlan(config: { markupX: number; minMarkupX?: number; payg
   return rateFromMultiplier(Math.max(floor, config.markupX ?? DEFAULT_MARKUP_X, config.paygMarkupX ?? DEFAULT_PAYG_MARKUP_X));
 }
 
-/** Effective cap in micro-USD: the lower of the deployed hard cap and the console setting. */
-export function effectiveCapMicro(hardCapMicro: number, overrideUsd: number | null): number {
-  if (overrideUsd == null || !Number.isFinite(overrideUsd) || overrideUsd < 0) return hardCapMicro;
-  return Math.min(hardCapMicro, Math.round(overrideUsd * 1_000_000));
+/**
+ * Effective cap in micro-USD. With no console setting the deployed default applies; a console
+ * setting replaces it (higher or lower) but is held to the deployed ceiling.
+ */
+export function effectiveCapMicro(defaultMicro: number, ceilingMicro: number, overrideUsd: number | null): number {
+  const ceiling = Math.max(defaultMicro, ceilingMicro);
+  if (overrideUsd == null || !Number.isFinite(overrideUsd) || overrideUsd < 0) return Math.min(defaultMicro, ceiling);
+  return Math.min(ceiling, Math.round(overrideUsd * 1_000_000));
 }

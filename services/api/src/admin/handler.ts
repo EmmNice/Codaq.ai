@@ -26,6 +26,8 @@ import {
   resolveFraud,
   security,
   settings,
+  updateCaps,
+  CapsBody,
   SettingsBody,
   unblockIpByStaff,
   unpublish,
@@ -166,6 +168,8 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
   "GET /v1/audit": ["audit:read", ({ q }) => auditLog(q.day, q.actor, q.cursor)],
   "GET /v1/settings": ["settings:read", () => settings()],
   "PUT /v1/settings": ["settings:write", ({ staff, event }) => updateSettings(staff, parseBody(event, SettingsBody))],
+  // Lowering or raising is checked inside (caps:lower / caps:raise); either permission gets in.
+  "PUT /v1/settings/caps": [["caps:lower", "caps:raise"], ({ staff, event }) => updateCaps(staff, parseBody(event, CapsBody))],
 };
 
 /**

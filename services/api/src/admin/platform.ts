@@ -12,8 +12,9 @@ import { z } from "zod";
 import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { HttpError } from "../lib/http.js";
-import { getProfile } from "../lib/ledger.js";
-import { platformConfig, savePlatformConfig, spendCaps } from "../lib/platform-config.js";
+import { getDayStats, getProfile } from "../lib/ledger.js";
+import { notifyStaff } from "../lib/notify.js";
+import { capsFor, platformConfig, savePlatformConfig, spendCaps } from "../lib/platform-config.js";
 import { appSecret } from "../lib/secrets.js";
 import { blockIp, unblockIp } from "../lib/waf.js";
 import { dailyCounters, globalCounters, gsi2Page, isDay, page, Reason, staffAudit } from "./common.js";
@@ -288,8 +289,10 @@ export async function auditLog(day: string | undefined, actor: string | undefine
 export const SettingsBody = z.object({
   features: z.object(Object.fromEntries(Object.keys(FEATURES).map((f) => [f, z.boolean()])) as Record<keyof typeof FEATURES, z.ZodBoolean>),
   disabledModels: z.array(z.enum(SELECTABLE_MODELS.map((m) => m.id) as [string, ...string[]])).max(10),
-  globalDailyRawCapUsd: z.number().min(0).max(100_000).nullable(),
-  freeDailyRawCapUsd: z.number().min(0).max(100_000).nullable(),
+  // Spend caps are changed only through PUT /v1/settings/caps (its own permissions); values sent
+  // here are ignored so a general settings save can never raise them.
+  globalDailyRawCapUsd: z.number().min(0).max(100_000).nullable().optional(),
+  freeDailyRawCapUsd: z.number().min(0).max(100_000).nullable().optional(),
   // Optional: when omitted, updateSettings merges over the existing config, so the current markup
   // is preserved rather than reset. Supplying it changes the rate for tasks that START afterward.
   markupX: z.number().min(MIN_MARKUP_X).max(MAX_MARKUP_X).optional(),
@@ -390,8 +393,10 @@ export async function settings() {
       const a = models.find((x) => x.id === m.id);
       return { id: m.id, label: m.label, provider: m.provider, minPlan: minPlanForModel(m.id, config.planModels ?? undefined), awaitingAccess: m.access === "pending" && a?.access !== "available" };
     }),
-    hardCaps: { globalDailyRawCapMicro: env.globalDailyRawCapMicro, freeDailyRawCapMicro: env.freeDailyRawCapMicro },
+    capDefaults: { globalDailyRawCapMicro: env.globalDailyRawCapMicro, freeDailyRawCapMicro: env.freeDailyRawCapMicro },
+    capCeilings: { globalDailyRawCapMicro: env.globalDailyRawCapCeilingMicro, freeDailyRawCapMicro: env.freeDailyRawCapCeilingMicro },
     effectiveCaps: { globalDailyRawCapMicro: caps.globalMicro, freeDailyRawCapMicro: caps.freeMicro },
+    capsToday: await getDayStats().then((d) => ({ rawCostMicro: d.rawCostMicro ?? 0, freeRawCostMicro: d.freeRawCostMicro ?? 0 })).catch(() => null),
     markupBounds: { min: MIN_MARKUP_X, max: MAX_MARKUP_X },
     integrations: [
       { name: "Amazon Bedrock (AI models)", status: models.every((m) => m.access === "available" || ("pending" in m && m.pending)) ? "ok" : "attention", detail: models },
@@ -423,8 +428,47 @@ export async function updateSettings(staff: Staff, body: z.infer<typeof Settings
   }
   const nextPayg = rest.paygMarkupX ?? before.paygMarkupX;
   if (nextPayg < nextMarkup) throw new HttpError(400, "PAYG_BELOW_PLAN", `Pay-as-you-go markup ${nextPayg}× can't be below the plan markup of ${nextMarkup}×.`);
-  const next = normalizeConfig({ ...before, ...rest } as Partial<PlatformConfig>);
+  const { globalDailyRawCapUsd: _g, freeDailyRawCapUsd: _f, ...settingsOnly } = rest;
+  void _g;
+  void _f;
+  const next = normalizeConfig({ ...before, ...settingsOnly } as Partial<PlatformConfig>);
   const saved = await savePlatformConfig(next, staff.email);
   await staffAudit(staff, "UPDATE_SETTINGS", "platform", { reason, before, after: saved });
   return { config: saved };
+}
+
+export const CapsBody = z.object({
+  /** USD of raw AI cost per UTC day; null = back to the deployed default. */
+  globalDailyRawCapUsd: z.number().min(0).max(1_000_000).nullable(),
+  freeDailyRawCapUsd: z.number().min(0).max(1_000_000).nullable(),
+  reason: Reason,
+});
+
+/**
+ * Changes the daily AI spend caps. Lowering is an emergency brake (caps:lower); raising needs
+ * caps:raise (owners and admins) and is held to the deployed ceiling. Compared on the caps actually
+ * in force, so clearing a setting counts as a raise when the default is higher.
+ */
+export async function updateCaps(staff: Staff, body: z.infer<typeof CapsBody>) {
+  const before = await platformConfig();
+  const was = capsFor(before);
+  const ceilings = { global: env.globalDailyRawCapCeilingMicro, free: env.freeDailyRawCapCeilingMicro };
+  const usd = (m: number) => `$${(m / 1e6).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+  if (body.globalDailyRawCapUsd != null && body.globalDailyRawCapUsd * 1e6 > ceilings.global)
+    throw new HttpError(400, "CAP_ABOVE_CEILING", `The all-customers cap can't go above ${usd(ceilings.global)} a day from the console.`);
+  if (body.freeDailyRawCapUsd != null && body.freeDailyRawCapUsd * 1e6 > ceilings.free)
+    throw new HttpError(400, "CAP_ABOVE_CEILING", `The Free cap can't go above ${usd(ceilings.free)} a day from the console.`);
+  const will = capsFor({ globalDailyRawCapUsd: body.globalDailyRawCapUsd, freeDailyRawCapUsd: body.freeDailyRawCapUsd });
+  const raising = will.globalMicro > was.globalMicro || will.freeMicro > was.freeMicro;
+  if (raising && !staff.perms.has("caps:raise")) throw new HttpError(403, "FORBIDDEN", "Only an owner or admin can raise the spend caps. You can lower them.");
+  if (!raising && !staff.perms.has("caps:lower") && !staff.perms.has("caps:raise")) throw new HttpError(403, "FORBIDDEN", "Your role can't change the spend caps.");
+  const saved = await savePlatformConfig(normalizeConfig({ ...before, globalDailyRawCapUsd: body.globalDailyRawCapUsd, freeDailyRawCapUsd: body.freeDailyRawCapUsd }), staff.email);
+  const now = capsFor(saved);
+  await staffAudit(staff, raising ? "RAISE_SPEND_CAPS" : "LOWER_SPEND_CAPS", "platform", {
+    reason: body.reason,
+    before: { globalMicro: was.globalMicro, freeMicro: was.freeMicro, globalDailyRawCapUsd: before.globalDailyRawCapUsd, freeDailyRawCapUsd: before.freeDailyRawCapUsd },
+    after: { globalMicro: now.globalMicro, freeMicro: now.freeMicro, globalDailyRawCapUsd: saved.globalDailyRawCapUsd, freeDailyRawCapUsd: saved.freeDailyRawCapUsd },
+  });
+  if (raising) await notifyStaff(`Codaq ${env.stage}: spend caps raised`, `${staff.email} raised the daily AI spend caps. All customers: ${usd(was.globalMicro)} → ${usd(now.globalMicro)}. Free: ${usd(was.freeMicro)} → ${usd(now.freeMicro)}. Reason: ${body.reason}`);
+  return { config: saved, effectiveCaps: { globalDailyRawCapMicro: now.globalMicro, freeDailyRawCapMicro: now.freeMicro } };
 }

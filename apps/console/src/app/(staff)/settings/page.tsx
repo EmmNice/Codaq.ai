@@ -6,7 +6,7 @@ import { Alert, cn } from "@codaq/ui";
 import { Shell } from "@/components/shell";
 import { useStaff } from "@/components/staff-session";
 import { Card, ErrorNote, inputClass, Loading, Pill, ReasonDialog, Table, Td, usd, useLoad, when } from "@/components/ui";
-import { adminApi, can, type PlatformConfig } from "@/lib/admin-api";
+import { adminApi, can, type PlatformConfig, type Settings } from "@/lib/admin-api";
 
 function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
@@ -59,26 +59,6 @@ export default function SettingsPage() {
         : !(draft.supportDailyCapUsd >= 0 && draft.supportDailyCapUsd <= 1000)
           ? "The assistant's daily cap must be between $0 and $1,000."
           : null;
-  const capInput = (key: "globalDailyRawCapUsd" | "freeDailyRawCapUsd", hardMicro: number, label: string) => (
-    <label className="block">
-      <span className="text-xs font-medium text-slate-2">{label}</span>
-      <div className="mt-1.5 flex items-center gap-2">
-        <span className="text-slate">$</span>
-        <input
-          type="number"
-          min={0}
-          step={1}
-          max={hardMicro / 1e6}
-          value={draft?.[key] ?? ""}
-          placeholder={String(hardMicro / 1e6)}
-          onChange={(e) => setDraft((d) => d && { ...d, [key]: e.target.value === "" ? null : Number(e.target.value) })}
-          className={cn(inputClass, "font-mono")}
-        />
-      </div>
-      <span className="mt-1 block text-[11px] text-slate">Deployed hard cap {usd(hardMicro, 0)}/day. You can only lower it here; leave empty to use the hard cap.</span>
-    </label>
-  );
-
   return (
     <Shell
       title="Platform settings"
@@ -231,15 +211,7 @@ export default function SettingsPage() {
                   </div>
                 </Card>
 
-                <Card title="Daily AI spend caps">
-                  <div className="space-y-4 p-4">
-                    {capInput("globalDailyRawCapUsd", data.hardCaps.globalDailyRawCapMicro, "All customers (raw AWS cost per UTC day)")}
-                    {capInput("freeDailyRawCapUsd", data.hardCaps.freeDailyRawCapMicro, "Free tier (raw AWS cost per UTC day)")}
-                    <p className="text-[11px] text-slate">
-                      In force now: all customers {usd(data.effectiveCaps.globalDailyRawCapMicro, 0)} · free tier {usd(data.effectiveCaps.freeDailyRawCapMicro, 0)}
-                    </p>
-                  </div>
-                </Card>
+                <SpendCapsCard data={data} roles={staff.roles ?? [staff.role]} onSaved={async (msg) => { setNotice(msg); await refresh(); }} />
               </div>
             </div>
 
@@ -417,12 +389,117 @@ export default function SettingsPage() {
         onClose={() => setConfirming(false)}
         onConfirm={async (reason) => {
           // planModels is owned by Plans & models; leaving it out means the server keeps the stored value.
-          const { updatedAt: _u, updatedBy: _b, planModels: _p, ...config } = draft!;
+          // Spend caps are saved from their own card (with their own permissions).
+          const { updatedAt: _u, updatedBy: _b, planModels: _p, globalDailyRawCapUsd: _g, freeDailyRawCapUsd: _f, ...config } = draft!;
           await adminApi.saveSettings({ ...config, reason });
           setNotice("Settings saved.");
           await refresh();
         }}
       />
     </Shell>
+  );
+}
+
+type CapKey = "globalDailyRawCapUsd" | "freeDailyRawCapUsd";
+
+/**
+ * Daily AI spend caps. Anyone with cap access can lower them (an emergency brake); only owners and
+ * admins can raise them, up to the deployed ceiling. The server enforces the same rules.
+ */
+function SpendCapsCard({ data, roles, onSaved }: { data: Settings; roles: string[]; onSaved: (message: string) => Promise<void> }) {
+  const canLower = can.lowerCaps(roles);
+  const canRaise = can.raiseCaps(roles);
+  const inForce = { globalDailyRawCapUsd: data.effectiveCaps.globalDailyRawCapMicro / 1e6, freeDailyRawCapUsd: data.effectiveCaps.freeDailyRawCapMicro / 1e6 };
+  const defaults = { globalDailyRawCapUsd: data.capDefaults.globalDailyRawCapMicro / 1e6, freeDailyRawCapUsd: data.capDefaults.freeDailyRawCapMicro / 1e6 };
+  const ceilings = { globalDailyRawCapUsd: data.capCeilings.globalDailyRawCapMicro / 1e6, freeDailyRawCapUsd: data.capCeilings.freeDailyRawCapMicro / 1e6 };
+  const [values, setValues] = useState<Record<CapKey, string>>({ globalDailyRawCapUsd: String(inForce.globalDailyRawCapUsd), freeDailyRawCapUsd: String(inForce.freeDailyRawCapUsd) });
+  const [confirming, setConfirming] = useState(false);
+  useEffect(() => {
+    // Re-seed after a save or refresh (intentional sync to the server values).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setValues({ globalDailyRawCapUsd: String(data.effectiveCaps.globalDailyRawCapMicro / 1e6), freeDailyRawCapUsd: String(data.effectiveCaps.freeDailyRawCapMicro / 1e6) });
+  }, [data.effectiveCaps.globalDailyRawCapMicro, data.effectiveCaps.freeDailyRawCapMicro]);
+
+  const parsed = (k: CapKey) => (values[k].trim() === "" ? defaults[k] : Number(values[k]));
+  const keys: CapKey[] = ["globalDailyRawCapUsd", "freeDailyRawCapUsd"];
+  const changed = keys.some((k) => parsed(k) !== inForce[k]);
+  const raising = keys.some((k) => parsed(k) > inForce[k]);
+  const problem = keys
+    .map((k) => {
+      const v = parsed(k);
+      if (!Number.isFinite(v) || v < 0) return "Enter an amount of $0 or more.";
+      if (v > ceilings[k]) return `${k === "globalDailyRawCapUsd" ? "All customers" : "Free"} can't go above ${usd(ceilings[k] * 1e6, 0)} a day from here.`;
+      if (v > inForce[k] && !canRaise) return "Only an owner or admin can raise a cap. You can lower it.";
+      return null;
+    })
+    .find(Boolean);
+  const today = data.capsToday;
+  const row = (k: CapKey, label: string, usedMicro: number | undefined) => (
+    <label className="block">
+      <span className="text-xs font-medium text-slate-2">{label}</span>
+      <div className="mt-1.5 flex items-center gap-2">
+        <span className="text-slate">$</span>
+        <input
+          type="number"
+          inputMode="decimal"
+          min={0}
+          step={1}
+          max={canRaise ? ceilings[k] : inForce[k]}
+          disabled={!canLower}
+          value={values[k]}
+          placeholder={String(defaults[k])}
+          onChange={(e) => setValues((v) => ({ ...v, [k]: e.target.value }))}
+          className={cn(inputClass, "font-mono")}
+        />
+        <span className="shrink-0 text-xs text-slate">/ day</span>
+      </div>
+      <span className="mt-1 block text-[11px] text-slate">
+        In force {usd(inForce[k] * 1e6, 0)}
+        {usedMicro != null && <> · used today {usd(usedMicro, 2)} ({inForce[k] > 0 ? Math.round((usedMicro / (inForce[k] * 1e6)) * 100) : 0}%)</>} · default {usd(defaults[k] * 1e6, 0)} · {canRaise ? <>can go up to {usd(ceilings[k] * 1e6, 0)}</> : <>you can lower it</>}
+      </span>
+    </label>
+  );
+
+  return (
+    <Card title="Daily AI spend caps">
+      <div className="space-y-4 p-4">
+        {row("globalDailyRawCapUsd", "All customers (AI cost to Codaq per UTC day)", today?.rawCostMicro)}
+        {row("freeDailyRawCapUsd", "Free accounts combined", today?.freeRawCostMicro)}
+        <p className="text-[11px] text-slate">
+          When a cap is reached, new AI requests pause until midnight UTC. Staff get an alert at 80% and at 100%. Empty a box to go back to the default.
+          {!canLower && " Your role can view these caps but not change them."}
+        </p>
+        {changed && problem && <Alert>{problem}</Alert>}
+        {canLower && (
+          <div className="flex justify-end gap-2">
+            {changed && (
+              <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => setValues({ globalDailyRawCapUsd: String(inForce.globalDailyRawCapUsd), freeDailyRawCapUsd: String(inForce.freeDailyRawCapUsd) })}>
+                Discard
+              </button>
+            )}
+            <button type="button" className="btn-primary px-3 py-1.5 text-xs disabled:opacity-50" disabled={!changed || Boolean(problem)} onClick={() => setConfirming(true)}>
+              {raising ? "Raise caps" : "Save caps"}
+            </button>
+          </div>
+        )}
+      </div>
+      <ReasonDialog
+        open={confirming}
+        title={raising ? "Raise the daily spend caps?" : "Lower the daily spend caps?"}
+        description={
+          <>
+            All customers {usd(inForce.globalDailyRawCapUsd * 1e6, 0)} → {usd(parsed("globalDailyRawCapUsd") * 1e6, 0)}, Free {usd(inForce.freeDailyRawCapUsd * 1e6, 0)} → {usd(parsed("freeDailyRawCapUsd") * 1e6, 0)}. Applies within about 15 seconds and is saved to the audit log
+            {raising ? "; on-call staff are emailed." : "."}
+          </>
+        }
+        confirmLabel={raising ? "Raise caps" : "Lower caps"}
+        onClose={() => setConfirming(false)}
+        onConfirm={async (reason) => {
+          const send = (k: CapKey) => (values[k].trim() === "" || parsed(k) === defaults[k] ? null : parsed(k));
+          await adminApi.saveCaps({ globalDailyRawCapUsd: send("globalDailyRawCapUsd"), freeDailyRawCapUsd: send("freeDailyRawCapUsd"), reason });
+          await onSaved(raising ? "Spend caps raised." : "Spend caps saved.");
+        }}
+      />
+    </Card>
   );
 }

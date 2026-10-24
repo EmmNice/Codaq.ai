@@ -78,10 +78,6 @@ export class PlatformApi extends Construct {
     const fn = (name: string, entry: string, handler: string, extra: Partial<{ timeout: Duration; memorySize: number }> = {}) =>
       new ServiceFunction(this, name, { config, table, entry, handler, ...extra });
     const cognitoEnv = { USER_POOL_ID: props.userPool.userPoolId, USER_POOL_CLIENT_ID: props.webClient.userPoolClientId };
-    const capsEnv = {
-      GLOBAL_DAILY_RAW_CAP_USD: String(config.globalDailyRawCapUsd),
-      FREE_DAILY_RAW_CAP_USD: String(config.freeDailyRawCapUsd),
-    };
 
     // ── HTTP API ──────────────────────────────────────────────────────────────
     const http = new apigw.HttpApi(this, "Http", {
@@ -212,7 +208,7 @@ export class PlatformApi extends Construct {
     // ── Generation worker ─────────────────────────────────────────────────────
     // Timeout and agent deadlines both come from @codaq/core (limits.ts), so they can't drift apart.
     const worker = fn("Worker", "worker/generate.ts", "main", { timeout: Duration.seconds(WORKER_TIMEOUT_SECONDS), memorySize: 1024 })
-      .addEnvironments({ ...capsEnv, BUCKET_NAME: props.projectsBucket.bucketName, SECRETS_KEY_ID: props.userSecretsKey.keyArn });
+      .addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName, SECRETS_KEY_ID: props.userSecretsKey.keyArn });
     props.projectsBucket.grantReadWrite(worker);
     // request_secret: the worker reads a key the user just saved back into the workspace env.
     props.userSecretsKey.grantDecrypt(worker);

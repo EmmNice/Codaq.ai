@@ -34,6 +34,8 @@ export const PERMISSIONS = [
   "audit:read",
   "settings:read",
   "settings:write",
+  "caps:lower", // lower the daily AI spend caps (an emergency brake many roles may pull)
+  "caps:raise", // raise them, up to the deployed ceiling (owners and admins only)
   "support:read", // customer support inbox
   "support:write", // reply to customers, change ticket status/priority/assignee
   "cases:read", // investigation cases (bugs, incidents)
@@ -75,9 +77,9 @@ const ALL: Permission[] = [...PERMISSIONS];
 
 export const ROLE_PERMISSIONS: Record<AdminRole, Permission[]> = {
   SUPER_ADMIN: ALL,
-  TECHNICAL_ADMIN: ["analytics:read", "ai:read", "runtime:read", "runtime:write", "logs:read", "projects:read", "projects:write", "settings:read", "settings:write", "support:read", "cases:read", "cases:write"],
-  AI_OPERATIONS_ADMIN: ["analytics:read", "ai:read", "logs:read", "settings:read", "plans:write", "support:read", "cases:read", "kb:write"],
-  BILLING_FINANCE_ADMIN: ["analytics:read", "users:read", "users:write", "users:setplan", "billing:read", "billing:write", "credit:request", "credit:approve", "settings:read", "support:read", "support:write", "cases:read"],
+  TECHNICAL_ADMIN: ["analytics:read", "ai:read", "runtime:read", "runtime:write", "logs:read", "projects:read", "projects:write", "settings:read", "settings:write", "support:read", "cases:read", "cases:write", "caps:lower"],
+  AI_OPERATIONS_ADMIN: ["analytics:read", "ai:read", "logs:read", "settings:read", "plans:write", "support:read", "cases:read", "kb:write", "caps:lower"],
+  BILLING_FINANCE_ADMIN: ["analytics:read", "users:read", "users:write", "users:setplan", "billing:read", "billing:write", "credit:request", "credit:approve", "settings:read", "support:read", "support:write", "cases:read", "caps:lower"],
   CUSTOMER_SUPPORT_ADMIN: ["analytics:read", "users:read", "users:write", "runtime:read", "runtime:write", "logs:read", "projects:read", "fraud:read", "fraud:write", "support:read", "support:write", "cases:read", "cases:write", "kb:write"],
   SECURITY_COMPLIANCE_ADMIN: ["analytics:read", "users:read", "projects:read", "projects:write", "fraud:read", "fraud:write", "security:write", "audit:read", "logs:read", "support:read", "cases:read", "cases:write"],
   ANALYTICS_ADMIN: ["analytics:read", "users:read", "ai:read", "billing:read", "projects:read"],
