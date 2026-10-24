@@ -224,7 +224,9 @@ export function decideRoute(input: {
     const complex = HEAVY.test(signal) || COMPLEX_BUILD.test(signal);
     // The project itself is context: a full-stack app or a large codebase is not a "light" job.
     const bigProject = Boolean(input.project?.hasBackend) || (input.project?.totalChars ?? 0) > 60_000 || input.fileCount > 15;
-    if (finalIntent === "build") effComplexity = complex ? "heavy" : effComplexity === "light" ? "standard" : effComplexity;
+    // A build is "heavy" (Opus, $10 budget) only when the request or project shows it. The classifier
+    // alone over-calls heavy (a tip calculator was sent to Opus and cost $2.83), so it's capped at standard.
+    if (finalIntent === "build") effComplexity = complex || bigProject ? "heavy" : "standard";
     else if ((complex || bigProject) && effComplexity === "light") effComplexity = "standard"; // substantial change/debug
     // Debugging a full-stack app needs the strongest reasoning.
     if (finalIntent === "debug" && input.project?.hasBackend && effComplexity !== "light") effComplexity = "heavy";

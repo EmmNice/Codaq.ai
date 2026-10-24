@@ -190,6 +190,39 @@ export class Harness {
     return { done, error, model: status?.model as string | undefined, latencyMs: Date.now() - started };
   }
 
+  /**
+   * A two-way session, like a user watching the editor: starts a task, calls `onMessage` for every
+   * server message with a `reply` function for steering / permission answers, and resolves on done/error.
+   */
+  async converse(
+    projectId: string,
+    prompt: string,
+    onMessage: (m: any, reply: (msg: object) => void) => void,
+    opts: { model?: string; autonomy?: "ask" | "auto"; timeoutMs?: number } = {},
+  ): Promise<any[]> {
+    const wait = this.lastPrompt + MIN_GAP_MS - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    this.lastPrompt = Date.now();
+    const sock = new WebSocket(`${this.out.WsUrl}?token=${this.token}`);
+    const received: any[] = [];
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error(`ws timeout; got ${JSON.stringify(received.slice(-2))}`)), opts.timeoutMs ?? 600_000);
+      sock.onopen = () => sock.send(JSON.stringify({ action: "generate", projectId, model: opts.model ?? "auto", prompt, autonomy: opts.autonomy ?? "ask" }));
+      sock.onerror = () => reject(new Error("ws error"));
+      sock.onmessage = (e) => {
+        const m = JSON.parse(String(e.data));
+        if (m.type !== "delta") received.push(m);
+        onMessage(m, (msg) => sock.readyState === WebSocket.OPEN && sock.send(JSON.stringify(msg)));
+        if (m.type === "done" || m.type === "error") {
+          clearTimeout(t);
+          resolve();
+        }
+      };
+    });
+    sock.close();
+    return received;
+  }
+
   private async ws(messages: object[], until: (m: any) => boolean, timeoutMs: number, stopAfterMs?: number) {
     const sock = new WebSocket(`${this.out.WsUrl}?token=${this.token}`);
     const received: any[] = [];
