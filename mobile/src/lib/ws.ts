@@ -1,0 +1,115 @@
+import type { BuildChecks, SecurityReport } from "./api";
+import { idToken } from "./auth";
+import { config } from "./config";
+
+/** Messages from the generation WebSocket (mirrors apps/web/src/lib/ws-client.ts). */
+export type ServerMessage =
+  | { type: "status"; generationId: string; stage: "routing" | "generating"; model?: string; modelLabel?: string; mode?: "chat" | "agent" }
+  | { type: "delta"; generationId: string; text: string; costMicro: number }
+  | {
+      type: "done";
+      generationId: string;
+      chargedMicro: number;
+      balanceMicro: number;
+      files: string[];
+      stopped?: "balance" | "user" | "limit";
+      mode?: "chat" | "agent";
+      message?: string;
+      security?: SecurityReport;
+      checks?: BuildChecks;
+    }
+  | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number }
+  | { type: "notice"; generationId: string; message: string }
+  | { type: "steer_ack"; generationId: string; ids: string[] }
+  | { type: "permission_request"; generationId: string; requestId: string; kind: string; title: string; detail: string; expiresAt: string }
+  | { type: "permission_resolved"; generationId: string; requestId: string; decision: "approved" | "denied" | "timeout"; auto?: boolean }
+  | { type: "question"; generationId: string; requestId: string; question: string; options: string[]; expiresAt: string }
+  | { type: "question_resolved"; generationId: string; requestId: string; answered: boolean };
+
+export type ClientMessage =
+  | { action: "generate"; projectId: string; prompt: string; model: string; fixError?: string; autonomy: "ask" | "auto" }
+  | { action: "stop"; generationId: string }
+  | { action: "steer"; generationId: string; clientId: string; text: string }
+  | { action: "permission"; generationId: string; requestId: string; decision: "approved" | "denied" };
+
+/**
+ * One socket per open project. It connects lazily on the first send with a fresh ID token
+ * (`?token=`, verified by the $connect handler) and reconnects the same way after the OS drops
+ * it (backgrounding, network change). `onDrop` fires when a connection closes unexpectedly.
+ */
+export class CodaqSocket {
+  private ws: WebSocket | null = null;
+  private opening: Promise<WebSocket> | null = null;
+  private listeners = new Set<(m: ServerMessage) => void>();
+  private closedByUser = false;
+
+  constructor(private onDrop?: () => void) {}
+
+  onMessage(fn: (m: ServerMessage) => void) {
+    this.listeners.add(fn);
+    return () => void this.listeners.delete(fn);
+  }
+
+  get connected() {
+    return this.ws?.readyState === WebSocket.OPEN;
+  }
+
+  private open(): Promise<WebSocket> {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) return Promise.resolve(this.ws);
+    if (this.opening) return this.opening;
+    this.opening = (async () => {
+      const token = await idToken();
+      if (!token) throw new Error("Please sign in again.");
+      return new Promise<WebSocket>((resolve, reject) => {
+        const ws = new WebSocket(`${config.wsUrl}?token=${encodeURIComponent(token)}`);
+        const timer = setTimeout(() => {
+          ws.close();
+          reject(new Error("Could not connect to Codaq. Check your connection."));
+        }, 10_000);
+        ws.onopen = () => {
+          clearTimeout(timer);
+          this.ws = ws;
+          resolve(ws);
+        };
+        ws.onerror = () => {
+          clearTimeout(timer);
+          reject(new Error("Connection to Codaq failed."));
+        };
+        ws.onclose = () => {
+          const wasOpen = this.ws === ws;
+          if (wasOpen) this.ws = null;
+          if (wasOpen && !this.closedByUser) this.onDrop?.();
+        };
+        ws.onmessage = (e) => {
+          try {
+            const msg = JSON.parse(String(e.data)) as ServerMessage;
+            this.listeners.forEach((l) => l(msg));
+          } catch {
+            /* ignore malformed frames */
+          }
+        };
+      });
+    })().finally(() => {
+      this.opening = null;
+    });
+    return this.opening;
+  }
+
+  async send(msg: ClientMessage) {
+    this.closedByUser = false;
+    const ws = await this.open();
+    ws.send(JSON.stringify(msg));
+  }
+
+  /** Re-opens after the app returns to the foreground so live events keep arriving. */
+  async reconnect() {
+    if (this.closedByUser || this.connected) return;
+    await this.open().catch(() => undefined);
+  }
+
+  close() {
+    this.closedByUser = true;
+    this.ws?.close();
+    this.ws = null;
+  }
+}

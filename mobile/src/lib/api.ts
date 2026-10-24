@@ -1,0 +1,124 @@
+import type { FileMap } from "@codaq/core/preview";
+import { idToken } from "./auth";
+import { config } from "./config";
+
+/**
+ * Platform API client. Same contract as apps/web/src/lib/api.ts (Bearer Cognito ID token,
+ * `{ error, message, details }` errors). Only the endpoints the mobile app uses are wrapped;
+ * the response types are copied from the web app until they move into @codaq/core.
+ */
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+    public details?: Record<string, unknown>,
+  ) {
+    super(message);
+  }
+}
+
+export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown; auth?: boolean } = {}): Promise<T> {
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (init.auth !== false) {
+    const token = await idToken();
+    if (!token) throw new ApiError(401, "UNAUTHORIZED", "Please sign in again.");
+    headers.authorization = `Bearer ${token}`;
+  }
+  let res: Response;
+  try {
+    res = await fetch(`${config.httpApiUrl}${path}`, {
+      method: init.method ?? (init.body !== undefined ? "POST" : "GET"),
+      headers,
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+    });
+  } catch {
+    throw new ApiError(0, "NETWORK", "No connection. Check your internet and try again.");
+  }
+  const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string; details?: Record<string, unknown> };
+  if (!res.ok) throw new ApiError(res.status, data.error ?? "ERROR", data.message ?? `Request failed (${res.status})`, data.details);
+  return data as T;
+}
+
+export type PlanId = "FREE" | "PRO" | "SCALE" | "TEAM";
+
+export interface ModelOption {
+  id: string;
+  label: string;
+  provider: string;
+  description: string;
+  tier: string;
+  available: boolean;
+  minPlan: PlanId;
+}
+
+export interface Me {
+  sub: string;
+  email: string;
+  name?: string;
+  plan: PlanId;
+  status: string;
+  balanceMicro: number;
+  periodCreditsMicro: number;
+  currentPeriodEnd?: string;
+  promptCount: number;
+  models: ModelOption[];
+  limits: { agent: boolean; extraWorkspaces: number; membersPerWorkspace: number; removeBadge: boolean; parallelTasks: number; boost: boolean };
+  firstName?: string;
+}
+
+export interface Project {
+  projectId: string;
+  name: string;
+  description?: string;
+  version: number;
+  fileCount: number;
+  createdAt: string;
+  updatedAt: string;
+  publishedUrl?: string;
+  publishedAt?: string;
+  workspaceId?: string;
+  role?: "owner" | "editor";
+}
+
+export interface BuildChecks {
+  build: { status: "passed" | "failed" | "not-applicable"; errors: string[]; warnings: number };
+}
+
+export interface SecurityReport {
+  findings: { rule: string; severity: "HIGH" | "MEDIUM" | "LOW"; file: string; line: number; message: string }[];
+  summary: { high: number; medium: number; low: number };
+}
+
+export interface Generation {
+  generationId: string;
+  prompt: string;
+  message: string;
+  files: string[];
+  created?: string[];
+  plan?: string[];
+  mode?: "chat" | "agent";
+  model: string;
+  chargedMicro: number;
+  stopped?: string;
+  version?: number;
+  security?: SecurityReport;
+  checks?: BuildChecks;
+  createdAt: string;
+}
+
+export const accountApi = {
+  me: () => api<Me>("/me"),
+  /** Public: runs FraudShield, then creates the Cognito user (which emails a 6-digit code). */
+  signUp: (body: { email: string; password: string; name?: string; replaceDeleted?: boolean }) => api("/auth/signup", { body, auth: false }),
+  deleteAccount: (confirmEmail: string) => api<{ purgeAfter: string }>("/me", { method: "DELETE", body: { confirmEmail } }),
+};
+
+export const projectsApi = {
+  list: () => api<{ projects: Project[] }>("/projects"),
+  create: (name: string, description?: string) => api<{ project: Project }>("/projects", { body: { name: name.slice(0, 80), description } }),
+  get: (id: string) => api<{ project: Project; files: FileMap }>(`/projects/${encodeURIComponent(id)}`),
+  generations: (id: string) => api<{ generations: Generation[] }>(`/projects/${encodeURIComponent(id)}/generations`),
+  publish: (id: string, html: string) => api<{ url: string }>(`/projects/${encodeURIComponent(id)}/publish`, { body: { html } }),
+  remove: (id: string) => api<{ ok: true }>(`/projects/${encodeURIComponent(id)}`, { method: "DELETE" }),
+};
