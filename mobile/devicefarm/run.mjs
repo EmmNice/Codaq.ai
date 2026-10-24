@@ -83,6 +83,14 @@ try {
   const caps = driver.capabilities;
   log("device", caps["appium:deviceName"] ?? caps.deviceName, "android", caps["appium:platformVersion"] ?? caps.platformVersion);
 
+  // Store-like builds: the installed app must start and show its first screen.
+  if (cfg.noDiagnostics) await test("install-and-launch", async () => {
+    await driver.activateApp(PKG);
+    const first = await waitFor(`android=new UiSelector().textMatches("Log in to Codaq|.*what are we working on today\\?")`, 60_000, "first screen");
+    await shot("launch");
+    return `installed and opened: "${await first.getText()}"`;
+  });
+
   if (!cfg.noDiagnostics) await test("diagnostics", async () => {
     await driver.execute("mobile: deepLink", { url: "codaq://diagnostics", package: PKG });
     const summary = await waitFor(byId("diag-summary"), 30_000);
