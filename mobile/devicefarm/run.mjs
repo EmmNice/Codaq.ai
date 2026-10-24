@@ -83,7 +83,7 @@ try {
   const caps = driver.capabilities;
   log("device", caps["appium:deviceName"] ?? caps.deviceName, "android", caps["appium:platformVersion"] ?? caps.platformVersion);
 
-  await test("diagnostics", async () => {
+  if (!cfg.noDiagnostics) await test("diagnostics", async () => {
     await driver.execute("mobile: deepLink", { url: "codaq://diagnostics", package: PKG });
     const summary = await waitFor(byId("diag-summary"), 30_000);
     const deadline = Date.now() + 60_000;
@@ -98,7 +98,30 @@ try {
     return text;
   });
 
-  if (cfg.otaUpdateId) {
+  // Store-like builds have no diagnostics screen: read the running update from the
+  // expo-updates log that logcat carries ("Launching update <id>" / embedded).
+  if (cfg.otaUpdateId && cfg.noDiagnostics) {
+    await test("ota-update-logcat", async () => {
+      const deadline = Date.now() + 150_000;
+      let seen = "";
+      for (let i = 0; ; i++) {
+        await driver.terminateApp(PKG);
+        await driver.activateApp(PKG);
+        await driver.pause(15_000);
+        // Downloaded is not enough: require the app's own startup line saying this update runs.
+        const lines = (await driver.getLogs("logcat")).map((e) => e.message).filter((l) => l.includes("[codaq] js="));
+        for (const l of lines.slice(-3)) log("  logcat", l.slice(0, 260));
+        seen += lines.join("\n");
+        if (seen.includes(`[codaq] js=${cfg.otaUpdateId}`)) {
+          await shot("ota-applied");
+          return `launch ${i + 1}: running update ${cfg.otaUpdateId}`;
+        }
+        if (Date.now() > deadline) throw new Error(`update ${cfg.otaUpdateId} never appeared in the expo-updates log`);
+      }
+    });
+  }
+
+  if (cfg.otaUpdateId && !cfg.noDiagnostics) {
     await test("ota-update", async () => {
       // expo-updates downloads a newer update on launch and runs it from the next cold start.
       const deadline = Date.now() + 150_000;
