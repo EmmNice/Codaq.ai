@@ -38,16 +38,26 @@ function UserView() {
     void load();
   }, [load]);
 
-  async function deleteAccount() {
+  async function deleteAccount(permanent: boolean) {
     if (!user) return;
-    const typed = prompt(`Permanently delete ${user.email}? Projects, apps, databases, files and sign-in are removed; the ledger is kept. Type the email to confirm.`);
+    const typed = prompt(
+      permanent
+        ? `PERMANENTLY delete ${user.email} now? Projects, apps, databases, files and sign-in are wiped and can't be restored. The ledger is kept. Type the email to confirm.`
+        : `Close ${user.email}? Sign-in stops now. Everything is permanently deleted after 14 days unless you restore it. Type the email to confirm.`,
+    );
     if (!typed) return;
     setBusy("delete");
     setError(null);
     try {
-      await adminApi.act(sub, { action: "DELETE_ACCOUNT", reason, confirmEmail: typed.trim() });
-      setNotice("Account deleted. The deletion is recorded in the audit log.");
-      router.replace("/users");
+      await adminApi.act(sub, { action: permanent ? "PURGE_ACCOUNT" : "DELETE_ACCOUNT", reason, confirmEmail: typed.trim() });
+      if (permanent) {
+        setNotice("Account permanently deleted. Recorded in the audit log.");
+        router.replace("/users");
+      } else {
+        setNotice("Account closed. It will be permanently deleted after 14 days unless restored.");
+        await load();
+        setBusy(null);
+      }
     } catch (e) {
       setError((e as Error).message);
       setBusy(null);
@@ -249,11 +259,29 @@ function UserView() {
                         {busy === "ban" ? <Loader2 className="size-3.5 animate-spin" /> : <Ban className="size-3.5 text-danger" />} Ban
                       </button>
                     </div>
-                    {can.ban(staff.role) && (
-                      <button type="button" disabled={!reasonOk || busy !== null} onClick={() => void deleteAccount()} className="mt-2 inline-flex items-center gap-1.5 text-xs text-danger hover:underline disabled:opacity-50">
-                        {busy === "delete" && <Loader2 className="size-3.5 animate-spin" />} Delete account permanently (customer request)
-                      </button>
-                    )}
+                    {can.ban(staff.role) &&
+                      (user.status === "PENDING_DELETION" ? (
+                        <div className="mt-3 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs text-slate-2">
+                          <p className="font-medium text-warning">
+                            Closed{user.deletionRequestedAt ? ` on ${new Date(user.deletionRequestedAt).toLocaleDateString()}` : ""}.{" "}
+                            {user.supersededBy ? "A new account was created with this email, so it is being permanently deleted." : user.purgeAfter ? `Permanently deleted on ${new Date(user.purgeAfter).toLocaleString()} unless restored.` : ""}
+                          </p>
+                          <div className="mt-2 flex flex-wrap gap-3">
+                            {!user.supersededBy && (
+                              <button type="button" disabled={!reasonOk || busy !== null} onClick={() => void run("restore", { action: "RESTORE_ACCOUNT", reason }, `Restore ${user.email}? They can sign in again with their old password.`)} className="btn-outline px-3 py-1.5 text-xs">
+                                {busy === "restore" && <Loader2 className="size-3.5 animate-spin" />} Restore account
+                              </button>
+                            )}
+                            <button type="button" disabled={!reasonOk || busy !== null} onClick={() => void deleteAccount(true)} className="text-xs text-danger hover:underline disabled:opacity-50">
+                              Delete permanently now
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button type="button" disabled={!reasonOk || busy !== null} onClick={() => void deleteAccount(false)} className="mt-2 inline-flex items-center gap-1.5 text-xs text-danger hover:underline disabled:opacity-50">
+                          {busy === "delete" && <Loader2 className="size-3.5 animate-spin" />} Close account (customer request, 14-day restore window)
+                        </button>
+                      ))}
                   </div>
 
                   <div>

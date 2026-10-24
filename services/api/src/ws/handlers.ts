@@ -33,6 +33,9 @@ export async function connect(event: ConnectEvent): Promise<APIGatewayProxyResul
   } catch {
     return { statusCode: 401, body: "Unauthorized" };
   }
+  // Closed (pending deletion) and banned accounts can't open the editor, even with a still-valid token.
+  const status = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: keys.user(sub), ProjectionExpression: "#s", ExpressionAttributeNames: { "#s": "status" } }))).Item?.status;
+  if (status === "PENDING_DELETION" || status === "BANNED") return { statusCode: 403, body: "Account closed" };
   // At most 30 connection attempts per user per minute.
   if ((await hit("WS_CONNECT", sub, MINUTE)) > 30) return { statusCode: 429, body: "Too many connections" };
   await ddb.send(

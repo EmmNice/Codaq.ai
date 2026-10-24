@@ -1,4 +1,4 @@
-import { deleteAccount } from "../lib/deletion.js";
+import { purgeAccount, requestAccountDeletion, restoreAccount } from "../lib/deletion.js";
 /** User management: search, account detail, and account actions (status, credits, plan). */
 import {
   AdminDisableUserCommand,
@@ -23,8 +23,12 @@ export const UserActionBody = z.discriminatedUnion("action", [
   z.object({ action: z.literal("SET_STATUS"), status: z.enum(["ACTIVE", "SUSPENDED", "BANNED"]), reason: Reason }),
   z.object({ action: z.literal("ADJUST_CREDITS"), amountUsd: z.number().min(-1000).max(1000).refine((n) => n !== 0), reason: Reason }),
   z.object({ action: z.literal("SET_PLAN"), plan: z.enum(["FREE", "PRO", "SCALE", "TEAM"]), reason: Reason }),
-  /** Permanent: projects, apps, databases, files, tokens, profile and sign-in. Ledger is kept. */
+  /** Closes the account now; it is permanently deleted after 14 days unless restored. */
   z.object({ action: z.literal("DELETE_ACCOUNT"), reason: Reason, confirmEmail: z.string().trim().min(3).max(254) }),
+  /** Gives a closed account back to its owner within the 14 days. */
+  z.object({ action: z.literal("RESTORE_ACCOUNT"), reason: Reason }),
+  /** Permanent, immediate wipe (e.g. a verified legal erasure request). Ledger is kept. */
+  z.object({ action: z.literal("PURGE_ACCOUNT"), reason: Reason, confirmEmail: z.string().trim().min(3).max(254) }),
 ]);
 export type UserAction = z.infer<typeof UserActionBody>;
 
@@ -49,6 +53,9 @@ export function toUserSummary(u: Record<string, unknown>) {
     currentPeriodEnd: u.currentPeriodEnd,
     createdAt: u.createdAt,
     updatedAt: u.updatedAt,
+    deletionRequestedAt: u.deletionRequestedAt,
+    purgeAfter: u.purgeAfter,
+    supersededBy: u.supersededBy,
   };
 }
 
@@ -194,13 +201,24 @@ export async function userAction(staff: Staff, sub: string, body: UserAction, id
     }
   }
 
-  if (body.action === "DELETE_ACCOUNT") {
+  if (body.action === "DELETE_ACCOUNT" || body.action === "PURGE_ACCOUNT") {
     requirePermission(staff, "users:ban");
     if (body.confirmEmail.toLowerCase() !== profile.email.toLowerCase()) throw new HttpError(400, "CONFIRMATION_MISMATCH", "Type the customer's email exactly to confirm.");
     const summary = toUserSummary(profile as unknown as Record<string, unknown>);
-    const result = await deleteAccount(sub, staff.sub);
-    await staffAudit(staff, "DELETE_ACCOUNT", sub, { reason: body.reason, ...result });
+    if (body.action === "DELETE_ACCOUNT") {
+      const r = await requestAccountDeletion(sub, staff.sub);
+      await staffAudit(staff, "DELETE_ACCOUNT", sub, { reason: body.reason, ...r });
+      return { ...toUserSummary((await getProfile(sub)) as unknown as Record<string, unknown>), ...r };
+    }
+    const result = await purgeAccount(sub, staff.sub);
+    await staffAudit(staff, "PURGE_ACCOUNT", sub, { reason: body.reason, ...result });
     return { ...summary, deleted: true, ...result };
+  }
+  if (body.action === "RESTORE_ACCOUNT") {
+    requirePermission(staff, "users:ban");
+    const r = await restoreAccount(sub, staff.sub);
+    await staffAudit(staff, "RESTORE_ACCOUNT", sub, { reason: body.reason, ...r });
+    return toUserSummary((await getProfile(sub)) as unknown as Record<string, unknown>);
   }
 
   if (body.action === "SET_STATUS") {

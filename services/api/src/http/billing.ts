@@ -5,7 +5,7 @@ import { z } from "zod";
 import { audit } from "../lib/audit.js";
 import { ddb, isConditionalFailure, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
-import { caller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
+import { caller, liveCaller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
 import { addStats, getProfile, grantPlanCredits } from "../lib/ledger.js";
 import { appSecret } from "../lib/secrets.js";
 import { Stripe, verifyStripeSignature } from "../lib/stripe.js";
@@ -20,7 +20,7 @@ async function stripe(): Promise<{ client: Stripe; webhookSecret?: string }> {
 
 /** Authenticated billing routes: status, checkout, portal. */
 export const main = handler(async (event: AuthedEvent) => {
-  const me = caller(event);
+  const me = await liveCaller(event);
   const origin = env.allowedOrigins.find((o) => o === event.headers.origin) ?? env.allowedOrigins[0]!;
 
   switch (event.routeKey) {

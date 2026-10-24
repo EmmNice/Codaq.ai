@@ -20,7 +20,7 @@ import { audit } from "../lib/audit.js";
 import { decryptSecret } from "../lib/crypto.js";
 import { ddb, newId, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
-import { caller, handler, HttpError, json, type AuthedEvent } from "../lib/http.js";
+import { caller, liveCaller, handler, HttpError, json, type AuthedEvent } from "../lib/http.js";
 import { AccountBlockedError, getProfile, InsufficientBalanceError, reserve, TooManyConcurrentError } from "../lib/ledger.js";
 import { getFiles, getProject } from "../lib/projects.js";
 import { DAY, hit, MINUTE } from "../lib/rate.js";
@@ -58,7 +58,7 @@ async function projectEnv(sub: string, projectId: string): Promise<Record<string
 }
 
 export const main = handler(async (event: AuthedEvent) => {
-  const me = caller(event);
+  const me = await liveCaller(event);
   if ((await hit("RUNAPI", me.sub, MINUTE)) > 120) throw new HttpError(429, "RATE_LIMITED");
   const { projectId, runId } = event.pathParameters ?? {};
   await getProject(me.sub, projectId!);

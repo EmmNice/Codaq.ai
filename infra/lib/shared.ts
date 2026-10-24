@@ -1,6 +1,6 @@
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Aws, Duration, RemovalPolicy, aws_cognito as cognito, aws_iam as iam, aws_kms as kms, aws_s3 as s3, aws_dynamodb as dynamodb, aws_lambda as lambda, aws_lambda_nodejs as nodejs, aws_logs as logs, custom_resources as cr } from "aws-cdk-lib";
+import { Aws, Duration, RemovalPolicy, aws_secretsmanager as secretsmanager, aws_cognito as cognito, aws_iam as iam, aws_kms as kms, aws_s3 as s3, aws_dynamodb as dynamodb, aws_lambda as lambda, aws_lambda_nodejs as nodejs, aws_logs as logs, custom_resources as cr } from "aws-cdk-lib";
 import { Construct } from "constructs";
 import type { StageConfig } from "../config/stages.js";
 
@@ -112,7 +112,7 @@ export class ServiceFunction extends nodejs.NodejsFunction {
  */
 export function grantDeletion(
   fn: lambda.Function,
-  props: { config: StageConfig; projectsBucket: s3.IBucket; appsBucket: s3.IBucket; appsDistributionId: string; userSecretsKey: kms.IKey; userPool: cognito.IUserPool },
+  props: { config: StageConfig; projectsBucket: s3.IBucket; appsBucket: s3.IBucket; appsDistributionId: string; userSecretsKey: kms.IKey; userPool: cognito.IUserPool; appSecret: secretsmanager.ISecret },
 ) {
   props.projectsBucket.grantReadWrite(fn);
   props.projectsBucket.grantDelete(fn);
@@ -125,7 +125,16 @@ export function grantDeletion(
   fn.addEnvironment("SECRETS_KEY_ID", props.userSecretsKey.keyArn);
   fn.addEnvironment("USER_POOL_ID", props.userPool.userPoolId);
   fn.addToRolePolicy(new iam.PolicyStatement({ actions: ["cloudfront:CreateInvalidation"], resources: [`arn:aws:cloudfront::${Aws.ACCOUNT_ID}:distribution/${props.appsDistributionId}`] }));
-  fn.addToRolePolicy(new iam.PolicyStatement({ actions: ["cognito-idp:AdminDeleteUser"], resources: [props.userPool.userPoolArn] }));
+  // Close (disable, sign out, release the email), restore and finally delete the sign-in.
+  fn.addToRolePolicy(
+    new iam.PolicyStatement({
+      actions: ["cognito-idp:AdminDeleteUser", "cognito-idp:AdminDisableUser", "cognito-idp:AdminEnableUser", "cognito-idp:AdminUserGlobalSignOut", "cognito-idp:AdminUpdateUserAttributes", "cognito-idp:AdminGetUser", "cognito-idp:ListUsers"],
+      resources: [props.userPool.userPoolArn],
+    }),
+  );
+  // Stripe key, to cancel or resume the subscription.
+  props.appSecret.grantRead(fn);
+  fn.addEnvironment("APP_SECRET_ARN", props.appSecret.secretArn);
   fn.addToRolePolicy(
     new iam.PolicyStatement({
       actions: ["dsql:DeleteCluster", "dsql:GetCluster"],

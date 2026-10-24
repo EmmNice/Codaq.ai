@@ -4,7 +4,7 @@ import {
   ResendConfirmationCodeCommand,
   SignUpCommand,
 } from "@aws-sdk/client-cognito-identity-provider";
-import { DeleteCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
+import { DeleteCommand, GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { canonicalEmail, decideSignup, FRAUD_LIMITS } from "@codaq/core";
 import { requireFeature } from "../lib/platform-config.js";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
@@ -39,6 +39,8 @@ const Body = z.object({
   email: z.email().max(254),
   password: z.string().min(10).max(128),
   name: z.string().trim().min(1).max(80).optional(),
+  /** The person saw the "recently closed account" warning and chose to start fresh. */
+  replaceDeleted: z.boolean().optional(),
 });
 
 /** How long an unverified sign-up holds its email before another variant may take it over. */
@@ -49,13 +51,13 @@ const PENDING_HOLD_SECONDS = 24 * 3600;
  * user. Two variants of one inbox ("john.doe@" / "johndoe+x@gmail.com") or two simultaneous
  * requests can therefore never both create an account. Re-sending for the same address is fine.
  */
-async function reservePending(email: string, ip: string): Promise<boolean> {
+async function reservePending(email: string, ip: string, replacesDeleted = false): Promise<boolean> {
   const now = Math.floor(Date.now() / 1000);
   try {
     await ddb.send(
       new PutCommand({
         TableName: env.tableName,
-        Item: { PK: `PENDING#${canonicalEmail(email)}`, SK: "SIGNUP", email: email.toLowerCase(), ip, createdAtEpoch: now, ttl: ttlIn(7 * 86400) },
+        Item: { PK: `PENDING#${canonicalEmail(email)}`, SK: "SIGNUP", email: email.toLowerCase(), ip, createdAtEpoch: now, ttl: ttlIn(7 * 86400), ...(replacesDeleted ? { replacesDeleted: true } : {}) },
         ConditionExpression: "attribute_not_exists(PK) OR attribute_not_exists(email) OR email = :email OR createdAtEpoch < :cutoff",
         ExpressionAttributeValues: { ":email": email.toLowerCase(), ":cutoff": now - PENDING_HOLD_SECONDS },
       }),
@@ -80,32 +82,40 @@ async function releasePending(email: string) {
     .catch(() => undefined);
 }
 
-async function canonicalEmailExists(email: string): Promise<boolean> {
+/** Accounts registered to this (canonical) email, with their status. */
+async function emailOwners(email: string): Promise<{ sub: string; status: string; purgeAfter?: string }[]> {
   const res = await ddb.send(
     new QueryCommand({
       TableName: env.tableName,
       IndexName: "GSI1",
       KeyConditionExpression: "GSI1PK = :pk",
       ExpressionAttributeValues: { ":pk": `EMAIL#${canonicalEmail(email)}` },
-      Limit: 1,
+      Limit: 5,
     }),
   );
-  return (res.Count ?? 0) > 0;
+  const out = [];
+  for (const i of res.Items ?? []) {
+    if (i.SK !== "PROFILE") continue;
+    const p = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: i.PK, SK: "PROFILE" }, ConsistentRead: true }))).Item;
+    if (p) out.push({ sub: String(p.sub), status: String(p.status), purgeAfter: p.purgeAfter as string | undefined });
+  }
+  return out;
 }
 
 export const main = handler(async (event: APIGatewayProxyEventV2) => {
-  const { email, password, name } = parseBody(event, Body);
+  const { email, password, name, replaceDeleted } = parseBody(event, Body);
   await requireFeature("signups");
   const ip = clientIp(event);
 
-  const [ipBlocked, exists, recent] = await Promise.all([
+  const [ipBlocked, owners, recent] = await Promise.all([
     isIpBlocked(ip),
-    canonicalEmailExists(email),
+    emailOwners(email),
     // Read the current count without incrementing: +0.
     hit("SIGNUP_IP", ip, HOUR, 0),
   ]);
 
-  const decision = decideSignup({ email, signupsFromIpLastHour: recent, ipBlocked, canonicalEmailExists: exists });
+  const closed = owners.filter((o) => o.status === "PENDING_DELETION");
+  const decision = decideSignup({ email, signupsFromIpLastHour: recent, ipBlocked, canonicalEmailExists: owners.length > closed.length });
   if (!decision.allow) {
     if (decision.reason === "IP_RATE_LIMIT") {
       const offences = await hit("SIGNUP_BLOCKED", ip, DAY);
@@ -123,7 +133,14 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
     throw new HttpError(403, "SIGNUP_BLOCKED", "Sign-ups from your network are temporarily blocked.");
   }
 
-  if (!(await reservePending(email, ip))) {
+  // The email belongs to an account closed in the last 14 days: say so before anything happens.
+  if (closed.length && !replaceDeleted) {
+    throw new HttpError(409, "RECENTLY_DELETED", "An account with this email was closed recently. It can still be restored by support until it is permanently deleted.", {
+      purgeAfter: closed.map((c) => c.purgeAfter).filter(Boolean).sort()[0],
+    });
+  }
+
+  if (!(await reservePending(email, ip, Boolean(closed.length && replaceDeleted)))) {
     throw new HttpError(409, "EMAIL_EXISTS", "An account with this email is already being set up. Check your inbox for the verification code, or log in.");
   }
 
@@ -136,7 +153,7 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
         Username: email.toLowerCase(),
         Password: password,
         UserAttributes: [{ Name: "email", Value: email.toLowerCase() }, ...(name ? [{ Name: "name", Value: name }] : [])],
-        ClientMetadata: { signupToken: signSignup(signupHmacKey, email, ip) },
+        ClientMetadata: { signupToken: signSignup(signupHmacKey, email, ip), ...(closed.length && replaceDeleted ? { replaceDeleted: "1" } : {}) },
       }),
     );
     keepReservation = true;

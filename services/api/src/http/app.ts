@@ -3,7 +3,7 @@ import { isPaidPlan, keys, SELECTABLE_MODELS, toUsd } from "@codaq/core";
 import { z } from "zod";
 import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
-import { caller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
+import { caller, handler, liveCaller, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
 import { getProfile } from "../lib/ledger.js";
 import {
   createProject,
@@ -18,7 +18,7 @@ import {
 } from "../lib/projects.js";
 import { hit, MINUTE } from "../lib/rate.js";
 import { platformConfig } from "../lib/platform-config.js";
-import { deleteAccount, deleteProject } from "../lib/deletion.js";
+import { deleteProject, requestAccountDeletion } from "../lib/deletion.js";
 
 const CreateProject = z.object({
   name: z.string().trim().min(1).max(80),
@@ -39,7 +39,7 @@ const SaveFiles = z.object({
 
 /** Authenticated user API: profile, balance, projects and files. */
 export const main = handler(async (event: AuthedEvent) => {
-  const me = caller(event);
+  const me = await liveCaller(event, { allowClosed: event.routeKey === "GET /me" });
   // General API rate limit: 120 requests/minute per user.
   if ((await hit("API", me.sub, MINUTE)) > 120) throw new HttpError(429, "RATE_LIMITED");
 
@@ -61,6 +61,7 @@ export const main = handler(async (event: AuthedEvent) => {
         currentPeriodEnd: p.currentPeriodEnd,
         promptCount: p.promptCount,
         createdAt: p.createdAt,
+        purgeAfter: (p as { purgeAfter?: string }).purgeAfter,
         models: SELECTABLE_MODELS.filter((m) => !disabledModels.includes(m.id)).map((m) => ({ id: m.id, label: m.label, provider: m.provider, description: m.description, tier: m.tier })),
       });
     }
@@ -84,8 +85,9 @@ export const main = handler(async (event: AuthedEvent) => {
       const p = await getProfile(me.sub);
       if (!p) throw new HttpError(404, "PROFILE_NOT_FOUND");
       if (confirmEmail.toLowerCase() !== p.email.toLowerCase()) throw new HttpError(400, "CONFIRMATION_MISMATCH", "Type your account email exactly to confirm.");
-      if (p.status !== "ACTIVE") throw new HttpError(403, "ACCOUNT_BLOCKED", "Contact support to close this account.");
-      return json(200, await deleteAccount(me.sub));
+      if (p.status === "BANNED" || p.status === "SUSPENDED") throw new HttpError(403, "ACCOUNT_BLOCKED", "Contact support to close this account.");
+      // Closed now, kept 14 days so support can restore it, then permanently deleted.
+      return json(200, await requestAccountDeletion(me.sub));
     }
     case "DELETE /projects/{projectId}": {
       await getProject(me.sub, id!);

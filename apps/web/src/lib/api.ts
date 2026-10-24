@@ -8,6 +8,7 @@ export class ApiError extends Error {
     public status: number,
     public code: string,
     message: string,
+    public details?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -26,8 +27,8 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
     headers,
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
   });
-  const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
-  if (!res.ok) throw new ApiError(res.status, data.error ?? "ERROR", data.message ?? `Request failed (${res.status})`);
+  const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string; details?: Record<string, unknown> };
+  if (!res.ok) throw new ApiError(res.status, data.error ?? "ERROR", data.message ?? `Request failed (${res.status})`, data.details);
   return data as T;
 }
 
@@ -42,6 +43,7 @@ export interface Me {
   currentPeriodEnd?: string;
   promptCount: number;
   createdAt?: string;
+  purgeAfter?: string;
   models: { id: string; label: string; provider: string; description: string; tier: string }[];
 }
 
@@ -63,7 +65,7 @@ export interface Project {
 
 export const account = {
   updateName: (name: string) => api<{ name: string }>("/me", { method: "PUT", body: { name } }),
-  deleteAccount: (confirmEmail: string) => api<{ projects: number; databases: string[] }>("/me", { method: "DELETE", body: { confirmEmail } }),
+  deleteAccount: (confirmEmail: string) => api<{ purgeAfter: string }>("/me", { method: "DELETE", body: { confirmEmail } }),
   deleteProject: (projectId: string) => api<{ ok: true; database: string | null }>(`/projects/${projectId}`, { method: "DELETE" }),
 };
 

@@ -230,6 +230,9 @@ export async function issueDbToken(projectId: string, secret: string): Promise<{
   const a = Buffer.from(hashSecret(secret), "hex");
   const b = Buffer.from(db.secretHash, "hex");
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  // A closed or banned account's apps lose database access at once.
+  const owner = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `USER#${db.sub}`, SK: "PROFILE" }, ProjectionExpression: "#s", ExpressionAttributeNames: { "#s": "status" } }))).Item;
+  if (!owner || owner.status === "PENDING_DELETION" || owner.status === "BANNED") return null;
   const signer = new DsqlSigner({ hostname: db.host, region: REGION, expiresIn: TOKEN_TTL_SEC });
   const token = await signer.getDbConnectAuthToken();
   return { host: db.host, user: "app", database: "postgres", token, expiresAt: new Date(Date.now() + TOKEN_TTL_SEC * 1000).toISOString() };

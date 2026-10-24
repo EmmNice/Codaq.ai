@@ -17,7 +17,7 @@ import { audit } from "../lib/audit.js";
 import { decryptSecret } from "../lib/crypto.js";
 import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
-import { caller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
+import { caller, liveCaller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
 import { getProfile } from "../lib/ledger.js";
 import { createProject, LIMITS, saveVersion, validateFiles } from "../lib/projects.js";
 import { hit, HOUR, MINUTE } from "../lib/rate.js";
@@ -76,7 +76,7 @@ function readArchive(zip: Uint8Array): { entries: ImportEntry[]; preSkipped: { p
 }
 
 export const main = handler(async (event: AuthedEvent) => {
-  const me = caller(event);
+  const me = await liveCaller(event);
   if ((await hit("IMPORTAPI", me.sub, MINUTE)) > 30) throw new HttpError(429, "RATE_LIMITED");
 
   switch (event.routeKey) {

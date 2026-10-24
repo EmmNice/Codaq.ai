@@ -7,7 +7,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 export class Stripe {
   constructor(private readonly key: string) {}
 
-  async request<T = Record<string, any>>(method: "GET" | "POST", path: string, params?: Record<string, string>): Promise<T> {
+  async request<T = Record<string, any>>(method: "GET" | "POST" | "DELETE", path: string, params?: Record<string, string>): Promise<T> {
     const body = params ? new URLSearchParams(params).toString() : undefined;
     const res = await fetch(`https://api.stripe.com/v1${path}${method === "GET" && body ? `?${body}` : ""}`, {
       method,

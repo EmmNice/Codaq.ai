@@ -329,3 +329,38 @@ export function maintenanceNotice(data: { title: string; detail: string; windowT
     ],
   });
 }
+
+export function accountClosed(data: { purgeAfterIso: string }, links?: EmailLinks): EmailContent {
+  const when = new Date(data.purgeAfterIso).toUTCString().replace(/ \d\d:\d\d:\d\d GMT$/, "");
+  const support = links?.supportEmail ?? BRAND.supportEmail;
+  return render({
+    subject: "Your Codaq account has been closed",
+    preheader: `It will be permanently deleted on ${when}.`,
+    heading: "Your account has been closed",
+    links,
+    reason: "You received this because your Codaq account was closed.",
+    blocks: [
+      { p: "You've been signed out everywhere and your published apps are offline." },
+      { details: [["Permanently deleted on", when]] },
+      { p: `Changed your mind? Email ${link(`mailto:${support}`, support)} from this address before that date and we'll restore your account with all its projects.` },
+      { notice: { tone: "warning", text: "If you create a new account with this email before then, the old account is permanently deleted as soon as the new one is verified." } },
+      { muted: "If you didn't close your account, contact us straight away." },
+    ],
+  });
+}
+
+export function accountRestored(data: Record<string, never> = {}, links?: EmailLinks): EmailContent {
+  void data;
+  const url = (links?.appUrl ?? BRAND.appUrl).replace(/\/$/, "");
+  return render({
+    subject: "Your Codaq account has been restored",
+    preheader: "You can sign in again.",
+    heading: "Your account is back",
+    links,
+    reason: "You received this because support restored your Codaq account.",
+    blocks: [
+      { p: "Your account and its projects have been restored. Sign in with your usual email and password. Published apps stay offline until you publish them again." },
+      { button: { href: `${url}/login`, label: "Sign in" } },
+    ],
+  });
+}

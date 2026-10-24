@@ -711,7 +711,7 @@ function DeleteAccountPanel() {
     <Panel
       danger
       title="Delete account"
-      description="Permanently deletes your account, projects, published apps, databases, connected accounts and stored keys. This can't be undone, so download your projects first if you want to keep them."
+      description="Your account is closed straight away: you're signed out everywhere and your published apps go offline. Everything is kept for 14 days in case you change your mind (contact support to restore it), then permanently deleted. Download your projects first if you want a copy."
       footer={
         !open ? (
           <button type="button" onClick={() => setOpen(true)} className="btn border border-danger/50 px-4 py-2 text-[#ffb3c1] hover:bg-danger/10">
@@ -742,7 +742,7 @@ function DeleteAccountPanel() {
           <Input label={`Type ${me.email} to confirm`} autoComplete="off" autoCapitalize="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
           <div className="flex gap-2">
             <button type="submit" disabled={!matches || busy} className="btn bg-danger px-4 py-2 text-white hover:bg-danger/90 disabled:opacity-50">
-              {busy && <Loader2 className="size-4 animate-spin" />} Delete my account
+              {busy && <Loader2 className="size-4 animate-spin" />} Close and delete my account
             </button>
             <button
               type="button"
