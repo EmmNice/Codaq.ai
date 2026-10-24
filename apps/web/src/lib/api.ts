@@ -63,6 +63,8 @@ export interface Project {
 
 export const account = {
   updateName: (name: string) => api<{ name: string }>("/me", { method: "PUT", body: { name } }),
+  deleteAccount: (confirmEmail: string) => api<{ projects: number; databases: string[] }>("/me", { method: "DELETE", body: { confirmEmail } }),
+  deleteProject: (projectId: string) => api<{ ok: true; database: string | null }>(`/projects/${projectId}`, { method: "DELETE" }),
 };
 
 export interface Generation {

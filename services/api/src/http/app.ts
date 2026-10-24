@@ -18,6 +18,7 @@ import {
 } from "../lib/projects.js";
 import { hit, MINUTE } from "../lib/rate.js";
 import { platformConfig } from "../lib/platform-config.js";
+import { deleteAccount, deleteProject } from "../lib/deletion.js";
 
 const CreateProject = z.object({
   name: z.string().trim().min(1).max(80),
@@ -25,6 +26,10 @@ const CreateProject = z.object({
 });
 const UpdateMe = z.object({
   name: z.string().trim().min(1).max(80),
+});
+const DeleteMe = z.object({
+  /** The account email, typed by the user to confirm. */
+  confirmEmail: z.string().trim().min(3).max(254),
 });
 const SaveFiles = z.object({
   files: z.record(z.string(), z.string()),
@@ -73,6 +78,18 @@ export const main = handler(async (event: AuthedEvent) => {
         }),
       );
       return json(200, { name });
+    }
+    case "DELETE /me": {
+      const { confirmEmail } = parseBody(event, DeleteMe);
+      const p = await getProfile(me.sub);
+      if (!p) throw new HttpError(404, "PROFILE_NOT_FOUND");
+      if (confirmEmail.toLowerCase() !== p.email.toLowerCase()) throw new HttpError(400, "CONFIRMATION_MISMATCH", "Type your account email exactly to confirm.");
+      if (p.status !== "ACTIVE") throw new HttpError(403, "ACCOUNT_BLOCKED", "Contact support to close this account.");
+      return json(200, await deleteAccount(me.sub));
+    }
+    case "DELETE /projects/{projectId}": {
+      await getProject(me.sub, id!);
+      return json(200, { ok: true, ...(await deleteProject(me.sub, id!)) });
     }
     case "GET /me/ledger": {
       const res = await ddb.send(

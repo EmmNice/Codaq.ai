@@ -37,6 +37,19 @@ export interface AppDatabase {
 
 const dbKey = (projectId: string) => ({ PK: `PROJECT#${projectId}`, SK: "APPDB" });
 const ownerKey = (sub: string, projectId: string) => ({ PK: `USER#${sub}`, SK: `APPDB#${projectId}` });
+/** Lists every database of the stage on GSI2 (daily usage billing). */
+export const appDbIndex = (r: { createdAt: string; projectId: string }) => ({ GSI2PK: "APPDBS", GSI2SK: `${r.createdAt}#${r.projectId}` });
+
+export async function listAppDatabases(tableName = env.tableName): Promise<AppDatabase[]> {
+  const out: AppDatabase[] = [];
+  let cursor: Record<string, unknown> | undefined;
+  do {
+    const r = await ddb.send(new QueryCommand({ TableName: tableName, IndexName: "GSI2", KeyConditionExpression: "GSI2PK = :p", ExpressionAttributeValues: { ":p": "APPDBS" }, ExclusiveStartKey: cursor }));
+    out.push(...((r.Items ?? []) as AppDatabase[]));
+    cursor = r.LastEvaluatedKey;
+  } while (cursor);
+  return out;
+}
 const hostOf = (clusterId: string) => `${clusterId}.dsql.${REGION}.on.aws`;
 export const hashSecret = (secret: string) => createHash("sha256").update(secret).digest("hex");
 
@@ -149,11 +162,33 @@ export async function provisionAppDatabase(input: { sub: string; projectId: stri
   // A new secret on every (re)provision: rotating is the recovery path if one ever leaks.
   const secret = randomBytes(32).toString("base64url");
   const record: AppDatabase = { projectId: input.projectId, sub: input.sub, clusterId, host, secretHash: hashSecret(secret), createdAt: existing?.createdAt ?? nowIso() };
-  await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...dbKey(input.projectId), type: "APPDB", ...record } }));
+  await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...dbKey(input.projectId), type: "APPDB", ...record, ...appDbIndex(record) } }));
   await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...ownerKey(input.sub, input.projectId), type: "APPDB_OWNER", clusterId, createdAt: record.createdAt } }));
   const vars = { CODAQ_DB_HOST: host, CODAQ_DB_TOKEN_URL: tokenUrl, CODAQ_DB_PROJECT: input.projectId, CODAQ_DB_SECRET: secret };
   await saveProjectEnv(input.sub, input.projectId, { ...current, ...vars });
   return { created: !existing, host, vars };
+}
+
+/**
+ * Deletes one project's database (project deletion). The cluster, both records and the
+ * CODAQ_DB_* connection variables are removed. Returns the deleted cluster id, or null when the
+ * project had no database. Only the owning account's database is touched.
+ */
+export async function deleteProjectDatabase(sub: string, projectId: string, tableName = env.tableName): Promise<string | null> {
+  const item = (await ddb.send(new GetCommand({ TableName: tableName, Key: dbKey(projectId), ConsistentRead: true }))).Item as AppDatabase | undefined;
+  if (!item) return null;
+  if (item.sub !== sub) throw new Error("This database belongs to another account.");
+  await client()
+    .send(new DeleteClusterCommand({ identifier: item.clusterId }))
+    .catch((e: Error) => {
+      if (!/not ?found|ResourceNotFound/i.test(e.name + e.message)) throw e;
+    });
+  await ddb.send(new DeleteCommand({ TableName: tableName, Key: dbKey(projectId) }));
+  await ddb.send(new DeleteCommand({ TableName: tableName, Key: ownerKey(sub, projectId) }));
+  const vars = await loadProjectEnv(sub, projectId).catch(() => ({}) as Record<string, string>);
+  const kept = Object.fromEntries(Object.entries(vars).filter(([k]) => !k.startsWith("CODAQ_DB_")));
+  if (Object.keys(kept).length !== Object.keys(vars).length) await saveProjectEnv(sub, projectId, kept);
+  return item.clusterId;
 }
 
 /**
