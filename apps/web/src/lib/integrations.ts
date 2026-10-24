@@ -38,8 +38,44 @@ export const PROVIDER_INFO: Record<ProviderId, ProviderInfo> = {
   },
 };
 
+export type GitHost = "github" | "gitlab";
+
+export const GIT_INFO: Record<GitHost, { id: GitHost; label: string; tokenUrl: string; tokenHelp: string; summary: string }> = {
+  github: {
+    id: "github",
+    label: "GitHub",
+    tokenUrl: "https://github.com/settings/personal-access-tokens/new",
+    tokenHelp: "Settings → Developer settings → Fine-grained tokens → Generate. Give it read-only access to Contents and Metadata for the repositories you want to import.",
+    summary: "Import your repositories, including private ones. Public repositories import without connecting.",
+  },
+  gitlab: {
+    id: "gitlab",
+    label: "GitLab",
+    tokenUrl: "https://gitlab.com/-/user_settings/personal_access_tokens",
+    tokenHelp: "Preferences → Access tokens → Add new token with the read_api and read_repository scopes.",
+    summary: "Import your GitLab projects, including private ones. Public projects import without connecting.",
+  },
+};
+
+export interface RepoSummary {
+  fullName: string;
+  defaultBranch: string;
+  private: boolean;
+  description?: string;
+  webUrl: string;
+  updatedAt: string;
+}
+
+export interface ImportResult {
+  project: { projectId: string; name: string };
+  imported: number;
+  skippedCount: number;
+  skippedSummary: string;
+  source: { host: GitHost; repo: string; ref: string };
+}
+
 export interface Connected {
-  provider: ProviderId;
+  provider: ProviderId | GitHost;
   account: string;
   tokenHint: string;
   connectedAt: string;
@@ -60,10 +96,15 @@ export interface DeployResult {
   note?: string;
 }
 
+export const importApi = {
+  repos: (host: GitHost) => api<{ repos: RepoSummary[] }>(`/import/git/${host}/repos`),
+  fromGit: (body: { provider: GitHost; repo: string; ref?: string; name?: string }) => api<ImportResult>("/import/git", { body }),
+};
+
 export const integrationsApi = {
   list: () => api<{ connected: Connected[] }>("/integrations"),
-  connect: (provider: ProviderId, token: string) => api<Connected>(`/integrations/${provider}`, { method: "PUT", body: { token } }),
-  disconnect: (provider: ProviderId) => api(`/integrations/${provider}`, { method: "DELETE" }),
+  connect: (provider: ProviderId | GitHost, token: string) => api<Connected>(`/integrations/${provider}`, { method: "PUT", body: { token } }),
+  disconnect: (provider: ProviderId | GitHost) => api(`/integrations/${provider}`, { method: "DELETE" }),
   env: (projectId: string) => api<{ vars: EnvVarInfo[] }>(`/projects/${projectId}/env`),
   saveEnv: (projectId: string, vars: Record<string, string | null>) => api(`/projects/${projectId}/env`, { method: "PUT", body: { vars } }),
   deploy: (projectId: string, provider: ProviderId, html: string) =>

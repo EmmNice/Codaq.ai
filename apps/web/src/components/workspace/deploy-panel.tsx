@@ -11,7 +11,7 @@ import { integrationsApi, PROVIDER_INFO, type Connected, type DeployResult, type
  * .env.example and the code), lets the user fill them in, then deploys.
  */
 export function DeployPanel({ projectId, buildHtml }: { projectId: string; buildHtml: () => string }) {
-  const [connected, setConnected] = useState<Connected[] | null>(null);
+  const [connected, setConnected] = useState<(Connected & { provider: ProviderId })[] | null>(null);
   const [vars, setVars] = useState<EnvVarInfo[]>([]);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [newKey, setNewKey] = useState("");
@@ -23,9 +23,11 @@ export function DeployPanel({ projectId, buildHtml }: { projectId: string; build
   const load = useCallback(async () => {
     try {
       const [c, e] = await Promise.all([integrationsApi.list(), integrationsApi.env(projectId)]);
-      setConnected(c.connected);
+      // Only hosting providers deploy; GitHub/GitLab connections are for importing.
+      const hosting = c.connected.filter((x): x is Connected & { provider: ProviderId } => x.provider in PROVIDER_INFO);
+      setConnected(hosting);
       setVars(e.vars);
-      setProvider((p) => p ?? c.connected[0]?.provider ?? null);
+      setProvider((p) => p ?? hosting[0]?.provider ?? null);
     } catch (err) {
       setError((err as Error).message);
     }

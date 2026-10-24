@@ -144,3 +144,38 @@ export async function startTotpSetup(): Promise<{ secret: string; associate: (co
     });
   });
 }
+
+/** The signed-in Cognito user with its session attached (needed for account calls). */
+async function sessionUser(): Promise<CognitoUser> {
+  const u = (await userPool()).getCurrentUser();
+  const session = await currentSession();
+  if (!u || !session) throw new AuthError("NO_SESSION", "Please log in again.");
+  u.setSignInUserSession(session);
+  return u;
+}
+
+export async function changePassword(oldPassword: string, newPassword: string) {
+  const u = await sessionUser();
+  await new Promise<void>((resolve, reject) => u.changePassword(oldPassword, newPassword, (err) => (err ? reject(friendly(err)) : resolve())));
+}
+
+/** Whether an authenticator app (TOTP) is turned on for this account. */
+export async function totpEnabled(): Promise<boolean> {
+  const u = await sessionUser();
+  return new Promise((resolve, reject) =>
+    u.getUserData(
+      (err, data) => {
+        if (err) return reject(friendly(err));
+        resolve(Boolean(data?.UserMFASettingList?.includes("SOFTWARE_TOKEN_MFA")));
+      },
+      { bypassCache: true },
+    ),
+  );
+}
+
+export async function disableTotp() {
+  const u = await sessionUser();
+  await new Promise<void>((resolve, reject) =>
+    u.setUserMfaPreference(null, { PreferredMfa: false, Enabled: false }, (err) => (err ? reject(friendly(err)) : resolve())),
+  );
+}

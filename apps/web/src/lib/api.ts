@@ -41,6 +41,7 @@ export interface Me {
   periodCreditsMicro: number;
   currentPeriodEnd?: string;
   promptCount: number;
+  createdAt?: string;
   models: { id: string; label: string; provider: string; description: string; tier: string }[];
 }
 
@@ -54,7 +55,15 @@ export interface Project {
   updatedAt: string;
   lastModel?: string;
   publishedUrl?: string;
+  publishedAt?: string;
+  publishedVersion?: number;
+  deployments?: Record<string, { url: string; dashboardUrl?: string; mode?: string; note?: string; deployedAt?: string }>;
+  importedFrom?: { host: "github" | "gitlab"; repo: string; ref: string; url?: string };
 }
+
+export const account = {
+  updateName: (name: string) => api<{ name: string }>("/me", { method: "PUT", body: { name } }),
+};
 
 export interface Generation {
   generationId: string;

@@ -5,7 +5,6 @@ import { Suspense, useEffect, useState } from "react";
 import { Check, ExternalLink, Loader2, Sparkles } from "lucide-react";
 import { formatUsd, PAID_PLANS, PLANS, toUsd, type PaidPlanId } from "@codaq/core";
 import { useSession } from "@/components/app/session";
-import { AppShell } from "@/components/app/sidebar";
 import { Alert } from "@codaq/ui";
 import { api } from "@/lib/api";
 import { cn } from "@codaq/ui";
@@ -65,7 +64,7 @@ function BillingInner() {
   const tiers = PAID_PLANS.map((id) => ({ id, plan: PLANS[id] }));
 
   return (
-    <div className="mx-auto max-w-5xl px-5 pt-20 pb-16 lg:pt-12">
+    <div className="mx-auto max-w-5xl px-5 pt-8 pb-16 lg:pt-12">
       <h1 className="text-2xl font-bold text-white">Plans & credits</h1>
       <p className="mt-1 text-sm text-slate">
         You&apos;re on <span className="text-white">{me.plan[0]}{me.plan.slice(1).toLowerCase()}</span> with{" "}
@@ -165,10 +164,10 @@ function BillingInner() {
 
 export default function BillingPage() {
   return (
-    <AppShell>
+    <>
       <Suspense>
         <BillingInner />
       </Suspense>
-    </AppShell>
+    </>
   );
 }

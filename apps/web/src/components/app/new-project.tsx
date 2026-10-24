@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { X } from "lucide-react";
+import { Download, X } from "lucide-react";
 import { Alert, Input, SubmitButton } from "@codaq/ui";
 import { api, type Project } from "@/lib/api";
 import { useSession } from "./session";
@@ -14,7 +14,17 @@ export async function createProject(name: string, description?: string) {
 /** Short project name from the first prompt (shared with the server). */
 export { projectNameFromPrompt as nameFromPrompt } from "@codaq/core";
 
-export function NewProjectDialog({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (id: string) => void }) {
+export function NewProjectDialog({
+  open,
+  onClose,
+  onCreated,
+  onImport,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onCreated: (id: string) => void;
+  onImport?: () => void;
+}) {
   const { refreshProjects } = useSession();
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -22,10 +32,10 @@ export function NewProjectDialog({ open, onClose, onCreated }: { open: boolean; 
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="New project">
+    <div className="fixed inset-0 z-[60] flex items-end justify-center p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="New project">
       <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
       <form
-        className="card relative w-full max-w-md p-6"
+        className="relative w-full max-w-md rounded-t-2xl border border-line bg-charcoal p-6 sm:rounded-2xl"
         onSubmit={async (e) => {
           e.preventDefault();
           setBusy(true);
@@ -52,6 +62,16 @@ export function NewProjectDialog({ open, onClose, onCreated }: { open: boolean; 
           <Input label="Project name" required autoFocus maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
           <SubmitButton busy={busy}>Create project</SubmitButton>
         </div>
+        {onImport && (
+          <>
+            <div className="my-5 flex items-center gap-3 text-xs text-slate">
+              <span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" />
+            </div>
+            <button type="button" onClick={onImport} className="btn-outline w-full py-2.5">
+              <Download className="size-4" /> Import from GitHub, GitLab or files
+            </button>
+          </>
+        )}
       </form>
     </div>
   );
