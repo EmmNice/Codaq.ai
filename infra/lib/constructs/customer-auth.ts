@@ -16,6 +16,8 @@ export interface CustomerAuthProps {
 export class CustomerAuth extends Construct {
   readonly userPool: cognito.UserPool;
   readonly webClient: cognito.UserPoolClient;
+  /** Sign-up triggers that send branded email (welcome, codes); wired to SES by the stack. */
+  readonly emailTriggers: ServiceFunction[];
   /** Env vars + IAM statement for code that updates the WAF block list (null when WAF is off). */
   readonly wafEnvironment: Record<string, string>;
   readonly wafPolicy: iam.PolicyStatement | null;
@@ -27,6 +29,7 @@ export class CustomerAuth extends Construct {
     const preSignUp = new ServiceFunction(this, "PreSignUp", { config, table, entry: "auth/triggers.ts", handler: "preSignUp" });
     const postConfirmation = new ServiceFunction(this, "PostConfirmation", { config, table, entry: "auth/triggers.ts", handler: "postConfirmation" });
     const customMessage = new ServiceFunction(this, "CustomMessage", { config, table, entry: "auth/triggers.ts", handler: "customMessage" });
+    this.emailTriggers = [postConfirmation, customMessage];
     preSignUp.addEnvironment("APP_SECRET_ARN", appSecret.secretArn);
     // Post-confirmation deletes a just-confirmed duplicate account (one account per email). A
     // pool-ARN reference here would be circular (the pool references this function), so the

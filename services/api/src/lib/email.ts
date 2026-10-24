@@ -43,7 +43,7 @@ function config(): EmailConfig {
 /** Public links the templates should use on this stage (dashboard + support address). */
 export function emailLinks(): EmailLinks {
   const domain = config().domain;
-  return { appUrl: env.publicSiteUrl, supportEmail: `support@${domain}` };
+  return { appUrl: env.publicSiteUrl, supportEmail: `support@${domain}`, assetsUrl: process.env.EMAIL_ASSETS_URL || env.publicSiteUrl };
 }
 
 /** The Reply-To alias a given category should route customer replies to. */

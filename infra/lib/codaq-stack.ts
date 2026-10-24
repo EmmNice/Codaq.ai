@@ -25,7 +25,7 @@ import { PlatformApi } from "./constructs/platform-api.js";
 import { PublishedApps } from "./constructs/published-apps.js";
 import { StaffAuth } from "./constructs/staff-auth.js";
 import { StaticSite } from "./constructs/static-site.js";
-import { REPO_ROOT, resourceName } from "./shared.js";
+import { grantDeletion, REPO_ROOT, resourceName } from "./shared.js";
 
 export interface CodaqStackProps extends StackProps {
   config: StageConfig;
@@ -108,9 +108,11 @@ export class CodaqStack extends Stack {
 
     // Transactional email (SES). Sending stays disabled until the domain's DNS is verified.
     const email = new SesEmail(this, "Email", { config });
-    for (const fn of [platform.functions.worker, platform.functions.app, platform.functions.support]) {
+    for (const fn of [platform.functions.worker, platform.functions.app, platform.functions.support, ...customers.emailTriggers]) {
       email.grantSend(fn);
       for (const [k, v] of Object.entries(email.env(config))) fn.addEnvironment(k, v);
+      // Logo and other email assets are served by the web app (until the custom domain is live).
+      fn.addEnvironment("EMAIL_ASSETS_URL", web.url);
     }
 
     const runner = new CodeRunner(this, "Runner", {
@@ -162,6 +164,11 @@ export class CodaqStack extends Stack {
       wafEnvironment: customers.wafEnvironment,
       wafPolicy: customers.wafPolicy,
     });
+
+    // Deleting projects and accounts (customer self-service and staff), including app databases.
+    for (const fn of [platform.functions.app, admin.handler]) {
+      grantDeletion(fn, { config, projectsBucket: data.projectsBucket, appsBucket: apps.bucket, appsDistributionId: apps.distributionId, userSecretsKey: data.userSecretsKey, userPool: customers.userPool });
+    }
 
     web.deploy(path.join(REPO_ROOT, "apps/web/out"), {
       stage: config.stage,
