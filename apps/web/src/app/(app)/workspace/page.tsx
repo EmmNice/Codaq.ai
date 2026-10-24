@@ -565,6 +565,7 @@ function Workspace() {
             <div className={cn("absolute inset-0", tab !== "preview" && "invisible")}>
               <Preview
                 files={previewFiles}
+                badge={!(me.limits.removeBadge && project?.hideBadge === true)}
                 streaming={Boolean(stream)}
                 onProblems={onPreviewProblems}
                 onFix={(err) => void send("Fix the errors shown in the preview so the app runs correctly.", "auto", err)}

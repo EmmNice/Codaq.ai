@@ -128,4 +128,27 @@ export const QUALITY_CASES: QualityCase[] = [
     prompt: "Build my company logo standard and a landing page that uses it. The company is Tidewell, a water-usage monitoring platform for farms. Calm, trustworthy, modern. Include features, pricing and a contact form.",
     mustShow: [["tidewell"], ["pricing", "plan"], ["contact", "message"]],
   },
+  // Beyond websites: a playable game with its own art direction.
+  {
+    id: "game",
+    category: "content",
+    prompt: "Build a playable browser game called Comet Dash: a neon space runner where the player dodges asteroids with the arrow keys or by tapping on mobile, with a score, rising difficulty, a game-over screen and a high score saved in the browser.",
+    mustShow: [["comet dash", "comet"], ["score"]],
+    flow: { actions: [{ type: "clickText", text: "^\\s*(start|play|start game|play now|tap to (start|play))\\s*$|start|play" }, { type: "wait", ms: 1500 }], expect: "score" },
+  },
+  // An unusual, non-template art direction.
+  {
+    id: "brutalist-portfolio",
+    category: "services",
+    prompt: "Build a portfolio for Kofi Mensah, an architectural photographer in Accra. Dark, brutalist, editorial design: huge condensed type, a raw grid, black and off-white with one acid-green accent. Selected projects, an about section, and a contact form.",
+    mustShow: [["kofi", "mensah"], ["project"], ["contact"]],
+  },
+  // A real interactive tool, not a page.
+  {
+    id: "kanban",
+    category: "saas",
+    prompt: "Build a kanban board app called Flowboard: columns for To do, In progress and Done, add and edit cards with a title, label colour and due date, move cards between columns by drag and drop (and with buttons on mobile), and keep everything saved in the browser.",
+    mustShow: [["flowboard"], ["to do"], ["done"]],
+    flow: { actions: [{ type: "clickText", text: "^\\s*\\+?\\s*(add (a )?(card|task)|new (card|task))\\s*$|add (a )?(card|task)|new (card|task)" }], expect: "title|due|label" },
+  },
 ];
