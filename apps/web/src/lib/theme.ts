@@ -27,8 +27,8 @@ export function resolveTheme(choice: ThemeChoice): "light" | "dark" {
 }
 
 export function apply(choice: ThemeChoice = read()) {
-  // Public pages keep the site's dark design whatever the signed-in choice is.
-  const t = isPublicPath(window.location.pathname) ? "dark" : resolveTheme(choice);
+  // Public pages keep the site's light design whatever the signed-in choice is.
+  const t = isPublicPath(window.location.pathname) ? "light" : resolveTheme(choice);
   document.documentElement.dataset.theme = t;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t === "light" ? "#F6F6F8" : "#0B0B0E");
 }

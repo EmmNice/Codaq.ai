@@ -71,7 +71,7 @@ export function Templates() {
   const list = TEMPLATES.filter((t) => t.categories.includes(category));
 
   return (
-    <section className="border-y border-line-soft bg-[#101015] py-24 sm:py-28">
+    <section className="border-y border-line-soft bg-charcoal-2 py-24 sm:py-28">
       <div className="mx-auto max-w-6xl px-5">
         <h2 data-reveal className="text-4xl font-medium tracking-tight text-white sm:text-5xl">
           Start from a template
@@ -86,7 +86,7 @@ export function Templates() {
               onClick={() => setCategory(c)}
               className={cn(
                 "rounded-full border px-5 py-2.5 text-[15px] transition",
-                category === c ? "border-white bg-white text-[#0B0B0E]" : "border-line text-slate-2 hover:border-slate hover:text-white",
+                category === c ? "border-white bg-white text-obsidian" : "border-line text-slate-2 hover:border-slate hover:text-white",
               )}
             >
               {c}

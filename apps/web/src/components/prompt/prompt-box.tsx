@@ -184,7 +184,7 @@ export function PromptBox({
               className={cn(
                 "inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm transition",
                 category === id
-                  ? "border-white bg-white text-[#0B0B0E]"
+                  ? "border-white bg-white text-obsidian"
                   : "border-line text-slate-2 hover:border-slate hover:text-white",
               )}
             >

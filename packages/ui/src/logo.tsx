@@ -32,7 +32,7 @@ export function LogoMark({
   const blur = `glow-${id}`;
 
   return (
-    <svg viewBox="0 0 100 100" role="img" aria-label={title} className={cn("shrink-0", className)}>
+    <svg viewBox="0 0 100 100" role="img" aria-label={title} className={cn("codaq-logo shrink-0", className)}>
       <defs>
         <linearGradient id={face} x1="15" y1="10" x2="85" y2="90" gradientUnits="userSpaceOnUse">
           <stop offset="0" stopColor={c.light} />

@@ -147,3 +147,21 @@ html[data-theme="light"] .text-\[\#cfe3ff\] { color: #1e3a8a; }
 html[data-theme="light"] .bg-\[\#0f2740\] { background-color: #e8f1ff; }
 html[data-theme="light"] .border-\[\#1d3b5c\] { border-color: #c7dcfb; }
 html[data-theme="light"] ::selection { color: #121217; }
+
+/* Surfaces that are dark by design (photo cards, code panes, pink brand cards) keep the dark
+ * tokens in light mode, so "white" text on them stays white. */
+html[data-theme="light"] .keep-dark {
+  color-scheme: dark;
+  --color-white: #ffffff;
+  --color-obsidian: #0b0b0e;
+  --color-charcoal: #16161d;
+  --color-charcoal-2: #1c1c25;
+  --color-line: #2a2a36;
+  --color-line-soft: #22222e;
+  --color-slate: #8a8a93;
+  --color-slate-2: #b4b4bd;
+  --color-pink-300: #ff7af5;
+  --color-success: #2ee6a6;
+}
+/* The mark's neon glow smudges on a light page; draw it flat there. */
+html[data-theme="light"] .codaq-logo g[filter] { filter: none; }
