@@ -31,7 +31,7 @@ export interface DesignReview {
 }
 
 const PROMPT = `You are a demanding senior product designer reviewing a web app an AI just built.
-You get the user's request and screenshots of the running app: DESKTOP (1280px, top and sometimes mid-page) and MOBILE (390px).
+You get the user's request, the text of the page, and screenshots of the running app: DESKTOP (1280px, top, and on long pages the middle and the bottom) and MOBILE (390px).
 Judge what you SEE, not what the code might do. Score each 1-10:
 - visualQuality: looks like a professional, funded product (hierarchy, spacing, typography, polish) — not a generic template or tutorial
 - requirements: shows what the user asked for (business, sections, features, content)
@@ -44,6 +44,9 @@ Check especially (these are the common failures):
 - Is another company's logo visible on a product/photo (Nike swoosh, Gucci, Ray-Ban…)? That breaks the customer's brand.
 - Is the page generic (centered hero + 3 cards + footer) where the business needs something specific?
 - Is the logo / brand name in the header and footer clearly legible against what is behind it (e.g. a dark logo over a dark hero photo is a failure)?
+- Requested features: go through every feature, section and page the user asked for. Each must be visible in a screenshot, present in the page text, or reachable from a visible button or menu item. Name any that are missing (e.g. "the transaction filters the user asked for are not on the page").
+- Shop and listing pages: products must show their price on the card.
+- Primary calls to action (Book, Reserve, Request a demo, Add to cart) must be clearly visible near the top, not hidden behind other elements.
 Only list problems that a developer can fix and that matter to a real customer (max 6, each one sentence,
 concrete: say WHERE and WHAT). Do not nitpick taste. If it is genuinely good, return no problems.
 Reply with ONLY this JSON:
@@ -70,7 +73,7 @@ export function overallScore(s: DesignReview["scores"]): number {
   return Math.round(((s.visualQuality * 3 + s.requirements * 3 + s.responsive * 2 + s.consistency * 1 + s.content * 1) / 10) * 10) / 10;
 }
 
-export async function reviewDesign(input: { request: string; desktopPng: string; mobilePng: string; midPng?: string; rate?: MarkupRate }): Promise<DesignReview | null> {
+export async function reviewDesign(input: { request: string; desktopPng: string; mobilePng: string; midPng?: string; endPng?: string; pageText?: string; rate?: MarkupRate }): Promise<DesignReview | null> {
   const model = getModel(REVIEW_MODEL);
   const img = (b64: string): ContentBlock => ({ image: { format: "png", source: { bytes: Buffer.from(b64, "base64") } } }) as ContentBlock;
   const res = await bedrock.send(
@@ -84,6 +87,8 @@ export async function reviewDesign(input: { request: string; desktopPng: string;
             { text: `User's request:\n${input.request.slice(0, 3000)}\n\nDESKTOP screenshot (top of page):` },
             img(input.desktopPng),
             ...(input.midPng ? [{ text: "DESKTOP screenshot (scrolled to the middle of the page):" } as ContentBlock, img(input.midPng)] : []),
+            ...(input.endPng ? [{ text: "DESKTOP screenshot (bottom of the page):" } as ContentBlock, img(input.endPng)] : []),
+            ...(input.pageText ? [{ text: `Text on the page (home route, including parts not in the screenshots):\n${input.pageText.slice(0, 3000)}` } as ContentBlock] : []),
             { text: "MOBILE screenshot:" },
             img(input.mobilePng),
             { text: "Return the JSON review." },

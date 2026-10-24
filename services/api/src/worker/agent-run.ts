@@ -441,8 +441,8 @@ export async function runToolAgent(
           // Inspect at desktop AND mobile — a page that renders but has broken images or horizontal
           // overflow is not a finished product, so these feed the repair loop.
           const [b, mobile] = await Promise.all([
-            browserCheck({ files: ctx.files, screenshot: wantsDesignReview }),
-            browserCheck({ files: ctx.files, viewport: { width: 390, height: 844 }, screenshot: wantsDesignReview }).catch(() => null),
+            browserCheck({ files: ctx.files, screenshot: wantsDesignReview, audit: true }),
+            browserCheck({ files: ctx.files, viewport: { width: 390, height: 844 }, screenshot: wantsDesignReview, audit: true }).catch(() => null),
           ]);
           report.browser = { rendered: b.rendered, pageErrors: b.pageErrors, consoleErrors: b.consoleErrors, images: b.imageCount, brokenImages: b.brokenImages, desktopOverflowPx: b.horizontalOverflowPx, mobileOverflowPx: mobile?.horizontalOverflowPx ?? 0 };
           if (!b.rendered) failures.push("The app renders nothing in the browser (blank page).");
@@ -451,14 +451,29 @@ export async function runToolAgent(
           if (b.brokenImages.length) failures.push(`${b.brokenImages.length} image(s) failed to load (they show as blank/grey boxes) — replace them with photos from find_images or an intentional gradient/icon block: ${b.brokenImages.slice(0, 3).join(", ")}`);
           if (b.horizontalOverflowPx > 2) failures.push(`The desktop layout overflows horizontally by ${b.horizontalOverflowPx}px (content is wider than the screen).`);
           if (mobile && mobile.horizontalOverflowPx > 2) failures.push(`The mobile layout (390px) overflows horizontally by ${mobile.horizontalOverflowPx}px — make it responsive.`);
+          // Layout audit: the slips a client notices first (overlaps, empty bands, buttons that do nothing).
+          report.layout = { desktop: b.audit ?? null, mobile: mobile?.audit ?? null };
+          for (const [where, a] of [["desktop", b.audit], ["mobile (390px)", mobile?.audit]] as const) {
+            if (!a) continue;
+            for (const o of a.overlaps.slice(0, 2)) failures.push(`On ${where}, "${o.a}" and "${o.b}" are drawn on top of each other. Give them their own space (stack, wrap or add a gap).`);
+            for (const g of a.gaps.slice(0, 2)) failures.push(`On ${where} there is a ${g.heightPx}px empty band between "${g.after}" and "${g.before}". Remove the gap or fill it with the content that belongs there.`);
+          }
+          const dead = [...new Set([...(b.audit?.deadButtons ?? []), ...(mobile?.audit?.deadButtons ?? [])])];
+          if (dead.length) failures.push(`These buttons do nothing when clicked: ${dead.map((d) => `"${d}"`).join(", ")}. Make each one work (open the form, drawer or page it promises, or scroll to its section), or remove it.`);
 
           // Design review on the real screenshots — only once the mechanical checks are clean, and
           // at most twice per task (initial + after one repair) to keep cost bounded.
           if (failures.length === 0 && wantsDesignReview && review.runs < 2 && b.screenshot && mobile?.screenshot) {
             review.runs++;
             // Long pages: also show the reviewer the middle, so weak sections below the hero are caught.
-            const mid = (b.pageHeight ?? 0) > 1600 ? await browserCheck({ files: ctx.files, screenshot: true, scrollTo: 0.5 }).catch(() => null) : null;
-            const dr = await reviewDesign({ request: job.prompt, desktopPng: b.screenshot, mobilePng: mobile.screenshot, midPng: mid?.screenshot, rate }).catch((e) => {
+            const long = (b.pageHeight ?? 0) > 1600;
+            const [mid, end] = long
+              ? await Promise.all([
+                  browserCheck({ files: ctx.files, screenshot: true, scrollTo: 0.5 }).catch(() => null),
+                  browserCheck({ files: ctx.files, screenshot: true, scrollTo: 1 }).catch(() => null),
+                ])
+              : [null, null];
+            const dr = await reviewDesign({ request: job.prompt, desktopPng: b.screenshot, mobilePng: mobile.screenshot, midPng: mid?.screenshot, endPng: end?.screenshot, pageText: b.text, rate }).catch((e) => {
               console.warn("design review failed (not blocking)", e);
               return null;
             });

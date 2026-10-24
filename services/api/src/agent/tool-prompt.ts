@@ -92,8 +92,12 @@ favicon and apply its palette. Never draw a logo with generate_image.
      Exercise every requested feature with actions — e.g. {type:"clickText",text:"add to cart"} then
      check the cart shows the item; {type:"clickText",text:"cards"} to open a page from the nav. A
      requested feature that can't be reached or doesn't respond is a failure to fix.
-   - The platform then has a product designer review screenshots of your result against the brief;
-     its findings come back to you as a repair round. Get it right the first time.
+   - The platform then checks the page itself: buttons or headings drawn on top of each other, tall
+     empty bands, and buttons that do nothing when clicked (every button must open, change, scroll
+     or navigate to something). A product designer then reviews screenshots (top, middle and bottom
+     of the page, and mobile) and the page text against the brief, including whether every requested
+     feature is on the page or reachable from a visible button. Findings come back to you as a repair
+     round. Get it right the first time.
    - TypeScript: run_command "npx tsc --noEmit" (install typescript first if needed).
    - Node API: run_command "npm install" (in its folder), run its tests if any, start_server, then
      http_request every endpoint you built or changed.

@@ -32,6 +32,20 @@ export interface BrowserRequest {
   screenshot?: boolean;
   /** Scroll to this fraction of the page height (0-1) before the screenshot, to see mid-page sections. */
   scrollTo?: number;
+  /**
+   * Also audit the layout the way a picky client would: controls or headings that overlap, large
+   * empty gaps, and buttons that do nothing when clicked. Runs after the screenshot.
+   */
+  audit?: boolean;
+}
+
+export interface LayoutAudit {
+  /** Visible buttons/links/headings drawn on top of each other. */
+  overlaps: { a: string; b: string }[];
+  /** Tall empty bands with no text, image or control in them. */
+  gaps: { heightPx: number; after: string; before: string }[];
+  /** Buttons that changed nothing on the page when clicked (no DOM change, navigation, scroll or focus). */
+  deadButtons: string[];
 }
 
 export interface BrowserReport {
@@ -57,6 +71,8 @@ export interface BrowserReport {
   screenshot?: string;
   /** Total page height in px (how much content there is). */
   pageHeight?: number;
+  /** Only when requested with audit: true. */
+  audit?: LayoutAudit;
   durationMs: number;
 }
 
@@ -233,16 +249,145 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
     }
     const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
     const screenshot = req.screenshot ? ((await page.screenshot({ type: "png", encoding: "base64", fullPage: false }).catch(() => undefined)) as string | undefined) : undefined;
+    const audit = req.audit && state.rendered ? await auditLayout(page).catch((e) => (console.warn("layout audit failed", e), undefined)) : undefined;
     const ok = pageErrors.length === 0 && consoleErrors.length === 0 && state.rendered && actionErrors.length === 0;
     return {
       ok, buildErrors, pageErrors, consoleErrors, failedRequests, rendered: state.rendered, text: state.text, visibleText: state.visibleText, altText: state.altText,
       route: state.url.replace(PREVIEW_ORIGIN, "") || "/",
-      actionErrors, horizontalOverflowPx: Math.max(0, state.overflow), imageCount: state.imageCount, brokenImages: state.brokenImages, screenshot, pageHeight, durationMs: Date.now() - started,
+      actionErrors, horizontalOverflowPx: Math.max(0, state.overflow), imageCount: state.imageCount, brokenImages: state.brokenImages, screenshot, pageHeight, audit, durationMs: Date.now() - started,
     };
   } finally {
     for (const p of await browser.pages()) await p.close().catch(() => undefined);
     await browser.close().catch(() => undefined);
   }
+}
+
+/**
+ * Layout audit. Conservative on purpose: every finding goes to the agent's repair loop, so a false
+ * alarm costs a repair round. Overlaps must cover a good part of the smaller element, gaps must be
+ * taller than most of a screen, and a button only counts as dead when clicking it changes nothing.
+ */
+async function auditLayout(page: Page): Promise<LayoutAudit> {
+  // Some bundlers wrap named functions in a __name() helper that doesn't exist inside the page.
+  await page.evaluate("window.__name = window.__name || ((f) => f)");
+  const geometry = await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    const label = (el: Element) => ((el as HTMLElement).innerText || el.getAttribute("aria-label") || el.getAttribute("alt") || el.tagName.toLowerCase()).replace(/\s+/g, " ").trim().slice(0, 60);
+    const shown = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      const s = getComputedStyle(el);
+      return r.width > 2 && r.height > 2 && s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > 0.05;
+    };
+    // Fixed elements (headers, chat bubbles) legitimately sit over content.
+    const fixed = (el: Element) => {
+      for (let e: Element | null = el; e && e !== document.body; e = e.parentElement) {
+        const p = getComputedStyle(e).position;
+        if (p === "fixed" || p === "sticky") return true;
+      }
+      return false;
+    };
+    // The part of an element a user can actually see: clipped by overflow-hidden ancestors (hover
+    // overlays slid out of a card, carousels) and by the document itself.
+    const visibleRect = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      let { left, top, right, bottom } = r;
+      for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) {
+        const s = getComputedStyle(e);
+        if (s.overflow === "visible" && s.overflowX === "visible" && s.overflowY === "visible") continue;
+        const c = e.getBoundingClientRect();
+        left = Math.max(left, c.left); top = Math.max(top, c.top); right = Math.min(right, c.right); bottom = Math.min(bottom, c.bottom);
+      }
+      return { left, top, right, bottom, width: right - left, height: bottom - top };
+    };
+    const boxes = Array.from(document.querySelectorAll("button, a, [role=button], h1, h2, h3"))
+      .filter((el) => shown(el) && !fixed(el) && label(el))
+      .slice(0, 150)
+      .map((el) => ({ el, r: visibleRect(el), name: label(el) }))
+      .filter((b) => b.r.width > 2 && b.r.height > 2);
+    const overlaps: { a: string; b: string }[] = [];
+    for (let i = 0; i < boxes.length && overlaps.length < 4; i++) {
+      for (let j = i + 1; j < boxes.length && overlaps.length < 4; j++) {
+        const x = boxes[i]!, y = boxes[j]!;
+        if (x.el.contains(y.el) || y.el.contains(x.el)) continue;
+        const w = Math.min(x.r.right, y.r.right) - Math.max(x.r.left, y.r.left);
+        const h = Math.min(x.r.bottom, y.r.bottom) - Math.max(x.r.top, y.r.top);
+        if (w <= 0 || h <= 0) continue;
+        const smaller = Math.min(x.r.width * x.r.height, y.r.width * y.r.height);
+        if ((w * h) / smaller > 0.3) overlaps.push({ a: x.name, b: y.name });
+      }
+    }
+
+    // Vertical coverage by things a person can see: text, media, controls, background images.
+    const spans: { top: number; bottom: number; name: string }[] = [];
+    const docHeight = document.documentElement.scrollHeight;
+    const add = (el: Element, name: string) => {
+      const r = visibleRect(el);
+      const top = r.top + scrollY;
+      // Off-document or fully clipped elements (screen-reader text, closed drawers) don't count.
+      if (r.width > 2 && r.height > 2 && top < docHeight && r.bottom + scrollY > 0) spans.push({ top, bottom: Math.min(r.bottom + scrollY, docHeight), name });
+    };
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n && spans.length < 4000; n = walker.nextNode()) {
+      const t = (n.textContent ?? "").trim();
+      if (t && n.parentElement && shown(n.parentElement)) add(n.parentElement, t.slice(0, 50));
+    }
+    for (const el of Array.from(document.querySelectorAll("img, svg, canvas, video, iframe, input, textarea, select, button, picture"))) if (shown(el)) add(el, label(el));
+    for (const el of Array.from(document.querySelectorAll("body *")).slice(0, 3000)) {
+      if (getComputedStyle(el).backgroundImage !== "none" && shown(el)) add(el, "background image");
+    }
+    spans.sort((a, b) => a.top - b.top);
+    const gaps: { heightPx: number; after: string; before: string }[] = [];
+    let reach = spans[0]?.bottom ?? 0;
+    let last = spans[0]?.name ?? "";
+    const limit = Math.max(420, innerHeight * 0.6);
+    for (const s of spans.slice(1)) {
+      if (s.top - reach > limit && gaps.length < 3) gaps.push({ heightPx: Math.round(s.top - reach), after: last, before: s.name });
+      if (s.bottom > reach) {
+        reach = s.bottom;
+        last = s.name;
+      }
+    }
+
+    // Candidate buttons: in-page actions only. Skips real links (they navigate, which is fine),
+    // submit buttons (browser validation shows no DOM change) and disabled controls.
+    // Drag handles (role=button for keyboard dragging) act on drag, not click.
+    const candidates = Array.from(document.querySelectorAll<HTMLElement>("button, [role=button]"))
+      .filter((el) => {
+        if (!shown(el) || fixed(el) || !label(el) || (el as HTMLButtonElement).disabled) return false;
+        if (el.matches("button") && (el as HTMLButtonElement).type === "submit" && el.closest("form")) return false;
+        if (el.closest("[draggable=true], [data-rbd-drag-handle-draggable-id], [data-rfd-drag-handle-draggable-id], [data-rbd-draggable-id], [data-rfd-draggable-id], [aria-roledescription*=drag i]")) return false;
+        const v = visibleRect(el);
+        return v.width > 2 && v.height > 2;
+      })
+      .slice(0, 12);
+    candidates.forEach((el, i) => el.setAttribute("data-codaq-audit", String(i)));
+    return { overlaps, gaps, buttons: candidates.map((el, i) => ({ i, name: label(el) })) };
+  });
+
+  const deadButtons: string[] = [];
+  for (const b of geometry.buttons) {
+    const changed = await page
+      .evaluate(async (i) => {
+        const el = document.querySelector<HTMLElement>(`[data-codaq-audit="${i}"]`);
+        if (!el || !el.isConnected) return true; // gone after an earlier click: can't judge it
+        el.scrollIntoView({ block: "center" });
+        const r = el.getBoundingClientRect();
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        if (top && !el.contains(top) && !top.contains(el)) return true; // covered (an earlier click opened something)
+        let mutations = 0;
+        const mo = new MutationObserver((m) => (mutations += m.length));
+        mo.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+        const before = { url: location.href, y: scrollY, focus: document.activeElement };
+        el.click();
+        await new Promise((r) => setTimeout(r, 450));
+        mo.disconnect();
+        return mutations > 0 || location.href !== before.url || Math.abs(scrollY - before.y) > 4 || document.activeElement !== before.focus;
+      }, b.i)
+      .catch(() => true);
+    if (!changed) deadButtons.push(b.name);
+    if (deadButtons.length >= 4) break;
+  }
+  return { overlaps: geometry.overlaps, gaps: geometry.gaps, deadButtons };
 }
 
 export const main = (event: BrowserRequest) => checkInBrowser(event);
