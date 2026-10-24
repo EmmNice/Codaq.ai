@@ -21,7 +21,12 @@ export type ServerMessage =
       intent?: string;
     }
   | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number }
-  | { type: "notice"; generationId: string; message: string };
+  | { type: "notice"; generationId: string; message: string }
+  | { type: "steer_ack"; generationId: string; ids: string[] }
+  | { type: "permission_request"; generationId: string; requestId: string; kind: string; title: string; detail: string; expiresAt: string }
+  | { type: "permission_resolved"; generationId: string; requestId: string; decision: "approved" | "denied" | "timeout"; auto?: boolean }
+  | { type: "question"; generationId: string; requestId: string; question: string; options: string[]; expiresAt: string }
+  | { type: "question_resolved"; generationId: string; requestId: string; answered: boolean };
 
 /** Single shared, auto-reconnecting WebSocket to the Codaq generation API. */
 export class CodaqSocket {

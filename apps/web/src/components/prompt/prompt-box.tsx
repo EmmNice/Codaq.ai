@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Code2, Globe, LayoutTemplate, Loader2, Paperclip, Smartphone } from "lucide-react";
 import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker";
+import { useModelChoice } from "@/lib/agent-prefs";
 import { cn } from "@codaq/ui";
 
 export const CATEGORIES = [
@@ -82,7 +83,8 @@ export function PromptBox({
   className?: string;
 }) {
   const [prompt, setPrompt] = useState(initialPrompt);
-  const [model, setModel] = useState<ModelChoice>(initialModel);
+  const [savedModel, setModel] = useModelChoice();
+  const model: ModelChoice = initialModel !== "auto" ? initialModel : savedModel;
   const [category, setCategory] = useState<string | undefined>();
   const [focused, setFocused] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);

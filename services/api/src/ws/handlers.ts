@@ -11,6 +11,7 @@ import { getProfile } from "../lib/ledger.js";
 import { getProject } from "../lib/projects.js";
 import { HOUR, hit, MINUTE, slidingHit } from "../lib/rate.js";
 import { send } from "../lib/ws.js";
+import { putDecision, putSteer } from "../lib/interaction.js";
 import { cancelKey, type GenerateJob } from "../worker/generate.js";
 import { isModelEnabled, platformConfig } from "../lib/platform-config.js";
 
@@ -67,8 +68,14 @@ const Generate = z.object({
   model: z.string().max(64).default("auto"),
   /** Present when the agent is auto-fixing an error — feeds the loop breaker. */
   fixError: z.string().max(4000).optional(),
+  /** "auto" = autonomous mode: the agent never stops to ask for permission. */
+  autonomy: z.enum(["ask", "auto"]).default("ask"),
 });
 const Stop = z.object({ action: z.literal("stop"), generationId: z.string().min(1).max(64) });
+/** A message for a task that is already running ("live steering"). */
+const Steer = z.object({ action: z.literal("steer"), generationId: z.string().min(1).max(64), clientId: z.string().regex(/^[\w-]{4,64}$/), text: z.string().trim().min(1).max(4000) });
+/** The user's answer to a permission request. */
+const Permission = z.object({ action: z.literal("permission"), generationId: z.string().min(1).max(64), requestId: z.string().regex(/^[\w-]{4,64}$/), decision: z.enum(["approved", "denied"]) });
 
 /** Pauses an account flagged by FraudShield (only if still ACTIVE) and raises an admin alert. */
 async function flagAccount(sub: string, reason: string, details: Record<string, unknown>) {
@@ -107,6 +114,21 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     await ddb.send(
       new PutCommand({ TableName: env.tableName, Item: { ...cancelKey(stop.data.generationId), sub, ttl: ttlIn(3600) } }),
     );
+    return ok;
+  }
+
+  const steer = Steer.safeParse(body);
+  if (steer.success) {
+    if ((await hit("STEER", sub, MINUTE)) > 20) {
+      await send(connectionId, { type: "error", generationId: steer.data.generationId, code: "RATE_LIMITED", message: "You're sending messages too quickly. Wait a moment." });
+      return ok;
+    }
+    await putSteer(sub, steer.data.generationId, steer.data.clientId, steer.data.text);
+    return ok;
+  }
+  const perm = Permission.safeParse(body);
+  if (perm.success) {
+    await putDecision(sub, perm.data.generationId, perm.data.requestId, perm.data.decision);
     return ok;
   }
 
@@ -173,6 +195,7 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     prompt: req.fixError ? `${req.prompt}\n\nError to fix:\n${req.fixError}` : req.prompt,
     model: req.model,
     fix: Boolean(req.fixError),
+    autonomy: req.autonomy,
   };
   // Async hand-off: the worker can stream for minutes; this route must answer within 29s.
   await lambda.send(

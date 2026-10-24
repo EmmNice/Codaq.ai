@@ -9,6 +9,7 @@ import { createProject, nameFromPrompt } from "@/components/app/new-project";
 import { useSession } from "@/components/app/session";
 import { AppShell } from "@/components/app/sidebar";
 import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker";
+import { useModelChoice } from "@/lib/agent-prefs";
 import type { Project } from "@/lib/api";
 import { queueAutostart } from "@/lib/autostart";
 import { takePendingPrompt } from "@/lib/pending-prompt";
@@ -47,7 +48,8 @@ export default function HomePage() {
   const { me, projects, refreshProjects } = useSession();
   const router = useRouter();
   const [prompt, setPrompt] = useState("");
-  const [model, setModel] = useState<ModelChoice>("auto");
+  // Remembered across refreshes (and shared with the editor).
+  const [model, setModel] = useModelChoice();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showBanner, setShowBanner] = useState(false);
@@ -59,11 +61,12 @@ export default function HomePage() {
     /* eslint-disable react-hooks/set-state-in-effect */
     if (pending) {
       setPrompt(pending.prompt);
-      setModel((pending.model as ModelChoice) ?? "auto");
+      // A model picked on the landing page wins; "Auto" there doesn't erase a saved choice.
+      if (pending.model && pending.model !== "auto") setModel(pending.model as ModelChoice);
     }
     setShowBanner(me.plan === "FREE" && localStorage.getItem(BANNER_KEY) !== "1");
     /* eslint-enable react-hooks/set-state-in-effect */
-  }, [me.plan]);
+  }, [me.plan, setModel]);
 
   const firstName = (me.name || me.email.split("@")[0] || "").split(" ")[0]!;
   const greetingName = firstName.charAt(0).toUpperCase() + firstName.slice(1);

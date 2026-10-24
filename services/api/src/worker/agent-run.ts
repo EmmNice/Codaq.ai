@@ -46,6 +46,10 @@ import {
 } from "../lib/ledger.js";
 import { getFiles, getProject, LIMITS, renameProject, saveVersion, VersionConflictError, type FileMap } from "../lib/projects.js";
 import { isCancelled } from "../lib/cancel.js";
+import { getDecision, steerPoller } from "../lib/interaction.js";
+import type { Decision } from "../agent/tools.js";
+import type { PermissionRequest } from "../agent/permissions.js";
+import { newId } from "../lib/db.js";
 import { mergeTaskChanges } from "../lib/merge.js";
 import { checkBackend } from "../agent/backend-check.js";
 import { send } from "../lib/ws.js";
@@ -81,6 +85,8 @@ export interface AgentJob {
   balanceMicro: number;
   /** Absolute time (ms) after which nothing the model asks for may run (see @codaq/core limits). */
   hardDeadline?: number;
+  /** "ask": sensitive steps wait for the user's OK. "auto": autonomous, approved without asking. */
+  autonomy?: "ask" | "auto";
 }
 
 const WEB_LANGS = /\.(jsx|tsx)$/;
@@ -187,6 +193,69 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
       : {};
   const mediaTools = imageTools || capability("logoKit") ? { ...(imageTools ?? {}), ...logoTools } : undefined;
 
+  // ── Talking to the user mid-task: live steering, permissions, questions ─────────────────────
+  const autonomous = job.autonomy === "auto";
+  const permissions: { kind: string; title: string; decision: Decision; auto: boolean }[] = [];
+  // One poller is shared by steering and ask_user, so each message is consumed exactly once.
+  const pollSteer = steerPoller(job.sub, job.generationId);
+  const pendingMessages: { id: string; text: string }[] = [];
+  const pollMessages = async () => {
+    pendingMessages.push(...(await pollSteer()));
+    return pendingMessages.splice(0);
+  };
+  /** How long the agent may wait for the user: up to 3 minutes, never into the finishing reserve. */
+  const waitMs = () => Math.max(0, Math.min(180_000, hard - Date.now() - 60_000));
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  const approve = async (req: PermissionRequest): Promise<Decision> => {
+    const requestId = newId();
+    if (autonomous) {
+      permissions.push({ kind: req.kind, title: req.title, decision: "approved", auto: true });
+      await stream(`+ Auto-approved (autonomous mode): ${req.title}\n`);
+      return "approved";
+    }
+    const until = Date.now() + waitMs();
+    await send(job.connectionId, { type: "permission_request", generationId: job.generationId, requestId, kind: req.kind, title: req.title, detail: req.detail, expiresAt: new Date(until).toISOString() });
+    await stream(`? Waiting for your permission: ${req.title}\n`);
+    let decision: Decision = "timeout";
+    while (Date.now() < until) {
+      const d = await getDecision(job.sub, job.generationId, requestId).catch(() => null);
+      if (d) {
+        decision = d;
+        break;
+      }
+      if (await isCancelled(job.generationId, job.sub)) break;
+      await sleep(1_500);
+    }
+    permissions.push({ kind: req.kind, title: req.title, decision, auto: false });
+    await send(job.connectionId, { type: "permission_resolved", generationId: job.generationId, requestId, decision });
+    await stream(`${decision === "approved" ? "+ Allowed" : "! Not allowed"}: ${req.title}\n`);
+    return decision;
+  };
+
+  const ask = async (q: { question: string; options: string[] }): Promise<string | null> => {
+    if (autonomous) {
+      await stream(`+ Decided without asking (autonomous mode): ${q.question}\n`);
+      return null;
+    }
+    const requestId = newId();
+    const until = Date.now() + waitMs();
+    await send(job.connectionId, { type: "question", generationId: job.generationId, requestId, question: q.question, options: q.options, expiresAt: new Date(until).toISOString() });
+    await stream(`? Question for you: ${q.question}\n`);
+    let answer: { id: string; text: string } | undefined;
+    while (Date.now() < until && !answer) {
+      pendingMessages.push(...(await pollSteer().catch(() => [])));
+      answer = pendingMessages.shift();
+      if (!answer) {
+        if (await isCancelled(job.generationId, job.sub)) break;
+        await sleep(1_500);
+      }
+    }
+    await send(job.connectionId, { type: "question_resolved", generationId: job.generationId, requestId, answered: Boolean(answer) });
+    if (answer) await send(job.connectionId, { type: "steer_ack", generationId: job.generationId, ids: [answer.id] });
+    return answer?.text ?? null;
+  };
+
   const ctx: ToolContext = {
     media: mediaTools,
     files,
@@ -198,6 +267,9 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     evidence: { seq: 0, lastChange: -1, lastExec: -1, lastBrowserOk: -1, commands: [], servers: [], http: [] },
     log: () => undefined,
     timeLeftMs: () => hard - Date.now(),
+    startFiles,
+    approve: (req) => approve(req),
+    ask: (q) => ask(q),
   };
 
   // The editor only ever sees a clean activity feed — never the model's raw text, code blocks or
@@ -209,7 +281,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     list_files: "Looking at the project", read_file: "Reading", search_files: "Searching the code", write_file: "Writing", edit_file: "Editing", delete_file: "Deleting",
     run_command: "Running", start_server: "Starting the server", http_request: "Testing an endpoint", server_logs: "Reading server logs",
     check_build: "Checking the build", check_in_browser: "Opening it in a browser", prepare_deployment: "Checking deployment readiness", git_status: "Reviewing changes",
-    find_images: "Choosing images", generate_image: "Creating an image", create_logo: "Designing your logo",
+    find_images: "Choosing images", generate_image: "Creating an image", create_logo: "Designing your logo", rename_file: "Renaming", look_at_page: "Looking at the page", ask_user: "Asking you", request_permission: "Asking for permission",
   };
   const onEvent = async (e: LoopEvent) => {
     if (e.kind === "text" && e.text && !planStreamed) {
@@ -225,6 +297,9 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
       await stream(`${e.text}…\n`);
     } else if (e.kind === "repair") {
       await stream(`${e.text}\n`);
+    } else if (e.kind === "steer" && e.text) {
+      await send(job.connectionId, { type: "steer_ack", generationId: job.generationId, ids: e.text.split(",") });
+      await stream("+ Applying your new message\n");
     } else if (e.kind === "model" && e.text) {
       await stream("Switching model…\n");
     }
@@ -323,6 +398,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
         verify,
         onEvent,
         isCancelled: () => isCancelled(job.generationId, job.sub),
+        pollMessages,
         rate,
         // Crash-safe metering: if the function is stopped mid-task, the sweeper settles at this amount
         // (model work so far + workspace time + design reviews) instead of $0.
@@ -472,6 +548,9 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
       browserVerified: ctx.evidence.lastBrowserOk >= 0,
     },
     toolCalls: result.toolCalls,
+    ...(permissions.length ? { permissions } : {}),
+    ...(result.steered.length ? { steered: result.steered.length } : {}),
+    autonomy: autonomous ? "auto" : "ask",
     repairRounds: result.repairRounds,
     stopped: result.stopped,
     stopDetail: result.stopDetail,

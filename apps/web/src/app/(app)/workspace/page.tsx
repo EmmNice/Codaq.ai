@@ -8,7 +8,8 @@ import { zipSync, strToU8 } from "fflate";
 import { cn, LogoMark, Spinner } from "@codaq/ui";
 import { CreditBadge } from "@/components/app/credit-badge";
 import { useSession } from "@/components/app/session";
-import { AgentPanel, type Notice, type StreamState } from "@/components/workspace/agent-panel";
+import { AgentPanel, type Notice, type PendingPermission, type PendingQuestion, type SteerItem, type StreamState } from "@/components/workspace/agent-panel";
+import { useAutonomy, useModelChoice } from "@/lib/agent-prefs";
 import { CloudTools } from "@/components/workspace/cloud-tools";
 import { CodeEditor } from "@/components/workspace/code-editor";
 import { FileTree } from "@/components/workspace/file-tree";
@@ -54,6 +55,19 @@ function Workspace() {
     if (pane !== "chat") setTab(pane);
   }, []);
   const [stream, setStream] = useState<StreamState | null>(null);
+  // Talking to the running task: messages sent mid-task, and what it's waiting on.
+  const [steers, setSteers] = useState<SteerItem[]>([]);
+  const steersRef = useRef<SteerItem[]>([]);
+  const [permission, setPermission] = useState<PendingPermission | null>(null);
+  const [question, setQuestion] = useState<PendingQuestion | null>(null);
+  const [autonomy, setAutonomy] = useAutonomy();
+  const autonomyRef = useRef(autonomy);
+  const [model] = useModelChoice();
+  const modelRef = useRef(model);
+  useEffect(() => {
+    autonomyRef.current = autonomy;
+    modelRef.current = model;
+  }, [autonomy, model]);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"saved" | "saving" | "dirty">("saved");
@@ -76,6 +90,21 @@ function Workspace() {
   const autoFixRef = useRef<((problems: string[]) => void) | null>(null);
   const sendRef = useRef<((prompt: string, model: ModelChoice, fixError?: string, auto?: boolean) => Promise<void>) | null>(null);
   // Keep a ref in sync so socket callbacks always see the latest stream state.
+  const updateSteers = useCallback((next: SteerItem[]) => {
+    steersRef.current = next;
+    setSteers(next);
+  }, []);
+  /** Sends queued mid-task messages once the task is known to be an agent task with an id. */
+  const flushSteers = useCallback(
+    (generationId: string) => {
+      const queued = steersRef.current.filter((m) => m.status === "queued");
+      if (!queued.length) return;
+      for (const m of queued) void socket.current?.send({ action: "steer", generationId, clientId: m.id, text: m.text });
+      updateSteers(steersRef.current.map((m) => (m.status === "queued" ? { ...m, status: "sent" } : m)));
+    },
+    [updateSteers],
+  );
+
   const updateStream = useCallback((s: StreamState | null) => {
     streamRef.current = s;
     setStream(s);
@@ -106,7 +135,29 @@ function Workspace() {
         return;
       }
       if (m.type === "status") {
-        updateStream({ ...cur, generationId: m.generationId, stage: m.stage, mode: m.mode ?? cur.mode, modelLabel: m.modelLabel ?? cur.modelLabel });
+        const mode = m.mode ?? cur.mode;
+        updateStream({ ...cur, generationId: m.generationId, stage: m.stage, mode, modelLabel: m.modelLabel ?? cur.modelLabel });
+        if (mode === "agent") flushSteers(m.generationId);
+        return;
+      }
+      if (m.type === "steer_ack") {
+        updateSteers(steersRef.current.map((x) => (m.ids.includes(x.id) ? { ...x, status: "applied" } : x)));
+        return;
+      }
+      if (m.type === "permission_request") {
+        setPermission({ requestId: m.requestId, kind: m.kind, title: m.title, detail: m.detail, expiresAt: m.expiresAt });
+        return;
+      }
+      if (m.type === "permission_resolved") {
+        setPermission((p) => (p?.requestId === m.requestId ? null : p));
+        return;
+      }
+      if (m.type === "question") {
+        setQuestion({ requestId: m.requestId, question: m.question, options: m.options, expiresAt: m.expiresAt });
+        return;
+      }
+      if (m.type === "question_resolved") {
+        setQuestion((q) => (q?.requestId === m.requestId ? null : q));
         return;
       }
       if (m.type === "delta") {
@@ -141,6 +192,11 @@ function Workspace() {
         setBalance(m.balanceMicro);
         updateStream(null);
         streamText.current = "";
+        setPermission(null);
+        setQuestion(null);
+        // Messages the task didn't get to (it finished first, or it was a chat reply) become the next request.
+        const unapplied = m.stopped === "user" ? [] : steersRef.current.filter((x) => x.status !== "applied");
+        updateSteers([]);
         if (m.stopped === "balance") {
           setNotice({ kind: "upgrade", text: "Generation paused: balance depleted. Upgrade your plan to resume." });
         } else if (m.stopped === "limit") {
@@ -148,6 +204,10 @@ function Workspace() {
         }
         await load();
         void refreshProjects();
+        if (unapplied.length) {
+          void sendRef.current?.(unapplied.map((x) => x.text).join("\n\n"), modelRef.current);
+          return;
+        }
         if (m.stopped || m.mode === "chat" || m.files.length === 0) return;
         // Self-healing: the preview reports build/runtime errors (see onProblems); HIGH security
         // findings are fixed here. Either way only one automatic attempt per user request.
@@ -163,12 +223,15 @@ function Workspace() {
       if (m.type === "error") {
         if (m.balanceMicro !== undefined) setBalance(m.balanceMicro);
         updateStream(null);
+        setPermission(null);
+        setQuestion(null);
+        updateSteers([]);
         streamText.current = "";
         setFiles(baseFiles.current);
         setNotice({ kind: ERROR_MESSAGES[m.code] ?? "error", text: m.message });
       }
     },
-    [load, refreshProjects, setBalance, updateStream],
+    [load, refreshProjects, setBalance, updateStream, updateSteers, flushSteers],
   );
 
   useEffect(() => {
@@ -208,17 +271,20 @@ function Workspace() {
         summarizing: false,
         costMicro: 0,
       };
+      updateSteers([]);
+      setPermission(null);
+      setQuestion(null);
       updateStream(s);
       setTab("preview");
       setMobilePane("chat");
       try {
-        await socket.current!.send({ action: "generate", projectId, prompt, model, fixError });
+        await socket.current!.send({ action: "generate", projectId, prompt, model, fixError, autonomy: autonomyRef.current });
       } catch (e) {
         updateStream(null);
         setNotice({ kind: "error", text: (e as Error).message });
       }
     },
-    [files, me.balanceMicro, projectId, updateStream],
+    [files, me.balanceMicro, projectId, updateStream, updateSteers],
   );
   useEffect(() => {
     sendRef.current = send;
@@ -415,6 +481,24 @@ function Workspace() {
               if (id) void socket.current?.send({ action: "stop", generationId: id });
             }}
             onRestore={(i) => void restore(i)}
+            steers={steers}
+            permission={permission}
+            question={question}
+            autonomy={autonomy}
+            onAutonomyChange={setAutonomy}
+            onSteer={(text) => {
+              const cur = streamRef.current;
+              if (!cur) return;
+              const id = `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+              const canSend = Boolean(cur.generationId) && cur.mode === "agent";
+              if (canSend) void socket.current?.send({ action: "steer", generationId: cur.generationId, clientId: id, text });
+              updateSteers([...steersRef.current, { id, text, status: canSend ? "sent" : "queued" }]);
+            }}
+            onDecide={(requestId, decision) => {
+              const id = streamRef.current?.generationId;
+              if (id) void socket.current?.send({ action: "permission", generationId: id, requestId, decision });
+              setPermission(null);
+            }}
             onOpenFile={(f) => {
               setActiveFile(f);
               show("code");
