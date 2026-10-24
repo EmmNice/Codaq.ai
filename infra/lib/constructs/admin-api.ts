@@ -136,7 +136,9 @@ export class AdminApi extends Construct {
     // One catch-all route: the handler matches ADMIN_ROUTES itself (keeps the stack under
     // CloudFormation's resource limit; one route + permission per endpoint used ~120).
     void ADMIN_ROUTES;
-    api.addRoutes({ path: "/v1/{proxy+}", methods: [apigw.HttpMethod.ANY], integration, authorizer });
+    // Not ANY: that would include OPTIONS, sending the browser's CORS preflight through the
+    // authorizer (401, "Failed to fetch"). Without an OPTIONS route API Gateway answers it.
+    api.addRoutes({ path: "/v1/{proxy+}", methods: [apigw.HttpMethod.GET, apigw.HttpMethod.POST, apigw.HttpMethod.PUT, apigw.HttpMethod.DELETE], integration, authorizer });
 
     this.url = api.apiEndpoint;
   }
