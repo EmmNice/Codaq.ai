@@ -322,6 +322,8 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
         await stream(`${plan}\n`); // only the plan tag block; no prose, no code
       }
     } else if (e.kind === "tool_end") {
+      // One line per step, so a task that dies mid-way can be traced in CloudWatch.
+      console.log(JSON.stringify({ step: e.tool, ok: e.ok, generationId: job.generationId }));
       // ASCII markers only (the preview/mono font lacks ✓); the editor renders icons from these.
       await stream(`${e.ok ? "+" : "!"} ${toolLabel[e.tool ?? ""] ?? e.tool}\n`);
     } else if (e.kind === "verify") {
