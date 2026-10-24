@@ -62,6 +62,9 @@ function commandEnv() {
     PYTHONUNBUFFERED: "1",
     PIP_DISABLE_PIP_VERSION_CHECK: "1",
     PIP_ROOT_USER_ACTION: "ignore",
+    // The workspace is an ephemeral, single-Python sandbox; there is no system to protect, so let
+    // `pip install X` write to the system site-packages instead of erroring on PEP 668.
+    PIP_BREAK_SYSTEM_PACKAGES: "1",
     NPM_CONFIG_UPDATE_NOTIFIER: "false",
     NPM_CONFIG_FUND: "false",
     NPM_CONFIG_AUDIT: "false",
@@ -135,10 +138,23 @@ function run(command, cwd, timeoutSec) {
  */
 const runtimeReady = { python: false, go: false };
 const runtimeInstalling = { python: null, go: null };
-const APT = "export DEBIAN_FRONTEND=noninteractive; apt-get update -qq";
+// The runner container runs unprivileged with every Linux capability dropped (no CAP_SETUID/SETGID,
+// no CAP_DAC_OVERRIDE). Two consequences for apt, both worked around below:
+//  1. apt's http method normally drops to the `_apt` user before fetching; without CAP_SETUID that
+//     drop fails and the method dies. `APT::Sandbox::User=root` disables the drop.
+//  2. apt's default cache/state dirs are owned by `_apt`; without CAP_DAC_OVERRIDE even uid 0 can't
+//     write them. Pointing Dir::Cache/Dir::State at fresh root-owned dirs under /tmp avoids that.
+// --no-install-recommends keeps the footprint (and proxied egress) minimal and skips optional
+// packages (fontconfig/libgd, etc.) whose postinst needs capabilities we don't grant. Downloads go
+// through the egress proxy via the forwarded HTTP(S)_PROXY. dpkg extraction targets root-owned
+// system dirs, so it needs no extra capability. A trailing `command -v` makes the exit code reflect
+// whether the runtime binary is actually present, not a partial failure on an optional dependency.
+const APT_OPTS = "-o APT::Sandbox::User=root -o Dir::Cache::archives=/tmp/codaq-apt/archives -o Dir::State::lists=/tmp/codaq-apt/lists";
+const APT = `export DEBIAN_FRONTEND=noninteractive; mkdir -p /tmp/codaq-apt/archives/partial /tmp/codaq-apt/lists/partial; apt-get ${APT_OPTS} update -qq`;
+const APT_INSTALL = `apt-get ${APT_OPTS} install -y -qq --no-install-recommends`;
 const RUNTIME_CMD = {
-  python: `${APT} && apt-get install -y -qq python3 python3-pip python3-venv`,
-  go: `${APT} && apt-get install -y -qq golang-go`,
+  python: `${APT} && { ${APT_INSTALL} python3 python3-pip python3-venv || true; }; command -v python3 >/dev/null`,
+  go: `${APT} && { ${APT_INSTALL} golang-go || true; }; command -v go >/dev/null`,
 };
 
 /** Installs a runtime once. Concurrent callers (background preload + on-demand) share one install. */
@@ -163,7 +179,7 @@ function installRuntime(which) {
 /** Which runtime a command needs, if any. */
 function runtimeFor(command) {
   if (/\b(python3?|pip3?|pytest|uvicorn|flask|gunicorn)\b/.test(command)) return "python";
-  if (/\bgo\s+(run|build|test|mod|get)\b/.test(command)) return "go";
+  if (/\bgo\s+(run|build|test|mod|get|install|vet|fmt|version|generate|tool|work|env|list|clean)\b/.test(command)) return "go";
   return null;
 }
 
