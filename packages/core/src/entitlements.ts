@@ -104,7 +104,9 @@ export const PLAN_LIMITS: Record<PlanId, PlanLimits> = {
   TEAM: { agent: true, extraWorkspaces: 100, membersPerWorkspace: 25, removeBadge: true, parallelTasks: 6, boost: true },
 };
 
-/** The plan to point a customer to: Pay as you go can't be bought first, so models on it point to Pro. */
-export const purchasablePlan = (p: PlanId | null): PlanId | null => (p === "PAYG" ? "PRO" : p);
+/** The cheapest plan a customer can buy that includes a model (Pay as you go can't be bought first). */
+export function purchasablePlanForModel(id: string, planModels?: PlanModels): PlanId | null {
+  return PLAN_ORDER.filter((p) => p !== "PAYG").find((p) => planAllowsModel(p, id, planModels)) ?? null;
+}
 
 export const limitsFor = (plan: PlanId | string | undefined): PlanLimits => PLAN_LIMITS[(plan as PlanId) in PLAN_LIMITS ? (plan as PlanId) : "FREE"];

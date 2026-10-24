@@ -61,7 +61,7 @@ try {
   check("a username can be set after onboarding and shows in /me", profileSave.status === 200 && after.username === handle && after.name === "Eval Tester", { status: profileSave.status, username: after.username, name: after.name });
   check("a bad username is refused", (await h.api("PUT", "/me", { username: "a" })).body.error === "INVALID_USERNAME");
   const billing = (await h.api("GET", "/billing")).body;
-  check("billing shows pay-as-you-go limits and costs a third more", billing.payg?.minUsd === 5 && billing.payg?.maxUsd === 500 && billing.payg?.costVsPlan === 1.33, billing.payg);
+  check("a subscriber sees Pay as you go, with no internal pricing details", billing.payg?.available === true && billing.payg?.minUsd === 5 && billing.payg?.maxUsd === 500 && !("costVsPlan" in billing.payg), billing.payg);
   const top = await h.api("POST", "/billing/topup", { amountUsd: 25 });
   check("top-up route is live (no Paystack key on this stage yet)", top.status === 200 || top.body.error === "PAYMENTS_NOT_CONFIGURED", { status: top.status, error: top.body.error });
 
@@ -102,7 +102,7 @@ try {
   await new Promise((r) => setTimeout(r, 16_000)); // platform config cache
   const meAfter = (await h.api("GET", "/me")).body;
   const haiku = meAfter.models.find((m: { id: string }) => m.id === "claude-haiku-4-5");
-  check("Pro customers lose Haiku right away", haiku?.available === false && haiku?.minPlan !== "PRO", haiku);
+  check("Pro customers lose Haiku right away, and the lock names the next plan with it", haiku?.available === false && haiku?.minPlan === "SCALE", haiku);
   const pinned = await h.generate((await h.createProject("plan routing check")), "hi", { model: "claude-haiku-4-5", timeoutMs: 60_000 });
   check("and a pinned Haiku request is refused", pinned.error?.code === "MODEL_NOT_IN_PLAN", pinned.error);
 

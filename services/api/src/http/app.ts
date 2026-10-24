@@ -1,5 +1,5 @@
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { isPaidPlan, keys, purchasablePlan, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
+import { isPaidPlan, keys, purchasablePlanForModel, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
 import { z } from "zod";
 import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
@@ -130,7 +130,7 @@ export const main = handler(async (event: AuthedEvent) => {
         purgeAfter: (p as { purgeAfter?: string }).purgeAfter,
         // Models AWS hasn't enabled yet are left out entirely until the access check confirms them.
         models: SELECTABLE_MODELS.filter((m) => !disabledModels.includes(m.id) && modelReachable(m.id, approved) && minPlanForModel(m.id, pm ?? undefined))
-          .map((m) => ({ id: m.id, label: m.label, provider: m.provider, description: m.description, tier: m.tier, available: planAllowsModel(p.plan, m.id, pm ?? undefined), minPlan: purchasablePlan(minPlanForModel(m.id, pm ?? undefined)) })),
+          .map((m) => ({ id: m.id, label: m.label, provider: m.provider, description: m.description, tier: m.tier, available: planAllowsModel(p.plan, m.id, pm ?? undefined), minPlan: purchasablePlanForModel(m.id, pm ?? undefined) })),
         limits: limitsFor(p.plan),
         onboardedAt: (p as { onboardedAt?: string }).onboardedAt,
         onboardingStep: (p as { onboardingStep?: string }).onboardingStep,

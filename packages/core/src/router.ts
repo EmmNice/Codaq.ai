@@ -1,5 +1,5 @@
 import { isModelId, MODELS, modelReachable, type ModelId } from "./models.js";
-import { minPlanForModel, planAllowsModel, type PlanModels } from "./entitlements.js";
+import { planAllowsModel, purchasablePlanForModel, type PlanModels } from "./entitlements.js";
 import { PLANS, type PlanId } from "./plans.js";
 
 /**
@@ -249,7 +249,7 @@ export function decideRoute(input: {
     if (!isModelId(input.requestedModel) || !MODELS[input.requestedModel].selectable || !modelReachable(input.requestedModel, approved)) {
       throw new Error(`Model not available: ${input.requestedModel}`);
     }
-    if (!planAllowsModel(plan, input.requestedModel, input.planModels)) throw new PlanModelError(input.requestedModel, minPlanForModel(input.requestedModel, input.planModels));
+    if (!planAllowsModel(plan, input.requestedModel, input.planModels)) throw new PlanModelError(input.requestedModel, purchasablePlanForModel(input.requestedModel, input.planModels));
   }
   const classified = input.classifierOutput ? parseIntentOutput(input.classifierOutput) : null;
   const { intent, complexity } = classified ?? heuristicIntent(input.prompt, input.fileCount > 0, input.previous);
