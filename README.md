@@ -9,6 +9,7 @@ and the user publishes it with one click. It runs entirely on AWS.
 apps/
   web/        Customer site: landing page, sign-up, dashboard, workspace (Next.js static export)
   console/    Staff console: users, finances, FraudShield, audit log (separate app, host anywhere)
+mobile/       iOS and Android app (Expo, own lockfile, not an npm workspace) — see mobile/README.md
 packages/
   core/       Shared business rules: money, billing math, plans, models, routing, fraud rules, security scan
   ui/         Shared brand components and the Tailwind design tokens
