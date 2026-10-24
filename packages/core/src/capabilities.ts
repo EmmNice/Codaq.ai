@@ -30,7 +30,7 @@ export const CAPABILITIES: StackCapability[] = [
 /** Things users ask for that Codaq does not do yet. Kept honest and short. */
 export const NOT_YET_AVAILABLE = [
   "a managed database (projects can include a schema and connect to the user's own database through environment variables)",
-  "GitHub sync",
+  "pushing changes back to GitHub/GitLab (importing a repository from GitHub or GitLab works)",
   "custom domains",
   "running automated test suites (the agent checks that web apps build; it does not run unit tests)",
   "native mobile apps (React Native, Flutter, Swift/iOS, Kotlin/Android) — build a responsive web app that works on phones instead",

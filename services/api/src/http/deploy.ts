@@ -24,10 +24,11 @@ import { slugify } from "../deploy/slug.js";
 import { isValidEnvKey, requiredEnvVars } from "../deploy/env-vars.js";
 import { isProviderId, PROVIDERS, ProviderError, type ProviderId } from "../deploy/providers.js";
 import { requireFeature } from "../lib/platform-config.js";
+import { GIT_HOST_LABEL, GitHostError, isGitHost, verifyGitToken, type GitHost } from "../git/hosts.js";
 import { buildPublishArtifact, PublishValidationError } from "./publish-build.js";
 
 const MAX_VARS = 100;
-const integrationKey = (sub: string, provider: ProviderId) => ({ PK: `USER#${sub}`, SK: `INTEGRATION#${provider}` });
+const integrationKey = (sub: string, provider: ProviderId | GitHost) => ({ PK: `USER#${sub}`, SK: `INTEGRATION#${provider}` });
 const envKey = (projectId: string) => ({ PK: `PROJECT#${projectId}`, SK: "ENV" });
 
 const TokenBody = z.object({ token: z.string().trim().min(10).max(500) });
@@ -38,7 +39,9 @@ export const main = handler(async (event: AuthedEvent) => {
   if ((await hit("DEPLOYAPI", me.sub, MINUTE)) > 60) throw new HttpError(429, "RATE_LIMITED");
   const params = event.pathParameters ?? {};
   const provider = params.provider;
-  if (provider !== undefined && !isProviderId(provider)) throw new HttpError(404, "UNKNOWN_PROVIDER");
+  // GitHub/GitLab can be connected (for importing repositories) but aren't deploy targets.
+  const gitHost = isGitHost(provider) && event.routeKey !== "POST /projects/{projectId}/deploy/{provider}";
+  if (provider !== undefined && !isProviderId(provider) && !gitHost) throw new HttpError(404, "UNKNOWN_PROVIDER");
 
   switch (event.routeKey) {
     case "GET /integrations": {
@@ -51,13 +54,13 @@ export const main = handler(async (event: AuthedEvent) => {
       );
       return json(200, {
         connected: (res.Items ?? []).map((i) => ({ provider: i.provider, account: i.account, tokenHint: i.tokenHint, connectedAt: i.connectedAt })),
-        available: Object.values(PROVIDERS).map((p) => ({ id: p.id, label: p.label })),
+        available: [...Object.values(PROVIDERS).map((p) => ({ id: p.id, label: p.label })), ...(["github", "gitlab"] as const).map((id) => ({ id, label: GIT_HOST_LABEL[id] }))],
       });
     }
 
     case "PUT /integrations/{provider}": {
       const { token } = parseBody(event, TokenBody);
-      const p = PROVIDERS[provider as ProviderId];
+      const p = gitHost ? { id: provider as GitHost, verify: (t: string) => verifyGitToken(provider as GitHost, t) } : PROVIDERS[provider as ProviderId];
       const { account } = await p.verify(token).catch(toHttp);
       await ddb.send(
         new PutCommand({
@@ -78,7 +81,7 @@ export const main = handler(async (event: AuthedEvent) => {
     }
 
     case "DELETE /integrations/{provider}": {
-      await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: integrationKey(me.sub, provider as ProviderId) }));
+      await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: integrationKey(me.sub, provider as ProviderId | GitHost) }));
       await audit({ actor: me.sub, action: "INTEGRATION_DISCONNECT", target: provider });
       return json(200, { ok: true });
     }
@@ -229,6 +232,10 @@ async function recordDeploy(sub: string, projectId: string, projectName: string,
 
 function toHttp(e: unknown): never {
   // A rejected token (401/403 from the provider) is the user's input, not an outage.
+  if (e instanceof GitHostError) {
+    const rejected = e.status === 401 || e.status === 403;
+    throw new HttpError(rejected ? 400 : 502, rejected ? "TOKEN_REJECTED" : "PROVIDER_ERROR", e.message);
+  }
   if (e instanceof ProviderError) {
     const rejected = e.status === 401 || e.status === 403;
     throw new HttpError(rejected ? 400 : 502, rejected ? "TOKEN_REJECTED" : "PROVIDER_ERROR", e.message);

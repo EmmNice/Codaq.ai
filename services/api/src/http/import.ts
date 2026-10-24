@@ -1,0 +1,137 @@
+/**
+ * Import a project from GitHub or GitLab.
+ *
+ *   GET  /import/git/{provider}/repos    the connected account's repositories
+ *   POST /import/git                     { provider, repo, ref?, name? } → new project
+ *
+ * Public repositories import without connecting an account. Private ones use the token the
+ * user connected on the Integrations page (stored encrypted; see http/deploy.ts). The repo is
+ * downloaded as one zip on the server, filtered with the same rules as browser uploads
+ * (@codaq/core selectImportFiles) and saved as version 1 of a new project.
+ */
+import { GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { describeSkipped, isPaidPlan, keys, parseRepoRef, PROJECT_LIMITS, selectImportFiles, type ImportEntry } from "@codaq/core";
+import { unzipSync } from "fflate";
+import { z } from "zod";
+import { audit } from "../lib/audit.js";
+import { decryptSecret } from "../lib/crypto.js";
+import { ddb, nowIso } from "../lib/db.js";
+import { env } from "../lib/env.js";
+import { caller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
+import { getProfile } from "../lib/ledger.js";
+import { createProject, LIMITS, saveVersion, validateFiles } from "../lib/projects.js";
+import { hit, HOUR, MINUTE } from "../lib/rate.js";
+import { downloadArchive, GIT_HOST_LABEL, GitHostError, isGitHost, listRepos, repoInfo, type GitHost } from "../git/hosts.js";
+
+const ImportBody = z.object({
+  provider: z.enum(["github", "gitlab"]),
+  repo: z.string().trim().min(3).max(300),
+  ref: z.string().trim().min(1).max(200).regex(/^[\w./-]+$/, "Invalid branch or tag name").optional(),
+  name: z.string().trim().min(1).max(80).optional(),
+});
+
+const MAX_ZIP_ENTRIES = 20_000;
+const SKIP_DIR = /(^|\/)(node_modules|\.git|dist|build|\.next|vendor|__pycache__|\.venv|venv|target|coverage)\//;
+
+async function connectedToken(sub: string, host: GitHost): Promise<string | undefined> {
+  const item = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `USER#${sub}`, SK: `INTEGRATION#${host}` } }))).Item;
+  if (!item?.token) return undefined;
+  return decryptSecret(String(item.token), { sub, provider: host });
+}
+
+function toHttp(e: unknown): never {
+  if (e instanceof GitHostError) {
+    const status = e.status === 404 || e.status === 400 || e.status === 413 ? e.status : e.status === 401 || e.status === 403 ? 400 : 502;
+    throw new HttpError(status, e.status === 401 ? "TOKEN_REJECTED" : e.status === 413 ? "REPO_TOO_LARGE" : e.status === 404 ? "REPO_NOT_FOUND" : "GIT_HOST_ERROR", e.message);
+  }
+  throw e;
+}
+
+/** Unzips only what could be imported: dependency folders and oversized files are never inflated. */
+function readArchive(zip: Uint8Array): { entries: ImportEntry[]; preSkipped: { path: string; reason: "dependency-or-build" | "too-large" }[] } {
+  const preSkipped: { path: string; reason: "dependency-or-build" | "too-large" }[] = [];
+  let seen = 0;
+  let unzipped: Record<string, Uint8Array>;
+  try {
+    unzipped = unzipSync(zip, {
+      filter: (f) => {
+        if (++seen > MAX_ZIP_ENTRIES) throw new HttpError(413, "REPO_TOO_LARGE", "This repository has too many files to import.");
+        if (f.name.endsWith("/")) return false;
+        if (SKIP_DIR.test(`/${f.name}`)) {
+          preSkipped.push({ path: f.name, reason: "dependency-or-build" });
+          return false;
+        }
+        if (f.originalSize > PROJECT_LIMITS.maxFileBytes) {
+          preSkipped.push({ path: f.name, reason: "too-large" });
+          return false;
+        }
+        return true;
+      },
+    });
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    throw new HttpError(502, "BAD_ARCHIVE", "The repository archive couldn't be read.");
+  }
+  return { entries: Object.entries(unzipped).map(([path, bytes]) => ({ path, bytes })), preSkipped };
+}
+
+export const main = handler(async (event: AuthedEvent) => {
+  const me = caller(event);
+  if ((await hit("IMPORTAPI", me.sub, MINUTE)) > 30) throw new HttpError(429, "RATE_LIMITED");
+
+  switch (event.routeKey) {
+    case "GET /import/git/{provider}/repos": {
+      const host = event.pathParameters?.provider;
+      if (!isGitHost(host)) throw new HttpError(404, "UNKNOWN_PROVIDER");
+      const token = await connectedToken(me.sub, host);
+      if (!token) throw new HttpError(400, "NOT_CONNECTED", `Connect your ${GIT_HOST_LABEL[host]} account to list your repositories.`);
+      return json(200, { repos: await listRepos(host, token).catch(toHttp) });
+    }
+
+    case "POST /import/git": {
+      const body = parseBody(event, ImportBody);
+      if ((await hit("IMPORT", me.sub, HOUR)) > 20) throw new HttpError(429, "RATE_LIMITED", "Too many imports. Try again in an hour.");
+      const profile = await getProfile(me.sub);
+      if (!profile || profile.status !== "ACTIVE") throw new HttpError(403, "ACCOUNT_BLOCKED");
+
+      const parsed = parseRepoRef(body.repo, body.provider);
+      if (!parsed) throw new HttpError(400, "INVALID_REPO", "Enter a repository as owner/name or paste its github.com / gitlab.com URL.");
+      const host = parsed.host;
+      const token = await connectedToken(me.sub, host);
+      const info = await repoInfo(host, parsed.path, token).catch(toHttp);
+      const ref = body.ref ?? parsed.ref ?? info.defaultBranch;
+
+      const zip = await downloadArchive(host, parsed.path, ref, token).catch(toHttp);
+      const { entries, preSkipped } = readArchive(zip);
+      const result = selectImportFiles(entries);
+      const skipped = [...preSkipped, ...result.skipped];
+      if (Object.keys(result.files).length === 0) {
+        throw new HttpError(400, "NOTHING_TO_IMPORT", `No text source files to import${skipped.length ? ` (skipped ${describeSkipped(skipped)})` : ""}.`);
+      }
+
+      const max = isPaidPlan(profile.plan) ? LIMITS.maxProjectsPaid : LIMITS.maxProjectsFree;
+      const name = body.name ?? info.fullName.split("/").pop()!;
+      const project = await createProject(me.sub, name.slice(0, 80), info.description?.slice(0, 500), max);
+      const version = await saveVersion(me.sub, project.projectId, validateFiles(result.files), { expectedVersion: 0 });
+      await ddb.send(
+        new UpdateCommand({
+          TableName: env.tableName,
+          Key: keys.project(me.sub, project.projectId),
+          UpdateExpression: "SET importedFrom = :src",
+          ExpressionAttributeValues: { ":src": { host, repo: info.fullName, ref, url: info.webUrl, private: info.private, at: nowIso() } },
+        }),
+      );
+      await audit({ actor: me.sub, action: "PROJECT_IMPORT", target: project.projectId, details: { host, repo: info.fullName, ref, files: Object.keys(result.files).length } });
+      return json(201, {
+        project: { ...project, version, fileCount: Object.keys(result.files).length },
+        imported: Object.keys(result.files).length,
+        skippedCount: skipped.length,
+        skippedSummary: describeSkipped(skipped),
+        source: { host, repo: info.fullName, ref },
+      });
+    }
+
+    default:
+      throw new HttpError(404, "NOT_FOUND");
+  }
+});

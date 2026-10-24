@@ -1,7 +1,7 @@
-import { QueryCommand } from "@aws-sdk/lib-dynamodb";
-import { isPaidPlan, SELECTABLE_MODELS, toUsd } from "@codaq/core";
+import { QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { isPaidPlan, keys, SELECTABLE_MODELS, toUsd } from "@codaq/core";
 import { z } from "zod";
-import { ddb } from "../lib/db.js";
+import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { caller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
 import { getProfile } from "../lib/ledger.js";
@@ -22,6 +22,9 @@ import { platformConfig } from "../lib/platform-config.js";
 const CreateProject = z.object({
   name: z.string().trim().min(1).max(80),
   description: z.string().trim().max(500).optional(),
+});
+const UpdateMe = z.object({
+  name: z.string().trim().min(1).max(80),
 });
 const SaveFiles = z.object({
   files: z.record(z.string(), z.string()),
@@ -52,8 +55,24 @@ export const main = handler(async (event: AuthedEvent) => {
         periodCreditsMicro: p.periodCreditsMicro,
         currentPeriodEnd: p.currentPeriodEnd,
         promptCount: p.promptCount,
+        createdAt: p.createdAt,
         models: SELECTABLE_MODELS.filter((m) => !disabledModels.includes(m.id)).map((m) => ({ id: m.id, label: m.label, provider: m.provider, description: m.description, tier: m.tier })),
       });
+    }
+    case "PUT /me": {
+      // Display name only. The email is the sign-in identity and can't be changed here.
+      const { name } = parseBody(event, UpdateMe);
+      await ddb.send(
+        new UpdateCommand({
+          TableName: env.tableName,
+          Key: keys.user(me.sub),
+          UpdateExpression: "SET #n = :n, updatedAt = :now",
+          ConditionExpression: "attribute_exists(PK)",
+          ExpressionAttributeNames: { "#n": "name" },
+          ExpressionAttributeValues: { ":n": name, ":now": nowIso() },
+        }),
+      );
+      return json(200, { name });
     }
     case "GET /me/ledger": {
       const res = await ddb.send(
