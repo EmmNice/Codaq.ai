@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Monitor, RefreshCw, Smartphone, Tablet, Wand2 } from "lucide-react";
 import { buildApp, type FileMap } from "@/lib/preview/build";
-import { previewDocument } from "@/lib/preview/html";
+import { previewDocument, withBadge } from "@/lib/preview/html";
 import { cn } from "@codaq/ui";
 
 const VIEWPORTS = {
@@ -31,9 +31,12 @@ export function Preview({
   streaming,
   onFix,
   onProblems,
+  badge = true,
 }: {
   files: FileMap;
   streaming: boolean;
+  /** Show the "Made with Codaq" badge, as the published app will (off when a paid plan hides it). */
+  badge?: boolean;
   onFix: (err: string) => void;
   /** Called when the finished app has build or runtime problems (used for automatic fixing). */
   onProblems?: (problems: string[]) => void;
@@ -52,11 +55,12 @@ export function Preview({
     const t = setTimeout(() => {
       const build = buildApp(files, "preview", { streaming });
       setRuntimeErrors([]);
-      setDoc({ html: previewDocument(build, { reportErrors: !streaming, quietErrors: streaming }), buildErrors: build.errors });
+      const html = previewDocument(build, { reportErrors: !streaming, quietErrors: streaming });
+      setDoc({ html: badge ? withBadge(html) : html, buildErrors: build.errors });
     }, 350);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, nonce, streaming]);
+  }, [signature, nonce, streaming, badge]);
 
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {

@@ -24,12 +24,15 @@ export function ProjectSettingsDialog({ project, onClose }: { project: Project; 
     setNote(null);
     try {
       if (workspaceId !== (project.workspaceId ?? "personal")) await projectSettingsApi.update(project.projectId, { workspaceId });
+      let republish = false;
       if (hideBadge !== Boolean(project.hideBadge)) {
         const r = await projectSettingsApi.update(project.projectId, { hideBadge });
-        if (r.republishNeeded) setNote("Saved. Publish the app again to apply the badge change to the live site.");
+        republish = Boolean(r.republishNeeded);
       }
       await refreshProjects();
-      if (!note) onClose();
+      // Stay open to say why the live site hasn't changed yet; otherwise close.
+      if (republish) setNote("Saved. Publish the app again to apply the badge change to the live site.");
+      else onClose();
     } catch (e) {
       setError((e as Error).message);
     } finally {

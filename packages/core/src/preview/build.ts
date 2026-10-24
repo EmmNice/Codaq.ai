@@ -417,3 +417,4 @@ export function staticDocument(indexHtml: string, files: FileMap): string | unde
 }
 
 export { previewDocument } from "./html.js";
+export { BADGE_HTML, withBadge } from "./badge.js";
