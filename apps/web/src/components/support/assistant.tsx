@@ -6,6 +6,7 @@ import { ArrowUp, LifeBuoy, Loader2, X } from "lucide-react";
 import { cn } from "@codaq/ui";
 import { ApiError, api } from "@/lib/api";
 import { idToken } from "@/lib/auth";
+import { isPublicPath } from "@/lib/theme-boot";
 
 interface Turn {
   role: "user" | "assistant";
@@ -30,9 +31,13 @@ const NO_HANDOFF: Record<string, string> = {
   busy: "",
 };
 
+/** Public pages and the signed-in app keep separate conversations; account details stay in the app. */
+const onPublicPage = () => isPublicPath(window.location.pathname);
+const storeKey = () => `${STORE}:${onPublicPage() ? "public" : "app"}`;
+
 function load(): { sessionId: string; turns: Turn[] } {
   try {
-    const s = JSON.parse(sessionStorage.getItem(STORE) ?? "null");
+    const s = JSON.parse(sessionStorage.getItem(storeKey()) ?? "null");
     if (s?.sessionId && Array.isArray(s.turns)) return s;
   } catch {
     // ignore a corrupt entry
@@ -55,7 +60,7 @@ export function SupportAssistant() {
     setState(load());
   }, []);
   useEffect(() => {
-    if (state.sessionId) sessionStorage.setItem(STORE, JSON.stringify(state));
+    if (state.sessionId) sessionStorage.setItem(storeKey(), JSON.stringify(state));
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }, [state, open]);
 
@@ -69,8 +74,8 @@ export function SupportAssistant() {
     setBusy(true);
     setLast(null);
     try {
-      // Signed-in visitors get answers about their own account.
-      const signedIn = Boolean(await idToken().catch(() => null));
+      // Inside the app, answers can use the account. On the landing page and docs they never do.
+      const signedIn = !onPublicPage() && Boolean(await idToken().catch(() => null));
       const r = await api<Reply>("/assistant/chat", { body: { sessionId: state.sessionId, turns: turns.filter((t) => t !== GREETING).slice(-12) }, auth: signedIn });
       setState((s) => ({ ...s, turns: [...s.turns, { role: "assistant", text: r.reply }] }));
       setLast(r);

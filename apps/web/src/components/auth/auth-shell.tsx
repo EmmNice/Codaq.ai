@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useState } from "react";
 import { ChevronLeft, Mail, X } from "lucide-react";
 import { LogoMark, Logo } from "@codaq/ui";
-import { useTheme } from "@/lib/theme";
 import { SupportAssistant } from "@/components/support/assistant";
 
 /**
@@ -27,7 +26,6 @@ export function AuthShell({
   top?: React.ReactNode;
   back?: () => void;
 }) {
-  useTheme(); // keeps "system" theme in sync on these pages too
   return (
     <div className="relative flex min-h-dvh flex-col overflow-hidden bg-obsidian">
       <div aria-hidden className="pointer-events-none absolute -top-48 left-1/2 size-[42rem] -translate-x-1/2 rounded-full bg-pink/10 blur-[140px]" />
