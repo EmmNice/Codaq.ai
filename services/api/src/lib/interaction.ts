@@ -4,12 +4,13 @@
  *   steer       the user sends a message while the task runs; the agent applies it at its next step
  *   permission  the agent asks before a sensitive step; the user allows or declines
  *   answer      the agent asks a question (ask_user); the user's next message is the answer
+ *   secret      the agent asks for an API key (request_secret); the user saves it or skips
  *
  * The WebSocket handler writes the user's side; the worker polls. Every record carries the
  * user's id and the worker only accepts records from the task's owner, so naming somebody
  * else's task id does nothing.
  */
-import { GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { ddb, nowIso, ttlIn } from "./db.js";
 import { env } from "./env.js";
 
@@ -47,6 +48,51 @@ export type PermissionDecision = "approved" | "denied";
 
 export async function putDecision(sub: string, generationId: string, requestId: string, decision: PermissionDecision) {
   await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...permKey(generationId, requestId), sub, decision, decidedAt: nowIso(), ttl: ttlIn(6 * 3600) } }));
+}
+
+/**
+ * request_secret: the worker writes a pending request (which variable, whose project); the WS
+ * handler checks it belongs to the caller, stores the value in the project's environment itself
+ * and marks the request saved/skipped. The value never touches this record.
+ */
+export interface SecretRequest {
+  sub: string;
+  ownerSub: string;
+  projectId: string;
+  name: string;
+  status: "pending" | SecretOutcome;
+}
+export type SecretOutcome = "saved" | "skipped";
+const secretKey = (generationId: string, requestId: string) => ({ PK: `PERM#${generationId}`, SK: `SECRET#${requestId}` });
+
+export async function putSecretRequest(generationId: string, requestId: string, req: Omit<SecretRequest, "status">) {
+  await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...secretKey(generationId, requestId), ...req, status: "pending", createdAt: nowIso(), ttl: ttlIn(3600) } }));
+}
+
+/** The caller's still-pending request, or null (unknown, someone else's, or already answered). */
+export async function pendingSecretRequest(sub: string, generationId: string, requestId: string): Promise<SecretRequest | null> {
+  const r = await ddb.send(new GetCommand({ TableName: env.tableName, Key: secretKey(generationId, requestId), ConsistentRead: true }));
+  const item = r.Item as SecretRequest | undefined;
+  return item && item.sub === sub && item.status === "pending" ? item : null;
+}
+
+export async function resolveSecretRequest(sub: string, generationId: string, requestId: string, status: SecretOutcome) {
+  await ddb.send(
+    new UpdateCommand({
+      TableName: env.tableName,
+      Key: secretKey(generationId, requestId),
+      UpdateExpression: "SET #s = :s, decidedAt = :now",
+      ConditionExpression: "#s = :pending AND #u = :sub",
+      ExpressionAttributeNames: { "#s": "status", "#u": "sub" },
+      ExpressionAttributeValues: { ":s": status, ":pending": "pending", ":sub": sub, ":now": nowIso() },
+    }),
+  );
+}
+
+export async function getSecretOutcome(sub: string, generationId: string, requestId: string): Promise<SecretOutcome | null> {
+  const r = await ddb.send(new GetCommand({ TableName: env.tableName, Key: secretKey(generationId, requestId), ConsistentRead: true }));
+  const status = r.Item && r.Item.sub === sub ? r.Item.status : null;
+  return status === "saved" || status === "skipped" ? status : null;
 }
 
 export async function getDecision(sub: string, generationId: string, requestId: string): Promise<PermissionDecision | null> {

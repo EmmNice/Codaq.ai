@@ -50,7 +50,7 @@ export default function CreditsPage() {
   const submit = async () => {
     setFormError(null);
     const amountUsd = Number(form.amountUsd);
-    if (!form.targetSub.trim()) return setFormError("Enter the recipient's user id (sub). Find it on the Users page.");
+    if (!form.targetSub.trim()) return setFormError("Enter the customer ID (cdq_…) or the customer's email.");
     if (!(amountUsd > 0)) return setFormError("Enter an amount greater than $0.");
     if (!form.reason.trim() || form.reason.trim().length < 3) return setFormError("A reason of at least 3 characters is required.");
     if (!form.expiresAt) return setFormError("An expiration date is required.");
@@ -114,8 +114,8 @@ export default function CreditsPage() {
             {formError && <Alert kind="error">{formError}</Alert>}
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block">
-                <span className="text-xs font-medium text-slate-2">Recipient user id (sub)</span>
-                <input value={form.targetSub} onChange={(e) => setForm({ ...form, targetSub: e.target.value })} placeholder="e.g. 24981468-20f1-..." className={cn(inputClass, "mt-1.5 font-mono")} />
+                <span className="text-xs font-medium text-slate-2">Customer ID or email</span>
+                <input value={form.targetSub} onChange={(e) => setForm({ ...form, targetSub: e.target.value })} placeholder="cdq_7Kp4N9xQ2mR8 or name@example.com" className={cn(inputClass, "mt-1.5 font-mono")} />
               </label>
               <label className="block">
                 <span className="text-xs font-medium text-slate-2">Amount (USD)</span>

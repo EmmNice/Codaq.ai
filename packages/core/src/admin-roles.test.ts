@@ -11,10 +11,10 @@ import {
 } from "./admin-roles.js";
 
 describe("admin RBAC: role → permission matrix", () => {
-  it("defines the seven enterprise roles plus three legacy roles", () => {
-    expect(ASSIGNABLE_ROLES).toHaveLength(7);
-    expect(ASSIGNABLE_ROLES).toContain("SUPER_ADMIN");
-    expect(Object.keys(ROLE_PERMISSIONS)).toEqual(expect.arrayContaining([...ASSIGNABLE_ROLES, "VIEWER", "SUPPORT", "ADMIN"]));
+  it("offers six roles in the console; super admin is never assignable there", () => {
+    expect(ASSIGNABLE_ROLES).toHaveLength(6);
+    expect(ASSIGNABLE_ROLES).not.toContain("SUPER_ADMIN");
+    expect(Object.keys(ROLE_PERMISSIONS)).toEqual(expect.arrayContaining([...ASSIGNABLE_ROLES, "SUPER_ADMIN", "VIEWER", "SUPPORT", "ADMIN"]));
   });
 
   it("only SUPER_ADMIN (and legacy ADMIN) can manage staff — the privilege-escalation boundary", () => {

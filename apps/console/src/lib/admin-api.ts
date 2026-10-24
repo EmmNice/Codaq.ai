@@ -1,6 +1,6 @@
 "use client";
 
-import { creditLimitUsdForRoles, hasPermission, permissionsForRoles, type AdminRole, type Permission } from "@codaq/core";
+import { creditLimitUsdForRoles, hasPermission, isSuperAdmin, permissionsForRoles, type AdminRole, type BillingCurrency, type Permission } from "@codaq/core";
 import { idToken } from "./auth";
 import { getConfig } from "./config";
 
@@ -68,6 +68,7 @@ export interface Alarm {
 
 export interface UserSummary {
   sub: string;
+  customerId?: string;
   email: string;
   name?: string;
   plan: Plan;
@@ -80,8 +81,6 @@ export interface UserSummary {
   promptCount: number;
   signupIp?: string;
   flaggedReason?: string;
-  stripeCustomerId?: string;
-  stripeSubscriptionId?: string;
   currentPeriodEnd?: string;
   deletionRequestedAt?: string;
   purgeAfter?: string;
@@ -330,6 +329,14 @@ export interface PlatformConfig {
   markupX: number;
   minMarkupX: number;
   maintenanceMessage: string;
+  /** Set from Plans & models; the settings save leaves it alone (the server merges over the stored config). */
+  planModels: Record<Plan, string[]> | null;
+  bugReportEmail: string;
+  billingCurrency: BillingCurrency;
+  /** Units of billingCurrency per US dollar. */
+  usdExchangeRate: number;
+  supportModel: string;
+  supportDailyCapUsd: number;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -337,7 +344,8 @@ export interface PlatformConfig {
 export interface Settings {
   config: PlatformConfig;
   features: Record<string, string>;
-  selectableModels: { id: string; label: string; provider: string; minPlan: Plan; awaitingAccess: boolean }[];
+  /** minPlan is null when the model is on no plan. */
+  selectableModels: { id: string; label: string; provider: string; minPlan: Plan | null; awaitingAccess: boolean }[];
   hardCaps: { globalDailyRawCapMicro: number; freeDailyRawCapMicro: number };
   effectiveCaps: { globalDailyRawCapMicro: number; freeDailyRawCapMicro: number };
   markupBounds: { min: number; max: number };
@@ -365,7 +373,7 @@ export class AdminApiError extends Error {
   }
 }
 
-async function call<T>(path: string, init: { method?: "GET" | "POST" | "PUT"; body?: unknown; idempotencyKey?: string } = {}): Promise<T> {
+async function call<T>(path: string, init: { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown; idempotencyKey?: string } = {}): Promise<T> {
   const [{ adminApiUrl }, token] = await Promise.all([getConfig(), idToken()]);
   if (!token) throw new AdminApiError(401, "UNAUTHORIZED", "Your session has ended. Sign in again.");
   const res = await fetch(`${adminApiUrl}${path}`, {
@@ -431,7 +439,7 @@ export const adminApi = {
   audit: (p: { day?: string; actor?: string; cursor?: string | null } = {}) =>
     call<{ day: string | null; actor: string | null; entries: AuditEntry[]; cursor: Cursor }>(`/v1/audit${qs(p)}`),
   settings: () => call<Settings>("/v1/settings"),
-  saveSettings: (body: Omit<PlatformConfig, "updatedAt" | "updatedBy"> & { reason: string }) => call<{ config: PlatformConfig }>("/v1/settings", { method: "PUT", body }),
+  saveSettings: (body: Omit<PlatformConfig, "updatedAt" | "updatedBy" | "planModels"> & { reason: string }) => call<{ config: PlatformConfig }>("/v1/settings", { method: "PUT", body }),
 
   creditRequests: (p: { status?: CreditRequestStatus; cursor?: string | null } = {}) =>
     call<{ requests: CreditRequest[]; cursor: Cursor }>(`/v1/credit-requests${qs(p)}`),
@@ -447,6 +455,30 @@ export const adminApi = {
     call<{ ticket: Ticket; messages: TicketMessage[] }>(`/v1/support/tickets/${enc(id)}/reply`, { body: { body, internal } }),
   updateTicket: (id: string, body: { status?: string; priority?: string; assignToMe?: boolean; unassign?: boolean }) =>
     call<{ ticket: Ticket; messages: TicketMessage[] }>(`/v1/support/tickets/${enc(id)}/update`, { body }),
+
+  subscriptions: (p: { filter?: SubscriptionFilter; cursor?: string | null } = {}) => call<{ subscriptions: SubscriptionRow[]; cursor: Cursor }>(`/v1/subscriptions${qs(p)}`),
+  subscriptionAction: (sub: string, body: SubscriptionAction) =>
+    call<{ subscription: SubscriptionRow | null; refunded: unknown }>(`/v1/subscriptions/${enc(sub)}/actions`, { body, idempotencyKey: crypto.randomUUID() }),
+
+  plans: () => call<PlansOverview>("/v1/plans"),
+  savePlanModels: (body: { planModels: Record<Plan, string[]>; notifyCustomers: boolean; reason: string }) =>
+    call<{ planModels: Record<Plan, string[]>; changes: PlanChange[]; broadcast: Broadcast | null }>("/v1/plans/models", { method: "PUT", body }),
+
+  aiUsage: (days: number) => call<AiUsage>(`/v1/ai/usage${qs({ days })}`),
+
+  cases: (p: { status?: CaseStatus | "all"; cursor?: string | null } = {}) => call<{ cases: Case[]; cursor: Cursor }>(`/v1/cases${qs(p)}`),
+  createCase: (body: { title: string; description: string; severity: CaseSeverity; ticketId?: string; customer?: string }) => call<{ case: Case }>("/v1/cases", { body }),
+  case: (id: string) => call<CaseDetail>(`/v1/cases/${enc(id)}`),
+  addCaseNote: (id: string, body: string) => call<CaseDetail>(`/v1/cases/${enc(id)}/notes`, { body: { body } }),
+  updateCase: (id: string, body: { status?: CaseStatus; severity?: CaseSeverity; assignToMe?: boolean; unassign?: boolean; resolution?: string; linkTicketId?: string }) =>
+    call<CaseDetail>(`/v1/cases/${enc(id)}/update`, { body }),
+
+  knowledge: () => call<Knowledge>("/v1/knowledge"),
+  createArticle: (body: ArticleInput) => call<{ article: Article }>("/v1/knowledge", { body }),
+  updateArticle: (id: string, body: ArticleInput) => call<{ article: Article }>(`/v1/knowledge/${enc(id)}`, { method: "PUT", body }),
+  deleteArticle: (id: string) => call<{ ok: true }>(`/v1/knowledge/${enc(id)}`, { method: "DELETE" }),
+  testAssistant: (question: string) =>
+    call<{ reply: string; topic: string; needsHuman: boolean; handoff: { available: boolean; reason?: string } }>("/v1/knowledge/test", { body: { question } }),
 
   staff: () => call<StaffList>("/v1/staff"),
   inviteStaff: (body: { email: string; role: string; reason: string }) => call<{ invite: StaffInvite; note: string }>("/v1/staff/invite", { body }),
@@ -498,6 +530,14 @@ export interface StaffInvite {
   expiresAt: string;
   createdAt?: string;
 }
+/** Readable name for a role id: "BILLING_FINANCE_ADMIN" → "Billing finance admin". ADMIN is the legacy super admin. */
+export const roleLabel = (role: string | null | undefined) => {
+  if (!role) return "No role";
+  if (role === "ADMIN") return "Super admin";
+  const s = role.replace(/_/g, " ").toLowerCase();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+
 export interface StaffList {
   staff: StaffMember[];
   invites: StaffInvite[];
@@ -528,7 +568,135 @@ export interface CreditRequest {
   createdAt: string;
 }
 
-/** UI-side mirror of the server's role rules (the server enforces them regardless). */
+export type SubscriptionFilter = "all" | "attention" | "active" | "past_due" | "canceled" | "ended";
+export interface SubscriptionRow {
+  sub: string;
+  customerId: string | null;
+  email: string;
+  accountStatus: string;
+  plan: Plan;
+  planName: string;
+  interval: string;
+  status: "active" | "past_due" | "canceled" | "ended" | string;
+  amountMinor: number;
+  currency: string;
+  currentPeriodEnd: string;
+  cancelAtPeriodEnd: boolean;
+  nextAttemptAt: string | null;
+  failedAttempts: number;
+  lastError: string | null;
+  lastPaidAt: string | null;
+  card: { brand: string; last4: string; expMonth: number | string; expYear: number | string } | null;
+  flags: string[];
+}
+export type SubscriptionAction =
+  | { action: "CANCEL_AT_PERIOD_END"; reason: string }
+  | { action: "RESUME"; reason: string }
+  | { action: "END_NOW"; reason: string; refundLastPayment: boolean }
+  | { action: "REFUND"; reason: string; amountMinor?: number };
+
+export interface PlanChange {
+  planName: string;
+  added: string[];
+  removed: string[];
+}
+export interface Broadcast {
+  id: string;
+  status: "queued" | "sending" | "done" | "failed";
+  changes: PlanChange[];
+  createdBy: string;
+  createdAt: string;
+  sent: number;
+  skipped: number;
+  failed: number;
+  finishedAt?: string;
+}
+export interface PlansOverview {
+  plans: { id: Plan; name: string; priceMicro: number; agent: boolean; models: string[] }[];
+  models: { id: string; label: string; provider: string; tier: string; awaitingAccess: boolean; disabled: boolean }[];
+  usingDefaults: boolean;
+  defaults: Record<Plan, string[]>;
+  broadcasts: Broadcast[];
+}
+
+export interface AiUsage {
+  days: number;
+  from: string;
+  to: string;
+  models: {
+    bedrockModelId: string;
+    id: string | null;
+    label: string;
+    provider: string;
+    invocations: number;
+    inputTokens: number;
+    outputTokens: number;
+    throttles: number;
+    errors: number;
+    /** null when the model isn't in Codaq's catalog (no price known). */
+    estimatedCostUsd: number | null;
+    codaqRequests: number;
+    codaqChargedUsd: number;
+  }[];
+  mostUsed: { label: string; invocations: number } | null;
+  mostExpensive: { label: string; estimatedCostUsd: number | null } | null;
+  estimatedTotalUsd: number;
+  daily: { day: string; usd: number }[];
+  billed: { usd: number; byService: { service: string; usd: number }[]; at: string } | null;
+  supportAssistant: { requests: number; rawUsd: number; handoffs: number };
+}
+
+export type CaseStatus = "open" | "investigating" | "solved" | "closed";
+export type CaseSeverity = "low" | "medium" | "high" | "critical";
+export interface Case {
+  id: string;
+  ref: string;
+  title: string;
+  description: string;
+  severity: CaseSeverity;
+  status: CaseStatus;
+  assignee: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  customers: { sub: string; email: string; customerId?: string }[];
+  tickets: { id: string; ref: string; subject: string }[];
+  resolution?: string;
+  solvedAt?: string;
+  solvedBy?: string;
+}
+export interface CaseEvent {
+  kind: "created" | "note" | "status" | "severity" | "assignee" | "link";
+  by: string;
+  at: string;
+  text?: string;
+  from?: string;
+  to?: string | null;
+  ticket?: string;
+}
+export interface CaseDetail {
+  case: Case;
+  timeline: CaseEvent[];
+}
+
+export interface Article {
+  id: string;
+  title: string;
+  body: string;
+  tags: string[];
+  status: "published" | "draft";
+  updatedBy: string;
+  updatedAt: string;
+  createdAt: string;
+}
+export type ArticleInput = Pick<Article, "title" | "body" | "tags" | "status">;
+export interface Knowledge {
+  articles: Article[];
+  builtin: { id: string; title: string; tags: string[]; body: string }[];
+  questions: { at: string; question: string; reply: string; topic: string; needsHuman: boolean; plan?: string; signedIn: boolean }[];
+  model: string;
+}
+
 /**
  * Permission-based capability checks, derived from the staff member's role via the shared
  * ROLE_PERMISSIONS matrix. The server re-checks every protected action independently; these only
@@ -549,5 +717,12 @@ export const can = {
   manageStaff: (role: Role) => can.has(role, "staff:manage"),
   readSupport: (role: Role) => can.has(role, "support:read"),
   writeSupport: (role: Role) => can.has(role, "support:write"),
+  writeBilling: (role: Role) => can.has(role, "billing:write"),
+  writePlans: (role: Role) => can.has(role, "plans:write"),
+  readCases: (role: Role) => can.has(role, "cases:read"),
+  writeCases: (role: Role) => can.has(role, "cases:write"),
+  writeKb: (role: Role) => can.has(role, "kb:write"),
   creditLimitUsd: (role: Role) => creditLimitUsdForRoles([role]),
+  /** Super admins (and legacy ADMIN) are managed by the account owner, never from the console. */
+  isSuperAdmin: (roles: string[]) => isSuperAdmin(roles),
 };

@@ -30,24 +30,54 @@ export const MODEL_MIN_PLAN: Record<ModelId, PlanId> = {
   "gpt-6-luna": "TEAM",
 };
 
-const PLAN_ORDER: PlanId[] = ["FREE", "PRO", "SCALE", "TEAM"];
+export const PLAN_ORDER: PlanId[] = ["FREE", "PRO", "SCALE", "TEAM"];
 export const planRank = (p: PlanId) => PLAN_ORDER.indexOf(p);
 export const atLeast = (plan: PlanId, min: PlanId) => planRank(plan) >= planRank(min);
 
 export const isClaude = (id: string) => (MODELS as Record<string, { provider: string } | undefined>)[id]?.provider === "Anthropic";
 
-/** The cheapest plan that can use a model. */
-export function minPlanForModel(id: string): PlanId {
-  return (MODEL_MIN_PLAN as Record<string, PlanId | undefined>)[id] ?? "TEAM";
+/**
+ * Which models each plan includes. Staff can change this in the console (Plans & models); when
+ * they haven't, it follows MODEL_MIN_PLAN (a plan gets its own models and every cheaper plan's).
+ */
+export type PlanModels = Record<PlanId, ModelId[]>;
+
+export function defaultPlanModels(): PlanModels {
+  const ids = SELECTABLE_MODELS.map((m) => m.id);
+  return Object.fromEntries(PLAN_ORDER.map((p) => [p, ids.filter((id) => atLeast(p, MODEL_MIN_PLAN[id] ?? "TEAM"))])) as PlanModels;
 }
 
-export function planAllowsModel(plan: PlanId, id: string): boolean {
-  return atLeast(plan, minPlanForModel(id));
+/** Fills plans missing from a stored override with their defaults and drops unknown model ids. */
+export function normalizePlanModels(stored: Partial<Record<string, string[]>> | null | undefined): PlanModels {
+  const defaults = defaultPlanModels();
+  if (!stored) return defaults;
+  const known = new Set<string>(SELECTABLE_MODELS.map((m) => m.id));
+  return Object.fromEntries(PLAN_ORDER.map((p) => [p, Array.isArray(stored[p]) ? [...new Set(stored[p]!.filter((id) => known.has(id)))] : defaults[p]])) as PlanModels;
+}
+
+/** The cheapest plan that includes a model, or null when no plan does. */
+export function minPlanForModel(id: string, planModels?: PlanModels): PlanId | null {
+  if (!planModels) return (MODEL_MIN_PLAN as Record<string, PlanId | undefined>)[id] ?? "TEAM";
+  return PLAN_ORDER.find((p) => planModels[p]?.includes(id as ModelId)) ?? null;
+}
+
+export function planAllowsModel(plan: PlanId, id: string, planModels?: PlanModels): boolean {
+  if (!planModels) return atLeast(plan, minPlanForModel(id) ?? "TEAM");
+  return planModels[plan]?.includes(id as ModelId) ?? false;
 }
 
 /** Selectable models this plan may pick (models still awaiting AWS access excluded unless approved). */
-export function modelsForPlan(plan: PlanId, approved: readonly string[] = []): ModelId[] {
-  return SELECTABLE_MODELS.filter((m) => modelReachable(m.id, approved)).map((m) => m.id).filter((id) => planAllowsModel(plan, id));
+export function modelsForPlan(plan: PlanId, approved: readonly string[] = [], planModels?: PlanModels): ModelId[] {
+  return SELECTABLE_MODELS.filter((m) => modelReachable(m.id, approved)).map((m) => m.id).filter((id) => planAllowsModel(plan, id, planModels));
+}
+
+/** What changed between two plan → model mappings, per plan. */
+export function planModelChanges(before: PlanModels, after: PlanModels): { plan: PlanId; added: ModelId[]; removed: ModelId[] }[] {
+  return PLAN_ORDER.map((plan) => ({
+    plan,
+    added: after[plan].filter((m) => !before[plan].includes(m)),
+    removed: before[plan].filter((m) => !after[plan].includes(m)),
+  })).filter((c) => c.added.length || c.removed.length);
 }
 
 export interface PlanLimits {

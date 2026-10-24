@@ -15,6 +15,7 @@
  * tokens, or links, and the recipient is masked.
  */
 import { SendEmailCommand, SESv2Client } from "@aws-sdk/client-sesv2";
+import { LOGO_CONTENT_ID, LOGO_PNG_BASE64 } from "@codaq/core";
 import { PutCommand } from "@aws-sdk/lib-dynamodb";
 import { BRAND, type EmailContent, type EmailLinks } from "@codaq/core";
 import { ddb, nowIso, ttlIn } from "./db.js";
@@ -81,7 +82,7 @@ export interface SendResult {
 
 /**
  * Sends a branded Codaq email. `category` sets the Reply-To alias. Pass `idempotencyKey` for events
- * that may be retried (e.g. a Stripe webhook) so the same notice isn't sent twice.
+ * that may be retried (e.g. a payment webhook) so the same notice isn't sent twice.
  */
 export async function sendEmail(input: { to: string; content: EmailContent; category: EmailCategory; idempotencyKey?: string }): Promise<SendResult> {
   const cfg = config();
@@ -98,6 +99,10 @@ export async function sendEmail(input: { to: string; content: EmailContent; cate
   }
   try {
     const reply = replyTo(input.category, cfg.domain);
+    // The logo travels inside the message (cid:) instead of being fetched from our site, so it
+    // shows even where remote images are blocked or the site's domain isn't live yet.
+    const html = input.content.html.replace(/src="[^"]*\/email\/codaq-mark\.png"/g, `src="cid:${LOGO_CONTENT_ID}"`);
+    const inlineLogo = html.includes(`cid:${LOGO_CONTENT_ID}`);
     const res = await ses.send(
       new SendEmailCommand({
         FromEmailAddress: cfg.from,
@@ -107,7 +112,10 @@ export async function sendEmail(input: { to: string; content: EmailContent; cate
         Content: {
           Simple: {
             Subject: { Data: input.content.subject, Charset: "UTF-8" },
-            Body: { Html: { Data: input.content.html, Charset: "UTF-8" }, Text: { Data: input.content.text, Charset: "UTF-8" } },
+            Body: { Html: { Data: html, Charset: "UTF-8" }, Text: { Data: input.content.text, Charset: "UTF-8" } },
+            Attachments: inlineLogo
+              ? [{ FileName: "codaq.png", ContentType: "image/png", ContentDisposition: "INLINE", ContentId: LOGO_CONTENT_ID, ContentTransferEncoding: "BASE64", RawContent: Buffer.from(LOGO_PNG_BASE64, "base64") }]
+              : undefined,
           },
         },
       }),

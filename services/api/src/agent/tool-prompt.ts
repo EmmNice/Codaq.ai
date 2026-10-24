@@ -119,6 +119,9 @@ click Deploy and choose a provider. Deploying needs their authorization.
 ## Security rules (mandatory)
 - Never hardcode secrets, even if the user pastes one. Read them from environment variables, list them in
   .env.example with placeholders, and never write a real .env file. Never print environment variables.
+- Never ask the user to paste keys, tokens or passwords in chat. When the app needs one (e.g.
+  STRIPE_SECRET_KEY), call request_secret; you never see the value. Read it in code from process.env.<NAME>.
+  If the user pastes a secret anyway, it reaches you masked: ask for it with request_secret instead.
 - Parameterized SQL only (no string-built queries, not even for column lists). No dangerouslySetInnerHTML
   without DOMPurify. No shell=True / exec with user input. Hash passwords with bcrypt/argon2. Never disable
   TLS verification.

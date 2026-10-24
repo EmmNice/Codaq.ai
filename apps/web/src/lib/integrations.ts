@@ -19,7 +19,7 @@ export const PROVIDER_INFO: Record<ProviderId, ProviderInfo> = {
     id: "vercel",
     label: "Vercel",
     tokenUrl: "https://vercel.com/account/settings/tokens",
-    tokenHelp: "Account Settings → Tokens → Create. Choose the team to deploy to and no expiry or a long one.",
+    tokenHelp: "Account Settings → Tokens → Create. Any scope works: your personal account or a team (Codaq deploys there). Pick no expiry or a long one.",
     summary: "Builds and hosts web apps. Codaq creates the project, sets your variables and deploys.",
   },
   netlify: {
@@ -33,7 +33,7 @@ export const PROVIDER_INFO: Record<ProviderId, ProviderInfo> = {
     id: "railway",
     label: "Railway",
     tokenUrl: "https://railway.com/account/tokens",
-    tokenHelp: "Account Settings → Tokens → Create an account token (not a project token).",
+    tokenHelp: "Account Settings → Tokens → Create. Choose \"No workspace\" for an account token, or a workspace to deploy there. Project tokens from project settings won't work.",
     summary: "Runs backends. Codaq creates the project, service and variables; you connect the Git repo.",
   },
 };

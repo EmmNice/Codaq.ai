@@ -6,7 +6,7 @@ import { DeleteObjectsCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/c
 import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront";
 import { ListSubscriptionsByTopicCommand, SNSClient } from "@aws-sdk/client-sns";
 import { DeleteCommand, GetCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { FEATURES, MAX_MARKUP_X, MIN_MARKUP_X, MODELS, PLANS, SELECTABLE_MODELS, keys, minPlanForModel, normalizeConfig, type PlatformConfig } from "@codaq/core";
+import { ADMIN_ROLE_DESCRIPTIONS, BILLING_CURRENCIES, FEATURES, MAX_MARKUP_X, MIN_MARKUP_X, MODELS, PLANS, ROLE_PERMISSIONS, SELECTABLE_MODELS, keys, minPlanForModel, normalizeConfig, type AdminRole, type PlatformConfig } from "@codaq/core";
 import { modelAccess as recordedModelAccess } from "../lib/model-access.js";
 import { z } from "zod";
 import { ddb, nowIso } from "../lib/db.js";
@@ -20,7 +20,7 @@ import { dailyCounters, globalCounters, gsi2Page, isDay, page, Reason, staffAudi
 import { ASSIGNABLE_ROLES } from "@codaq/core";
 import type { Staff } from "./rbac.js";
 
-const STAFF_GROUPS = [...ASSIGNABLE_ROLES, "VIEWER", "SUPPORT", "ADMIN"];
+const STAFF_GROUPS = ["SUPER_ADMIN", ...ASSIGNABLE_ROLES, "VIEWER", "SUPPORT", "ADMIN"];
 
 const s3 = new S3Client({});
 const cloudwatch = new CloudWatchClient({});
@@ -179,10 +179,10 @@ export async function billing(kind: string | undefined, cursor?: string) {
       },
       cursor,
     ),
-    appSecret().catch(() => ({}) as { stripeSecretKey?: string }),
+    appSecret().catch(() => ({}) as { paystackSecretKey?: string }),
   ]);
   return {
-    paymentsEnabled: Boolean((s as { stripeSecretKey?: string }).stripeSecretKey),
+    paymentsEnabled: Boolean((s as { paystackSecretKey?: string }).paystackSecretKey),
     plans: Object.values(PLANS).map((p) => ({ id: p.id, name: p.name, priceMicro: p.priceMicro, creditsMicro: p.creditsMicro, subscribers: customers.byPlan[p.id] ?? 0 })),
     revenue: { totalMicro: g.revenueMicro ?? 0, last30dMicro: total.revenueMicro ?? 0, invoices30d: total.invoices_paid ?? 0, daily: daily.map((d) => ({ day: d.day, revenueMicro: d.revenueMicro ?? 0, chargedMicro: d.chargedMicro ?? 0 })) },
     credits: { grantedFreeMicro: g.creditsGrantedMicro ?? 0, chargedMicro: g.chargedMicro ?? 0, ...customers },
@@ -296,6 +296,11 @@ export const SettingsBody = z.object({
   /** Minimum margin floor (multiplier). markupX below this is rejected, not silently clamped. */
   minMarkupX: z.number().min(MIN_MARKUP_X).max(MAX_MARKUP_X).optional(),
   maintenanceMessage: z.string().trim().min(5).max(300),
+  bugReportEmail: z.string().trim().email().max(200).optional(),
+  billingCurrency: z.enum(BILLING_CURRENCIES).optional(),
+  usdExchangeRate: z.number().positive().max(1_000_000).optional(),
+  supportModel: z.enum(SELECTABLE_MODELS.map((m) => m.id) as [string, ...string[]]).optional(),
+  supportDailyCapUsd: z.number().min(0).max(1000).optional(),
   reason: Reason,
 });
 
@@ -374,32 +379,27 @@ export async function settings() {
     alertSubscriptions(),
     appSecret().catch(() => ({}) as Record<string, string | undefined>),
   ]);
-  const secrets = s as { stripeSecretKey?: string; stripeWebhookSecret?: string };
+  const secrets = s as { paystackSecretKey?: string };
   return {
     config,
     features: FEATURES,
     selectableModels: SELECTABLE_MODELS.map((m) => {
       const a = models.find((x) => x.id === m.id);
-      return { id: m.id, label: m.label, provider: m.provider, minPlan: minPlanForModel(m.id), awaitingAccess: m.access === "pending" && a?.access !== "available" };
+      return { id: m.id, label: m.label, provider: m.provider, minPlan: minPlanForModel(m.id, config.planModels ?? undefined), awaitingAccess: m.access === "pending" && a?.access !== "available" };
     }),
     hardCaps: { globalDailyRawCapMicro: env.globalDailyRawCapMicro, freeDailyRawCapMicro: env.freeDailyRawCapMicro },
     effectiveCaps: { globalDailyRawCapMicro: caps.globalMicro, freeDailyRawCapMicro: caps.freeMicro },
     markupBounds: { min: MIN_MARKUP_X, max: MAX_MARKUP_X },
     integrations: [
       { name: "Amazon Bedrock (AI models)", status: models.every((m) => m.access === "available" || ("pending" in m && m.pending)) ? "ok" : "attention", detail: models },
-      { name: "Stripe payments", status: secrets.stripeSecretKey && secrets.stripeWebhookSecret ? "ok" : "not configured", detail: { secretKey: Boolean(secrets.stripeSecretKey), webhookSecret: Boolean(secrets.stripeWebhookSecret) } },
+      { name: "Paystack payments", status: secrets.paystackSecretKey ? "ok" : "not configured", detail: { secretKey: Boolean(secrets.paystackSecretKey), mode: secrets.paystackSecretKey?.startsWith("sk_live_") ? "live" : secrets.paystackSecretKey ? "test" : null } },
       { name: "Alert email (CloudWatch alarms)", status: alerts.confirmed > 0 ? "ok" : alerts.configured ? "pending confirmation" : "not configured", detail: alerts },
       { name: "AWS WAF (edge IP blocking)", status: env.wafIpSet ? "ok" : "off on this stage", detail: null },
     ],
     alarms,
     staff,
-    permissions: [
-      { action: "View dashboards, users, projects, logs", roles: ["VIEWER", "SUPPORT", "ADMIN"] },
-      { action: "Suspend/reactivate users, resolve fraud alerts, stop runs", roles: ["SUPPORT", "ADMIN"] },
-      { action: "Adjust credits", roles: ["SUPPORT (±$50)", "ADMIN (±$1,000)"] },
-      { action: "Ban users, change plans, unpublish apps, block/unblock IPs", roles: ["ADMIN"] },
-      { action: "Audit log, platform settings", roles: ["ADMIN"] },
-    ],
+    // What each role may do, straight from the permission table the server enforces.
+    permissions: (["SUPER_ADMIN", ...ASSIGNABLE_ROLES] as AdminRole[]).map((role) => ({ action: `${role.replace(/_/g, " ")}: ${ADMIN_ROLE_DESCRIPTIONS[role]}`, roles: ROLE_PERMISSIONS[role] })),
     models: Object.keys(MODELS).length,
   };
 }

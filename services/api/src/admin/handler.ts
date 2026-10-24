@@ -38,6 +38,11 @@ import { changeStaffRole, inviteAdmin, InviteBody, listStaffAndInvites, revokeAd
 import { assertSessionActive } from "./session.js";
 import { inbox as supportInbox, StaffReplyBody, staffReply, ticketDetail, TicketUpdateBody, updateTicket } from "./support.js";
 import { listUsers, userAction, UserActionBody, userDetail } from "./users.js";
+import { PlanModelsBody, planModelsOverview, updatePlanModels } from "./plans.js";
+import { SubscriptionActionBody, subscriptionAction, subscriptionsList } from "./subscriptions.js";
+import { addCaseNote, caseDetail, CaseNoteBody, CaseUpdateBody, createCase, CreateCaseBody, listCases, updateCase } from "./cases.js";
+import { aiUsage } from "./ai-usage.js";
+import { ArticleBody, createArticle, knowledgeOverview, removeArticle, TestQuestionBody, testQuestion, updateArticle } from "./knowledge.js";
 import {
   approveCreditRequest,
   createCreditRequest,
@@ -71,6 +76,7 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
   ],
 
   "GET /v1/ai": ["ai:read", () => aiOperations()],
+  "GET /v1/ai/usage": [["ai:read", "billing:read"], ({ q }) => aiUsage(Number(q.days ?? 30))],
   "GET /v1/evals": ["ai:read", () => evalRuns()],
   "GET /v1/generations": ["ai:read", ({ q }) => listGenerations(q.day, q.cursor)],
   "GET /v1/generations/detail": ["ai:read", ({ q }) => generationDetail(q.key ?? "")],
@@ -87,6 +93,12 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
   "GET /v1/published": ["projects:read", ({ q }) => listPublished(q.cursor)],
 
   "GET /v1/billing": ["billing:read", ({ q }) => billing(q.kind, q.cursor)],
+  "GET /v1/subscriptions": ["billing:read", ({ q }) => subscriptionsList(q.filter, q.cursor)],
+  "POST /v1/subscriptions/{sub}/actions": ["billing:write", ({ staff, event, p }) => subscriptionAction(staff, p.sub!, parseBody(event, SubscriptionActionBody))],
+
+  // Which models each plan includes; changing it emails every customer unless turned off.
+  "GET /v1/plans": [["plans:write", "billing:read", "ai:read"], () => planModelsOverview()],
+  "PUT /v1/plans/models": ["plans:write", ({ staff, event }) => updatePlanModels(staff, parseBody(event, PlanModelsBody))],
 
   "GET /v1/fraud": ["fraud:read", ({ q }) => listFraud(q.status ?? "OPEN", q.cursor)],
   "POST /v1/fraud/{alertId}/resolve": [
@@ -129,6 +141,20 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
   "GET /v1/support/tickets/{ticketId}": ["support:read", ({ p }) => ticketDetail(p.ticketId!)],
   "POST /v1/support/tickets/{ticketId}/reply": ["support:write", ({ staff, event, p }) => staffReply(staff, p.ticketId!, parseBody(event, StaffReplyBody))],
   "POST /v1/support/tickets/{ticketId}/update": ["support:write", ({ staff, event, p }) => updateTicket(staff, p.ticketId!, parseBody(event, TicketUpdateBody))],
+
+  // Knowledge base: what the support assistant knows. Reading it is open to support staff.
+  "GET /v1/knowledge": [["kb:write", "support:read"], () => knowledgeOverview()],
+  "POST /v1/knowledge": ["kb:write", ({ staff, event }) => createArticle(staff, parseBody(event, ArticleBody))],
+  "PUT /v1/knowledge/{articleId}": ["kb:write", ({ staff, event, p }) => updateArticle(staff, p.articleId!, parseBody(event, ArticleBody))],
+  "DELETE /v1/knowledge/{articleId}": ["kb:write", ({ staff, p }) => removeArticle(staff, p.articleId!)],
+  "POST /v1/knowledge/test": [["kb:write", "support:read"], ({ event }) => testQuestion(parseBody(event, TestQuestionBody))],
+
+  // Cases: investigate a problem, keep notes, mark it solved.
+  "GET /v1/cases": ["cases:read", ({ q }) => listCases(q.status, q.cursor)],
+  "POST /v1/cases": ["cases:write", ({ staff, event }) => createCase(staff, parseBody(event, CreateCaseBody))],
+  "GET /v1/cases/{caseId}": ["cases:read", ({ p }) => caseDetail(p.caseId!)],
+  "POST /v1/cases/{caseId}/notes": ["cases:write", ({ staff, event, p }) => addCaseNote(staff, p.caseId!, parseBody(event, CaseNoteBody))],
+  "POST /v1/cases/{caseId}/update": ["cases:write", ({ staff, event, p }) => updateCase(staff, p.caseId!, parseBody(event, CaseUpdateBody))],
 
   // Staff & access management — SUPER_ADMIN only (staff:manage). Invite, assign/change roles,
   // enable/disable and revoke access. The privilege-escalation boundary.

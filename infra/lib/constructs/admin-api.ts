@@ -15,6 +15,7 @@ import { Construct } from "constructs";
 import { ADMIN_ROUTES } from "../../../services/api/src/admin/routes.js";
 import type { StageConfig } from "../../config/stages.js";
 import { resourceName, ServiceFunction } from "../shared.js";
+import { BEDROCK_MODELS } from "./platform-api.js";
 import type { CodeRunner } from "./code-runner.js";
 
 export interface AdminApiProps {
@@ -120,6 +121,14 @@ export class AdminApi extends Construct {
     for (const [k, v] of Object.entries(props.email.env(config))) handler.addEnvironment(k, v);
     allow(["cloudwatch:DescribeAlarms"], ["*"]);
     allow(["bedrock:GetFoundationModelAvailability"], ["*"]);
+    // AI usage: per-model Bedrock metrics and the billed Bedrock total.
+    allow(["cloudwatch:GetMetricData", "cloudwatch:ListMetrics"], ["*"]);
+    allow(["ce:GetCostAndUsage"], ["*"]);
+    // Knowledge base: staff can test what the support assistant answers.
+    allow(["bedrock:InvokeModel"], [
+      ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:*::foundation-model/${m}`),
+      ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.${m}`),
+    ]);
     if (props.wafPolicy) handler.addToRolePolicy(props.wafPolicy);
 
     const authorizer = new authorizers.HttpUserPoolAuthorizer("StaffJwt", props.staffPool, { userPoolClients: [props.staffClient] });

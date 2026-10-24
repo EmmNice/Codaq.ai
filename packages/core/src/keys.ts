@@ -13,8 +13,8 @@
  * | Fraud alert      | FRAUD                 | <iso>#<id>                  | USER#<sub>          | FRAUD#<iso>       |
  * | Rate counter     | RATE#<kind>#<key>     | <bucket>                    | –                   | – (TTL)           |
  * | IP history       | USER#<sub>            | IP#<ip>                     | IP#<ip>             | USER#<sub>        |
- * | Stripe customer  | STRIPE#<customerId>   | CUSTOMER                    | –                   | –                 |
- * | Stripe event     | STRIPE_EVENT#<id>     | EVENT                       | –                   | – (TTL, idempotency) |
+ * | Subscription     | USER#<sub>            | SUBSCRIPTION                | SUBDUE (due queue)  | SUBSCRIPTIONS     |
+ * | Payment settled  | PAYMENT#<reference>   | DONE                        | –                   | – (TTL, idempotency) |
  * | Pricing          | PRICING               | MODEL#<modelId>             | –                   | –                 |
  * | Global stats     | STATS                 | GLOBAL / DAY#<yyyy-mm-dd>   | –                   | –                 |
  * | WS connection    | CONN#<connectionId>   | META                        | USER#<sub>          | CONN#<id>         |
@@ -35,8 +35,6 @@ export const keys = {
   fraudAlert: (iso: string, id: string) => ({ PK: "FRAUD", SK: `${iso}#${id}` }),
   rate: (kind: string, key: string, bucket: number) => ({ PK: `RATE#${kind}#${key}`, SK: String(bucket) }),
   ipHistory: (sub: string, ip: string) => ({ PK: `USER#${sub}`, SK: `IP#${ip}` }),
-  stripeCustomer: (customerId: string) => ({ PK: `STRIPE#${customerId}`, SK: "CUSTOMER" }),
-  stripeEvent: (eventId: string) => ({ PK: `STRIPE_EVENT#${eventId}`, SK: "EVENT" }),
   pricing: (modelId: string) => ({ PK: "PRICING", SK: `MODEL#${modelId}` }),
   statsGlobal: () => ({ PK: "STATS", SK: "GLOBAL" }),
   statsDay: (day: string) => ({ PK: "STATS", SK: `DAY#${day}` }),
@@ -64,6 +62,8 @@ export interface UserProfile {
   email: string;
   canonicalEmail: string;
   name?: string;
+  /** Public, immutable customer ID (cdq_…). */
+  customerId?: string;
   plan: "FREE" | "PRO" | "SCALE" | "TEAM";
   status: AccountStatus;
   role: "USER" | "ADMIN";
@@ -74,8 +74,6 @@ export interface UserProfile {
   lifetimeSpendMicro: number;
   lifetimeRawCostMicro: number;
   promptCount: number;
-  stripeCustomerId?: string;
-  stripeSubscriptionId?: string;
   currentPeriodEnd?: string;
   signupIp?: string;
   createdAt: string;

@@ -264,6 +264,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     route = decideRoute({
     plan: profile.plan,
     approvedModels: approved,
+    planModels: config.planModels ?? undefined,
     requestedModel: job.model,
     classifierOutput: c.text,
     prompt: job.prompt,
@@ -292,7 +293,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   let model: ModelSpec = getModel(route.model);
   // Auto never routes to a model staff switched off; it steps down to the next enabled one.
   if (job.model === "auto" && config.disabledModels.includes(model.id)) {
-    const alt = FALLBACK_MODELS.find((m) => !config.disabledModels.includes(m) && planAllowsModel(profile.plan, m) && (chat || limitsFor(profile.plan).agent));
+    const alt = FALLBACK_MODELS.find((m) => !config.disabledModels.includes(m) && planAllowsModel(profile.plan, m, config.planModels ?? undefined) && (chat || limitsFor(profile.plan).agent));
     if (!alt) return void (await fail(job, "MODEL_UNAVAILABLE", "No AI model is available right now. Please try again soon."));
     model = getModel(alt);
   }
@@ -308,7 +309,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
       model,
       priorMessages,
       // The intent classification is part of the task: settled (charged and counted) with it.
-      { disabledModels: config.disabledModels, rate, plan: profile.plan, router: routerCharge ? { chargeMicro: routerCharge.userChargeMicro, rawMicro: routerCharge.rawCostMicro } : undefined },
+      { disabledModels: config.disabledModels, planModels: config.planModels ?? undefined, rate, plan: profile.plan, router: routerCharge ? { chargeMicro: routerCharge.userChargeMicro, rawMicro: routerCharge.rawCostMicro } : undefined },
     );
   }
 
@@ -411,7 +412,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     let res;
     // Model unavailable (no access / regional outage) before any tokens: on Auto, step down
     // through cheaper models. Only cheaper ones, so the reservation for the first model covers it.
-    const fallbacks = FALLBACK_MODELS.filter((m) => !config.disabledModels.includes(m) && planAllowsModel(profile.plan, m)).map(getModel).filter(
+    const fallbacks = FALLBACK_MODELS.filter((m) => !config.disabledModels.includes(m) && planAllowsModel(profile.plan, m, config.planModels ?? undefined)).map(getModel).filter(
       (f) => f.id !== model.id && f.pricing.input <= model.pricing.input && f.pricing.output <= model.pricing.output,
     );
     for (;;) {

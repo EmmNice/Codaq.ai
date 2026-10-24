@@ -37,7 +37,7 @@ export type ServerMessage =
   | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number }
   | { type: "balance"; balanceMicro: number }
   /** Informational message shown above the conversation (e.g. a secret was masked). */
-  | { type: "notice"; generationId: string; message: string }
+  | { type: "notice"; generationId: string; message: string; /** Set when it is about a pending request_secret box. */ requestId?: string }
   /** Mid-task messages the agent has now applied (client ids). */
   | { type: "steer_ack"; generationId: string; ids: string[] }
   /** The agent wants to do something sensitive and is waiting for the user's decision. */
@@ -46,7 +46,10 @@ export type ServerMessage =
   | { type: "permission_resolved"; generationId: string; requestId: string; decision: "approved" | "denied" | "timeout"; auto?: boolean }
   /** The agent asks the user a question; their next message answers it. */
   | { type: "question"; generationId: string; requestId: string; question: string; options: string[]; expiresAt: string }
-  | { type: "question_resolved"; generationId: string; requestId: string; answered: boolean };
+  | { type: "question_resolved"; generationId: string; requestId: string; answered: boolean }
+  /** The agent needs a secret (API key); the editor shows a secure box. The value goes back as {action:"secret"}. */
+  | { type: "secret_request"; generationId: string; requestId: string; name: string; description: string; link?: string; expiresAt: string }
+  | { type: "secret_resolved"; generationId: string; requestId: string; name: string; saved: boolean };
 
 /** Returns false if the client is gone (closed tab) so the caller can stop paying for tokens. */
 export async function send(connectionId: string, msg: ServerMessage): Promise<boolean> {

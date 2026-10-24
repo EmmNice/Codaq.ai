@@ -1,11 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import { Lock } from "lucide-react";
+import { ADMIN_ROLE_DESCRIPTIONS, isAdminRole } from "@codaq/core";
 import { Alert, cn } from "@codaq/ui";
 import { Shell } from "@/components/shell";
 import { useStaff } from "@/components/staff-session";
 import { Card, ErrorNote, inputClass, Loading, Pill, ReasonDialog, Table, Td, useLoad, when } from "@/components/ui";
-import { adminApi, can, type StaffMember } from "@/lib/admin-api";
+import { adminApi, can, roleLabel, type StaffMember } from "@/lib/admin-api";
+
+const describeRole = (role: string | null | undefined) => (role && isAdminRole(role) ? ADMIN_ROLE_DESCRIPTIONS[role] : null);
 
 export default function StaffPage() {
   const { staff } = useStaff();
@@ -62,7 +66,7 @@ export default function StaffPage() {
         <Card title="Invite an admin">
           <div className="space-y-3 p-4">
             <p className="text-[11px] text-slate">
-              A single-use invitation (temporary password) is emailed to the address. The invitee must set a password and enrol an authenticator app before they can sign in. Only a Super Admin can invite, change roles, or revoke access.
+              A single-use invitation (temporary password) is emailed to the address. The invitee must set a password and enrol an authenticator app before they can sign in. Only a Super Admin can invite, change roles, or revoke access. Super admins themselves are managed by the account owner, outside the console.
             </p>
             {formError && <Alert kind="error">{formError}</Alert>}
             <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto]">
@@ -70,13 +74,14 @@ export default function StaffPage() {
               <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} className={cn(inputClass, "min-w-[220px]")}>
                 <option value="">Select a role…</option>
                 {roles.map((r) => (
-                  <option key={r} value={r}>{r.replace(/_/g, " ")}</option>
+                  <option key={r} value={r}>{roleLabel(r)}</option>
                 ))}
               </select>
               <button type="button" disabled={busy} onClick={invite} className="btn-primary px-4 py-2 text-xs disabled:opacity-50">
                 {busy ? "Inviting…" : "Send invite"}
               </button>
             </div>
+            {describeRole(form.role) && <p className="text-[11px] text-slate-2">{roleLabel(form.role)}: {describeRole(form.role)}</p>}
           </div>
         </Card>
 
@@ -87,28 +92,41 @@ export default function StaffPage() {
                 <Table head={["Email", "Role", "Status", "Added", ""]} empty={data.staff.length === 0 && "No staff accounts."} minWidth={760}>
                   {data.staff.map((m) => {
                     const isMe = m.sub === staff.sub;
+                    // The server refuses role changes and revocation for super admins (SUPER_ADMIN_LOCKED).
+                    const locked = can.isSuperAdmin(m.roles);
                     return (
                       <tr key={m.sub}>
                         <Td className="text-white">{m.email}{isMe && <span className="ml-2 text-[11px] text-slate">(you)</span>}</Td>
                         <Td>
-                          <select
-                            disabled={isMe}
-                            value={m.primaryRole ?? ""}
-                            onChange={(e) => setAction({ sub: m.sub, email: m.email, kind: "role", role: e.target.value })}
-                            className={cn(inputClass, "min-w-[210px] py-1 text-xs disabled:opacity-50")}
-                            title={isMe ? "You cannot change your own role" : undefined}
-                          >
-                            {!m.primaryRole && <option value="">(no role)</option>}
-                            {roles.map((r) => (
-                              <option key={r} value={r}>{r.replace(/_/g, " ")}</option>
-                            ))}
-                            {m.primaryRole && !roles.includes(m.primaryRole) && <option value={m.primaryRole}>{m.primaryRole} (legacy)</option>}
-                          </select>
+                          {locked ? (
+                            <span className="inline-flex items-center gap-1.5 text-xs text-slate-2">
+                              <Lock className="size-3.5 text-accent" /> Super admin · managed by the account owner
+                            </span>
+                          ) : (
+                            <>
+                              <select
+                                disabled={isMe}
+                                value={m.primaryRole ?? ""}
+                                onChange={(e) => setAction({ sub: m.sub, email: m.email, kind: "role", role: e.target.value })}
+                                aria-label={`Role for ${m.email}`}
+                                className={cn(inputClass, "min-w-[210px] py-1 text-xs disabled:opacity-50")}
+                                title={isMe ? "You cannot change your own role" : undefined}
+                              >
+                                {!m.primaryRole && <option value="">(no role)</option>}
+                                {roles.map((r) => (
+                                  <option key={r} value={r}>{roleLabel(r)}</option>
+                                ))}
+                                {m.primaryRole && !roles.includes(m.primaryRole) && <option value={m.primaryRole}>{roleLabel(m.primaryRole)} (legacy)</option>}
+                              </select>
+                              {describeRole(m.primaryRole) && <p className="mt-1 max-w-[320px] text-[11px] text-slate">{describeRole(m.primaryRole)}</p>}
+                            </>
+                          )}
                         </Td>
                         <Td><Pill value={statusLabel(m)} /></Td>
                         <Td className="text-xs text-slate">{when(m.createdAt)}</Td>
                         <Td>
                           <div className="flex justify-end">
+                            {!locked && (
                             <button
                               type="button"
                               disabled={isMe}
@@ -118,6 +136,7 @@ export default function StaffPage() {
                             >
                               Revoke
                             </button>
+                            )}
                           </div>
                         </Td>
                       </tr>
@@ -126,13 +145,27 @@ export default function StaffPage() {
                 </Table>
               </Card>
 
+              <Card title="What each role can do">
+                <dl className="grid gap-px bg-line-soft sm:grid-cols-2">
+                  {[...new Set(["SUPER_ADMIN", ...roles])].map((r) => (
+                    <div key={r} className="bg-charcoal px-4 py-3">
+                      <dt className="text-xs font-medium text-white">{roleLabel(r)}</dt>
+                      <dd className="mt-0.5 text-[11px] text-slate">
+                        {describeRole(r)}
+                        {r === "SUPER_ADMIN" && " (managed by the account owner, not assignable here)"}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </Card>
+
               {data.invites.length > 0 && (
                 <Card title="Recent invitations">
                   <Table head={["Email", "Role", "Status", "Invited by", "Expires"]} minWidth={680}>
                     {data.invites.map((i) => (
                       <tr key={i.id}>
                         <Td className="text-white">{i.email}</Td>
-                        <Td className="text-xs">{i.role.replace(/_/g, " ")}</Td>
+                        <Td className="text-xs">{roleLabel(i.role)}</Td>
                         <Td><Pill value={i.status} /></Td>
                         <Td className="text-xs text-slate">{i.invitedBy ?? "—"}</Td>
                         <Td className="text-xs text-slate">{when(i.expiresAt)}</Td>
@@ -148,7 +181,7 @@ export default function StaffPage() {
 
       <ReasonDialog
         open={Boolean(action)}
-        title={action?.kind === "revoke" ? `Revoke ${action?.email}?` : `Change ${action?.email} to ${action?.role?.replace(/_/g, " ")}?`}
+        title={action?.kind === "revoke" ? `Revoke ${action?.email}?` : `Change ${action?.email} to ${roleLabel(action?.role)}?`}
         description={
           action?.kind === "revoke"
             ? "This disables the account, strips all roles and terminates every active session immediately."

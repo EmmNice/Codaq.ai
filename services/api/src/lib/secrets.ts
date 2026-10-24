@@ -8,8 +8,8 @@ import { env } from "./env.js";
  */
 export interface AppSecret {
   signupHmacKey: string;
-  stripeSecretKey?: string;
-  stripeWebhookSecret?: string;
+  /** Paystack secret key (sk_live_… / sk_test_…); also signs Paystack webhooks. */
+  paystackSecretKey?: string;
   githubClientId?: string;
   githubClientSecret?: string;
 }

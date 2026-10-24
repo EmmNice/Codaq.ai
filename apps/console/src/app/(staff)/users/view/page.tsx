@@ -103,7 +103,7 @@ function UserView() {
       title={user.email}
       actions={
         <Link href="/users" className="btn-ghost px-2.5 py-1.5 text-xs">
-          <ArrowLeft className="size-3.5" /> All users
+          <ArrowLeft className="size-3.5" /> All customers
         </Link>
       }
     >
@@ -126,9 +126,18 @@ function UserView() {
                   ["Prompts", String(user.promptCount)],
                   ["Sign-up IP", user.signupIp ?? "—"],
                   ["Joined", new Date(user.createdAt).toLocaleString()],
-                  ["User ID", user.sub],
-                  ["Stripe customer", user.stripeCustomerId ?? "—"],
-                  ["Subscription", user.stripeSubscriptionId ?? "none"],
+                  ["Customer ID", user.customerId ?? "not assigned yet"],
+                  ["Internal ID", user.sub],
+                  [
+                    "Subscription",
+                    can.has(staff.role, "billing:read") ? (
+                      <Link key="sub" href="/subscriptions?filter=all" className="text-accent-300 hover:underline">
+                        View subscription
+                      </Link>
+                    ) : (
+                      "—"
+                    ),
+                  ],
                   ["Held for running jobs", formatUsd(user.reservedMicro ?? 0, { precision: 4 })],
                   ["Recent AI requests", `${data.usage.recentGenerations} (${formatUsd(data.usage.recentChargedMicro, { precision: 4 })} incl. runs)`],
                   ["Period ends", user.currentPeriodEnd ? new Date(user.currentPeriodEnd).toLocaleDateString() : "—"],
@@ -310,7 +319,7 @@ function UserView() {
                           {busy === "plan" && <Loader2 className="size-3.5 animate-spin" />} Save
                         </button>
                       </div>
-                      <p className="mt-1 text-[11px] text-slate">Changes plan features only. Billing stays in Stripe.</p>
+                      <p className="mt-1 text-[11px] text-slate">Changes plan features only. Paid subscriptions are managed in Subscriptions.</p>
                     </div>
                   )}
                 </div>

@@ -111,7 +111,7 @@ export function divider(): string {
 
 function header(assetsUrl: string): string {
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-<td valign="middle" style="padding-right:10px;"><img src="${escapeHtml(assetsUrl)}/email/codaq-mark.png" width="28" height="28" alt="" style="display:block;border:0;outline:none;text-decoration:none;border-radius:6px;"/></td>
+<td valign="middle" style="padding-right:10px;"><img src="${escapeHtml(assetsUrl)}/email/codaq-mark.png" width="28" height="28" alt="Codaq" style="display:block;border:0;outline:none;text-decoration:none;border-radius:6px;"/></td>
 <td valign="middle" style="font-family:${FONT};font-size:19px;line-height:28px;font-weight:700;letter-spacing:-0.3px;color:${BRAND.ink};">Codaq</td>
 </tr></table>`;
 }

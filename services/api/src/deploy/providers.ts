@@ -22,6 +22,14 @@ export interface DeployInput {
   env: Record<string, string>;
   /** Provider-side id from a previous deploy, so redeploys update the same project/site. */
   existingId?: string;
+  /** Vercel team id / Railway workspace id for team-scoped tokens (from verify). */
+  teamId?: string;
+}
+
+export interface VerifyResult {
+  account: string;
+  /** Set when the token is scoped to a Vercel team or Railway workspace. */
+  teamId?: string;
 }
 
 export interface DeployResult {
@@ -36,7 +44,7 @@ export interface DeployResult {
 export interface Provider {
   id: ProviderId;
   label: string;
-  verify(token: string): Promise<{ account: string }>;
+  verify(token: string): Promise<VerifyResult>;
   deploy(input: DeployInput): Promise<DeployResult>;
 }
 
@@ -51,15 +59,17 @@ export class ProviderError extends Error {
 }
 
 const TIMEOUT_MS = 20_000;
+const LABEL: Record<ProviderId, string> = { vercel: "Vercel", netlify: "Netlify", railway: "Railway" };
 
 /** fetch with timeout and up to 2 retries on network errors / 429 / 5xx. */
 async function request(provider: ProviderId, url: string, init: RequestInit, attempt = 0): Promise<any> {
+  const label = LABEL[provider];
   let res: Response;
   try {
     res = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
   } catch (e) {
     if (attempt < 2) return request(provider, url, init, attempt + 1);
-    throw new ProviderError(provider, `Could not reach ${provider}: ${(e as Error).message}`);
+    throw new ProviderError(provider, `Could not reach ${label}: ${(e as Error).message}`);
   }
   if ((res.status === 429 || res.status >= 500) && attempt < 2) {
     await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
@@ -69,8 +79,8 @@ async function request(provider: ProviderId, url: string, init: RequestInit, att
   const body = text ? safeJson(text) : {};
   if (!res.ok) {
     const msg = body?.error?.message ?? body?.message ?? body?.errors?.[0]?.message ?? text.slice(0, 200) ?? res.statusText;
-    if (res.status === 401 || res.status === 403) throw new ProviderError(provider, `${provider} rejected the token. Check that it is valid and has access.`, res.status);
-    throw new ProviderError(provider, `${provider}: ${msg}`, res.status);
+    if (res.status === 401 || res.status === 403) throw new ProviderError(provider, `${label} rejected the token. Check that it is valid and has access.`, res.status);
+    throw new ProviderError(provider, `${label}: ${msg}`, res.status);
   }
   return body;
 }
@@ -99,23 +109,38 @@ const vercel: Provider = {
   id: "vercel",
   label: "Vercel",
   async verify(token) {
-    const r = await request("vercel", `${VERCEL}/v2/user`, { headers: { authorization: `Bearer ${token}` } });
-    return { account: r.user?.username ?? r.user?.email ?? "Vercel account" };
+    const headers = { authorization: `Bearer ${token}` };
+    try {
+      const r = await request("vercel", `${VERCEL}/v2/user`, { headers });
+      return { account: r.user?.username ?? r.user?.email ?? "Vercel account" };
+    } catch (e) {
+      // 401 means the token is unknown. Anything else ("User not found", 403) is usually a
+      // team-scoped token, which can't read /v2/user but can list its team.
+      if (!(e instanceof ProviderError) || e.status === undefined || e.status === 401) throw e;
+      const r = await request("vercel", `${VERCEL}/v2/teams`, { headers }).catch((te) => {
+        throw te instanceof ProviderError && (te.status === 401 || te.status === 403) ? te : e;
+      });
+      const team = r.teams?.[0];
+      if (!team?.id) throw e;
+      return { account: team.slug ?? team.name ?? "Vercel team", teamId: team.id as string };
+    }
   },
-  async deploy({ token, name, files, staticHtml, env, existingId }) {
+  async deploy({ token, name, files, staticHtml, env, existingId, teamId }) {
     const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
     const buildRemotely = hasBuildScript(files);
+    // Team-scoped tokens must name the team on every call, or Vercel looks in the personal account.
+    const url = (path: string) => `${VERCEL}${path}${teamId ? `${path.includes("?") ? "&" : "?"}teamId=${encodeURIComponent(teamId)}` : ""}`;
 
     // 1) Project (create once; reuse afterwards).
     let projectId = existingId;
     if (!projectId) {
-      const p = await request("vercel", `${VERCEL}/v11/projects`, {
+      const p = await request("vercel", url("/v11/projects"), {
         method: "POST",
         headers,
         body: JSON.stringify({ name }),
       }).catch(async (e) => {
         // Name already taken in this account → reuse it.
-        if (e instanceof ProviderError && e.status === 409) return request("vercel", `${VERCEL}/v9/projects/${name}`, { headers });
+        if (e instanceof ProviderError && e.status === 409) return request("vercel", url(`/v9/projects/${name}`), { headers });
         throw e;
       });
       projectId = p.id as string;
@@ -124,7 +149,7 @@ const vercel: Provider = {
     // 2) Environment variables (upsert, all environments).
     const entries = Object.entries(env);
     if (entries.length) {
-      await request("vercel", `${VERCEL}/v10/projects/${projectId}/env?upsert=true`, {
+      await request("vercel", url(`/v10/projects/${projectId}/env?upsert=true`), {
         method: "POST",
         headers,
         body: JSON.stringify(
@@ -137,7 +162,7 @@ const vercel: Provider = {
     const upload = buildRemotely
       ? Object.entries(files).map(([file, data]) => ({ file, data }))
       : [{ file: "index.html", data: staticHtml }];
-    const d = await request("vercel", `${VERCEL}/v13/deployments`, {
+    const d = await request("vercel", url("/v13/deployments"), {
       method: "POST",
       headers,
       body: JSON.stringify({ name, project: projectId, target: "production", files: upload, projectSettings: buildRemotely ? undefined : { framework: null } }),
@@ -215,19 +240,26 @@ const netlify: Provider = {
 
 const RAILWAY = "https://backboard.railway.com/graphql/v2";
 
-async function railway(token: string, query: string, variables: Record<string, unknown> = {}) {
+const RAILWAY_REJECTED = "Railway rejected the token. Check that it is valid and has access.";
+
+/** Account and workspace tokens use Bearer; project tokens use their own header. */
+async function railway(token: string, query: string, variables: Record<string, unknown> = {}, kind: "bearer" | "project" = "bearer") {
+  const auth: Record<string, string> = kind === "project" ? { "project-access-token": token } : { authorization: `Bearer ${token}` };
   const r = await request("railway", RAILWAY, {
     method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    headers: { ...auth, "content-type": "application/json" },
     body: JSON.stringify({ query, variables }),
   });
+  // Authorization failures come back as HTTP 200 with "Not Authorized" in errors.
   if (r.errors?.length) {
     const msg = String(r.errors[0].message ?? "Railway error");
-    if (/not authorized|unauthorized/i.test(msg)) throw new ProviderError("railway", "Railway rejected the token. Use an account token, not a project token.", 401);
+    if (/not authorized|unauthorized/i.test(msg)) throw new ProviderError("railway", RAILWAY_REJECTED, 401);
     throw new ProviderError("railway", `Railway: ${msg}`);
   }
   return r.data;
 }
+
+const isRejected = (e: unknown) => e instanceof ProviderError && (e.status === 401 || e.status === 403);
 
 /**
  * Railway runs backends from a Git repository or a container image; its public API has no
@@ -238,15 +270,37 @@ const railwayProvider: Provider = {
   id: "railway",
   label: "Railway",
   async verify(token) {
-    const d = await railway(token, "query { me { email name } }");
-    return { account: d.me?.email ?? d.me?.name ?? "Railway account" };
+    // Account token ("No workspace"): the only kind that resolves `me`.
+    try {
+      const d = await railway(token, "query { me { email name } }");
+      return { account: d.me?.email ?? d.me?.name ?? "Railway account" };
+    } catch (e) {
+      if (!isRejected(e)) throw e;
+    }
+    // Workspace token: has no user, but apiToken lists the workspace it belongs to.
+    try {
+      const d = await railway(token, "query { apiToken { workspaces { id name } } }");
+      const ws = d.apiToken?.workspaces?.[0];
+      if (ws?.id) return { account: ws.name ?? "Railway workspace", teamId: ws.id as string };
+    } catch (e) {
+      if (!isRejected(e)) throw e;
+    }
+    // Project token: valid, but scoped to one environment, so it can't create projects.
+    const isProjectToken = await railway(token, "query { projectToken { projectId environmentId } }", {}, "project").then(
+      (d) => Boolean(d.projectToken?.projectId),
+      () => false,
+    );
+    if (isProjectToken) throw new ProviderError("railway", "That's a project token. Create an account or workspace token at railway.com/account/tokens.", 401);
+    throw new ProviderError("railway", RAILWAY_REJECTED, 401);
   },
-  async deploy({ token, name, env, existingId }) {
+  async deploy({ token, name, env, existingId, teamId }) {
     let projectId = existingId;
     let environmentId: string;
     let serviceId: string;
     if (!projectId) {
-      const created = await railway(token, "mutation($name: String!) { projectCreate(input: { name: $name }) { id environments { edges { node { id name } } } } }", { name });
+      // Workspace tokens must say which workspace the project goes in.
+      const input = teamId ? { name, workspaceId: teamId } : { name };
+      const created = await railway(token, "mutation($input: ProjectCreateInput!) { projectCreate(input: $input) { id environments { edges { node { id name } } } } }", { input });
       projectId = created.projectCreate.id as string;
       environmentId = created.projectCreate.environments.edges[0].node.id;
       const svc = await railway(token, "mutation($projectId: String!, $name: String!) { serviceCreate(input: { projectId: $projectId, name: $name }) { id } }", { projectId, name: "app" });

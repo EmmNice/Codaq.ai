@@ -331,6 +331,18 @@ function ProfileSection() {
             <p className="truncate text-sm text-slate">{me.email}</p>
           </div>
         </div>
+        {me.customerId && (
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line-soft bg-obsidian/60 px-4 py-3">
+            <div>
+              <p className="text-xs text-slate">Customer ID</p>
+              <p className="font-mono text-sm text-white">{me.customerId}</p>
+            </div>
+            <button type="button" className="btn-outline px-3 py-1.5 text-xs" onClick={() => void navigator.clipboard?.writeText(me.customerId!)}>
+              Copy
+            </button>
+            <p className="w-full text-xs text-slate">Quote this when you contact support. It never changes.</p>
+          </div>
+        )}
       </Panel>
       <form
         onSubmit={async (e) => {

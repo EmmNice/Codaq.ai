@@ -11,7 +11,7 @@
  * id returns 404, never 403, so ids can't be probed). New tickets notify on-call staff and send the
  * customer a branded confirmation email (when SES sending is enabled for the stage).
  */
-import { canSetStatus, supportConfirmation, SUPPORT_LIMITS, TICKET_CATEGORIES, TICKET_PRIORITIES, type TicketStatus } from "@codaq/core";
+import { bugReport, canSetStatus, supportConfirmation, SUPPORT_LIMITS, TICKET_CATEGORIES, TICKET_PRIORITIES, type TicketStatus } from "@codaq/core";
 import { z } from "zod";
 import { emailLinks, sendEmail } from "../lib/email.js";
 import { caller, liveCaller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
@@ -19,6 +19,7 @@ import { getProfile } from "../lib/ledger.js";
 import { notifyStaff } from "../lib/notify.js";
 import { getProject } from "../lib/projects.js";
 import { hit, MINUTE } from "../lib/rate.js";
+import { platformConfig } from "../lib/platform-config.js";
 import { addMessage, bumpDailyTicketCount, createTicket, getTicket, listCustomerTickets, setTicketFields } from "../lib/support.js";
 
 const L = SUPPORT_LIMITS;
@@ -69,6 +70,19 @@ export const main = handler(async (event: AuthedEvent) => {
         `Codaq support: new ${TICKET_CATEGORIES[body.category].toLowerCase()} (#${ticket.ref})`,
         `${profile.email} (${profile.plan}) opened #${ticket.ref}: ${body.subject}\nPriority: ${body.priority}\nOpen it in the console: Support inbox.`,
       );
+      if (body.category === "bug") {
+        // Bug reports also go to the bugs inbox (address set in Platform settings).
+        const { bugReportEmail } = await platformConfig();
+        await sendEmail({
+          to: bugReportEmail,
+          category: "support",
+          idempotencyKey: `bug-report-${ticket.id}`,
+          content: bugReport(
+            { ref: ticket.ref, subject: body.subject, body: body.body, customerEmail: profile.email, customerId: profile.customerId, plan: profile.plan, priority: body.priority, page: body.context?.match(/https?:\/\/\S+/)?.[0], consoleUrl: process.env.CONSOLE_URL ? `${process.env.CONSOLE_URL}/support?ticket=${ticket.id}` : undefined },
+            emailLinks(),
+          ),
+        }).catch(() => undefined);
+      }
       await sendEmail({
         to: profile.email,
         category: "support",

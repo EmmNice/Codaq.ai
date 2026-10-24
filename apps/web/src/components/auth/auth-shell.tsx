@@ -5,6 +5,7 @@ import { useState } from "react";
 import { ChevronLeft, Mail, X } from "lucide-react";
 import { LogoMark, Logo } from "@codaq/ui";
 import { useTheme } from "@/lib/theme";
+import { SupportAssistant } from "@/components/support/assistant";
 
 /**
  * Auth layout (sign up, log in, verify, reset): a centered card on a soft page, like the
@@ -62,6 +63,8 @@ export function AuthShell({
           )}
         </div>
       </main>
+      {/* Trouble signing in is the most common support question. */}
+      <SupportAssistant />
     </div>
   );
 }

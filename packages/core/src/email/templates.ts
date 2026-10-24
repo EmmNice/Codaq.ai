@@ -380,3 +380,66 @@ export function workspaceInvite(data: { ownerName: string; workspaceName: string
     ],
   });
 }
+
+// ───────────────────────── Announcements ─────────────────────────
+
+export interface PlanModelChange {
+  planName: string;
+  added: string[];
+  removed: string[];
+}
+
+/** Sent to every customer when staff change which AI models a plan includes. */
+export function planModelsChanged(data: { changes: PlanModelChange[]; yourPlanName: string }, links?: EmailLinks): EmailContent {
+  const url = (links?.appUrl ?? BRAND.appUrl).replace(/\/$/, "");
+  const yours = data.changes.find((c) => c.planName === data.yourPlanName);
+  const line = (c: PlanModelChange) =>
+    [c.added.length ? `added ${c.added.join(", ")}` : "", c.removed.length ? `removed ${c.removed.join(", ")}` : ""].filter(Boolean).join("; ");
+  return render({
+    subject: yours ? `AI models on your ${data.yourPlanName} plan have changed` : "Changes to the AI models on Codaq plans",
+    preheader: yours ? line(yours) : "See what each plan includes now.",
+    heading: "AI model changes",
+    links,
+    reason: "Plan changes are sent to every Codaq account.",
+    blocks: [
+      {
+        p: yours
+          ? `We've updated the AI models included in your ${escapeHtml(data.yourPlanName)} plan.`
+          : `We've updated the AI models included in some Codaq plans. Your ${escapeHtml(data.yourPlanName)} plan is unchanged.`,
+      },
+      { details: data.changes.map((c) => [c.planName, line(c)] as [string, string]) },
+      { p: "Auto picks the best available model for each task, so nothing you need to change. If you pinned a model that is no longer on your plan, Codaq switches to Auto." },
+      { button: { href: `${url}/billing`, label: "See plans" } },
+    ],
+  });
+}
+
+// ───────────────────────── Staff ─────────────────────────
+
+/** A customer's bug report, sent to the bugs inbox (it also lands in the console). */
+export function bugReport(
+  data: { ref: string; subject: string; body: string; customerEmail: string; customerId?: string; plan: string; priority: string; page?: string; consoleUrl?: string },
+  links?: EmailLinks,
+): EmailContent {
+  return render({
+    subject: `Bug #${data.ref}: ${data.subject}`,
+    preheader: `${data.customerEmail} (${data.plan}) reported a bug.`,
+    heading: `Bug report #${data.ref}`,
+    links,
+    reason: "Sent to the Codaq bugs inbox for every bug report.",
+    blocks: [
+      {
+        details: [
+          ["Customer", data.customerEmail],
+          ["Customer ID", data.customerId ?? "–"],
+          ["Plan", data.plan],
+          ["Priority", data.priority],
+          ...(data.page ? ([["Page", data.page]] as [string, string][]) : []),
+        ],
+      },
+      { p: `<strong>${escapeHtml(data.subject)}</strong>` },
+      { p: escapeHtml(data.body).replace(/\n/g, "<br>") },
+      ...(data.consoleUrl ? [{ button: { href: data.consoleUrl, label: "Open in the console" } } as Block] : []),
+    ],
+  });
+}

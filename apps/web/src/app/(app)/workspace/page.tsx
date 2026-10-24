@@ -8,7 +8,7 @@ import { zipSync, strToU8 } from "fflate";
 import { cn, LogoMark, Select, Spinner } from "@codaq/ui";
 import { CreditBadge } from "@/components/app/credit-badge";
 import { useSession } from "@/components/app/session";
-import { AgentPanel, type Notice, type PendingPermission, type PendingQuestion, type SteerItem, type StreamState } from "@/components/workspace/agent-panel";
+import { AgentPanel, type Notice, type PendingPermission, type PendingQuestion, type PendingSecret, type SteerItem, type StreamState } from "@/components/workspace/agent-panel";
 import { useAutonomy, useModelChoice } from "@/lib/agent-prefs";
 import { CloudTools } from "@/components/workspace/cloud-tools";
 import { CodeEditor } from "@/components/workspace/code-editor";
@@ -64,6 +64,7 @@ function Workspace() {
   const steersRef = useRef<SteerItem[]>([]);
   const [permission, setPermission] = useState<PendingPermission | null>(null);
   const [question, setQuestion] = useState<PendingQuestion | null>(null);
+  const [secret, setSecret] = useState<PendingSecret | null>(null);
   const [autonomy, setAutonomy] = useAutonomy();
   const autonomyRef = useRef(autonomy);
   const [model] = useModelChoice();
@@ -134,6 +135,12 @@ function Workspace() {
       if (!cur) return;
       if (cur.generationId && m.type !== "error" && m.generationId !== cur.generationId) return;
 
+      if (m.type === "notice" && m.requestId) {
+        // About the key box (expired, couldn't save…): shown in the box, so the user can retry.
+        const { requestId, message } = m;
+        setSecret((s) => (s && s.requestId === requestId ? { ...s, sending: false, error: message } : s));
+        return;
+      }
       if (m.type === "notice") {
         setNotice({ kind: "info", text: m.message });
         return;
@@ -154,6 +161,14 @@ function Workspace() {
       }
       if (m.type === "permission_resolved") {
         setPermission((p) => (p?.requestId === m.requestId ? null : p));
+        return;
+      }
+      if (m.type === "secret_request") {
+        setSecret({ requestId: m.requestId, name: m.name, description: m.description, link: m.link, expiresAt: m.expiresAt });
+        return;
+      }
+      if (m.type === "secret_resolved") {
+        setSecret((s) => (s?.requestId === m.requestId ? null : s));
         return;
       }
       if (m.type === "question") {
@@ -198,6 +213,7 @@ function Workspace() {
         streamText.current = "";
         setPermission(null);
         setQuestion(null);
+        setSecret(null);
         // Messages the task didn't get to (it finished first, or it was a chat reply) become the next request.
         const unapplied = m.stopped === "user" ? [] : steersRef.current.filter((x) => x.status !== "applied");
         updateSteers([]);
@@ -229,6 +245,7 @@ function Workspace() {
         updateStream(null);
         setPermission(null);
         setQuestion(null);
+        setSecret(null);
         updateSteers([]);
         streamText.current = "";
         setFiles(baseFiles.current);
@@ -278,6 +295,7 @@ function Workspace() {
       updateSteers([]);
       setPermission(null);
       setQuestion(null);
+      setSecret(null);
       updateStream(s);
       setTab("preview");
       setMobilePane("chat");
@@ -494,6 +512,16 @@ function Workspace() {
             steers={steers}
             permission={permission}
             question={question}
+            secret={secret}
+            onSecret={(requestId, value) => {
+              const id = streamRef.current?.generationId;
+              if (!id) return;
+              // The value goes straight to the socket; it is never kept in React state.
+              setSecret((s) => (s?.requestId === requestId ? { ...s, sending: true, error: undefined } : s));
+              socket.current?.send({ action: "secret", generationId: id, requestId, value }).catch(() =>
+                setSecret((s) => (s?.requestId === requestId ? { ...s, sending: false, error: "Couldn't reach Codaq. Try again." } : s)),
+              );
+            }}
             autonomy={autonomy}
             onAutonomyChange={setAutonomy}
             onSteer={(text) => {

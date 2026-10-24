@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Footer } from "@/components/landing/footer";
 import { Navbar } from "@/components/landing/navbar";
+import { SupportAssistant } from "@/components/support/assistant";
 
 export const metadata: Metadata = { title: "Docs", description: "How to build, edit and publish apps with Codaq." };
 
@@ -98,6 +99,7 @@ export default function DocsPage() {
         </article>
       </main>
       <Footer />
+      <SupportAssistant />
     </>
   );
 }

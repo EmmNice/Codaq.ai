@@ -11,7 +11,8 @@ import { getProfile } from "../lib/ledger.js";
 import { projectAccess } from "../lib/workspaces.js";
 import { HOUR, hit, MINUTE, slidingHit } from "../lib/rate.js";
 import { send } from "../lib/ws.js";
-import { putDecision, putSteer } from "../lib/interaction.js";
+import { pendingSecretRequest, putDecision, putSteer, resolveSecretRequest, type SecretOutcome } from "../lib/interaction.js";
+import { MAX_VALUE, ProjectEnvError, setProjectVar } from "../lib/project-env.js";
 import { cancelKey, type GenerateJob } from "../worker/generate.js";
 import { isModelEnabled, platformConfig } from "../lib/platform-config.js";
 import { approvedModels } from "../lib/model-access.js";
@@ -80,6 +81,13 @@ const Stop = z.object({ action: z.literal("stop"), generationId: z.string().min(
 const Steer = z.object({ action: z.literal("steer"), generationId: z.string().min(1).max(64), clientId: z.string().regex(/^[\w-]{4,64}$/), text: z.string().trim().min(1).max(4000) });
 /** The user's answer to a permission request. */
 const Permission = z.object({ action: z.literal("permission"), generationId: z.string().min(1).max(64), requestId: z.string().regex(/^[\w-]{4,64}$/), decision: z.enum(["approved", "denied"]) });
+/** The user's answer to request_secret: the value (stored encrypted here, never sent to the worker) or null to skip. */
+export const Secret = z.object({
+  action: z.literal("secret"),
+  generationId: z.string().min(1).max(64),
+  requestId: z.string().regex(/^[\w-]{4,64}$/),
+  value: z.string().min(1).max(MAX_VALUE).nullable(),
+});
 
 /** Pauses an account flagged by FraudShield (only if still ACTIVE) and raises an admin alert. */
 async function flagAccount(sub: string, reason: string, details: Record<string, unknown>) {
@@ -97,6 +105,38 @@ async function flagAccount(sub: string, reason: string, details: Record<string, 
     .catch(() => undefined);
   await fraudAlert({ sub, kind: "PROMPT_RATE", details });
   await audit({ actor: "system:fraudshield", action: "FLAG_ACCOUNT", target: sub, details: { reason, ...details } });
+}
+
+/**
+ * Stores the value straight into the project's encrypted environment (the owner's, for a
+ * collaborator's task), then marks the request answered. The worker only learns saved/skipped.
+ */
+async function saveSecret(connectionId: string, sub: string, msg: z.infer<typeof Secret>) {
+  const { generationId, requestId, value } = msg;
+  if ((await hit("SECRET", sub, MINUTE)) > 20) {
+    await send(connectionId, { type: "notice", generationId, requestId, message: "Too many attempts. Wait a moment and try again." });
+    return;
+  }
+  const req = await pendingSecretRequest(sub, generationId, requestId);
+  if (!req) {
+    await send(connectionId, { type: "notice", generationId, requestId, message: "This key request has expired or was already answered." });
+    return;
+  }
+  let status: SecretOutcome = "skipped";
+  if (value !== null) {
+    try {
+      await setProjectVar(req.ownerSub, req.projectId, req.name, value);
+      status = "saved";
+    } catch (e) {
+      // Only the message is reported (it names the variable, never the value).
+      const message = e instanceof ProjectEnvError ? e.message : "The key couldn't be saved. Try again.";
+      if (!(e instanceof ProjectEnvError)) console.error("secret save failed", { generationId, name: req.name, error: (e as Error).name });
+      await send(connectionId, { type: "notice", generationId, requestId, message });
+      return;
+    }
+  }
+  await resolveSecretRequest(sub, generationId, requestId, status).catch(() => undefined); // answered twice: first wins
+  if (status === "saved") await audit({ actor: sub, action: "PROJECT_ENV_SET", target: req.projectId, details: { key: req.name, via: "agent" } });
 }
 
 /** $default route: dispatches {action: "generate" | "stop"} messages. */
@@ -133,6 +173,16 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
   const perm = Permission.safeParse(body);
   if (perm.success) {
     await putDecision(sub, perm.data.generationId, perm.data.requestId, perm.data.decision);
+    return ok;
+  }
+  const secret = Secret.safeParse(body);
+  if (secret.success) {
+    await saveSecret(connectionId, sub, secret.data);
+    return ok;
+  }
+  // Never echo a malformed secret message back or log it: it may contain the value.
+  if ((body as { action?: unknown } | null)?.action === "secret") {
+    await send(connectionId, { type: "notice", generationId: "", message: "The key must be 1-8000 characters." });
     return ok;
   }
 

@@ -35,6 +35,7 @@ import { HttpError } from "../lib/http.js";
 import { getProfile } from "../lib/ledger.js";
 import { notifyStaff } from "../lib/notify.js";
 import { Reason, staffAudit } from "./common.js";
+import { findCustomer } from "./users.js";
 import type { Staff } from "./rbac.js";
 
 const GRANT_INDEX_PK = "CREDITGRANT";
@@ -102,12 +103,14 @@ async function loadRequest(id: string): Promise<Record<string, any>> {
 
 export async function createCreditRequest(staff: Staff, body: z.infer<typeof CreateCreditRequestBody>) {
   const amountMicro = Math.round(body.amountUsd * 1_000_000);
+  // Staff may enter the customer ID, the email or the internal id.
+  const target = await findCustomer(body.targetSub);
+  if (!target) throw new HttpError(404, "TARGET_NOT_FOUND", "No customer with that ID or email.");
+  body = { ...body, targetSub: target.sub };
   const input = { targetSub: body.targetSub, targetWorkspace: body.targetWorkspace, amountMicro, reason: body.reason, expiresAt: body.expiresAt };
   const v = validateCreditRequest(input, Date.now());
   if (!v.ok) throw new HttpError(400, v.code, v.message);
 
-  const target = await getProfile(body.targetSub);
-  if (!target) throw new HttpError(404, "TARGET_NOT_FOUND", "No customer with that id.");
 
   const id = newId();
   const iso = nowIso();
@@ -118,6 +121,7 @@ export async function createCreditRequest(staff: Staff, body: z.infer<typeof Cre
     status: "pending" as CreditRequestStatus,
     targetSub: body.targetSub,
     targetEmail: target.email,
+    targetCustomerId: target.customerId ?? null,
     targetWorkspace: body.targetWorkspace ?? null,
     amountMicro,
     reason: body.reason,

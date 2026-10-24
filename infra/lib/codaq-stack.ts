@@ -111,7 +111,11 @@ export class CodaqStack extends Stack {
 
     // Transactional email (SES). Sending stays disabled until the domain's DNS is verified.
     const email = new SesEmail(this, "Email", { config });
-    for (const fn of [platform.functions.worker, platform.functions.app, platform.functions.support, ...customers.emailTriggers]) {
+    // Customer announcements (plan changes) go out from their own function, page by page.
+    const broadcastName = resourceName(config, "broadcast");
+    const broadcast = new ServiceFunction(this, "Broadcast", { config, table: data.table, entry: "jobs/broadcast.ts", handler: "main", timeout: Duration.minutes(15) });
+    const f = platform.functions;
+    for (const fn of [f.worker, f.app, f.support, f.billing, f.webhook, f.renewals, broadcast, ...customers.emailTriggers]) {
       email.grantSend(fn);
       for (const [k, v] of Object.entries(email.env(config))) fn.addEnvironment(k, v);
       // Logo and other email assets are served by the web app (until the custom domain is live).
@@ -129,8 +133,13 @@ export class CodaqStack extends Stack {
 
     const alerts = new sns.Topic(this, "Alerts", { topicName: resourceName(config, "alerts") });
     // New support tickets notify on-call staff.
-    alerts.grantPublish(platform.functions.support);
-    platform.functions.support.addEnvironment("ALERT_TOPIC_ARN", alerts.topicArn);
+    // New support tickets (and assistant hand-offs) notify on-call staff.
+    for (const fn of [platform.functions.support, platform.functions.assistant]) {
+      alerts.grantPublish(fn);
+      fn.addEnvironment("ALERT_TOPIC_ARN", alerts.topicArn);
+    }
+    // Bug-report emails link to the ticket in the console.
+    if (console_) platform.functions.support.addEnvironment("CONSOLE_URL", console_.url);
 
     // Coding agent execution: workspace containers, VPC relay, and the headless-browser checker.
     const agent = new AgentWorkspace(this, "Agent", {
@@ -167,6 +176,14 @@ export class CodaqStack extends Stack {
       wafEnvironment: customers.wafEnvironment,
       wafPolicy: customers.wafPolicy,
     });
+
+    // Plan changes in the console start a broadcast; the broadcast hands itself the next page.
+    const invokeBroadcast = new iam.PolicyStatement({ actions: ["lambda:InvokeFunction"], resources: [`arn:aws:lambda:${Aws.REGION}:${Aws.ACCOUNT_ID}:function:${broadcastName}`] });
+    for (const fn of [admin.handler, broadcast]) {
+      fn.addEnvironment("BROADCAST_FUNCTION", broadcastName);
+      fn.addToRolePolicy(invokeBroadcast);
+    }
+    admin.handler.addEnvironment("EMAIL_ASSETS_URL", web.url);
 
     // Deleting projects and accounts (customer self-service and staff), including app databases.
     const deletionProps = { config, projectsBucket: data.projectsBucket, appsBucket: apps.bucket, appsDistributionId: apps.distributionId, userSecretsKey: data.userSecretsKey, userPool: customers.userPool, appSecret: data.appSecret };
@@ -268,7 +285,7 @@ export class CodaqStack extends Stack {
     output("HttpApiUrl", platform.httpUrl);
     output("WsUrl", platform.wsUrl);
     output("AdminApiUrl", admin.url, "Admin API for the staff console");
-    output("StripeWebhookUrl", `${platform.httpUrl}/billing/webhook`);
+    output("PaystackWebhookUrl", `${platform.httpUrl}/billing/webhook`, "Paste into Paystack → Settings → API Keys & Webhooks");
     output("UserPoolId", customers.userPool.userPoolId);
     output("UserPoolClientId", customers.webClient.userPoolClientId);
     output("StaffPoolId", staff.userPool.userPoolId);

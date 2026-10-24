@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Lock, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { SELECTABLE_MODELS } from "@codaq/core";
@@ -32,6 +32,9 @@ export function ModelPicker({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLUListElement>(null);
+  // Horizontal nudge so the menu never runs off a narrow screen (the trigger can sit anywhere).
+  const [shift, setShift] = useState(0);
   // The server's list is the truth: it leaves out models staff switched off and models AWS
   // hasn't enabled yet. Anything not on it is never offered.
   const OPTIONS = ALL_OPTIONS.filter((o) => o.id === "auto" || (access ? access.some((m) => m.id === o.id) : DEFAULT_IDS.has(o.id)));
@@ -41,6 +44,17 @@ export function ModelPicker({
   };
   // A saved choice the plan no longer includes (or that is no longer offered) falls back to Auto.
   const current = (!lockFor(value) && OPTIONS.find((o) => o.id === value)) || AUTO_OPTION;
+
+  useLayoutEffect(() => {
+    if (!open || !menu.current) return;
+    const gap = 12;
+    const box = menu.current.getBoundingClientRect();
+    const left = box.left - shift;
+    const right = left + box.width;
+    const next = left < gap ? gap - left : right > window.innerWidth - gap ? window.innerWidth - gap - right : 0;
+    // Measured after layout; one extra render at most.
+    if (next !== shift) setShift(next);
+  }, [open, shift]);
 
   useEffect(() => {
     if (!open) return;
@@ -75,10 +89,12 @@ export function ModelPicker({
 
       {open && (
         <ul
+          ref={menu}
           role="listbox"
           aria-label="AI model"
+          style={{ transform: shift ? `translateX(${shift}px)` : undefined }}
           className={cn(
-            "absolute z-30 w-72 overflow-hidden rounded-xl border border-line bg-charcoal p-1 shadow-2xl shadow-black/60",
+            "absolute z-30 max-h-[min(28rem,70vh)] w-[min(20rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-line bg-charcoal p-1 shadow-2xl shadow-black/60",
             align === "right" ? "right-0" : "left-0",
             direction === "up" ? "bottom-full mb-2" : "top-full mt-2",
           )}
@@ -98,26 +114,26 @@ export function ModelPicker({
                   setOpen(false);
                 }}
                 className={cn(
-                  "flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left transition",
+                  "flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition",
                   lock ? "cursor-not-allowed opacity-60" : "hover:bg-white/5",
                   o.id === current.id && "bg-pink/10",
                 )}
               >
                 {o.id === "auto" ? (
-                  <Sparkles className="mt-0.5 size-4 text-pink" />
+                  <Sparkles className="mt-0.5 size-4 shrink-0 text-pink" />
                 ) : (
-                  <span className="mt-1.5 size-2 rounded-full bg-slate/60" />
+                  <span className="mt-1.5 size-2 shrink-0 rounded-full bg-slate/60" />
                 )}
-                <span className="flex-1">
-                  <span className="block text-sm font-medium text-white">{o.label}</span>
-                  <span className="block text-xs text-slate">{o.hint}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium text-white">{o.label}</span>
+                  <span className="line-clamp-2 block text-xs leading-snug text-slate">{o.hint}</span>
                 </span>
                 {lock ? (
-                  <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-pink/15 px-2 py-0.5 text-[10px] font-semibold text-pink">
+                  <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-pink/15 px-2 py-0.5 text-[10px] font-semibold text-pink">
                     <Lock className="size-3" /> {lock}
                   </span>
                 ) : (
-                  o.id === current.id && <Check className="mt-0.5 size-4 text-pink" />
+                  o.id === current.id && <Check className="mt-0.5 size-4 shrink-0 text-pink" />
                 )}
               </button>
             </li>

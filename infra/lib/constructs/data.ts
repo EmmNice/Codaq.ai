@@ -61,10 +61,10 @@ export class Data extends Construct {
       removalPolicy,
     });
 
-    // Holds signupHmacKey (generated) plus Stripe / GitHub credentials added by an operator.
+    // Holds signupHmacKey (generated) plus the Paystack / GitHub credentials added by an operator.
     this.appSecret = new secrets.Secret(this, "AppSecret", {
       secretName: resourceName(config, "app"),
-      description: "Codaq platform credentials. Keys: signupHmacKey, stripeSecretKey, stripeWebhookSecret.",
+      description: "Codaq platform credentials. Keys: signupHmacKey, paystackSecretKey, githubClientId, githubClientSecret.",
       generateSecretString: {
         secretStringTemplate: JSON.stringify({}),
         generateStringKey: "signupHmacKey",

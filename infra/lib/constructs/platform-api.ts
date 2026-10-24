@@ -68,7 +68,7 @@ export class PlatformApi extends Construct {
   readonly wsUrl: string;
   /** CDN for agent-generated images, when the stage has image generation. */
   assetsBaseUrl?: string;
-  readonly functions: Record<"app" | "worker" | "support" | "workerFailure" | "sweeper" | "publish" | "deploy", ServiceFunction>;
+  readonly functions: Record<"app" | "worker" | "support" | "workerFailure" | "sweeper" | "publish" | "deploy" | "billing" | "webhook" | "renewals" | "assistant", ServiceFunction>;
   readonly http: apigw.HttpApi;
   readonly authorizer: authorizers.HttpUserPoolAuthorizer;
 
@@ -174,23 +174,46 @@ export class PlatformApi extends Construct {
     route("/import/git", apigw.HttpMethod.POST, importInt);
     route("/import/git/{provider}/repos", apigw.HttpMethod.GET, importInt);
 
-    // Billing (Stripe). Disabled automatically until Stripe keys are in the app secret.
+    // Billing (Paystack, card on file). Off until paystackSecretKey is in the app secret.
     const billingEnv = { APP_SECRET_ARN: props.appSecret.secretArn, ALLOWED_ORIGINS: props.allowedOrigins.join(",") };
-    const billing = fn("Billing", "http/billing.ts", "main").addEnvironments(billingEnv);
-    const webhook = fn("StripeWebhook", "http/billing.ts", "webhook").addEnvironments(billingEnv);
-    props.appSecret.grantRead(billing);
-    props.appSecret.grantRead(webhook);
+    const billing = fn("Billing", "http/billing.ts", "main", { timeout: Duration.seconds(29) }).addEnvironments(billingEnv);
+    const webhook = fn("PaystackWebhook", "http/billing.ts", "webhook", { timeout: Duration.seconds(29) }).addEnvironments(billingEnv);
+    // Renewals: charges saved cards when a period ends (hourly).
+    const renewals = fn("Renewals", "jobs/renewals.ts", "main", { timeout: Duration.minutes(10) }).addEnvironments(billingEnv);
+    for (const f of [billing, webhook, renewals]) props.appSecret.grantRead(f);
+    new events.Rule(this, "RenewalsSchedule", { schedule: events.Schedule.rate(Duration.hours(1)), targets: [new targets.LambdaFunction(renewals, { retryAttempts: 0 })] });
     const billingInt = new integrations.HttpLambdaIntegration("BillingInt", billing);
     route("/billing", apigw.HttpMethod.GET, billingInt);
+    route("/billing/quote", apigw.HttpMethod.GET, billingInt);
     route("/billing/checkout", apigw.HttpMethod.POST, billingInt);
-    route("/billing/portal", apigw.HttpMethod.POST, billingInt);
+    route("/billing/verify", apigw.HttpMethod.POST, billingInt);
+    route("/billing/cancel", apigw.HttpMethod.POST, billingInt);
+    route("/billing/resume", apigw.HttpMethod.POST, billingInt);
+    route("/billing/card/remove", apigw.HttpMethod.POST, billingInt);
     route("/billing/webhook", apigw.HttpMethod.POST, new integrations.HttpLambdaIntegration("WebhookInt", webhook), true);
+
+    // Support assistant: public chat (answers about the caller's account when signed in).
+    const assistant = fn("Assistant", "http/assistant.ts", "main", { timeout: Duration.seconds(29) }).addEnvironments(cognitoEnv);
+    assistant.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["bedrock:InvokeModel"],
+        resources: [
+          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:*::foundation-model/${m}`),
+          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.${m}`),
+        ],
+      }),
+    );
+    const assistantInt = new integrations.HttpLambdaIntegration("AssistantInt", assistant);
+    route("/assistant/chat", apigw.HttpMethod.POST, assistantInt, true);
+    route("/assistant/handoff", apigw.HttpMethod.POST, assistantInt, true);
 
     // ── Generation worker ─────────────────────────────────────────────────────
     // Timeout and agent deadlines both come from @codaq/core (limits.ts), so they can't drift apart.
     const worker = fn("Worker", "worker/generate.ts", "main", { timeout: Duration.seconds(WORKER_TIMEOUT_SECONDS), memorySize: 1024 })
-      .addEnvironments({ ...capsEnv, BUCKET_NAME: props.projectsBucket.bucketName });
+      .addEnvironments({ ...capsEnv, BUCKET_NAME: props.projectsBucket.bucketName, SECRETS_KEY_ID: props.userSecretsKey.keyArn });
     props.projectsBucket.grantReadWrite(worker);
+    // request_secret: the worker reads a key the user just saved back into the workspace env.
+    props.userSecretsKey.grantDecrypt(worker);
     // Never retry async generations: a retry would re-run (and re-bill) a model call.
     // A worker stopped by its timeout (or a crash outside its own error handling) can't report
     // anything itself: the failure handler settles its reservation and tells the user.
@@ -290,8 +313,10 @@ export class PlatformApi extends Construct {
     const wsConnect = fn("WsConnect", "ws/handlers.ts", "connect").addEnvironments(cognitoEnv);
     const wsDisconnect = fn("WsDisconnect", "ws/handlers.ts", "disconnect");
     const wsMessage = fn("WsMessage", "ws/handlers.ts", "message")
-      .addEnvironments({ ...cognitoEnv, BUCKET_NAME: props.projectsBucket.bucketName, WORKER_FUNCTION_NAME: worker.functionName });
+      .addEnvironments({ ...cognitoEnv, BUCKET_NAME: props.projectsBucket.bucketName, WORKER_FUNCTION_NAME: worker.functionName, SECRETS_KEY_ID: props.userSecretsKey.keyArn });
     worker.grantInvoke(wsMessage);
+    // request_secret: the value the user types is encrypted into the project env here, so it never passes through the worker.
+    props.userSecretsKey.grantEncryptDecrypt(wsMessage);
 
     const ws = new apigw.WebSocketApi(this, "Ws", {
       apiName: resourceName(config, "ws"),
@@ -330,7 +355,7 @@ export class PlatformApi extends Construct {
       targets: [new targets.LambdaFunction(dbUsage, { retryAttempts: 2 })],
     });
 
-    this.functions = { app, worker, support, workerFailure, sweeper, publish, deploy };
+    this.functions = { app, worker, support, workerFailure, sweeper, publish, deploy, billing, webhook, renewals, assistant };
     this.http = http;
     this.authorizer = jwt;
   }

@@ -1,5 +1,7 @@
 import { clampMarkupX, DEFAULT_MARKUP_X, MAX_MARKUP_X, MIN_MARKUP_X, rateFromMultiplier, type MarkupRate } from "./billing.js";
 import { MODELS, type ModelId } from "./models.js";
+import { normalizePlanModels, type PlanModels } from "./entitlements.js";
+import { BILLING_CURRENCIES, type BillingCurrency } from "./subscriptions.js";
 
 /**
  * Platform settings that staff can change at runtime from the console (Platform settings).
@@ -41,6 +43,18 @@ export interface PlatformConfig {
   minMarkupX: number;
   /** Shown to customers when a feature is off. */
   maintenanceMessage: string;
+  /** Plan → models, when staff changed it (Plans & models). null = the defaults in entitlements.ts. */
+  planModels: PlanModels | null;
+  /** Where bug reports are emailed, besides landing in the console. */
+  bugReportEmail: string;
+  /** Currency customers are charged in (must be enabled on the Paystack account). */
+  billingCurrency: BillingCurrency;
+  /** Units of billingCurrency per US dollar (prices are set in USD). Ignored for USD. */
+  usdExchangeRate: number;
+  /** Model that answers the support assistant (landing page and in-app help). */
+  supportModel: ModelId;
+  /** Daily ceiling on the assistant's raw AWS cost (USD); past it, it points people to email. */
+  supportDailyCapUsd: number;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -53,6 +67,12 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   markupX: DEFAULT_MARKUP_X,
   minMarkupX: MIN_MARKUP_X,
   maintenanceMessage: "This feature is temporarily unavailable. Please try again soon.",
+  planModels: null,
+  bugReportEmail: "bugs@getcodaq.com",
+  billingCurrency: "USD",
+  usdExchangeRate: 1,
+  supportModel: "claude-haiku-4-5",
+  supportDailyCapUsd: 5,
 };
 
 /** Clamps the margin floor into [MIN_MARKUP_X, MAX_MARKUP_X]; invalid input → the hard minimum. */
@@ -74,6 +94,11 @@ export function normalizeConfig(stored: Partial<PlatformConfig> | null | undefin
     disabledModels: (s.disabledModels ?? []).filter((m): m is ModelId => m in MODELS && MODELS[m as ModelId].selectable),
     markupX,
     minMarkupX,
+    planModels: s.planModels ? normalizePlanModels(s.planModels) : null,
+    billingCurrency: (BILLING_CURRENCIES as readonly string[]).includes(String(s.billingCurrency)) ? (s.billingCurrency as BillingCurrency) : "USD",
+    usdExchangeRate: typeof s.usdExchangeRate === "number" && s.usdExchangeRate > 0 ? s.usdExchangeRate : 1,
+    supportModel: s.supportModel && s.supportModel in MODELS && MODELS[s.supportModel].selectable ? s.supportModel : DEFAULT_PLATFORM_CONFIG.supportModel,
+    supportDailyCapUsd: typeof s.supportDailyCapUsd === "number" && s.supportDailyCapUsd >= 0 ? Math.min(s.supportDailyCapUsd, 1000) : DEFAULT_PLATFORM_CONFIG.supportDailyCapUsd,
   };
 }
 

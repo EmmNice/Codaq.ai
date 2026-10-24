@@ -14,6 +14,7 @@ import { keys } from "@codaq/core";
 import { z } from "zod";
 import { audit } from "../lib/audit.js";
 import { decryptSecret, encryptSecret, maskSecret } from "../lib/crypto.js";
+import { loadProjectEnv, MAX_VALUE, MAX_VARS, saveProjectEnv } from "../lib/project-env.js";
 import { ddb, newId, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { caller, liveCaller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
@@ -22,17 +23,15 @@ import { getFiles, getProject } from "../lib/projects.js";
 import { hit, HOUR, MINUTE } from "../lib/rate.js";
 import { slugify } from "../deploy/slug.js";
 import { isValidEnvKey, requiredEnvVars } from "../deploy/env-vars.js";
-import { isProviderId, PROVIDERS, ProviderError, type ProviderId } from "../deploy/providers.js";
+import { isProviderId, PROVIDERS, ProviderError, type ProviderId, type VerifyResult } from "../deploy/providers.js";
 import { requireFeature } from "../lib/platform-config.js";
 import { GIT_HOST_LABEL, GitHostError, isGitHost, verifyGitToken, type GitHost } from "../git/hosts.js";
 import { buildPublishArtifact, PublishValidationError, showsBadge, withBadge } from "./publish-build.js";
 
-const MAX_VARS = 100;
 const integrationKey = (sub: string, provider: ProviderId | GitHost) => ({ PK: `USER#${sub}`, SK: `INTEGRATION#${provider}` });
-const envKey = (projectId: string) => ({ PK: `PROJECT#${projectId}`, SK: "ENV" });
 
 const TokenBody = z.object({ token: z.string().trim().min(10).max(500) });
-const EnvBody = z.object({ vars: z.record(z.string(), z.string().max(8000).nullable()) });
+const EnvBody = z.object({ vars: z.record(z.string(), z.string().max(MAX_VALUE).nullable()) });
 
 export const main = handler(async (event: AuthedEvent) => {
   const me = await liveCaller(event);
@@ -60,8 +59,10 @@ export const main = handler(async (event: AuthedEvent) => {
 
     case "PUT /integrations/{provider}": {
       const { token } = parseBody(event, TokenBody);
-      const p = gitHost ? { id: provider as GitHost, verify: (t: string) => verifyGitToken(provider as GitHost, t) } : PROVIDERS[provider as ProviderId];
-      const { account } = await p.verify(token).catch(toHttp);
+      const p: { id: ProviderId | GitHost; verify: (t: string) => Promise<VerifyResult> } = gitHost
+        ? { id: provider as GitHost, verify: (t: string) => verifyGitToken(provider as GitHost, t) }
+        : PROVIDERS[provider as ProviderId];
+      const { account, teamId } = await p.verify(token).catch(toHttp);
       await ddb.send(
         new PutCommand({
           TableName: env.tableName,
@@ -70,6 +71,8 @@ export const main = handler(async (event: AuthedEvent) => {
             type: "INTEGRATION",
             provider: p.id,
             account,
+            // Vercel team / Railway workspace the token is scoped to; deploys must target it.
+            teamId,
             tokenHint: maskSecret(token),
             token: await encryptSecret(token, { sub: me.sub, provider: p.id }),
             connectedAt: nowIso(),
@@ -89,7 +92,7 @@ export const main = handler(async (event: AuthedEvent) => {
     case "GET /projects/{projectId}/env": {
       const projectId = params.projectId!;
       await getProject(me.sub, projectId);
-      const [files, stored] = await Promise.all([getFiles(me.sub, projectId), loadEnv(me.sub, projectId)]);
+      const [files, stored] = await Promise.all([getFiles(me.sub, projectId), loadProjectEnv(me.sub, projectId)]);
       const required = requiredEnvVars(files);
       const keysSet = new Set([...required.map((r) => r.key), ...Object.keys(stored)]);
       return json(200, {
@@ -107,26 +110,14 @@ export const main = handler(async (event: AuthedEvent) => {
       const projectId = params.projectId!;
       await getProject(me.sub, projectId);
       const { vars } = parseBody(event, EnvBody);
-      const current = await loadEnv(me.sub, projectId);
+      const current = await loadProjectEnv(me.sub, projectId);
       for (const [key, value] of Object.entries(vars)) {
         if (!isValidEnvKey(key)) throw new HttpError(400, "INVALID_KEY", `"${key}" is not a valid variable name (use UPPER_SNAKE_CASE).`);
         if (value === null) delete current[key];
         else current[key] = value;
       }
       if (Object.keys(current).length > MAX_VARS) throw new HttpError(400, "TOO_MANY_VARS");
-      await ddb.send(
-        new PutCommand({
-          TableName: env.tableName,
-          Item: {
-            ...envKey(projectId),
-            type: "PROJECT_ENV",
-            sub: me.sub,
-            data: await encryptSecret(JSON.stringify(current), { sub: me.sub, projectId }),
-            keys: Object.keys(current),
-            updatedAt: nowIso(),
-          },
-        }),
-      );
+      await saveProjectEnv(me.sub, projectId, current);
       return json(200, { keys: Object.keys(current) });
     }
 
@@ -143,7 +134,7 @@ export const main = handler(async (event: AuthedEvent) => {
       if (!integration) throw new HttpError(400, "NOT_CONNECTED", `Connect your ${p.label} account first.`);
       const token = await decryptSecret(String(integration.token), { sub: me.sub, provider: p.id });
 
-      const [rawFiles, vars] = await Promise.all([getFiles(me.sub, projectId), loadEnv(me.sub, projectId)]);
+      const [rawFiles, vars] = await Promise.all([getFiles(me.sub, projectId), loadProjectEnv(me.sub, projectId)]);
       // The badge goes with the app wherever it is hosted (also into source builds on Vercel).
       const badgeOn = showsBadge(profile.plan, project as { hideBadge?: boolean });
       const files = badgeOn && rawFiles["index.html"] ? { ...rawFiles, "index.html": withBadge(rawFiles["index.html"]) } : rawFiles;
@@ -167,6 +158,7 @@ export const main = handler(async (event: AuthedEvent) => {
           staticHtml: html,
           env: vars,
           existingId: deployments[p.id]?.providerProjectId,
+          teamId: integration.teamId ? String(integration.teamId) : undefined,
         })
         .catch(async (e: unknown) => {
           await recordDeploy(me.sub, projectId, project.name, p.id, { status: "FAILED", error: String((e as Error).message ?? e).slice(0, 500) });
@@ -199,12 +191,6 @@ export const main = handler(async (event: AuthedEvent) => {
       throw new HttpError(404, "NOT_FOUND");
   }
 });
-
-async function loadEnv(sub: string, projectId: string): Promise<Record<string, string>> {
-  const item = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: envKey(projectId) }))).Item;
-  if (!item?.data) return {};
-  return JSON.parse(await decryptSecret(String(item.data), { sub, projectId })) as Record<string, string>;
-}
 
 /** One item per deploy attempt, success or failure, listed globally in the staff console. */
 async function recordDeploy(sub: string, projectId: string, projectName: string, provider: string, outcome: Record<string, unknown>) {

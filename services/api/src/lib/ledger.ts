@@ -1,6 +1,7 @@
 import { DeleteCommand, GetCommand, PutCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { canonicalEmail, FREE_SIGNUP_CREDIT, keys, safeRate, type LedgerKind, type UserProfile } from "@codaq/core";
 import { ddb, isConditionalFailure, newId, nowIso, today, ttlIn } from "./db.js";
+import { customerIdReservation, generateCustomerId } from "./customer-id.js";
 import { env } from "./env.js";
 
 /**
@@ -84,6 +85,7 @@ export async function createProfileWithSignupCredit(input: {
   }
   const credit = credited ? FREE_SIGNUP_CREDIT : 0;
   const iso = nowIso();
+  const customerId = generateCustomerId();
   const profile: UserProfile = {
     ...keys.user(input.sub),
     SK: "PROFILE",
@@ -91,6 +93,7 @@ export async function createProfileWithSignupCredit(input: {
     email: input.email.toLowerCase(),
     canonicalEmail: canonicalEmail(input.email),
     name: input.name,
+    customerId,
     plan: "FREE",
     status: "ACTIVE",
     role: "USER",
@@ -129,6 +132,8 @@ export async function createProfileWithSignupCredit(input: {
               ExpressionAttributeValues: { ":sub": input.sub },
             },
           },
+          // Public customer ID, unique across all accounts ever created.
+          { Put: customerIdReservation(customerId, input.sub) },
           {
             Put: {
               TableName: env.tableName,

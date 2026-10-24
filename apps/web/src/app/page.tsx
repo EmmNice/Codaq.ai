@@ -6,6 +6,7 @@ import { Platform } from "@/components/landing/platform";
 import { Pricing } from "@/components/landing/pricing";
 import { RevealOnScroll } from "@/components/landing/reveal";
 import { Templates } from "@/components/landing/templates";
+import { SupportAssistant } from "@/components/support/assistant";
 
 export default function LandingPage() {
   return (
@@ -23,6 +24,7 @@ export default function LandingPage() {
       </main>
       <Footer />
       <RevealOnScroll />
+      <SupportAssistant />
     </>
   );
 }

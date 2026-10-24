@@ -105,6 +105,11 @@ export interface ToolContext {
   approve?: (req: PermissionRequest) => Promise<Decision>;
   /** Asks the user a question mid-task; resolves with their answer, or null (no answer / autonomous mode). */
   ask?: (q: { question: string; options: string[] }) => Promise<string | null>;
+  /**
+   * Asks the user for a secret (API key) through a secure box in the editor. The value goes to the
+   * project's encrypted environment and the workspace env, never to the model.
+   */
+  requestSecret?: (req: { name: string; description: string; link?: string }) => Promise<{ saved: boolean; alreadySet?: boolean }>;
   /** Weekly downloads of a package, for judging whether a new dependency is risky. */
   popularity?: (name: string, ecosystem: "npm" | "pypi") => Promise<number | null>;
   /** Decisions already made in this task, by request key (never ask twice for the same thing). */
@@ -671,6 +676,33 @@ export const TOOLS = [
       return answer === null
         ? { ok: true, answer: null, note: "No answer (or autonomous mode). Decide yourself using the most sensible option and state the assumption in your summary." }
         : { ok: true, answer };
+    },
+  }),
+
+  define({
+    name: "request_secret",
+    description:
+      "Ask the user for a secret the app needs (API key, token, password), e.g. STRIPE_SECRET_KEY or OPENAI_API_KEY. The user enters it in a secure box; it is stored encrypted as a project environment variable and set in the workspace. You never see the value: read it in code from process.env.<NAME>. Returns only whether it was saved. Never ask for secrets in chat.",
+    schema: z.object({
+      name: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/, "must be an UPPER_SNAKE_CASE variable name"),
+      description: z.string().min(5).max(400),
+      link: z.string().max(300).regex(/^https:\/\/[^\s"'<>]+$/, "must be an https URL").optional(),
+    }),
+    jsonSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Environment variable name, UPPER_SNAKE_CASE, e.g. STRIPE_SECRET_KEY" },
+        description: { type: "string", description: "What it is for and where to find it, in plain words" },
+        link: { type: "string", description: "https URL of the page where the user can create/copy it" },
+      },
+      required: ["name", "description"],
+    },
+    summary: (i) => `request secret ${i.name}`,
+    handler: async ({ name, description, link }, ctx) => {
+      // Only the outcome goes back to the model; the value never passes through here.
+      if (!ctx.requestSecret) return { ok: true, name, saved: false };
+      const r = await ctx.requestSecret({ name, description, link });
+      return r.alreadySet ? { ok: true, name, saved: true, alreadySet: true } : { ok: true, name, saved: r.saved };
     },
   }),
 
