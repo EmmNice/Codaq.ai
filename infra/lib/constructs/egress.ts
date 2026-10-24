@@ -38,6 +38,8 @@ export class Egress extends Construct {
   readonly noProxy: string;
   private readonly account: string;
   private readonly region: string;
+  /** Pull-through cache rules are per account+region, so each stage needs its own prefix (dev keeps the original). */
+  private readonly cachePrefix: string;
 
   constructor(scope: Construct, id: string, props: EgressProps) {
     super(scope, id);
@@ -45,6 +47,7 @@ export class Egress extends Construct {
     const stack = this.node.root;
     this.account = cluster.env.account;
     this.region = cluster.env.region;
+    this.cachePrefix = config.stage === "dev" ? "ecr-public" : `ecr-public-${config.stage}`;
 
     // ── Security groups ─────────────────────────────────────────────────────
     const proxySg = new ec2.SecurityGroup(this, "ProxySg", { vpc, description: "Codaq egress proxy", allowAllOutbound: true });
@@ -74,7 +77,7 @@ export class Egress extends Construct {
     // ── ECR pull-through cache of public.ecr.aws ──────────────────────────────
     // Isolated tasks can't reach public.ecr.aws, so base images are pulled through a cache in the
     // account's private ECR (served by the ECR endpoints). First pull of each image fills the cache.
-    new ecr.CfnPullThroughCacheRule(this, "PublicEcr", { ecrRepositoryPrefix: "ecr-public", upstreamRegistryUrl: "public.ecr.aws" });
+    new ecr.CfnPullThroughCacheRule(this, "PublicEcr", { ecrRepositoryPrefix: this.cachePrefix, upstreamRegistryUrl: "public.ecr.aws" });
 
     // ── Egress proxy service (public subnet, the only internet path) ──────────
     const namespace = new sd.PrivateDnsNamespace(this, "Ns", { name: `codaq-${config.stage}.internal`, vpc });
@@ -99,7 +102,8 @@ export class Egress extends Construct {
     const service = new ecs.FargateService(this, "ProxyService", {
       cluster,
       taskDefinition: taskDef,
-      desiredCount: 1,
+      // Production runs two proxies so one task failing (or being replaced) never stops builds.
+      desiredCount: config.stage === "prod" ? 2 : 1,
       assignPublicIp: true,
       vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
       securityGroups: [proxySg],
@@ -129,6 +133,6 @@ export class Egress extends Construct {
   /** Rewrites a public.ecr.aws image reference to the pull-through cache repo in private ECR. */
   image(publicRef: string): string {
     const repo = publicRef.replace(/^public\.ecr\.aws\//, "");
-    return `${this.account}.dkr.ecr.${this.region}.amazonaws.com/ecr-public/${repo}`;
+    return `${this.account}.dkr.ecr.${this.region}.amazonaws.com/${this.cachePrefix}/${repo}`;
   }
 }
