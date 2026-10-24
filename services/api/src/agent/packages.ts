@@ -146,3 +146,27 @@ export async function vetDependencies(files: Record<string, string>): Promise<Ve
 
   return { findings, patched };
 }
+
+/**
+ * Weekly downloads of a package (npm or PyPI), or null when it can't be determined.
+ * 0 means the package doesn't exist. Cached per Lambda instance.
+ */
+const popularityCache = new Map<string, number | null>();
+export async function weeklyDownloads(name: string, ecosystem: "npm" | "pypi"): Promise<number | null> {
+  const key = `${ecosystem}:${name}`;
+  if (popularityCache.has(key)) return popularityCache.get(key)!;
+  let n: number | null = null;
+  try {
+    if (ecosystem === "npm") {
+      const r = await fetch(`https://api.npmjs.org/downloads/point/last-week/${encodeURIComponent(name).replace("%40", "@")}`, { signal: AbortSignal.timeout(3_000) });
+      n = r.status === 404 ? 0 : r.ok ? Number(((await r.json()) as { downloads?: number }).downloads ?? 0) : null;
+    } else {
+      const r = await fetch(`https://pypistats.org/api/packages/${encodeURIComponent(name.toLowerCase())}/recent`, { signal: AbortSignal.timeout(3_000) });
+      n = r.status === 404 ? 0 : r.ok ? Number(((await r.json()) as { data?: { last_week?: number } }).data?.last_week ?? 0) : null;
+    }
+  } catch {
+    n = null;
+  }
+  popularityCache.set(key, n);
+  return n;
+}

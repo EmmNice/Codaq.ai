@@ -28,28 +28,35 @@ const deps = (over: Partial<LoopDeps> & Pick<LoopDeps, "converse" | "ctx">): Loo
 
 describe("sensitive-step detection", () => {
   const start = { "src/App.jsx": Array.from({ length: 120 }, (_, i) => `line ${i}`).join("\n"), "package.json": JSON.stringify({ dependencies: { react: "^18.3.1" } }) };
-  const pc = { startFiles: start, files: { ...start, "src/New.jsx": "x" } };
+  const downloads: Record<string, number | null> = { "left-padx": 12, "@vitejs/plugin-react": 9_000_000, postcss: 80_000_000, "some-obscure-pkg": 40, ghostpkg: 0, "registry-down": null };
+  const pc = { startFiles: start, files: { ...start, "src/New.jsx": "x" }, popularity: async (n: string) => downloads[n] ?? 1_000_000 };
 
-  it("asks before deleting the user's file, not one created in this task", () => {
-    expect(assessRisk("delete_file", { path: "src/App.jsx" }, pc)?.kind).toBe("delete");
-    expect(assessRisk("delete_file", { path: "src/New.jsx" }, pc)).toBeNull();
+  it("asks before deleting the user's file, not one created in this task", async () => {
+    expect((await assessRisk("delete_file", { path: "src/App.jsx" }, pc))?.kind).toBe("delete");
+    expect(await assessRisk("delete_file", { path: "src/New.jsx" }, pc)).toBeNull();
   });
-  it("asks before rewriting most of a substantial file, not for small edits", () => {
-    expect(assessRisk("write_file", { path: "src/App.jsx", content: "export default () => null;" }, pc)?.kind).toBe("rewrite");
-    expect(assessRisk("edit_file", { path: "src/App.jsx", oldText: "line 3\n", newText: "line three\n" }, pc)).toBeNull();
+  it("asks before rewriting most of a substantial file, not for small edits", async () => {
+    expect((await assessRisk("write_file", { path: "src/App.jsx", content: "export default () => null;" }, pc))?.kind).toBe("rewrite");
+    expect(await assessRisk("edit_file", { path: "src/App.jsx", oldText: "line 3\n", newText: "line three\n" }, pc)).toBeNull();
   });
-  it("asks before adding an uncommon dependency, not a well-known one", () => {
-    const add = (dep: string) => JSON.stringify({ dependencies: { react: "^18.3.1", [dep]: "^1.0.0" } });
-    expect(assessRisk("write_file", { path: "package.json", content: add("left-padx") }, pc)?.kind).toBe("dependency");
-    expect(assessRisk("write_file", { path: "package.json", content: add("zod") }, pc)).toBeNull();
-    expect(assessRisk("run_command", { command: "npm install some-obscure-pkg" }, pc)?.kind).toBe("dependency");
-    expect(assessRisk("run_command", { command: "npm install" }, pc)).toBeNull();
-    expect(assessRisk("run_command", { command: "pip install fastapi uvicorn" }, pc)).toBeNull();
+  it("asks for rare or non-existent packages only, judged by real downloads", async () => {
+    const add = (...deps: string[]) => JSON.stringify({ dependencies: { react: "^18.3.1", ...Object.fromEntries(deps.map((d) => [d, "^1.0.0"])) } });
+    const rare = await assessRisk("write_file", { path: "package.json", content: add("left-padx") }, pc);
+    expect(rare?.kind).toBe("dependency");
+    expect(rare?.detail).toMatch(/12 downloads/);
+    expect((await assessRisk("write_file", { path: "package.json", content: add("ghostpkg") }, pc))?.detail).toMatch(/not found/);
+    // Ordinary tooling never prompts (this blocked two eval builds before).
+    expect(await assessRisk("write_file", { path: "package.json", content: add("@vitejs/plugin-react", "postcss", "zod") }, pc)).toBeNull();
+    // Registry unreachable: don't prompt (the dependency vetting still runs on save).
+    expect(await assessRisk("write_file", { path: "package.json", content: add("registry-down") }, pc)).toBeNull();
+    expect((await assessRisk("run_command", { command: "npm install some-obscure-pkg" }, pc))?.kind).toBe("dependency");
+    expect(await assessRisk("run_command", { command: "npm install" }, pc)).toBeNull();
+    expect(await assessRisk("run_command", { command: "pip install fastapi uvicorn" }, pc)).toBeNull();
   });
-  it("asks before destructive SQL or commands", () => {
-    expect(assessRisk("write_file", { path: "server/db/migrations/002.sql", content: "DROP TABLE users;" }, pc)?.kind).toBe("destructive-data");
-    expect(assessRisk("run_command", { command: "npx prisma migrate reset --force" }, pc)?.kind).toBe("destructive-command");
-    expect(assessRisk("run_command", { command: "npm test" }, pc)).toBeNull();
+  it("asks before destructive SQL or commands", async () => {
+    expect((await assessRisk("write_file", { path: "server/db/migrations/002.sql", content: "DROP TABLE users;" }, pc))?.kind).toBe("destructive-data");
+    expect((await assessRisk("run_command", { command: "npx prisma migrate reset --force" }, pc))?.kind).toBe("destructive-command");
+    expect(await assessRisk("run_command", { command: "npm test" }, pc)).toBeNull();
   });
 });
 

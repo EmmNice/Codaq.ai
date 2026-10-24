@@ -236,6 +236,9 @@ export class Harness {
       sock.onerror = () => reject(new Error("ws error"));
       sock.onmessage = (e) => {
         const m = JSON.parse(String(e.data));
+        // Evals measure the build, not the permission flow (eval/interaction.ts covers that):
+        // answer prompts the way a user clicking "Allow" would. They're kept in `received`.
+        if (m.type === "permission_request") sock.send(JSON.stringify({ action: "permission", generationId: m.generationId, requestId: m.requestId, decision: "approved" }));
         // Like the editor's Stop button: stop the task stopAfterMs after it starts.
         if (stopAfterMs !== undefined && m.generationId && !received.some((r) => r.generationId)) {
           setTimeout(() => sock.readyState === WebSocket.OPEN && sock.send(JSON.stringify({ action: "stop", generationId: m.generationId })), stopAfterMs);
