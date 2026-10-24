@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Nunito } from "next/font/google";
 import { siteConfig } from "@/lib/site";
+import { ThemeScope } from "@/components/theme-scope";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme-boot";
 import "./globals.css";
 
@@ -39,10 +40,13 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <head>
         {/* Enables scroll-reveal only when JS is running, so content is never hidden without it. */}
         <script dangerouslySetInnerHTML={{ __html: "document.documentElement.classList.add('js')" }} />
-        {/* Light / dark / system theme, applied before first paint. */}
+        {/* Light / dark / system theme for the signed-in app, applied before first paint. Public pages stay dark. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
       </head>
-      <body>{children}</body>
+      <body>
+        <ThemeScope />
+        {children}
+      </body>
     </html>
   );
 }
