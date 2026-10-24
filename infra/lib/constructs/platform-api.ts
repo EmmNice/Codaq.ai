@@ -103,6 +103,8 @@ export class PlatformApi extends Construct {
     const appInt = new integrations.HttpLambdaIntegration("AppInt", app);
     route("/me", apigw.HttpMethod.GET, appInt);
     route("/me", apigw.HttpMethod.PUT, appInt);
+    route("/me", apigw.HttpMethod.DELETE, appInt);
+    route("/projects/{projectId}", apigw.HttpMethod.DELETE, appInt);
     route("/me/ledger", apigw.HttpMethod.GET, appInt);
     route("/projects", apigw.HttpMethod.GET, appInt);
     route("/projects", apigw.HttpMethod.POST, appInt);
@@ -294,6 +296,15 @@ export class PlatformApi extends Construct {
 
     this.httpUrl = http.apiEndpoint;
     this.wsUrl = wsStage.url;
+    // Daily billing for app databases (Aurora DSQL): CloudWatch usage → DB_USAGE ledger entries.
+    // Always deployed so databases keep being billed even if the capability is later switched off.
+    const dbUsage = fn("DbUsage", "jobs/db-usage.ts", "main", { timeout: Duration.minutes(5) });
+    dbUsage.addToRolePolicy(new iam.PolicyStatement({ actions: ["cloudwatch:GetMetricData"], resources: ["*"] }));
+    new events.Rule(this, "DbUsageSchedule", {
+      schedule: events.Schedule.cron({ minute: "20", hour: "1" }),
+      targets: [new targets.LambdaFunction(dbUsage, { retryAttempts: 2 })],
+    });
+
     this.functions = { app, worker, support, workerFailure, sweeper, publish, deploy };
     this.http = http;
     this.authorizer = jwt;

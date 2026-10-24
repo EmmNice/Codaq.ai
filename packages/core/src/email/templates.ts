@@ -1,10 +1,13 @@
 /**
- * Codaq transactional email templates. Each returns { subject, html, text }: a responsive branded
- * HTML version and a plain-text alternative kept in sync via a shared block model. Links/senders
- * are injected (no hard-coded URLs), tokens are never logged here, and nothing sensitive (no
- * passwords) is ever included.
+ * Codaq transactional email templates. Each returns { subject, html, text }: the branded HTML and
+ * a plain-text version built from the same blocks. Links are injected (no hard-coded URLs).
+ * Never put passwords, keys or tokens in an email.
+ *
+ * Writing style: short, plain sentences. Say what happened and what to do next. No hype.
  */
-import { BRAND, button, codeBlock, detailRows, type EmailLinks, escapeHtml, muted, notice, paragraph, renderLayout } from "./brand.js";
+import { FREE_SIGNUP_CREDIT } from "../plans.js";
+import { formatUsd } from "../money.js";
+import { BRAND, button, codeBlock, detailRows, type EmailLinks, escapeHtml, muted, notice, paragraph, renderLayout, steps } from "./brand.js";
 
 export interface EmailContent {
   subject: string;
@@ -18,7 +21,8 @@ type Block =
   | { code: string }
   | { button: { href: string; label: string } }
   | { notice: { tone: "info" | "success" | "warning" | "danger"; text: string } }
-  | { details: [string, string][] };
+  | { details: [string, string][] }
+  | { steps: { title: string; text: string }[] };
 
 /** Converts the limited inline HTML used in blocks to readable plain text. */
 function toText(html: string): string {
@@ -35,8 +39,9 @@ function toText(html: string): string {
     .trim();
 }
 
-function render(input: { subject: string; preheader: string; heading: string; blocks: Block[]; links?: EmailLinks; unsubscribeUrl?: string }): EmailContent {
-  const links = { appUrl: input.links?.appUrl ?? BRAND.appUrl, supportEmail: input.links?.supportEmail ?? BRAND.supportEmail };
+function render(input: { subject: string; preheader: string; heading: string; blocks: Block[]; links?: EmailLinks; reason?: string; unsubscribeUrl?: string }): EmailContent {
+  const appUrl = input.links?.appUrl ?? BRAND.appUrl;
+  const supportEmail = input.links?.supportEmail ?? BRAND.supportEmail;
   const html = input.blocks
     .map((b) =>
       "p" in b ? paragraph(b.p)
@@ -44,6 +49,7 @@ function render(input: { subject: string; preheader: string; heading: string; bl
       : "code" in b ? codeBlock(b.code)
       : "button" in b ? button(b.button.href, b.button.label)
       : "notice" in b ? notice(b.notice.tone, b.notice.text)
+      : "steps" in b ? steps(b.steps)
       : detailRows(b.details),
     )
     .join("\n");
@@ -55,28 +61,52 @@ function render(input: { subject: string; preheader: string; heading: string; bl
       : "code" in b ? b.code
       : "button" in b ? `${b.button.label}: ${b.button.href}`
       : "notice" in b ? toText(b.notice.text)
+      : "steps" in b ? b.steps.map((s, i) => `${i + 1}. ${s.title}: ${s.text}`).join("\n")
       : b.details.map(([k, v]) => `${k}: ${v}`).join("\n"),
     )
     .join("\n\n");
 
-  const text = `${input.heading}\n\n${textBody}\n\n—\nNeed help? Contact ${links.supportEmail} or visit ${links.appUrl}\n© ${new Date().getFullYear()} Codaq · ${BRAND.domain}\nThis is an automated message; please do not reply.`;
-  return { subject: input.subject, html: renderLayout({ preheader: input.preheader, heading: input.heading, contentHtml: html, links: input.links, unsubscribeUrl: input.unsubscribeUrl }), text };
+  const text = `${input.heading}\n\n${textBody}\n\n--\nQuestions? Email ${supportEmail}.\n${input.reason ? `${input.reason}\n` : ""}© ${new Date().getFullYear()} Codaq · ${appUrl.replace(/^https?:\/\//, "") || BRAND.domain}`;
+  return {
+    subject: input.subject,
+    html: renderLayout({ preheader: input.preheader, heading: input.heading, contentHtml: html, links: input.links, reason: input.reason, unsubscribeUrl: input.unsubscribeUrl }),
+    text,
+  };
 }
 
 const link = (url: string, label: string) => `<a href="${escapeHtml(url)}">${escapeHtml(label)}</a>`;
+const expiry = (minutes: number) => (minutes >= 120 ? `${Math.round(minutes / 60)} hours` : `${minutes} minutes`);
+const firstName = (name?: string) => (name ?? "").trim().split(/\s+/)[0]?.slice(0, 40) ?? "";
 
-// ───────────────────────── Authentication ─────────────────────────
+// ───────────────────────── Account ─────────────────────────
 
-export function verifyEmailCode(data: { code: string; minutes?: number }, links?: EmailLinks): EmailContent {
+export function verifyEmailCode(data: { code: string; minutes?: number; name?: string }, links?: EmailLinks): EmailContent {
+  const n = firstName(data.name);
   return render({
-    subject: "Verify your email for Codaq",
-    preheader: "Your Codaq verification code.",
-    heading: "Confirm your email address",
+    subject: "Your Codaq verification code",
+    preheader: "Enter this code to finish creating your account.",
+    heading: "Verify your email",
     links,
+    reason: "You received this because this email was used to create a Codaq account.",
     blocks: [
-      { p: "Welcome to Codaq. Enter this code to verify your email and activate your account:" },
+      { p: `${n ? `Hi ${escapeHtml(n)}, enter` : "Enter"} this code to finish creating your Codaq account:` },
       { code: data.code },
-      { muted: `This code expires in ${data.minutes ?? 15} minutes. If you didn't create a Codaq account, you can safely ignore this email.` },
+      { muted: `The code expires in ${expiry(data.minutes ?? 24 * 60)}. If you didn't sign up for Codaq, you can ignore this email. No account is created without the code.` },
+    ],
+  });
+}
+
+export function passwordResetCode(data: { code: string; minutes?: number }, links?: EmailLinks): EmailContent {
+  return render({
+    subject: "Your Codaq password reset code",
+    preheader: "Use this code to choose a new password.",
+    heading: "Reset your password",
+    links,
+    reason: "You received this because a password reset was requested for your Codaq account.",
+    blocks: [
+      { p: "Enter this code on the reset page to choose a new password:" },
+      { code: data.code },
+      { muted: `The code expires in ${data.minutes ?? 60} minutes. If you didn't ask to reset your password, ignore this email. Your password hasn't changed.` },
     ],
   });
 }
@@ -84,13 +114,14 @@ export function verifyEmailCode(data: { code: string; minutes?: number }, links?
 export function loginCode(data: { code: string; minutes?: number }, links?: EmailLinks): EmailContent {
   return render({
     subject: "Your Codaq sign-in code",
-    preheader: "Your one-time sign-in code.",
+    preheader: "Use this code to finish signing in.",
     heading: "Your sign-in code",
     links,
+    reason: "You received this because someone is signing in to your Codaq account.",
     blocks: [
-      { p: "Use this one-time code to finish signing in to Codaq:" },
+      { p: "Enter this code to finish signing in:" },
       { code: data.code },
-      { notice: { tone: "warning", text: `If you didn't try to sign in, someone may have your password. Reset it and contact ${escapeHtml((links?.supportEmail ?? BRAND.supportEmail))}.` } },
+      { notice: { tone: "warning", text: `If this wasn't you, someone may know your password. Change it in Settings and tell us at ${escapeHtml(links?.supportEmail ?? BRAND.supportEmail)}.` } },
     ],
   });
 }
@@ -98,13 +129,14 @@ export function loginCode(data: { code: string; minutes?: number }, links?: Emai
 export function passwordReset(data: { resetUrl: string; minutes?: number }, links?: EmailLinks): EmailContent {
   return render({
     subject: "Reset your Codaq password",
-    preheader: "A link to reset your password.",
+    preheader: "A link to choose a new password.",
     heading: "Reset your password",
     links,
+    reason: "You received this because a password reset was requested for your Codaq account.",
     blocks: [
-      { p: "We received a request to reset your Codaq password. Click below to choose a new one:" },
+      { p: "Use the button below to choose a new password." },
       { button: { href: data.resetUrl, label: "Reset password" } },
-      { muted: `This link expires in ${data.minutes ?? 60} minutes and can be used once. If you didn't request a reset, ignore this email — your password is unchanged.` },
+      { muted: `The link works once and expires in ${data.minutes ?? 60} minutes. If you didn't ask for this, ignore this email. Your password hasn't changed.` },
     ],
   });
 }
@@ -113,29 +145,39 @@ export function securityChange(data: { change: string; whenIso: string; ip?: str
   const rows: [string, string][] = [["Change", data.change], ["When", data.whenIso]];
   if (data.ip) rows.push(["IP address", data.ip]);
   return render({
-    subject: `Security update on your Codaq account: ${data.change}`,
+    subject: `Security change on your Codaq account: ${data.change}`,
     preheader: `${data.change} on your account.`,
-    heading: "A security change was made",
+    heading: "Your account security changed",
     links,
+    reason: "Security notices are sent to every account and can't be turned off.",
     blocks: [
-      { p: `The following change was made to your Codaq account:` },
+      { p: "This change was made to your Codaq account:" },
       { details: rows },
-      { notice: { tone: "danger", text: `If this wasn't you, contact ${escapeHtml(links?.supportEmail ?? "security@getcodaq.com")} immediately.` } },
+      { notice: { tone: "danger", text: `If you didn't make this change, email ${escapeHtml(links?.supportEmail ?? "security@getcodaq.com")} straight away.` } },
     ],
   });
 }
 
 export function welcome(data: { name?: string }, links?: EmailLinks): EmailContent {
-  const url = links?.appUrl ?? BRAND.appUrl;
+  const url = (links?.appUrl ?? BRAND.appUrl).replace(/\/$/, "");
+  const n = firstName(data.name);
   return render({
     subject: "Welcome to Codaq",
-    preheader: "Your account is ready — start building.",
-    heading: `Welcome to Codaq${data.name ? `, ${data.name}` : ""}`,
+    preheader: "Your account is ready. Here's how to start your first project.",
+    heading: n ? `Welcome to Codaq, ${n}` : "Welcome to Codaq",
     links,
+    reason: "You received this because you created a Codaq account.",
     blocks: [
-      { p: "Your account is active. Describe what you want to build and Codaq's AI agent writes, runs and verifies it for you — then you can publish or deploy." },
-      { button: { href: url, label: "Open your dashboard" } },
-      { muted: "You received this because you created a Codaq account." },
+      { p: `Your account is ready, and ${formatUsd(FREE_SIGNUP_CREDIT).replace(/\.00$/, "")} of credit is on it for your first projects.` },
+      {
+        steps: [
+          { title: "Describe what you want", text: "Write a few sentences about the app or site. Codaq plans it and starts building." },
+          { title: "Watch it come together", text: "See the live preview as the code is written. Every change is saved as a version you can restore." },
+          { title: "Publish or deploy", text: "Put it online with Codaq, or deploy to your own Vercel, Netlify or other cloud account." },
+        ],
+      },
+      { button: { href: `${url}/home`, label: "Start a project" } },
+      { muted: `Already have code? You can ${link(`${url}/import`, "import it from GitHub, GitLab or a zip file")}.` },
     ],
   });
 }
@@ -144,15 +186,16 @@ export function welcome(data: { name?: string }, links?: EmailLinks): EmailConte
 
 export function buildComplete(data: { projectName: string; projectUrl: string; previewUrl?: string; summary?: string }, links?: EmailLinks): EmailContent {
   return render({
-    subject: `✓ Your build is ready: ${data.projectName}`,
+    subject: `Your build is ready: ${data.projectName}`,
     preheader: `${data.projectName} finished building.`,
     heading: "Your build is ready",
     links,
+    reason: "You received this because a build you started on Codaq finished.",
     blocks: [
       { p: `<strong>${escapeHtml(data.projectName)}</strong> finished building and passed Codaq's checks.` },
       ...(data.summary ? [{ p: escapeHtml(data.summary) } as Block] : []),
       { button: { href: data.previewUrl ?? data.projectUrl, label: data.previewUrl ? "Open preview" : "Open project" } },
-      { muted: `View it any time at ${link(data.projectUrl, "your project")}.` },
+      { muted: `You can open it any time from ${link(data.projectUrl, "your project")}.` },
     ],
   });
 }
@@ -161,12 +204,13 @@ export function buildFailed(data: { projectName: string; reason: string; project
   return render({
     subject: `Build stopped: ${data.projectName}`,
     preheader: `${data.projectName} needs your attention.`,
-    heading: "Your build ran into a problem",
+    heading: "Your build stopped",
     links,
+    reason: "You received this because a build you started on Codaq stopped.",
     blocks: [
-      { p: `Codaq stopped the build for <strong>${escapeHtml(data.projectName)}</strong> and refunded any credit it didn't use.` },
+      { p: `The build for <strong>${escapeHtml(data.projectName)}</strong> stopped before it finished. Any credit it didn't use has been returned.` },
       { notice: { tone: "warning", text: escapeHtml(data.reason) } },
-      { button: { href: data.projectUrl, label: "Review and retry" } },
+      { button: { href: data.projectUrl, label: "Open the project" } },
     ],
   });
 }
@@ -176,14 +220,15 @@ export function buildFailed(data: { projectName: string; reason: string; project
 export function creditAlert(data: { kind: "low" | "exhausted"; balanceUsd: string; upgradeUrl: string }, links?: EmailLinks): EmailContent {
   const low = data.kind === "low";
   return render({
-    subject: low ? "Your Codaq credit is running low" : "You're out of Codaq credit",
-    preheader: low ? `Balance: ${data.balanceUsd}.` : "Top up to keep building.",
-    heading: low ? "Your credit is running low" : "You're out of credit",
+    subject: low ? "Your Codaq credit is running low" : "Your Codaq credit has run out",
+    preheader: low ? `Balance: ${data.balanceUsd}.` : "Add credit to keep building.",
+    heading: low ? "Your credit is running low" : "Your credit has run out",
     links,
+    reason: "You received this because of the credit balance on your Codaq account.",
     blocks: [
-      { p: low ? `Your Codaq balance is <strong>${escapeHtml(data.balanceUsd)}</strong>. Top up or upgrade to avoid interruptions.` : "Your Codaq balance is empty, so new builds and runs are paused until you add credit." },
+      { p: low ? `Your balance is <strong>${escapeHtml(data.balanceUsd)}</strong>. Add credit or change plan to avoid interruptions.` : "Your balance is empty, so new builds and runs are paused until you add credit." },
       { button: { href: data.upgradeUrl, label: "Add credit" } },
-      { muted: "Usage is billed only for completed work. You can review usage on your dashboard." },
+      { muted: "You can see what you've used under Settings, Usage & billing." },
     ],
   });
 }
@@ -192,29 +237,32 @@ export function billingNotice(
   data: { kind: "payment_succeeded" | "payment_failed" | "subscription_updated"; plan?: string; amountUsd?: string; invoiceUrl?: string; nextAttempt?: string },
   links?: EmailLinks,
 ): EmailContent {
-  const url = links?.appUrl ?? BRAND.appUrl;
+  const url = (links?.appUrl ?? BRAND.appUrl).replace(/\/$/, "");
+  const reason = "You received this because of your Codaq subscription.";
   if (data.kind === "payment_failed") {
     return render({
-      subject: "Action needed: your Codaq payment failed",
+      subject: "Your Codaq payment didn't go through",
       preheader: "Update your payment method to keep your plan.",
-      heading: "We couldn't process your payment",
+      heading: "Your payment didn't go through",
       links,
+      reason,
       blocks: [
-        { p: `Your payment${data.amountUsd ? ` of <strong>${escapeHtml(data.amountUsd)}</strong>` : ""} didn't go through.${data.nextAttempt ? ` We'll try again on ${escapeHtml(data.nextAttempt)}.` : ""}` },
-        { button: { href: `${url}/settings`, label: "Update payment method" } },
-        { muted: "If this isn't resolved, your plan may be paused." },
+        { p: `We couldn't take your payment${data.amountUsd ? ` of <strong>${escapeHtml(data.amountUsd)}</strong>` : ""}.${data.nextAttempt ? ` We'll try again on ${escapeHtml(data.nextAttempt)}.` : ""}` },
+        { button: { href: `${url}/billing`, label: "Update payment method" } },
+        { muted: "If the payment keeps failing, your plan will be paused." },
       ],
     });
   }
   if (data.kind === "subscription_updated") {
     return render({
       subject: `Your Codaq plan is now ${data.plan ?? "updated"}`,
-      preheader: "Your subscription was updated.",
-      heading: "Your plan was updated",
+      preheader: "Your subscription changed.",
+      heading: "Your plan changed",
       links,
+      reason,
       blocks: [
-        { p: `Your Codaq subscription is now <strong>${escapeHtml(data.plan ?? "updated")}</strong>.` },
-        { button: { href: `${url}/settings`, label: "View plan & usage" } },
+        { p: `Your Codaq plan is now <strong>${escapeHtml(data.plan ?? "updated")}</strong>.` },
+        { button: { href: `${url}/billing`, label: "View plan and usage" } },
       ],
     });
   }
@@ -222,12 +270,13 @@ export function billingNotice(
   if (data.plan) rows.push(["Plan", data.plan]);
   if (data.amountUsd) rows.push(["Amount", data.amountUsd]);
   return render({
-    subject: "Your Codaq payment receipt",
-    preheader: "Thanks — your payment was successful.",
+    subject: "Your Codaq receipt",
+    preheader: "Your payment was received.",
     heading: "Payment received",
     links,
+    reason,
     blocks: [
-      { p: "Thank you. Your payment was successful and your credit has been applied." },
+      { p: "Thanks. Your payment went through and the credit is on your account." },
       ...(rows.length ? [{ details: rows } as Block] : []),
       ...(data.invoiceUrl ? [{ button: { href: data.invoiceUrl, label: "View invoice" } } as Block] : []),
     ],
@@ -242,10 +291,11 @@ export function securityAlert(data: { title: string; detail: string; actionUrl?:
     preheader: data.title,
     heading: data.title,
     links: { ...links, supportEmail: links?.supportEmail ?? "security@getcodaq.com" },
+    reason: "Security notices are sent to every account and can't be turned off.",
     blocks: [
       { notice: { tone: "danger", text: escapeHtml(data.detail) } },
-      ...(data.actionUrl ? [{ button: { href: data.actionUrl, label: "Review account activity" } } as Block] : []),
-      { muted: "If you don't recognise this activity, contact security@getcodaq.com right away." },
+      ...(data.actionUrl ? [{ button: { href: data.actionUrl, label: "Review your account" } } as Block] : []),
+      { muted: "If you don't recognise this, email security@getcodaq.com straight away." },
     ],
   });
 }
@@ -253,13 +303,14 @@ export function securityAlert(data: { title: string; detail: string; actionUrl?:
 export function supportConfirmation(data: { ticketId: string; subject: string }, links?: EmailLinks): EmailContent {
   return render({
     subject: `We received your request (#${data.ticketId})`,
-    preheader: "Our team will get back to you.",
-    heading: "We've got your message",
+    preheader: "Our team will reply by email.",
+    heading: "We received your request",
     links,
+    reason: "You received this because you contacted Codaq support.",
     blocks: [
-      { p: `Thanks for reaching out. Your request has been logged and our team will respond by email.` },
+      { p: "Thanks for getting in touch. Our team will reply by email and in the request thread." },
       { details: [["Reference", `#${data.ticketId}`], ["Subject", data.subject]] },
-      { muted: "You can reply to this thread with any extra detail." },
+      { muted: "Reply to this email if you want to add anything." },
     ],
   });
 }
@@ -270,10 +321,11 @@ export function maintenanceNotice(data: { title: string; detail: string; windowT
     preheader: data.title,
     heading: data.title,
     links,
+    reason: "Service notices are sent to every account.",
     blocks: [
       { p: escapeHtml(data.detail) },
-      ...(data.windowText ? [{ details: [["Window", data.windowText]] } as Block] : []),
-      { muted: "We'll post updates on the dashboard. Thanks for your patience." },
+      ...(data.windowText ? [{ details: [["When", data.windowText]] } as Block] : []),
+      { muted: "We'll post updates in the dashboard." },
     ],
   });
 }

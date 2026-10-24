@@ -1,111 +1,119 @@
 /**
- * Codaq email design system — brand tokens and bulletproof, email-safe building blocks.
+ * Codaq email design system: brand tokens and email-safe building blocks.
  *
- * Everything here is pure (returns strings) so templates are unit-tested without sending. The
- * layout is table-based with inline styles (the only thing that works across Outlook, Gmail, Apple
- * Mail, etc.), uses a dark premium palette with restrained neon-pink accents, a text wordmark that
- * needs no images (graceful when images are blocked), a hidden preheader, a single bulletproof CTA
- * style, and AA-contrast colors. Senders and links are passed in so there are no hard-coded URLs.
+ * Light layout (white card on a soft grey page) in the style of mainstream SaaS transactional
+ * mail. It reads well in every client and survives Gmail/Outlook dark-mode inversion, which
+ * dark-background emails don't. Table layout with inline styles only; the logo is a hosted PNG
+ * with the name as live text beside it, so the brand still shows when images are blocked.
+ * Everything is pure (returns strings) and unit-tested without sending.
  */
 
 export const BRAND = {
   name: "Codaq",
   domain: "getcodaq.com",
-  /** Neon-pink accent, matching packages/ui/src/logo.tsx. */
+  /** Brand pink (matches packages/ui/src/logo.tsx). Used for accents, never for body text. */
   pink: "#FF13F0",
-  pinkText: "#FF5BE6", // slightly lighter for text/links on black (better contrast)
-  bg: "#0A0A0B", // page background (near-black)
-  panel: "#141416", // card surface
-  panelAlt: "#1C1C20",
-  text: "#F5F5F7",
-  muted: "#A1A1AA",
-  border: "#2A2A30",
-  // Default public links (overridable per-send).
+  /** Darker pink for links on white (AA contrast). */
+  link: "#C0089F",
+  ink: "#0B0B0E", // headings, primary button
+  text: "#2B2B33", // body copy
+  muted: "#6B6B76",
+  faint: "#9A9AA4",
+  page: "#F4F4F6",
+  card: "#FFFFFF",
+  border: "#E6E6EB",
+  soft: "#F8F8FA", // code / detail panels
   appUrl: "https://getcodaq.com",
   supportEmail: "support@getcodaq.com",
+  /** Postal line required in commercial email (CAN-SPAM). Set when the company address is final. */
+  address: "",
 } as const;
 
 export interface EmailLinks {
   appUrl?: string;
   supportEmail?: string;
+  /** Where /email/codaq-mark.png is served (defaults to appUrl). */
+  assetsUrl?: string;
 }
+
+const FONT = `-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif`;
+const MONO = `'SFMono-Regular',Menlo,Consolas,'Courier New',monospace`;
 
 export function escapeHtml(s: string): string {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
-/** A bulletproof, table-based call-to-action button (renders in Outlook too). */
+/** Table-based call-to-action button (renders in Outlook too). */
 export function button(href: string, label: string): string {
   const h = escapeHtml(href);
   const l = escapeHtml(label);
-  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 4px;"><tr><td align="center" bgcolor="${BRAND.pink}" style="border-radius:10px;">
-<a href="${h}" target="_blank" style="display:inline-block;padding:13px 26px;font-family:Helvetica,Arial,sans-serif;font-size:15px;font-weight:700;color:#0A0A0B;text-decoration:none;border-radius:10px;">${l}</a>
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;"><tr><td align="center" bgcolor="${BRAND.ink}" style="border-radius:8px;">
+<a href="${h}" target="_blank" style="display:inline-block;padding:12px 22px;font-family:${FONT};font-size:15px;font-weight:600;line-height:20px;color:#FFFFFF;text-decoration:none;border-radius:8px;">${l}</a>
 </td></tr></table>`;
 }
 
-/** A large, letter-spaced one-time code block (verification / reset codes). */
+/** One-time code (verification / reset). */
 export function codeBlock(code: string): string {
-  return `<table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td align="center" style="padding:8px 0;">
-<div style="display:inline-block;background:${BRAND.panelAlt};border:1px solid ${BRAND.border};border-radius:12px;padding:16px 28px;font-family:'Courier New',Courier,monospace;font-size:30px;font-weight:700;letter-spacing:8px;color:${BRAND.text};">${escapeHtml(code)}</div>
-</td></tr></table>`;
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 24px;"><tr><td align="center" style="background:${BRAND.soft};border:1px solid ${BRAND.border};border-radius:10px;padding:20px 12px;font-family:${MONO};font-size:32px;line-height:36px;font-weight:700;letter-spacing:10px;color:${BRAND.ink};">${escapeHtml(code)}</td></tr></table>`;
 }
 
 type NoticeTone = "info" | "success" | "warning" | "danger";
-const NOTICE: Record<NoticeTone, { border: string; text: string }> = {
-  info: { border: "#3B82F6", text: "#BFDBFE" },
-  success: { border: "#10B981", text: "#A8F5D8" },
-  warning: { border: "#F59E0B", text: "#FCD9A8" },
-  danger: { border: "#EF4444", text: "#FFB3C1" },
+const NOTICE: Record<NoticeTone, { bar: string; bg: string; text: string }> = {
+  info: { bar: "#3B82F6", bg: "#EFF5FF", text: "#1E3A8A" },
+  success: { bar: "#10B981", bg: "#ECFDF5", text: "#065F46" },
+  warning: { bar: "#F59E0B", bg: "#FFFBEB", text: "#78350F" },
+  danger: { bar: "#E11D48", bg: "#FFF1F3", text: "#881337" },
 };
 
-/** A left-accent-bar notice box. */
 export function notice(tone: NoticeTone, html: string): string {
   const c = NOTICE[tone];
-  return `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:16px 0;"><tr>
-<td style="border-left:3px solid ${c.border};background:${BRAND.panelAlt};border-radius:0 8px 8px 0;padding:12px 16px;font-family:Helvetica,Arial,sans-serif;font-size:14px;line-height:1.55;color:${c.text};">${html}</td>
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 20px;"><tr>
+<td style="border-left:3px solid ${c.bar};background:${c.bg};border-radius:0 8px 8px 0;padding:12px 16px;font-family:${FONT};font-size:14px;line-height:22px;color:${c.text};">${html}</td>
 </tr></table>`;
 }
 
 export function paragraph(html: string): string {
-  return `<p style="margin:0 0 16px;font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;color:${BRAND.text};">${html}</p>`;
+  return `<p style="margin:0 0 16px;font-family:${FONT};font-size:15px;line-height:24px;color:${BRAND.text};">${html}</p>`;
 }
 
 export function muted(html: string): string {
-  return `<p style="margin:0 0 12px;font-family:Helvetica,Arial,sans-serif;font-size:13px;line-height:1.55;color:${BRAND.muted};">${html}</p>`;
+  return `<p style="margin:0 0 12px;font-family:${FONT};font-size:13px;line-height:20px;color:${BRAND.muted};">${html}</p>`;
 }
 
-/** key/value detail rows (e.g. invoice / build summaries). */
+/** Numbered steps (e.g. getting started). */
+export function steps(items: { title: string; text: string }[]): string {
+  const rows = items
+    .map(
+      (s, i) => `<tr>
+<td valign="top" width="36" style="padding:0 0 16px;"><div style="width:24px;height:24px;border-radius:12px;background:${BRAND.soft};border:1px solid ${BRAND.border};font-family:${FONT};font-size:12px;line-height:24px;font-weight:700;color:${BRAND.ink};text-align:center;">${i + 1}</div></td>
+<td valign="top" style="padding:2px 0 16px;font-family:${FONT};font-size:15px;line-height:22px;color:${BRAND.text};"><strong style="color:${BRAND.ink};">${escapeHtml(s.title)}</strong><br/>${escapeHtml(s.text)}</td>
+</tr>`,
+    )
+    .join("");
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 8px;">${rows}</table>`;
+}
+
+/** Key/value rows (invoice, build or request details). */
 export function detailRows(rows: [string, string][]): string {
   const body = rows
     .map(
-      ([k, v]) =>
-        `<tr><td style="padding:7px 0;font-family:Helvetica,Arial,sans-serif;font-size:13px;color:${BRAND.muted};">${escapeHtml(k)}</td>
-<td align="right" style="padding:7px 0;font-family:Helvetica,Arial,sans-serif;font-size:13px;color:${BRAND.text};font-weight:600;">${escapeHtml(v)}</td></tr>`,
+      ([k, v], i) =>
+        `<tr><td style="padding:10px 16px;${i ? `border-top:1px solid ${BRAND.border};` : ""}font-family:${FONT};font-size:14px;color:${BRAND.muted};">${escapeHtml(k)}</td>
+<td align="right" style="padding:10px 16px;${i ? `border-top:1px solid ${BRAND.border};` : ""}font-family:${FONT};font-size:14px;color:${BRAND.ink};font-weight:600;">${escapeHtml(v)}</td></tr>`,
     )
     .join("");
-  return `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:4px 0 16px;border-top:1px solid ${BRAND.border};border-bottom:1px solid ${BRAND.border};">${body}</table>`;
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 24px;background:${BRAND.soft};border:1px solid ${BRAND.border};border-radius:10px;">${body}</table>`;
 }
 
 export function divider(): string {
-  return `<div style="height:1px;background:${BRAND.border};margin:20px 0;"></div>`;
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"><tr><td style="border-top:1px solid ${BRAND.border};font-size:0;line-height:0;height:1px;">&nbsp;</td></tr></table>`;
 }
 
-/** The text wordmark header — no image dependency, so it always renders. */
-function header(): string {
-  return `<table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td style="padding:28px 32px 8px;">
-<span style="font-family:Helvetica,Arial,sans-serif;font-size:24px;font-weight:800;letter-spacing:-0.5px;color:${BRAND.text};">Codaq<span style="color:${BRAND.pink};">.</span></span>
-</td></tr></table>`;
-}
-
-function footer(links: Required<EmailLinks>, opts: { unsubscribeUrl?: string }): string {
-  const unsub = opts.unsubscribeUrl
-    ? `<br/><a href="${escapeHtml(opts.unsubscribeUrl)}" style="color:${BRAND.muted};text-decoration:underline;">Email preferences</a>`
-    : "";
-  return `${divider()}
-<table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td style="padding:0 32px 28px;font-family:Helvetica,Arial,sans-serif;font-size:12px;line-height:1.6;color:${BRAND.muted};">
-Need help? Contact <a href="mailto:${escapeHtml(links.supportEmail)}" style="color:${BRAND.pinkText};text-decoration:underline;">${escapeHtml(links.supportEmail)}</a> or visit the <a href="${escapeHtml(links.appUrl)}" style="color:${BRAND.pinkText};text-decoration:underline;">Codaq dashboard</a>.<br/>
-<span style="color:${BRAND.muted};">© ${new Date().getFullYear()} Codaq · ${BRAND.domain}</span>${unsub}
-</td></tr></table>`;
+function header(assetsUrl: string): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+<td valign="middle" style="padding-right:10px;"><img src="${escapeHtml(assetsUrl)}/email/codaq-mark.png" width="28" height="28" alt="" style="display:block;border:0;outline:none;text-decoration:none;border-radius:6px;"/></td>
+<td valign="middle" style="font-family:${FONT};font-size:19px;line-height:28px;font-weight:700;letter-spacing:-0.3px;color:${BRAND.ink};">Codaq</td>
+</tr></table>`;
 }
 
 export interface LayoutInput {
@@ -115,37 +123,48 @@ export interface LayoutInput {
   /** Inner HTML (built from the components above). */
   contentHtml: string;
   links?: EmailLinks;
+  /** Why the recipient got this email, shown in the footer. */
+  reason?: string;
   unsubscribeUrl?: string;
 }
 
-/** Wraps content in the full, responsive, dark-themed Codaq email shell. */
+/** Wraps content in the responsive Codaq email shell. */
 export function renderLayout(input: LayoutInput): string {
-  const links = { appUrl: input.links?.appUrl ?? BRAND.appUrl, supportEmail: input.links?.supportEmail ?? BRAND.supportEmail };
+  const appUrl = input.links?.appUrl ?? BRAND.appUrl;
+  const supportEmail = input.links?.supportEmail ?? BRAND.supportEmail;
+  const assetsUrl = (input.links?.assetsUrl ?? appUrl).replace(/\/$/, "");
+  const a = (href: string, label: string) => `<a href="${escapeHtml(href)}" style="color:${BRAND.muted};text-decoration:underline;">${escapeHtml(label)}</a>`;
+  const year = new Date().getFullYear();
   return `<!doctype html>
-<html lang="en"><head>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml"><head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<meta name="color-scheme" content="dark light"/>
-<meta name="supported-color-schemes" content="dark light"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<meta name="color-scheme" content="light"/>
+<meta name="supported-color-schemes" content="light"/>
 <title>${escapeHtml(input.heading)}</title>
 <style>
-  @media only screen and (max-width:600px){ .card{width:100% !important;border-radius:0 !important;} .pad{padding-left:20px !important;padding-right:20px !important;} }
-  a{color:${BRAND.pinkText};}
+  body{margin:0;padding:0;-webkit-text-size-adjust:100%;}
+  a{color:${BRAND.link};}
+  @media only screen and (max-width:620px){ .card{width:100% !important;border-radius:0 !important;border-left:0 !important;border-right:0 !important;} .pad{padding-left:24px !important;padding-right:24px !important;} .outer{padding:0 !important;} }
 </style>
 </head>
-<body style="margin:0;padding:0;background:${BRAND.bg};">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${BRAND.bg};">${escapeHtml(input.preheader)}</div>
-<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:${BRAND.bg};padding:24px 12px;"><tr><td align="center">
-<table role="presentation" class="card" cellpadding="0" cellspacing="0" width="600" style="width:600px;max-width:600px;background:${BRAND.panel};border:1px solid ${BRAND.border};border-radius:16px;overflow:hidden;">
-<tr><td>${header()}</td></tr>
-<tr><td class="pad" style="padding:8px 32px 4px;">
-<h1 style="margin:0 0 16px;font-family:Helvetica,Arial,sans-serif;font-size:21px;line-height:1.3;font-weight:700;color:${BRAND.text};">${escapeHtml(input.heading)}</h1>
+<body style="margin:0;padding:0;background:${BRAND.page};">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">${escapeHtml(input.preheader)}&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;</div>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:${BRAND.page};"><tr><td align="center" class="outer" style="padding:32px 12px;">
+<table role="presentation" class="card" cellpadding="0" cellspacing="0" border="0" width="560" style="width:560px;max-width:560px;background:${BRAND.card};border:1px solid ${BRAND.border};border-radius:12px;">
+<tr><td class="pad" style="padding:28px 40px 0;">${header(assetsUrl)}</td></tr>
+<tr><td class="pad" style="padding:28px 40px 12px;">
+<h1 style="margin:0 0 16px;font-family:${FONT};font-size:22px;line-height:30px;font-weight:700;letter-spacing:-0.3px;color:${BRAND.ink};">${escapeHtml(input.heading)}</h1>
 ${input.contentHtml}
 </td></tr>
-<tr><td>${footer(links, { unsubscribeUrl: input.unsubscribeUrl })}</td></tr>
+<tr><td class="pad" style="padding:0 40px;">${divider()}</td></tr>
+<tr><td class="pad" style="padding:20px 40px 28px;font-family:${FONT};font-size:13px;line-height:20px;color:${BRAND.muted};">
+Questions? Email ${a(`mailto:${supportEmail}`, supportEmail)}.
+</td></tr>
 </table>
-<table role="presentation" cellpadding="0" cellspacing="0" width="600" style="width:600px;max-width:600px;"><tr><td style="padding:14px 32px;font-family:Helvetica,Arial,sans-serif;font-size:11px;line-height:1.5;color:${BRAND.muted};" align="center">
-This is an automated message from Codaq. Please do not reply directly to this email.
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="560" style="width:560px;max-width:560px;"><tr><td align="center" style="padding:20px 24px 0;font-family:${FONT};font-size:12px;line-height:18px;color:${BRAND.faint};">
+${input.reason ? `${escapeHtml(input.reason)}<br/>` : ""}© ${year} Codaq${BRAND.address ? ` · ${escapeHtml(BRAND.address)}` : ""} · ${a(appUrl, BRAND.domain)}${input.unsubscribeUrl ? ` · ${a(input.unsubscribeUrl, "Email preferences")}` : ""}
 </td></tr></table>
 </td></tr></table>
 </body></html>`;

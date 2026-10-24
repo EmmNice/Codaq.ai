@@ -1,11 +1,12 @@
 import { AdminDeleteUserCommand, CognitoIdentityProviderClient } from "@aws-sdk/client-cognito-identity-provider";
 import { GetCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
-import { canonicalEmail, isDisposableEmail } from "@codaq/core";
+import { canonicalEmail, isDisposableEmail, passwordResetCode, verifyEmailCode, welcome } from "@codaq/core";
 import type { CustomMessageTriggerEvent, PostConfirmationTriggerEvent, PreSignUpTriggerEvent } from "aws-lambda";
 import { ddb } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { createProfileWithSignupCredit, getProfile } from "../lib/ledger.js";
 import { appSecret, verifySignup } from "../lib/secrets.js";
+import { sendEmail } from "../lib/email.js";
 
 const cognito = new CognitoIdentityProviderClient({});
 
@@ -86,6 +87,7 @@ export async function postConfirmation(event: PostConfirmationTriggerEvent): Pro
   const { created } = await createProfileWithSignupCredit({ sub, email, name: attrs.name, signupIp: pending.Item?.ip as string | undefined });
   // Not created and no profile of our own: the atomic email-owner record belongs to someone else.
   if (!created && !(await getProfile(sub))) await rejectDuplicate("email-owner-record");
+  if (created) await sendWelcome(sub, email, attrs.name);
   return event;
 }
 
@@ -99,5 +101,33 @@ export async function customMessage(event: CustomMessageTriggerEvent): Promise<C
   if (event.triggerSource === "CustomMessage_UpdateUserAttribute" || event.triggerSource === "CustomMessage_VerifyUserAttribute") {
     throw new Error("Your email address can't be changed. Contact support if you need to move your account.");
   }
+  // Branded versions of Cognito's own emails. Cognito replaces {####} with the code.
+  const code = event.request.codeParameter;
+  const links = brandLinks();
+  const name = event.request.userAttributes?.name;
+  const content =
+    event.triggerSource === "CustomMessage_SignUp" || event.triggerSource === "CustomMessage_ResendCode" ? verifyEmailCode({ code, name, minutes: 24 * 60 }, links)
+    : event.triggerSource === "CustomMessage_ForgotPassword" ? passwordResetCode({ code, minutes: 60 }, links)
+    : null;
+  // Cognito limits: subject 140 characters, message 20,000. Fall back to its plain default if a
+  // template ever outgrows that, rather than failing the sign-up.
+  if (content && code && content.html.includes(code) && content.html.length <= 20_000) {
+    event.response.emailSubject = content.subject.slice(0, 140);
+    event.response.emailMessage = content.html;
+  }
   return event;
+}
+
+function brandLinks() {
+  const site = env.publicSiteUrl;
+  return { appUrl: site, supportEmail: process.env.SUPPORT_EMAIL || "support@getcodaq.com", assetsUrl: process.env.EMAIL_ASSETS_URL || site };
+}
+
+/** Best-effort welcome email after the account is confirmed (never blocks confirmation). */
+async function sendWelcome(sub: string, email: string, name?: string) {
+  try {
+    await sendEmail({ to: email, category: "noreply", content: welcome({ name }, brandLinks()), idempotencyKey: `welcome-${sub}` });
+  } catch (e) {
+    console.warn("welcome email failed", (e as Error).message);
+  }
 }
