@@ -18,6 +18,26 @@ interface SessionValue {
 
 const Ctx = createContext<SessionValue | null>(null);
 
+const OWNER_KEY = "codaq:owner";
+/**
+ * Browser storage (pinned projects, pending prompt, history trail…) belongs to one account.
+ * When a different account signs in on this browser, everything Codaq stored is cleared first.
+ */
+function forgetOtherAccount(sub: string) {
+  try {
+    const previous = localStorage.getItem(OWNER_KEY);
+    if (previous === sub) return;
+    // First sign-in on this browser: keep what was saved while signed out (e.g. the prompt typed
+    // on the landing page). Only another account's data is cleared.
+    if (previous) for (const store of [localStorage, sessionStorage]) {
+      for (const k of Object.keys(store)) if (k.startsWith("codaq:")) store.removeItem(k);
+    }
+    localStorage.setItem(OWNER_KEY, sub);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 export function useSession(): SessionValue {
   const v = useContext(Ctx);
   if (!v) throw new Error("useSession outside SessionProvider");
@@ -91,6 +111,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
+  if (me && typeof window !== "undefined") forgetOtherAccount(me.sub);
   if (!me) {
     return (
       <div className="flex min-h-dvh items-center justify-center">

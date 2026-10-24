@@ -52,7 +52,10 @@ export const keys = {
   ticketMessage: (id: string, iso: string, msgId: string) => ({ PK: `TICKET#${id}`, SK: `MSG#${iso}#${msgId}` }),
 } as const;
 
-export type AccountStatus = "ACTIVE" | "PAUSED" | "FLAGGED_FOR_FRAUD" | "SUSPENDED" | "BANNED";
+export type AccountStatus = "ACTIVE" | "PAUSED" | "FLAGGED_FOR_FRAUD" | "SUSPENDED" | "BANNED" | "PENDING_DELETION";
+
+/** A deleted account is kept (signed out, unreachable) this long so support can restore it, then purged. */
+export const ACCOUNT_DELETION_GRACE_DAYS = 14;
 
 export interface UserProfile {
   PK: string;

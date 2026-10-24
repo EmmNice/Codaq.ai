@@ -19,6 +19,8 @@ function SignupForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  /** Set when the email belongs to an account closed in the last 14 days. */
+  const [closedAccount, setClosedAccount] = useState<{ purgeAfter?: string } | null>(null);
 
   const nextUrl = () => {
     const plan = params.get("plan");
@@ -26,21 +28,32 @@ function SignupForm() {
     return "/home";
   };
 
-  async function onSignup(e: React.FormEvent) {
-    e.preventDefault();
+  async function signup(replaceDeleted = false) {
     setBusy(true);
     setError(null);
     try {
-      await api("/auth/signup", { auth: false, body: { email, password, name: name || undefined } });
+      await api("/auth/signup", { auth: false, body: { email, password, name: name || undefined, ...(replaceDeleted ? { replaceDeleted: true } : {}) } });
+      setClosedAccount(null);
       setStep("verify");
-      setInfo(`We sent a 6-digit code to ${email}.`);
+      setInfo(
+        replaceDeleted
+          ? `We sent a 6-digit code to ${email}. When you verify it, your old account is permanently deleted.`
+          : `We sent a 6-digit code to ${email}.`,
+      );
     } catch (err) {
-      if (err instanceof ApiError && err.code === "EMAIL_EXISTS") {
+      if (err instanceof ApiError && err.code === "RECENTLY_DELETED") {
+        setClosedAccount({ purgeAfter: err.details?.purgeAfter as string | undefined });
+      } else if (err instanceof ApiError && err.code === "EMAIL_EXISTS") {
         setError("An account with this email already exists.");
       } else setError((err as Error).message);
     } finally {
       setBusy(false);
     }
+  }
+
+  async function onSignup(e: React.FormEvent) {
+    e.preventDefault();
+    await signup(false);
   }
 
   async function onVerify(e: React.FormEvent) {
@@ -91,6 +104,40 @@ function SignupForm() {
             Resend code
           </button>
         </form>
+      </AuthShell>
+    );
+  }
+
+  if (closedAccount) {
+    const until = closedAccount.purgeAfter ? new Date(closedAccount.purgeAfter).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }) : null;
+    return (
+      <AuthShell title="You recently deleted an account" subtitle={`An account with ${email} was deleted${until ? ` and will be permanently removed on ${until}` : " recently"}.`}>
+        <div className="space-y-4">
+          {error && <Alert>{error}</Alert>}
+          <div className="rounded-xl border border-line bg-charcoal p-4 text-sm leading-relaxed text-slate-2">
+            <p className="font-medium text-white">Want your old account back?</p>
+            <p className="mt-1">
+              Until then our support team can restore it with all its projects. Email{" "}
+              <a href="mailto:support@getcodaq.com?subject=Restore%20my%20Codaq%20account" className="text-pink underline">
+                support@getcodaq.com
+              </a>{" "}
+              from this address.
+            </p>
+          </div>
+          <div className="rounded-xl border border-danger/40 bg-danger/10 p-4 text-sm leading-relaxed text-[#ffb3c1]">
+            <p className="font-medium">Starting a new account deletes the old one for good</p>
+            <p className="mt-1">As soon as you verify the new account, the old account and everything in it (projects, published apps, databases and files) are permanently deleted. Support can no longer restore it.</p>
+          </div>
+          <a href="mailto:support@getcodaq.com?subject=Restore%20my%20Codaq%20account" className="btn-primary w-full py-3">
+            Contact support to restore it
+          </a>
+          <button type="button" disabled={busy} onClick={() => void signup(true)} className="btn-outline w-full py-3">
+            {busy ? "Working…" : "Delete the old account and create a new one"}
+          </button>
+          <button type="button" onClick={() => setClosedAccount(null)} className="btn-ghost w-full">
+            Use a different email
+          </button>
+        </div>
       </AuthShell>
     );
   }

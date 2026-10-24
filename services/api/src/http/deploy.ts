@@ -16,7 +16,7 @@ import { audit } from "../lib/audit.js";
 import { decryptSecret, encryptSecret, maskSecret } from "../lib/crypto.js";
 import { ddb, newId, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
-import { caller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
+import { caller, liveCaller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
 import { addStats, getProfile } from "../lib/ledger.js";
 import { getFiles, getProject } from "../lib/projects.js";
 import { hit, HOUR, MINUTE } from "../lib/rate.js";
@@ -35,7 +35,7 @@ const TokenBody = z.object({ token: z.string().trim().min(10).max(500) });
 const EnvBody = z.object({ vars: z.record(z.string(), z.string().max(8000).nullable()) });
 
 export const main = handler(async (event: AuthedEvent) => {
-  const me = caller(event);
+  const me = await liveCaller(event);
   if ((await hit("DEPLOYAPI", me.sub, MINUTE)) > 60) throw new HttpError(429, "RATE_LIMITED");
   const params = event.pathParameters ?? {};
   const provider = params.provider;

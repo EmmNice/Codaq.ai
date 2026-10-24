@@ -7,6 +7,7 @@ import { env } from "../lib/env.js";
 import { createProfileWithSignupCredit, getProfile } from "../lib/ledger.js";
 import { appSecret, verifySignup } from "../lib/secrets.js";
 import { sendEmail } from "../lib/email.js";
+import { supersedeDeletedAccount } from "../lib/deletion.js";
 
 const cognito = new CognitoIdentityProviderClient({});
 
@@ -18,7 +19,7 @@ export const DUPLICATE_ACCOUNT_MESSAGE = "An account with this email already exi
  * (case, gmail dots and +tags ignored), so "John.Doe+x@gmail.com" and "johndoe@gmail.com"
  * are the same person and can only ever have one Codaq account.
  */
-export async function existingOwner(email: string, exceptSub?: string): Promise<string | null> {
+export async function emailOwners(email: string, exceptSub?: string): Promise<{ sub: string; status: string }[]> {
   const res = await ddb.send(
     new QueryCommand({
       TableName: env.tableName,
@@ -28,8 +29,19 @@ export async function existingOwner(email: string, exceptSub?: string): Promise<
       Limit: 5,
     }),
   );
-  const owner = (res.Items ?? []).map((i) => String(i.sub ?? "")).find((s) => s && s !== exceptSub);
-  return owner ?? null;
+  const out: { sub: string; status: string }[] = [];
+  for (const i of res.Items ?? []) {
+    const sub = String(i.sub ?? "");
+    if (!sub || sub === exceptSub || i.SK !== "PROFILE") continue;
+    const p = await getProfile(sub);
+    if (p) out.push({ sub, status: p.status });
+  }
+  return out;
+}
+
+/** The account (other than exceptSub) that still uses this email, ignoring closed accounts. */
+export async function existingOwner(email: string, exceptSub?: string): Promise<string | null> {
+  return (await emailOwners(email, exceptSub)).find((o) => o.status !== "PENDING_DELETION")?.sub ?? null;
 }
 
 /**
@@ -49,7 +61,14 @@ export async function preSignUp(event: PreSignUpTriggerEvent): Promise<PreSignUp
       throw new Error(`Please sign up at ${new URL(env.publicSiteUrl).host}.`);
     }
   }
-  if (email && (await existingOwner(email))) throw new Error(DUPLICATE_ACCOUNT_MESSAGE);
+  if (email) {
+    const owners = await emailOwners(email);
+    if (owners.some((o) => o.status !== "PENDING_DELETION")) throw new Error(DUPLICATE_ACCOUNT_MESSAGE);
+    // A recently closed account: only a self sign-up that saw the warning and chose to continue.
+    if (owners.length && !(event.triggerSource === "PreSignUp_SignUp" && event.request.clientMetadata?.replaceDeleted === "1")) {
+      throw new Error("An account with this email was closed recently. Contact support to restore it.");
+    }
+  }
 
   // External providers (Google) verify the email themselves.
   if (event.triggerSource === "PreSignUp_ExternalProvider") {
@@ -78,13 +97,21 @@ export async function postConfirmation(event: PostConfirmationTriggerEvent): Pro
     throw new Error(DUPLICATE_ACCOUNT_MESSAGE);
   };
 
-  const owner = await existingOwner(email, sub);
-  if (owner) await rejectDuplicate(owner);
+  const pending = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `PENDING#${canonicalEmail(email)}`, SK: "SIGNUP" }, ConsistentRead: true }))).Item;
+  // Only this exact address's own reservation counts (never another variant's).
+  const mine = pending && String(pending.email ?? "") === email.toLowerCase() ? pending : undefined;
 
-  const pending = await ddb.send(
-    new GetCommand({ TableName: env.tableName, Key: { PK: `PENDING#${canonicalEmail(email)}`, SK: "SIGNUP" } }),
-  );
-  const { created } = await createProfileWithSignupCredit({ sub, email, name: attrs.name, signupIp: pending.Item?.ip as string | undefined });
+  const owners = await emailOwners(email, sub);
+  const live = owners.find((o) => o.status !== "PENDING_DELETION");
+  if (live) await rejectDuplicate(live.sub);
+  const closed = owners.filter((o) => o.status === "PENDING_DELETION");
+  if (closed.length) {
+    // The person chose to start over: the closed account is wiped for good, starting now.
+    if (!mine?.replacesDeleted) await rejectDuplicate(closed[0]!.sub);
+    for (const c of closed) await supersedeDeletedAccount(c.sub, sub);
+  }
+
+  const { created } = await createProfileWithSignupCredit({ sub, email, name: attrs.name, signupIp: mine?.ip as string | undefined });
   // Not created and no profile of our own: the atomic email-owner record belongs to someone else.
   if (!created && !(await getProfile(sub))) await rejectDuplicate("email-owner-record");
   if (created) await sendWelcome(sub, email, attrs.name);

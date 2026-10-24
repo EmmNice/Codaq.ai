@@ -9,6 +9,9 @@ import {
   aws_cloudfront as cloudfront,
   aws_cloudwatch as cw,
   aws_cloudwatch_actions as cwActions,
+  aws_events as events,
+  aws_events_targets as targets,
+  aws_iam as iam,
   aws_logs as logs,
   aws_sns as sns,
 } from "aws-cdk-lib";
@@ -25,7 +28,7 @@ import { PlatformApi } from "./constructs/platform-api.js";
 import { PublishedApps } from "./constructs/published-apps.js";
 import { StaffAuth } from "./constructs/staff-auth.js";
 import { StaticSite } from "./constructs/static-site.js";
-import { grantDeletion, REPO_ROOT, resourceName } from "./shared.js";
+import { grantDeletion, REPO_ROOT, resourceName, ServiceFunction } from "./shared.js";
 
 export interface CodaqStackProps extends StackProps {
   config: StageConfig;
@@ -166,8 +169,18 @@ export class CodaqStack extends Stack {
     });
 
     // Deleting projects and accounts (customer self-service and staff), including app databases.
-    for (const fn of [platform.functions.app, admin.handler]) {
-      grantDeletion(fn, { config, projectsBucket: data.projectsBucket, appsBucket: apps.bucket, appsDistributionId: apps.distributionId, userSecretsKey: data.userSecretsKey, userPool: customers.userPool });
+    const deletionProps = { config, projectsBucket: data.projectsBucket, appsBucket: apps.bucket, appsDistributionId: apps.distributionId, userSecretsKey: data.userSecretsKey, userPool: customers.userPool, appSecret: data.appSecret };
+    // Permanent deletion of closed accounts: hourly after the 14-day grace period, or at once
+    // (invoked by the sign-up trigger) when a new account with the same email is verified.
+    const purgeName = resourceName(config, "accountpurge"); // ServiceFunction names itself from its id
+    const purge = new ServiceFunction(this, "AccountPurge", { config, table: data.table, entry: "jobs/account-purge.ts", handler: "main", timeout: Duration.minutes(10) });
+    new events.Rule(this, "AccountPurgeSchedule", { schedule: events.Schedule.rate(Duration.hours(1)), targets: [new targets.LambdaFunction(purge, { retryAttempts: 2 })] });
+    for (const fn of [platform.functions.app, admin.handler, purge]) grantDeletion(fn, deletionProps);
+    // The sign-up trigger only needs to start the purge. Referenced by name: a reference to the
+    // function would create a dependency cycle with the user pool.
+    for (const fn of customers.emailTriggers) {
+      fn.addEnvironment("ACCOUNT_PURGE_FUNCTION", purgeName);
+      fn.addToRolePolicy(new iam.PolicyStatement({ actions: ["lambda:InvokeFunction"], resources: [`arn:aws:lambda:${Aws.REGION}:${Aws.ACCOUNT_ID}:function:${purgeName}`] }));
     }
 
     web.deploy(path.join(REPO_ROOT, "apps/web/out"), {

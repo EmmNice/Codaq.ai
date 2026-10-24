@@ -49,6 +49,23 @@ export function caller(event: AuthedEvent): Caller {
   return { sub, email: String(claims.email ?? "") };
 }
 
+/**
+ * The caller, refused when their account is closed (pending deletion) or banned. ID tokens stay
+ * valid for up to an hour after sign-in is disabled, so every customer API checks the account
+ * itself, not just the token. `allowClosed` lets GET /me report the state to the UI.
+ */
+export async function liveCaller(event: AuthedEvent, opts: { allowClosed?: boolean } = {}): Promise<Caller> {
+  const me = caller(event);
+  if (opts.allowClosed) return me;
+  const { ddb } = await import("./db.js");
+  const { GetCommand } = await import("@aws-sdk/lib-dynamodb");
+  const { env } = await import("./env.js");
+  const p = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `USER#${me.sub}`, SK: "PROFILE" }, ProjectionExpression: "#s", ExpressionAttributeNames: { "#s": "status" } }))).Item;
+  if (p?.status === "PENDING_DELETION") throw new HttpError(403, "ACCOUNT_CLOSED", "This account has been closed. Contact support within 14 days of closing it if you want it back.");
+  if (p?.status === "BANNED") throw new HttpError(403, "ACCOUNT_BLOCKED", "This account has been closed by Codaq. Contact support.");
+  return me;
+}
+
 /** Wraps a handler with uniform error handling; internal errors never leak details. */
 export function handler<E extends APIGatewayProxyEventV2>(fn: (event: E) => Promise<APIGatewayProxyResultV2>) {
   return async (event: E): Promise<APIGatewayProxyResultV2> => {

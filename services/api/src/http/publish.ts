@@ -5,7 +5,7 @@ import { isPaidPlan, keys } from "@codaq/core";
 import { audit } from "../lib/audit.js";
 import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
-import { caller, handler, HttpError, json, type AuthedEvent } from "../lib/http.js";
+import { caller, liveCaller, handler, HttpError, json, type AuthedEvent } from "../lib/http.js";
 import { getProfile } from "../lib/ledger.js";
 import { getFiles, getProject } from "../lib/projects.js";
 import { hit, HOUR } from "../lib/rate.js";
@@ -44,7 +44,7 @@ async function assertRenders(html: string, files: Record<string, string>): Promi
 
 /** POST /projects/{projectId}/publish — server-builds the project and uploads it to the apps CDN. */
 export const main = handler(async (event: AuthedEvent) => {
-  const me = caller(event);
+  const me = await liveCaller(event);
   const projectId = event.pathParameters?.projectId ?? "";
   if ((await hit("PUBLISH", me.sub, HOUR)) > 20) throw new HttpError(429, "RATE_LIMITED", "Too many publishes. Try again later.");
 

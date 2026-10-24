@@ -14,7 +14,7 @@
 import { canSetStatus, supportConfirmation, SUPPORT_LIMITS, TICKET_CATEGORIES, TICKET_PRIORITIES, type TicketStatus } from "@codaq/core";
 import { z } from "zod";
 import { emailLinks, sendEmail } from "../lib/email.js";
-import { caller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
+import { caller, liveCaller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
 import { getProfile } from "../lib/ledger.js";
 import { notifyStaff } from "../lib/notify.js";
 import { getProject } from "../lib/projects.js";
@@ -46,7 +46,7 @@ async function customerView(ticketId: string, sub: string) {
 }
 
 export const main = handler(async (event: AuthedEvent) => {
-  const me = caller(event);
+  const me = await liveCaller(event);
   if ((await hit("SUPPORT", me.sub, MINUTE)) > 30) throw new HttpError(429, "RATE_LIMITED", "Too many requests. Please wait a moment.");
   const ticketId = event.pathParameters?.ticketId;
 

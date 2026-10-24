@@ -8,7 +8,7 @@ import { getConfig } from "./config";
 
 /** Any assigned role name (seven enterprise roles + three legacy roles). */
 export type Role = AdminRole | string;
-export type AccountStatus = "ACTIVE" | "PAUSED" | "FLAGGED_FOR_FRAUD" | "SUSPENDED" | "BANNED";
+export type AccountStatus = "ACTIVE" | "PAUSED" | "FLAGGED_FOR_FRAUD" | "SUSPENDED" | "BANNED" | "PENDING_DELETION";
 export type Plan = "FREE" | "PRO" | "SCALE" | "TEAM";
 type Cursor = string | null;
 
@@ -73,6 +73,9 @@ export interface UserSummary {
   stripeCustomerId?: string;
   stripeSubscriptionId?: string;
   currentPeriodEnd?: string;
+  deletionRequestedAt?: string;
+  purgeAfter?: string;
+  supersededBy?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -338,7 +341,9 @@ export type UserAction =
   | { action: "SET_STATUS"; status: "ACTIVE" | "SUSPENDED" | "BANNED"; reason: string }
   | { action: "ADJUST_CREDITS"; amountUsd: number; reason: string }
   | { action: "SET_PLAN"; plan: Plan; reason: string }
-  | { action: "DELETE_ACCOUNT"; reason: string; confirmEmail: string };
+  | { action: "DELETE_ACCOUNT"; reason: string; confirmEmail: string }
+  | { action: "RESTORE_ACCOUNT"; reason: string }
+  | { action: "PURGE_ACCOUNT"; reason: string; confirmEmail: string };
 
 export class AdminApiError extends Error {
   constructor(
