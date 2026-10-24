@@ -1,53 +1,67 @@
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { AuthScreen } from "@/components/auth-screen";
-import { Alert, Button, Input } from "@/components/ui";
-import { confirmNewPassword, forgotPassword } from "@/lib/auth";
+import { Alert, Input, PasswordInput, SubmitButton, Text } from "@/components/ui";
+import { confirmNewPassword, forgotPassword, signIn } from "@/lib/auth";
+import { userMessage } from "@/lib/errors";
+import { useSession } from "@/lib/session";
 
+/** Port of apps/web/src/app/forgot-password/page.tsx. */
 export default function ForgotPassword() {
-  const [email, setEmail] = useState("");
+  const { signedIn } = useSession();
+  const params = useLocalSearchParams<{ email?: string }>();
+  const [step, setStep] = useState<"email" | "reset">("email");
+  const [email, setEmail] = useState(params.email ?? "");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
-  const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const run = async (fn: () => Promise<void>) => {
+  const submit = async () => {
     setBusy(true);
     setError(null);
     try {
-      await fn();
+      if (step === "email") {
+        await forgotPassword(email);
+        setStep("reset");
+      } else {
+        await confirmNewPassword(email, code, password);
+        await signIn(email, password);
+        await signedIn();
+        return;
+      }
     } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
+      setError(userMessage(e));
     }
+    setBusy(false);
   };
 
-  if (!sent) {
-    return (
-      <AuthScreen title="Forgot your password?" subtitle="We'll email you a code to set a new one.">
-        {error ? <Alert>{error}</Alert> : null}
-        <Input label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" />
-        <Button title="Send code" busy={busy} disabled={!email.trim()} onPress={() => run(async () => { await forgotPassword(email); setSent(true); })} />
-      </AuthScreen>
-    );
-  }
   return (
-    <AuthScreen title="Set a new password" subtitle={`If ${email.trim()} has an account, a code is on its way.`}>
+    <AuthScreen
+      title={step === "email" ? "Reset your password" : "Choose a new password"}
+      subtitle={step === "email" ? "We'll email you a reset code." : `If an account exists for ${email.trim()}, we sent it a code.`}
+      back={() => (step === "reset" ? setStep("email") : router.back())}
+      footer={
+        <Text tone="pink" style={{ fontSize: 14 }} accessibilityRole="link" onPress={() => router.replace("/sign-in")}>
+          Back to log in
+        </Text>
+      }
+    >
       {error ? <Alert>{error}</Alert> : null}
-      <Input label="Code" value={code} onChangeText={setCode} keyboardType="number-pad" autoComplete="one-time-code" maxLength={6} />
-      <Input label="New password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" textContentType="newPassword" />
-      <Button
-        title="Save password"
+      {step === "email" ? (
+        <Input label="Email" value={email} onChangeText={setEmail} placeholder="you@example.com" autoFocus autoCapitalize="none" autoCorrect={false} autoComplete="email" keyboardType="email-address" textContentType="emailAddress" />
+      ) : (
+        <>
+          <Input label="Reset code" value={code} onChangeText={(v) => setCode(v.replace(/\D/g, ""))} keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" maxLength={6} autoFocus />
+          <PasswordInput label="New password" value={password} onChangeText={setPassword} autoComplete="new-password" textContentType="newPassword" />
+          <Text tone="slate" style={{ fontSize: 12, marginTop: -8 }}>At least 10 characters with upper and lower case letters and a number.</Text>
+        </>
+      )}
+      <SubmitButton
+        title={step === "email" ? "Send reset code" : "Reset password"}
         busy={busy}
-        disabled={code.trim().length !== 6 || password.length < 10}
-        onPress={() =>
-          run(async () => {
-            await confirmNewPassword(email, code, password);
-            router.replace("/sign-in");
-          })
-        }
+        disabled={step === "email" ? !email.trim() : code.length !== 6 || password.length < 10}
+        onPress={() => void submit()}
       />
     </AuthScreen>
   );

@@ -1,14 +1,36 @@
-import { useEffect, useRef, useState } from "react";
-import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance } from "react-native";
+import {
+  ArrowUp,
+  Check,
+  ChevronDown,
+  CircleCheck,
+  CircleStop,
+  CircleX,
+  FilePen,
+  FilePlus2,
+  KeyRound,
+  MessageCircleQuestion,
+  ShieldAlert,
+  ShieldCheck,
+  Wrench,
+  Zap,
+} from "lucide-react-native";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Pressable, ScrollView, TextInput, View, type ScrollViewInstance } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatUsd } from "@codaq/core";
-import type { Generation } from "@/lib/api";
+import type { BuildChecks, Generation, SecurityReport } from "@/lib/api";
 import { config } from "@/lib/config";
-import { radius, useTheme } from "@/lib/theme";
+import type { Autonomy } from "@/lib/prefs";
+import { fonts, radius, useTheme } from "@/lib/theme";
 import type { Notice, PendingPermission, PendingQuestion, PendingSecret, SentMessage, StreamState } from "@/lib/use-agent";
+import { LogoMark } from "./logo";
+import { Markdown } from "./markdown";
 import { ModelPicker } from "./model-picker";
 import { Button, Text } from "./ui";
 
-/** Drops "Upgrade your plan…" style sentences from plan-limit messages. */
+/** Port of apps/web/src/components/workspace/agent-panel.tsx for one phone pane. */
+
+/** Drops "Upgrade your plan…" style sentences from plan-limit messages (store payment rules). */
 export function neutralUpgradeText(text: string): string {
   const kept = text
     .split(/(?<=[.!?])\s+/)
@@ -18,10 +40,195 @@ export function neutralUpgradeText(text: string): string {
   return kept || "This isn't included in your current plan.";
 }
 
-/**
- * The agent asked for an API key. The value goes straight to the server, which stores it in the
- * project's encrypted environment; it's never shown in the chat, logged, or kept in app state.
- */
+function Turn({ prompt, children }: { prompt: string; children: ReactNode }) {
+  const t = useTheme();
+  return (
+    <View style={{ gap: 16 }}>
+      <View style={{ alignItems: "flex-end" }}>
+        <View style={{ maxWidth: "85%", borderRadius: radius["2xl"], borderBottomRightRadius: 6, backgroundColor: t.pinkTint, borderWidth: 1, borderColor: t.pinkRing, paddingHorizontal: 16, paddingVertical: 10 }}>
+          <Text tone="white" style={{ fontSize: 15, lineHeight: 22 }}>{prompt}</Text>
+        </View>
+      </View>
+      {children}
+    </View>
+  );
+}
+
+function BuildCheckBadge({ checks }: { checks: BuildChecks }) {
+  const t = useTheme();
+  const [open, setOpen] = useState(false);
+  const { status, errors } = checks.build;
+  if (status === "not-applicable") return null;
+  if (status === "passed")
+    return (
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <CircleCheck size={14} color={t.success} />
+        <Text tone="success" style={{ fontSize: 12 }}>Build check passed</Text>
+      </View>
+    );
+  return (
+    <View style={{ borderRadius: radius.lg, borderWidth: 1, borderColor: `${t.danger}4d`, backgroundColor: `${t.danger}0f` }}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((v) => !v)} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 6 }}>
+        <CircleX size={14} color={t.danger} />
+        <Text style={{ fontSize: 12, color: t.danger, flex: 1 }}>Build check failed: {errors.length} problem{errors.length === 1 ? "" : "s"}</Text>
+        <ChevronDown size={14} color={t.danger} style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }} />
+      </Pressable>
+      {open ? (
+        <View style={{ borderTopWidth: 1, borderTopColor: `${t.danger}33`, paddingHorizontal: 10, paddingVertical: 8, gap: 4 }}>
+          {errors.map((e, i) => (
+            <Text key={i} mono style={{ fontSize: 11 }}>{e}</Text>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function SecurityBadge({ report }: { report: SecurityReport }) {
+  const t = useTheme();
+  const [open, setOpen] = useState(false);
+  const { high, medium, low } = report.summary;
+  if (high + medium + low === 0)
+    return (
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <ShieldCheck size={14} color={t.success} />
+        <Text tone="success" style={{ fontSize: 12 }}>Security scan passed</Text>
+      </View>
+    );
+  const color = high ? t.danger : t.warning;
+  return (
+    <View style={{ borderRadius: radius.lg, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.obsidian }}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((v) => !v)} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 6 }}>
+        {high ? <ShieldAlert size={14} color={color} /> : <Wrench size={14} color={color} />}
+        <Text style={{ fontSize: 12, color, flex: 1 }}>Security scan: {[high && `${high} high`, medium && `${medium} medium`, low && `${low} low`].filter(Boolean).join(", ")}</Text>
+        <ChevronDown size={14} color={color} style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }} />
+      </Pressable>
+      {open ? (
+        <View style={{ borderTopWidth: 1, borderTopColor: t.lineSoft, paddingHorizontal: 10, paddingVertical: 8, gap: 6 }}>
+          {report.findings.map((f, i) => (
+            <View key={i}>
+              <Text style={{ fontSize: 11 }}>
+                <Text weight="600" style={{ fontSize: 11, color: f.severity === "HIGH" ? t.danger : f.severity === "MEDIUM" ? t.warning : t.slate }}>{f.severity} </Text>
+                <Text mono tone="slate" style={{ fontSize: 11 }}>{f.file}:{f.line}</Text>
+              </Text>
+              <Text style={{ fontSize: 11 }}>{f.message}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function AgentReply({
+  live,
+  status,
+  plan,
+  doneSteps,
+  files,
+  created,
+  writing,
+  message,
+  activity,
+  security,
+  checks,
+  footer,
+  onOpenFile,
+}: {
+  live?: boolean;
+  status?: string;
+  plan: string[];
+  doneSteps: number;
+  files: string[];
+  created: string[];
+  writing: string | null;
+  message: string;
+  activity?: string;
+  security?: SecurityReport;
+  checks?: BuildChecks;
+  footer: ReactNode;
+  onOpenFile: (path: string) => void;
+}) {
+  const t = useTheme();
+  const [showFiles, setShowFiles] = useState(true);
+  const activityLines = (activity ?? "").split("\n").map((l) => l.trim()).filter(Boolean).slice(-8);
+  return (
+    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+      <LogoMark size={24} style={{ marginTop: 4 }} />
+      <View style={{ flex: 1, minWidth: 0, maxWidth: "92%", gap: 8 }}>
+        <View style={{ gap: 12, borderRadius: radius["2xl"], borderTopLeftRadius: 6, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.fill, paddingHorizontal: 16, paddingVertical: 12 }}>
+          {live && status ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }} accessibilityLiveRegion="polite">
+              <ActivityIndicator size="small" color={t.pink} />
+              <Text tone="pink" testID="task-status" style={{ fontSize: 14 }}>{status}</Text>
+            </View>
+          ) : null}
+          {live && activityLines.length ? (
+            <View style={{ overflow: "hidden", borderRadius: radius.lg, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.obsidian }}>
+              <Text tone="slate" weight="600" style={{ borderBottomWidth: 1, borderBottomColor: t.lineSoft, paddingHorizontal: 12, paddingVertical: 6, fontSize: 10, letterSpacing: 1.2, textTransform: "uppercase" }}>Activity</Text>
+              <View style={{ paddingHorizontal: 12, paddingVertical: 8, gap: 4 }}>
+                {activityLines.map((line, i) => {
+                  const failed = line.startsWith("!");
+                  return (
+                    <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      {failed ? <ShieldAlert size={14} color={t.warning} /> : <Check size={14} color={t.success} />}
+                      <Text style={{ fontSize: 13, flex: 1 }}>{line.replace(/^[+!?]\s*/, "")}</Text>
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
+          {plan.length ? (
+            <View style={{ gap: 6 }}>
+              {plan.map((step, i) => {
+                const done = i < doneSteps;
+                const current = live && i === doneSteps;
+                return (
+                  <View key={i} style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+                    <View style={{ marginTop: 2, width: 16, height: 16, borderRadius: 8, borderWidth: 1, borderColor: done ? t.success : current ? t.pink : t.line, backgroundColor: done ? `${t.success}26` : "transparent", alignItems: "center", justifyContent: "center" }}>
+                      {done ? <Check size={10} strokeWidth={3} color={t.success} /> : current ? <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: t.pink }} /> : null}
+                    </View>
+                    <Text tone={done ? "slate2" : current ? "white" : "slate"} style={{ fontSize: 14, flex: 1 }}>{step}</Text>
+                  </View>
+                );
+              })}
+            </View>
+          ) : null}
+          {files.length ? (
+            <View style={{ overflow: "hidden", borderRadius: radius.xl, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.obsidian }}>
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: showFiles }} onPress={() => setShowFiles((v) => !v)} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 8 }}>
+                <Text tone="slate" style={{ fontSize: 12 }}>{files.length} file{files.length > 1 ? "s" : ""} {live ? "so far" : "changed"}</Text>
+                <ChevronDown size={14} color={t.slate} style={{ transform: [{ rotate: showFiles ? "0deg" : "-90deg" }] }} />
+              </Pressable>
+              {showFiles ? (
+                <View style={{ borderTopWidth: 1, borderTopColor: t.lineSoft }}>
+                  {files.map((f) => {
+                    const isWriting = f === writing;
+                    const Icon = created.includes(f) ? FilePlus2 : FilePen;
+                    return (
+                      <Pressable key={f} accessibilityRole="button" onPress={() => onOpenFile(f)} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: pressed ? t.fill : "transparent" })}>
+                        {isWriting ? <ActivityIndicator size={14} color={t.pink} /> : <Icon size={14} color={t.slate} />}
+                        <Text mono numberOfLines={1} style={{ fontSize: 12, flex: 1 }}>{f}</Text>
+                        <Text tone="slate" style={{ fontSize: 10 }}>{isWriting ? "writing" : created.includes(f) ? "created" : "edited"}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+          {message ? <Markdown text={message} /> : null}
+          {checks ? <BuildCheckBadge checks={checks} /> : null}
+          {security ? <SecurityBadge report={security} /> : null}
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 4 }}>{footer}</View>
+      </View>
+    </View>
+  );
+}
+
+/** The agent asked for an API key: stored encrypted server-side; never shown, logged or kept. */
 function SecretBox({ secret, onAnswer }: { secret: PendingSecret; onAnswer: (requestId: string, value: string | null) => void }) {
   const t = useTheme();
   const [value, setValue] = useState("");
@@ -30,13 +237,14 @@ function SecretBox({ secret, onAnswer }: { secret: PendingSecret; onAnswer: (req
     setValue("");
   };
   return (
-    <View testID="secret-box" style={[styles.card, { borderColor: t.pink, backgroundColor: t.pinkTint }]}>
-      <Text style={{ fontWeight: "600" }}>Codaq needs a key: {secret.name}</Text>
-      <Text tone="body" style={{ marginTop: 6 }}>{secret.description}</Text>
+    <View testID="secret-box" accessibilityRole="alert" style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: `${t.pink}66`, backgroundColor: t.pinkTint, padding: 14 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <KeyRound size={16} color={t.pink} />
+        <Text tone="white" weight="500" style={{ fontSize: 14 }}>Codaq needs a key: {secret.name}</Text>
+      </View>
+      <Text style={{ marginTop: 6, fontSize: 14 }}>{secret.description}</Text>
       {secret.link && /^https:\/\//i.test(secret.link) ? (
-        <Text tone="pink" style={{ marginTop: 6, fontSize: 13 }} accessibilityRole="link" onPress={() => void Linking.openURL(secret.link!)}>
-          Where to get it ›
-        </Text>
+        <Text tone="pink" accessibilityRole="link" style={{ marginTop: 6, fontSize: 13 }} onPress={() => void Linking.openURL(secret.link!)}>Where to get it ›</Text>
       ) : null}
       <TextInput
         value={value}
@@ -48,110 +256,17 @@ function SecretBox({ secret, onAnswer }: { secret: PendingSecret; onAnswer: (req
         importantForAutofill="no"
         textContentType="none"
         placeholder={secret.name}
-        placeholderTextColor={t.muted}
+        placeholderTextColor={t.slate}
+        selectionColor={t.pink}
         accessibilityLabel={`Value for ${secret.name}`}
-        style={[styles.secretInput, { color: t.text, borderColor: t.line, backgroundColor: t.card }]}
+        style={{ marginTop: 10, minHeight: 44, borderRadius: radius.xl, borderWidth: 1, borderColor: t.line, backgroundColor: t.obsidian, paddingHorizontal: 12, color: t.white, fontFamily: fonts.regular, fontSize: 15 }}
       />
       {secret.error ? <Text tone="danger" style={{ fontSize: 13, marginTop: 6 }}>{secret.error}</Text> : null}
       <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
-        <Button title="Save key" busy={secret.sending} disabled={!value.trim()} onPress={() => send(value.trim())} style={{ flex: 1, minHeight: 40 }} />
-        <Button title="Skip" variant="outline" disabled={secret.sending} onPress={() => send(null)} style={{ flex: 1, minHeight: 40 }} />
+        <Button title="Save key" busy={secret.sending} disabled={!value.trim()} onPress={() => send(value.trim())} style={{ flex: 1, minHeight: 38 }} textStyle={{ fontSize: 12 }} />
+        <Button title="Skip" variant="outline" disabled={secret.sending} onPress={() => send(null)} style={{ flex: 1, minHeight: 38 }} textStyle={{ fontSize: 12 }} />
       </View>
-      <Text tone="muted" style={{ fontSize: 12, marginTop: 8 }}>Stored encrypted in this project&apos;s environment variables. Codaq never shows it in the chat.</Text>
-    </View>
-  );
-}
-
-function UserBubble({ text }: { text: string }) {
-  const t = useTheme();
-  return (
-    <View style={[styles.user, { backgroundColor: t.pinkTint, borderColor: `${t.pink}33` }]}>
-      <Text>{text}</Text>
-    </View>
-  );
-}
-
-function FileList({ files, writing }: { files: string[]; writing?: string | null }) {
-  if (!files.length && !writing) return null;
-  return (
-    <View style={{ gap: 2, marginTop: 8 }}>
-      {files.slice(0, 12).map((f) => (
-        <Text key={f} tone="muted" style={styles.mono} numberOfLines={1}>
-          ✓ {f}
-        </Text>
-      ))}
-      {files.length > 12 ? <Text tone="muted" style={styles.mono}>+{files.length - 12} more</Text> : null}
-      {writing ? (
-        <Text tone="pink" style={styles.mono} numberOfLines={1}>
-          ✎ {writing}
-        </Text>
-      ) : null}
-    </View>
-  );
-}
-
-function Reply({ children }: { children: React.ReactNode }) {
-  const t = useTheme();
-  return <View style={[styles.reply, { backgroundColor: t.card, borderColor: t.line }]}>{children}</View>;
-}
-
-function PastTurn({ g }: { g: Generation }) {
-  const failed = g.checks?.build.status === "failed";
-  return (
-    <View style={styles.turn} testID={`turn-${g.generationId}`}>
-      <UserBubble text={g.prompt} />
-      <Reply>
-        <Text tone="body">{g.message || (g.stopped ? "Stopped." : "Done.")}</Text>
-        {g.mode !== "chat" ? <FileList files={g.files ?? []} /> : null}
-        <Text tone="muted" style={{ fontSize: 12, marginTop: 8 }}>
-          {failed ? "Build failed · " : ""}
-          {formatUsd(g.chargedMicro, { precision: 3 })}
-        </Text>
-      </Reply>
-    </View>
-  );
-}
-
-function LiveTurn({ s, steers }: { s: StreamState; steers: SentMessage[] }) {
-  const t = useTheme();
-  const status =
-    s.stage === "connecting"
-      ? "Connecting…"
-      : s.stage === "reconnecting"
-        ? "Connection dropped. Codaq is still working; waiting for the result…"
-        : s.stage === "routing"
-          ? "Reading your request…"
-          : s.mode === "chat"
-            ? s.message
-              ? null
-              : "Thinking…"
-            : s.summarizing
-              ? "Wrapping up…"
-              : "Working on it…";
-  const done = s.summarizing ? s.plan.length : Math.min(s.filesWritten.length, Math.max(0, s.plan.length - 1));
-  return (
-    <View style={styles.turn}>
-      <UserBubble text={s.prompt} />
-      <Reply>
-        {status ? <Text testID="task-status" tone="pink" style={{ fontSize: 14, fontWeight: "600" }}>{status}</Text> : null}
-        <View testID={`task-stage-${s.stage}`} accessible accessibilityLabel={`task-stage-${s.stage}`} style={{ width: 1, height: 1, backgroundColor: t.card }} />
-        {s.modelLabel ? <Text tone="muted" style={{ fontSize: 12 }}>{s.modelLabel}</Text> : null}
-        {s.plan.map((step, i) => (
-          <Text key={i} tone={i < done ? "muted" : "body"} style={{ fontSize: 14, marginTop: 4 }}>
-            {i < done ? "✓" : "○"} {step}
-          </Text>
-        ))}
-        {s.message ? <Text tone="body" style={{ marginTop: 6 }}>{s.message}</Text> : null}
-        {s.mode !== "chat" ? <FileList files={s.filesWritten} writing={s.writing} /> : null}
-      </Reply>
-      {steers.map((m) => (
-        <View key={m.id} style={{ alignItems: "flex-end", gap: 2 }}>
-          <UserBubble text={m.text} />
-          <Text tone="muted" style={{ fontSize: 11 }}>
-            {m.status === "applied" ? "Applied" : m.status === "sent" ? "Codaq will apply this at its next step" : "Sending…"}
-          </Text>
-        </View>
-      ))}
+      <Text tone="slate" style={{ fontSize: 11, marginTop: 8 }}>Stored encrypted in this project&apos;s environment variables. Codaq never shows it in the chat.</Text>
     </View>
   );
 }
@@ -164,15 +279,18 @@ export function Chat({
   permission,
   question,
   secret,
-  onSecret,
   canBuild,
   disabled,
   model,
   onModelChange,
+  autonomy,
+  onAutonomyChange,
   onSend,
   onSteer,
   onStop,
   onDecide,
+  onSecret,
+  onOpenFile,
 }: {
   generations: Generation[];
   stream: StreamState | null;
@@ -181,18 +299,21 @@ export function Chat({
   permission: PendingPermission | null;
   question: PendingQuestion | null;
   secret: PendingSecret | null;
-  onSecret: (requestId: string, value: string | null) => void;
-  /** False on the Free plan: chat only, no agent. */
   canBuild: boolean;
   disabled: boolean;
   model: string;
   onModelChange: (m: string) => void;
+  autonomy: Autonomy;
+  onAutonomyChange: (a: Autonomy) => void;
   onSend: (prompt: string) => void;
   onSteer: (text: string) => void;
   onStop: () => void;
   onDecide: (requestId: string, decision: "approved" | "denied") => void;
+  onSecret: (requestId: string, value: string | null) => void;
+  onOpenFile: (path: string) => void;
 }) {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const [prompt, setPrompt] = useState("");
   const scroll = useRef<ScrollViewInstance>(null);
   const busy = Boolean(stream);
@@ -200,128 +321,204 @@ export function Chat({
   useEffect(() => {
     const id = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50);
     return () => clearTimeout(id);
-  }, [generations.length, stream?.message, stream?.filesWritten.length, steers.length, permission, question, notice]);
+  }, [generations.length, stream?.message, stream?.filesWritten.length, stream?.writing, steers.length, permission, question, secret, notice]);
 
-  const submit = (text = prompt) => {
-    const value = text.trim();
-    if (!value || disabled) return;
-    if (busy) onSteer(value);
-    else onSend(value);
+  const submit = () => {
+    const p = prompt.trim();
+    if (!p || disabled) return;
+    if (busy) onSteer(p);
+    else onSend(p);
     setPrompt("");
   };
 
+  const status = (s: StreamState) =>
+    s.stage === "connecting"
+      ? "Connecting…"
+      : s.stage === "reconnecting"
+        ? "Reconnecting… Codaq keeps working while you're away."
+        : s.stage === "routing"
+          ? "Reading your request…"
+          : s.mode === "chat"
+            ? s.message
+              ? undefined
+              : "Thinking…"
+            : s.summarizing
+              ? "Wrapping up…"
+              : "Working on it…";
+
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={100}>
-      <ScrollView ref={scroll} contentContainerStyle={{ padding: 16, gap: 18 }} keyboardShouldPersistTaps="handled">
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={insets.top + 57}>
+      <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 20, gap: 24 }} keyboardShouldPersistTaps="handled">
         {!generations.length && !stream ? (
-          <View style={{ paddingVertical: 32, gap: 6 }}>
-            <Text style={{ fontSize: 18, fontWeight: "600" }}>What should we build?</Text>
-            <Text tone="muted">
+          <View style={{ paddingHorizontal: 4, paddingTop: 24 }}>
+            <Text tone="white" weight="500" style={{ fontSize: 18 }}>{canBuild ? "What should we build?" : "Plan your app with Codaq"}</Text>
+            <Text tone="slate" style={{ marginTop: 4, fontSize: 14, lineHeight: 21 }}>
               {canBuild
-                ? "Describe your app and Codaq will plan it, write the code and show a live preview."
-                : "On the Free plan you can chat with Codaq to plan your app. The agent that writes the code is on the paid plans."}
+                ? "Describe the app or the change you want. You'll see the plan, each file as it's written, and the app running in Preview."
+                : "On the Free plan you can chat with Codaq: ask questions and plan your app. The Codaq agent, which writes and fixes the code, is on the paid plans."}
             </Text>
           </View>
         ) : null}
+
         {generations.map((g) => (
-          <PastTurn key={g.generationId} g={g} />
+          <View key={g.generationId} testID={`turn-${g.generationId}`}>
+            <Turn prompt={g.prompt}>
+              <AgentReply
+                plan={g.plan ?? []}
+                doneSteps={(g.plan ?? []).length}
+                files={g.files ?? []}
+                created={g.created ?? []}
+                writing={null}
+                message={g.message || ((g.files ?? []).length ? "" : "No changes were made.")}
+                security={g.security}
+                checks={g.checks}
+                onOpenFile={onOpenFile}
+                footer={
+                  <>
+                    <Text tone="slate" mono style={{ fontSize: 11 }}>{formatUsd(g.chargedMicro, { precision: 4 })}</Text>
+                    {g.stopped === "balance" ? <Text tone="warning" style={{ fontSize: 11 }}>stopped: out of credit</Text> : null}
+                    {g.stopped === "user" ? <Text tone="slate" style={{ fontSize: 11 }}>stopped</Text> : null}
+                    {g.stopped === "limit" ? <Text tone="warning" style={{ fontSize: 11 }}>hit length limit</Text> : null}
+                  </>
+                }
+              />
+            </Turn>
+          </View>
         ))}
-        {stream ? <LiveTurn s={stream} steers={steers} /> : null}
 
-        {permission ? (
-          <View style={[styles.card, { borderColor: t.warning, backgroundColor: `${t.warning}1a` }]} accessibilityRole="alert">
-            <Text style={{ fontWeight: "600" }}>Codaq needs your permission</Text>
-            <Text style={{ fontWeight: "600", marginTop: 6 }}>{permission.title}</Text>
-            <Text tone="body" style={{ marginTop: 4 }}>{permission.detail}</Text>
-            <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
-              <Button title="Allow" onPress={() => onDecide(permission.requestId, "approved")} style={{ flex: 1, minHeight: 40 }} />
-              <Button title="Don't allow" variant="outline" onPress={() => onDecide(permission.requestId, "denied")} style={{ flex: 1, minHeight: 40 }} />
-            </View>
-          </View>
+        {stream ? (
+          <Turn prompt={stream.prompt}>
+            <AgentReply
+              live
+              status={status(stream)}
+              plan={stream.plan}
+              doneSteps={stream.summarizing ? stream.plan.length : Math.min(stream.filesWritten.length, Math.max(0, stream.plan.length - 1))}
+              files={stream.writing ? [...stream.filesWritten, stream.writing] : stream.filesWritten}
+              created={stream.created}
+              writing={stream.writing}
+              message={stream.mode === "chat" ? stream.message : ""}
+              activity={stream.mode !== "chat" ? stream.message : ""}
+              onOpenFile={onOpenFile}
+              footer={<Text tone="slate" style={{ fontSize: 11 }}>Working…</Text>}
+            />
+            <View testID={`task-stage-${stream.stage}`} accessible accessibilityLabel={`task-stage-${stream.stage}`} style={{ width: 1, height: 1 }} />
+            {steers.map((m) => (
+              <View key={m.id} style={{ alignItems: "flex-end", gap: 4 }}>
+                <View style={{ maxWidth: "85%", borderRadius: radius["2xl"], borderBottomRightRadius: 6, backgroundColor: `${t.pink}1a`, borderWidth: 1, borderColor: `${t.pink}33`, paddingHorizontal: 14, paddingVertical: 8 }}>
+                  <Text tone="white" style={{ fontSize: 14 }}>{m.text}</Text>
+                </View>
+                <Text tone="slate" style={{ fontSize: 11 }}>{m.status === "applied" ? "Applied" : m.status === "sent" ? "Codaq will apply this at its next step" : stream.mode === "chat" ? "Will be sent when this reply finishes" : "Sending…"}</Text>
+              </View>
+            ))}
+            {permission ? (
+              <View accessibilityRole="alert" style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: `${t.warning}66`, backgroundColor: `${t.warning}1a`, padding: 14 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <ShieldAlert size={16} color={t.warning} />
+                  <Text tone="white" weight="500" style={{ fontSize: 14 }}>Codaq needs your permission</Text>
+                </View>
+                <Text tone="white" weight="500" style={{ marginTop: 6, fontSize: 14 }}>{permission.title}</Text>
+                <Text style={{ marginTop: 4, fontSize: 14 }}>{permission.detail}</Text>
+                <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
+                  <Button title="Allow" onPress={() => onDecide(permission.requestId, "approved")} style={{ minHeight: 34, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} />
+                  <Button title="Don't allow" variant="outline" onPress={() => onDecide(permission.requestId, "denied")} style={{ minHeight: 34, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} />
+                </View>
+                <Text tone="slate" style={{ marginTop: 8, fontSize: 11 }}>Codaq is paused on this step. If you don&apos;t answer within a few minutes it skips it and carries on.</Text>
+              </View>
+            ) : null}
+            {secret ? <SecretBox key={secret.requestId} secret={secret} onAnswer={onSecret} /> : null}
+            {question ? (
+              <View accessibilityRole="alert" style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: t.line, backgroundColor: t.charcoal2, padding: 14 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <MessageCircleQuestion size={16} color={t.pink} />
+                  <Text tone="white" weight="500" style={{ fontSize: 14 }}>Codaq has a question</Text>
+                </View>
+                <Text style={{ marginTop: 6, fontSize: 14 }}>{question.question}</Text>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+                  {question.options.map((o) => (
+                    <Button key={o} title={o} variant="outline" onPress={() => onSteer(o)} style={{ minHeight: 34, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} />
+                  ))}
+                </View>
+                <Text tone="slate" style={{ marginTop: 8, fontSize: 11 }}>Pick an option or type your answer below.</Text>
+              </View>
+            ) : null}
+          </Turn>
         ) : null}
-
-        {question ? (
-          <View style={[styles.card, { borderColor: t.line, backgroundColor: t.card2 }]}>
-            <Text style={{ fontWeight: "600" }}>Codaq has a question</Text>
-            <Text tone="body" style={{ marginTop: 6 }}>{question.question}</Text>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
-              {question.options.map((o) => (
-                <Button key={o} title={o} variant="outline" onPress={() => onSteer(o)} style={{ minHeight: 36 }} />
-              ))}
-            </View>
-            <Text tone="muted" style={{ fontSize: 12, marginTop: 8 }}>Pick an option or type your answer below.</Text>
-          </View>
-        ) : null}
-
-        {secret ? <SecretBox key={secret.requestId} secret={secret} onAnswer={onSecret} /> : null}
 
         {notice ? (
           <View
             accessibilityRole="alert"
             style={[
-              styles.card,
-              notice.kind === "error" && { borderColor: t.danger, backgroundColor: `${t.danger}1a` },
-              notice.kind === "info" && { borderColor: t.line, backgroundColor: t.card2 },
-              notice.kind === "upgrade" && { borderColor: t.pink, backgroundColor: t.pinkTint },
+              { borderRadius: radius.xl, borderWidth: 1, padding: 14 },
+              notice.kind === "error" && { borderColor: `${t.danger}66`, backgroundColor: `${t.danger}1a` },
+              notice.kind === "info" && { borderColor: t.line, backgroundColor: t.charcoal2 },
+              notice.kind === "upgrade" && { borderColor: `${t.pink}80`, backgroundColor: t.pinkTint },
             ]}
           >
-            {/* Server texts for plan limits say "Upgrade…"; without purchase links that would be a
-                call to action the stores don't allow, so show a neutral line instead. */}
-            <Text tone={notice.kind === "error" ? "danger" : "body"}>
+            <Text tone={notice.kind === "error" ? "danger" : notice.kind === "upgrade" ? "white" : "slate2"} style={{ fontSize: 14, lineHeight: 20 }}>
               {notice.kind === "upgrade" && !config.purchaseLinks ? neutralUpgradeText(notice.text) : notice.text}
             </Text>
-            {notice.kind === "upgrade" && config.purchaseLinks ? (
-              <Button title="See plans" style={{ marginTop: 12, minHeight: 40 }} onPress={() => void Linking.openURL(`${config.siteUrl}/billing`)} />
-            ) : null}
+            {notice.kind === "upgrade" && config.purchaseLinks ? <Button title="Choose a plan" style={{ marginTop: 12, minHeight: 36 }} textStyle={{ fontSize: 12 }} onPress={() => void Linking.openURL(`${config.siteUrl}/billing`)} /> : null}
           </View>
         ) : null}
       </ScrollView>
 
-      <View style={[styles.composer, { borderColor: t.line, backgroundColor: t.card }]}>
-        <TextInput
-          value={prompt}
-          onChangeText={setPrompt}
-          editable={!disabled}
-          multiline
-          maxLength={8000}
-          placeholder={busy ? (question ? "Type your answer…" : "Message Codaq while it works…") : !canBuild ? "Ask Codaq a question…" : generations.length ? "Ask for a change…" : "Describe your app…"}
-          placeholderTextColor={t.muted}
-          selectionColor={t.pink}
-          style={[styles.input, { color: t.text }]}
-          accessibilityLabel="Message Codaq"
-        />
-        <View style={styles.row}>
-          <ModelPicker value={model} onChange={onModelChange} disabled={busy} />
-          <View style={{ flex: 1 }} />
-          {busy ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="Stop" onPress={onStop} style={[styles.round, { borderColor: t.line }]}>
-              <View style={{ width: 12, height: 12, borderRadius: 2, backgroundColor: t.text }} />
-            </Pressable>
-          ) : null}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Send"
-            disabled={!prompt.trim() || disabled}
-            onPress={() => submit()}
-            style={[styles.round, { backgroundColor: t.pink, borderColor: t.pink, opacity: !prompt.trim() || disabled ? 0.4 : 1 }]}
-          >
-            <Text style={{ color: t.onPink, fontSize: 18, fontWeight: "700" }}>↑</Text>
-          </Pressable>
+      <View style={{ padding: 12 }}>
+        <View style={{ borderRadius: radius["2xl"], borderWidth: 1, borderColor: t.line, backgroundColor: t.obsidian, padding: 10 }}>
+          <TextInput
+            value={prompt}
+            onChangeText={setPrompt}
+            editable={!disabled}
+            multiline
+            maxLength={8000}
+            placeholder={busy ? (question ? "Type your answer…" : "Message Codaq while it works…") : !canBuild ? "Ask Codaq a question…" : generations.length ? "Ask for a change…" : "Describe your app…"}
+            placeholderTextColor={t.slate}
+            selectionColor={t.pink}
+            accessibilityLabel="Message Codaq"
+            style={{ maxHeight: 140, minHeight: 44, paddingHorizontal: 6, paddingVertical: 4, color: t.white, fontFamily: fonts.regular, fontSize: 16, textAlignVertical: "top" }}
+          />
+          <View style={{ marginTop: 6, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <ModelPicker value={model} onChange={onModelChange} disabled={busy} />
+              {canBuild ? (
+                <Pressable
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: autonomy === "auto" }}
+                  accessibilityHint={autonomy === "auto" ? "Codaq does sensitive steps without asking. Tap to make it ask first." : "Codaq asks before sensitive steps. Tap to let it work without asking."}
+                  onPress={() => onAutonomyChange(autonomy === "auto" ? "ask" : "auto")}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 4, borderRadius: radius.full, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: autonomy === "auto" ? `${t.pink}33` : t.fill, borderWidth: autonomy === "auto" ? 1 : 0, borderColor: `${t.pink}66` }}
+                >
+                  {autonomy === "auto" ? <Zap size={14} color={t.white} /> : <ShieldCheck size={14} color={t.slate2} />}
+                  <Text tone={autonomy === "auto" ? "white" : "slate2"} style={{ fontSize: 12 }}>{autonomy === "auto" ? "Autonomous" : "Ask first"}</Text>
+                </Pressable>
+              ) : null}
+            </View>
+            {busy ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                {prompt.trim() ? (
+                  <Pressable accessibilityRole="button" accessibilityLabel="Send to Codaq while it works" onPress={submit} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: t.pink, alignItems: "center", justifyContent: "center" }}>
+                    <ArrowUp size={16} color="#fff" />
+                  </Pressable>
+                ) : null}
+                <Pressable accessibilityRole="button" accessibilityLabel="Stop" onPress={onStop} style={{ flexDirection: "row", alignItems: "center", gap: 6, borderRadius: radius.full, backgroundColor: t.fillActive, paddingHorizontal: 12, paddingVertical: 6 }}>
+                  <CircleStop size={16} color={t.white} />
+                  <Text tone="white" style={{ fontSize: 12 }}>Stop</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Send"
+                disabled={!prompt.trim() || disabled}
+                onPress={submit}
+                style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: prompt.trim() ? t.pink : t.fill, alignItems: "center", justifyContent: "center" }}
+              >
+                <ArrowUp size={16} color={prompt.trim() ? "#fff" : t.slate} />
+              </Pressable>
+            )}
+          </View>
         </View>
       </View>
     </KeyboardAvoidingView>
   );
 }
 
-const styles = StyleSheet.create({
-  turn: { gap: 10 },
-  user: { alignSelf: "flex-end", maxWidth: "88%", borderRadius: 18, borderBottomRightRadius: 6, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 10 },
-  reply: { borderRadius: radius.card, borderWidth: 1, padding: 14 },
-  card: { borderRadius: radius.button, borderWidth: 1, padding: 14 },
-  secretInput: { minHeight: 44, borderWidth: 1, borderRadius: radius.input, paddingHorizontal: 12, fontSize: 15, marginTop: 10 },
-  mono: { fontFamily: Platform.select({ ios: "Menlo", default: "monospace" }), fontSize: 12 },
-  composer: { margin: 12, borderRadius: radius.card, borderWidth: 1, padding: 10, gap: 8 },
-  input: { maxHeight: 140, minHeight: 44, fontSize: 16, paddingHorizontal: 4, textAlignVertical: "top" },
-  row: { flexDirection: "row", alignItems: "center", gap: 8 },
-  round: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: "center", justifyContent: "center" },
-});

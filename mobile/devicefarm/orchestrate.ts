@@ -64,6 +64,7 @@ try {
       followUp: "Make the heading pink.",
       otaUpdateId: process.env.DF_OTA_UPDATE_ID || undefined,
       noDiagnostics: process.env.DF_NO_DIAGNOSTICS === "1",
+      skipBuild: process.env.DF_SKIP_BUILD === "1",
     }),
   );
   execFileSync("npm", ["pack", "--silent"], { cwd: work });

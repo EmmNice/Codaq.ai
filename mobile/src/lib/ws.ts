@@ -1,6 +1,7 @@
 import type { BuildChecks, SecurityReport } from "./api";
 import { idToken } from "./auth";
 import { config } from "./config";
+import { OFFLINE_MESSAGE } from "./errors";
 
 /** Messages from the generation WebSocket (mirrors apps/web/src/lib/ws-client.ts). */
 export type ServerMessage =
@@ -70,7 +71,7 @@ export class CodaqSocket {
         const ws = new WebSocket(`${config.wsUrl}?token=${encodeURIComponent(token)}`);
         const timer = setTimeout(() => {
           ws.close();
-          reject(new Error("Could not connect to Codaq. Check your connection."));
+          reject(new Error(OFFLINE_MESSAGE));
         }, 10_000);
         ws.onopen = () => {
           clearTimeout(timer);
@@ -79,7 +80,7 @@ export class CodaqSocket {
         };
         ws.onerror = () => {
           clearTimeout(timer);
-          reject(new Error("Connection to Codaq failed."));
+          reject(new Error(OFFLINE_MESSAGE));
         };
         ws.onclose = () => {
           const wasOpen = this.ws === ws;

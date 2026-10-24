@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { accountApi, ApiError, projectsApi, type Me, type Project } from "./api";
 import { currentSession, signOut as cognitoSignOut } from "./auth";
+import { userMessage } from "./errors";
 
 type Status = "loading" | "signedOut" | "signedIn";
 
@@ -72,7 +73,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setStatus("signedOut");
       } else {
         // Keep the user signed in (e.g. offline); the home screen shows the error with a retry.
-        setError((e as Error).message);
+        setError(userMessage(e));
         setStatus("signedIn");
       }
     }
