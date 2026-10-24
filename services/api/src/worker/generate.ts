@@ -52,6 +52,7 @@ import {
 } from "../lib/ledger.js";
 import { platformConfig, spendCaps } from "../lib/platform-config.js";
 import { getFiles, getProject, renameProject, saveVersion, validatePath } from "../lib/projects.js";
+import { deploymentStatusBlock } from "../agent/deployment-status.js";
 import { send } from "../lib/ws.js";
 import { resolveBilledUsage } from "./usage.js";
 import { runToolAgent } from "./agent-run.js";
@@ -288,7 +289,8 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   // 2) Size the call to what the user can afford, then reserve the worst case atomically.
   const systemPrompt = chat ? CHAT_SYSTEM_PROMPT : AGENT_SYSTEM_PROMPT;
   const context = chat ? projectContext(files, route.intent === "question" ? CHAT_CONTEXT_CHARS : 0) : projectContext(files);
-  const userText = `${context}\n\n---\nLatest message from the user:\n${job.prompt}`;
+  const status = await deploymentStatusBlock(job.sub, job.projectId, project, files);
+  const userText = `${context}${status ? `\n\n${status}` : ""}\n\n---\nLatest message from the user:\n${job.prompt}`;
   const historyText = history.map((t) => t.user + t.assistant).join("");
   const inputEstimate = Math.ceil((estimateTokens(systemPrompt) + estimateTokens(userText) + estimateTokens(historyText)) * 1.15) + 50;
   const routerMicro = routerCharge?.userChargeMicro ?? 0;

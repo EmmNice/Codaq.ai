@@ -57,6 +57,7 @@ import { vetDependencies, weeklyDownloads } from "../agent/packages.js";
 import type { BrowserReport, BrowserRequest } from "../agent/browser-check.js";
 import { runAgentLoop, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
 import { TOOL_AGENT_SYSTEM_PROMPT } from "../agent/tool-prompt.js";
+import { deploymentStatusBlock, withStatus } from "../agent/deployment-status.js";
 import { clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext } from "../agent/tools.js";
 import { appDatabaseEnv, countAppDatabases, DB_HELPER_JS, DSQL_RULES, provisionAppDatabase } from "../lib/app-db.js";
 import { Workspace } from "../agent/sandbox.js";
@@ -418,7 +419,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
   try {
    try {
     result = await runAgentLoop(
-      { system: TOOL_AGENT_SYSTEM_PROMPT, history, userText: job.prompt },
+      { system: TOOL_AGENT_SYSTEM_PROMPT, history, userText: withStatus(await deploymentStatusBlock(job.sub, job.projectId, project, files), job.prompt) },
       {
         converse: async (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => {
           // E6: Stop also aborts the in-flight model call (a call can run for a minute), not just the next turn.
