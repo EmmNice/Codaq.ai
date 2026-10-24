@@ -24,7 +24,7 @@ import { loadProjectEnv, saveProjectEnv } from "./project-env.js";
 const REGION = process.env.AWS_REGION ?? "us-east-1";
 export const TOKEN_TTL_SEC = 15 * 60;
 /** Databases per account, by plan. A database is only created when an app actually needs one. */
-export const MAX_DATABASES: Record<string, number> = { FREE: 1, PRO: 10, SCALE: 25, TEAM: 50 };
+export const MAX_DATABASES: Record<string, number> = { FREE: 1, PAYG: 10, PRO: 10, SCALE: 25, TEAM: 50 };
 
 export interface AppDatabase {
   projectId: string;

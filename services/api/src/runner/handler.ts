@@ -14,7 +14,7 @@ import { ECSClient, RunTaskCommand } from "@aws-sdk/client-ecs";
 import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { configuredRate, MIN_BALANCE_TO_GENERATE, RUNNER_LIMITS, runnerChargeMicro, type RunLanguage } from "@codaq/core";
+import { MIN_BALANCE_TO_GENERATE, rateForPlan, RUNNER_LIMITS, runnerChargeMicro, type RunLanguage } from "@codaq/core";
 import { randomBytes } from "node:crypto";
 import { audit } from "../lib/audit.js";
 import { decryptSecret } from "../lib/crypto.js";
@@ -148,7 +148,7 @@ async function startRun(sub: string, projectId: string): Promise<RunRecord> {
   const runId = newId();
   // Capture the platform markup once, at reservation. The final charge (in the reaper, possibly
   // a different Lambda invocation long after a rate change) reads this exact rate off the run.
-  const rate = configuredRate(await platformConfig());
+  const rate = rateForPlan(await platformConfig(), profile.plan);
   const reservedMicro = runnerChargeMicro(allowed, rate).chargeMicro;
   try {
     await reserve({ sub, amountMicro: reservedMicro, minBalanceMicro: MIN_BALANCE_TO_GENERATE, generationId: runId, projectId, modelId: RUNNER_MODEL_ID, rate });

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Check } from "lucide-react";
-import { PLANS, toUsd, type Plan } from "@codaq/core";
+import { DEFAULT_MARKUP_X, DEFAULT_PAYG_MARKUP_X, PAYG_TOPUP, PLANS, toUsd, type Plan } from "@codaq/core";
 import { cn } from "@codaq/ui";
 
 const money = (micro: number) =>
@@ -53,7 +53,8 @@ export function Pricing() {
           <p className="eyebrow">Pricing</p>
           <h2 className="mt-4 text-4xl font-medium tracking-tight text-white sm:text-5xl">Plans and pricing</h2>
           <p className="mt-5 text-lg text-slate">
-            Every plan includes every model. Your monthly fee becomes AI credit, and the editor shows what each change costs.
+            Your monthly fee becomes AI credit, and the editor shows what each change costs. Higher plans unlock stronger models,
+            more workspaces and collaborators.
           </p>
         </div>
 
@@ -64,9 +65,23 @@ export function Pricing() {
           <PlanCard plan={PLANS.TEAM} cta="Get Team" href="/signup?plan=TEAM" />
         </div>
 
+        <div data-reveal className="card mt-5 flex flex-col gap-4 p-7 md:flex-row md:items-center md:justify-between">
+          <div className="max-w-2xl">
+            <h3 className="text-lg font-semibold text-white">{PLANS.PAYG.name}</h3>
+            <p className="mt-1 text-sm text-slate">
+              No subscription. Buy credit from ${PAYG_TOPUP.minUsd} when you need it; it never expires. You get the agent and the
+              Pro models, and the same work costs about {Math.round((DEFAULT_PAYG_MARKUP_X / DEFAULT_MARKUP_X - 1) * 100)}% more
+              than on a monthly plan.
+            </p>
+          </div>
+          <Link href="/signup?plan=PAYG" className="btn-outline shrink-0">
+            Pay as you go
+          </Link>
+        </div>
+
         <p className="mt-8 text-center text-xs text-slate">
-          Prices in USD. Paid credits renew each billing month and unused monthly credits do not roll over. Cancel any
-          time.
+          Prices in USD. Monthly plan credit renews each billing period and unused plan credit doesn&apos;t roll over.
+          Plans renew until you cancel them, and you can cancel any time from Plans &amp; credits.
         </p>
       </div>
     </section>

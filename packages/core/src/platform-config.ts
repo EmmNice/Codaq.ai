@@ -1,4 +1,4 @@
-import { clampMarkupX, DEFAULT_MARKUP_X, MAX_MARKUP_X, MIN_MARKUP_X, rateFromMultiplier, type MarkupRate } from "./billing.js";
+import { clampMarkupX, DEFAULT_MARKUP_X, DEFAULT_PAYG_MARKUP_X, MAX_MARKUP_X, MIN_MARKUP_X, rateFromMultiplier, type MarkupRate } from "./billing.js";
 import { MODELS, type ModelId } from "./models.js";
 import { normalizePlanModels, type PlanModels } from "./entitlements.js";
 import { BILLING_CURRENCIES, type BillingCurrency } from "./subscriptions.js";
@@ -41,6 +41,8 @@ export interface PlatformConfig {
    * below MIN_MARKUP_X (1× = raw AWS cost), so the platform never sells below cost.
    */
   minMarkupX: number;
+  /** Markup for accounts on Pay as you go (no subscription). Never below markupX. */
+  paygMarkupX: number;
   /** Shown to customers when a feature is off. */
   maintenanceMessage: string;
   /** Plan → models, when staff changed it (Plans & models). null = the defaults in entitlements.ts. */
@@ -66,6 +68,7 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   freeDailyRawCapUsd: null,
   markupX: DEFAULT_MARKUP_X,
   minMarkupX: MIN_MARKUP_X,
+  paygMarkupX: DEFAULT_PAYG_MARKUP_X,
   maintenanceMessage: "This feature is temporarily unavailable. Please try again soon.",
   planModels: null,
   bugReportEmail: "bugs@getcodaq.com",
@@ -94,6 +97,7 @@ export function normalizeConfig(stored: Partial<PlatformConfig> | null | undefin
     disabledModels: (s.disabledModels ?? []).filter((m): m is ModelId => m in MODELS && MODELS[m as ModelId].selectable),
     markupX,
     minMarkupX,
+    paygMarkupX: Math.min(MAX_MARKUP_X, Math.max(markupX, typeof s.paygMarkupX === "number" && Number.isFinite(s.paygMarkupX) ? s.paygMarkupX : DEFAULT_PAYG_MARKUP_X)),
     planModels: s.planModels ? normalizePlanModels(s.planModels) : null,
     billingCurrency: (BILLING_CURRENCIES as readonly string[]).includes(String(s.billingCurrency)) ? (s.billingCurrency as BillingCurrency) : "USD",
     usdExchangeRate: typeof s.usdExchangeRate === "number" && s.usdExchangeRate > 0 ? s.usdExchangeRate : 1,
@@ -110,6 +114,16 @@ export function normalizeConfig(stored: Partial<PlatformConfig> | null | undefin
 export function configuredRate(config: { markupX: number; minMarkupX?: number }): MarkupRate {
   const floor = clampMinMarkupX(config.minMarkupX);
   return rateFromMultiplier(Math.max(floor, config.markupX ?? DEFAULT_MARKUP_X));
+}
+
+/**
+ * The rate a task is priced at for an account on `plan`. Pay as you go uses paygMarkupX, which is
+ * never lower than the plan markup; every other plan uses the plan markup.
+ */
+export function rateForPlan(config: { markupX: number; minMarkupX?: number; paygMarkupX?: number }, plan: string | undefined): MarkupRate {
+  if (plan !== "PAYG") return configuredRate(config);
+  const floor = clampMinMarkupX(config.minMarkupX);
+  return rateFromMultiplier(Math.max(floor, config.markupX ?? DEFAULT_MARKUP_X, config.paygMarkupX ?? DEFAULT_PAYG_MARKUP_X));
 }
 
 /** Effective cap in micro-USD: the lower of the deployed hard cap and the console setting. */

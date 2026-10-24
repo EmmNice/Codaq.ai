@@ -8,7 +8,7 @@ export async function main() {
   if (!(await paymentsEnabled())) return { skipped: "payments not configured" };
   const now = new Date();
   const due = await dueSubscriptions(now);
-  const result: Record<RenewalOutcome | "error", number> = { renewed: 0, pending: 0, failed: 0, ended: 0, skipped: 0, error: 0 };
+  const result: Record<RenewalOutcome | "error", number> = { renewed: 0, pending: 0, failed: 0, ended: 0, held: 0, skipped: 0, error: 0 };
   for (const sub of due) {
     try {
       result[await renew(sub, now)]++;

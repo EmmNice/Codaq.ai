@@ -10,7 +10,7 @@ import {
   hardDeadline,
   WORKER_TIMEOUT_SECONDS,
   computeCharge,
-  configuredRate,
+  rateForPlan,
   PlanModelError,
   limitsFor,
   planAllowsModel,
@@ -207,9 +207,9 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   // Platform kill-switches: hard daily caps on raw AWS spend protect against runaway cost.
   const [day, caps, config, approved] = await Promise.all([getDayStats(), spendCaps(), platformConfig(), approvedModels().catch(() => [] as string[])]);
   if (!config.features.generation) return void (await fail(job, "FEATURE_DISABLED", config.maintenanceMessage));
-  // Capture the platform markup once, at the start of the task; the whole task is priced at this
-  // exact rate even if staff change the setting while it runs.
-  const rate = configuredRate(config);
+  // Capture the markup once, at the start of the task (Pay as you go has its own); the whole task
+  // is priced at this exact rate even if staff change the setting or the plan changes while it runs.
+  const rate = rateForPlan(config, profile.plan);
   if ((day.rawCostMicro ?? 0) >= caps.globalMicro) {
     console.error("GLOBAL DAILY SPEND CAP HIT", day);
     return void (await fail(job, "CAPACITY", "Codaq is at capacity right now. Please try again later."));

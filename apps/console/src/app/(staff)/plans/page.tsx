@@ -9,7 +9,7 @@ import { Card, ErrorNote, inputClass, Loading, Pill, RefreshButton, Table, Td, a
 import { adminApi, can, type Plan, type PlanChange } from "@/lib/admin-api";
 
 type Matrix = Record<Plan, string[]>;
-const PLANS: Plan[] = ["FREE", "PRO", "SCALE", "TEAM"];
+const PLANS: Plan[] = ["FREE", "PAYG", "PRO", "SCALE", "TEAM"];
 
 /** Per-plan added/removed model labels between two matrices. */
 function diff(from: Matrix, to: Matrix, label: (id: string) => string, planName: (p: Plan) => string): PlanChange[] {

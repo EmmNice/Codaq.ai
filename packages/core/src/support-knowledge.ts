@@ -7,8 +7,9 @@
 import { ACCOUNT_DELETION_GRACE_DAYS } from "./keys.js";
 import { CAPABILITIES, NOT_YET_AVAILABLE } from "./capabilities.js";
 import { defaultPlanModels, PLAN_ORDER, PLAN_LIMITS, type PlanModels } from "./entitlements.js";
+import { DEFAULT_MARKUP_X, DEFAULT_PAYG_MARKUP_X } from "./billing.js";
 import { MODELS } from "./models.js";
-import { FREE_SIGNUP_CREDIT, PLANS, YEARLY_DISCOUNT, type PlanId } from "./plans.js";
+import { FREE_SIGNUP_CREDIT, PAYG_TOPUP, PLANS, YEARLY_DISCOUNT, type PlanId } from "./plans.js";
 import { RUNNER_LIMITS } from "./runner.js";
 import { RENEWAL_RETRY_HOURS } from "./subscriptions.js";
 
@@ -24,7 +25,7 @@ export interface KnowledgeArticle {
 const usd = (micro: number) => `$${(micro / 1_000_000).toFixed(micro % 1_000_000 ? 2 : 0)}`;
 
 /** Who gets a human: Scale and Team for anything, Pro for billing only, Free never. */
-export const HUMAN_SUPPORT: Record<PlanId, "none" | "billing" | "all"> = { FREE: "none", PRO: "billing", SCALE: "all", TEAM: "all" };
+export const HUMAN_SUPPORT: Record<PlanId, "none" | "billing" | "all"> = { FREE: "none", PAYG: "billing", PRO: "billing", SCALE: "all", TEAM: "all" };
 
 export function humanSupportAllowed(plan: PlanId, topic: "billing" | "other"): boolean {
   const level = HUMAN_SUPPORT[plan] ?? "none";
@@ -37,8 +38,10 @@ function plansArticle(planModels: PlanModels): string {
     const l = PLAN_LIMITS[id];
     const models = planModels[id].map((m) => MODELS[m]?.label ?? m).join(", ") || "none";
     return [
-      `${p.name}: ${p.priceMicro ? `${usd(p.priceMicro)}/month, or yearly at ${Math.round(YEARLY_DISCOUNT * 100)}% off` : "free, no card needed"}.`,
-      `  Credit: ${p.recurring ? `${usd(p.creditsMicro)} of AI credit every month (unused credit does not roll over)` : `${usd(FREE_SIGNUP_CREDIT)} once, when the email is verified`}.`,
+      id === "PAYG"
+        ? `${p.name}: no monthly fee; buy credit from $${PAYG_TOPUP.minUsd} to $${PAYG_TOPUP.maxUsd} at a time. Usage costs about ${Math.round((DEFAULT_PAYG_MARKUP_X / DEFAULT_MARKUP_X - 1) * 100)}% more than on a monthly plan.`
+        : `${p.name}: ${p.priceMicro ? `${usd(p.priceMicro)}/month, or yearly at ${Math.round(YEARLY_DISCOUNT * 100)}% off` : "free, no card needed"}.`,
+      `  Credit: ${id === "PAYG" ? "what you buy; it never expires" : p.recurring ? `${usd(p.creditsMicro)} of AI credit every month (unused plan credit does not roll over)` : `${usd(FREE_SIGNUP_CREDIT)} once, when the email is verified`}.`,
       `  AI models: ${models}.`,
       `  The Codaq agent (builds and edits apps): ${l.agent ? "yes" : "no, chat only"}.`,
       `  Extra workspaces: ${l.extraWorkspaces}. Collaborators per workspace: ${l.membersPerWorkspace || "none"}. Tasks at once: ${l.parallelTasks}.`,
@@ -63,9 +66,17 @@ Paid plans are paid by card through Paystack. The first payment happens on Payst
 - Cancel: Plans & credits → Cancel renewal. The plan stays active until the period ends, then the account moves to Free. You can resume before then.
 - Remove card: Plans & credits → Remove card. Renewal stops at the period end.
 - Failed renewal: we retry after ${RENEWAL_RETRY_HOURS.map((h) => `${h / 24} day${h > 24 ? "s" : ""}`).join(", ")}; after the last failed try the plan ends and the account is on Free.
-- Switching plans starts a new period on the new plan; credit left on the account is kept.
-- Closing your account stops renewal immediately; you are never charged after that.
-- Refunds are handled by a person (Pro, Scale and Team can ask for billing help).`),
+- Switching plans starts a new period on the new plan; this period's unused plan credit comes along until the next renewal.
+- Codaq never cancels a plan for you. Only you can cancel (or remove the card), or our team does it when you ask in writing.
+- Closing your account does NOT cancel the plan by itself: the close dialog has a "Cancel my plan's renewal too" box. If you closed the account and didn't tick it, the plan keeps renewing until you or support cancel it; ask support to cancel and, where appropriate, refund.
+- Refunds are handled by a person (Pay as you go, Pro, Scale and Team can ask for billing help).`),
+    a("payg", "Pay as you go credit", ["payg", "pay as you go", "top up", "top-up", "buy credit", "credit pack", "no subscription"], `
+Pay as you go has no subscription: buy credit on Plans & credits (from $${PAYG_TOPUP.minUsd} to $${PAYG_TOPUP.maxUsd} per purchase, presets $${PAYG_TOPUP.presetsUsd.join(", $")}). You get the dollar amount as credit and it never expires.
+- Buying credit on Free moves the account to Pay as you go, which includes the agent and the Pro models (Claude Sonnet 4.6 and Haiku 4.5).
+- On Pay as you go the same work costs more than on a monthly plan: usage is charged at ${DEFAULT_PAYG_MARKUP_X}x the AI provider's cost instead of ${DEFAULT_MARKUP_X}x, about ${Math.round((DEFAULT_PAYG_MARKUP_X / DEFAULT_MARKUP_X - 1) * 100)}% more.
+- Subscribers can buy credit too. They keep their plan and plan pricing; bought credit is used after the monthly plan credit and is kept when the plan renews or ends.
+- If a plan ends and bought credit is left, the account moves to Pay as you go with that credit.
+- Payment is one-off on Paystack (card, bank or other methods); nothing renews and no card is saved.`),
     a("login", "Can't log in", ["login", "sign in", "password", "account", "locked", "reset"], `
 - Forgot password: on the log-in page choose "Forgot password?", enter your email, then the 6-digit code we email you and a new password.
 - Code not arriving: check spam/promotions, wait a minute, and use "Resend code". Codes expire after a short time; request a new one.
@@ -76,7 +87,7 @@ Paid plans are paid by card through Paystack. The first payment happens on Payst
     a("signup", "Creating an account", ["signup", "register", "verify", "free credit"], `
 Sign up with an email and password (Google, GitHub and other sign-in options are being added). We email a 6-digit code to verify the address. Each email gets the ${usd(FREE_SIGNUP_CREDIT)} free credit once, even if the account is deleted and created again. If you closed an account with the same email in the last ${ACCOUNT_DELETION_GRACE_DAYS} days, creating a new one permanently deletes the old one.`),
     a("delete", "Closing or deleting an account", ["delete", "close", "account", "restore", "data"], `
-Settings → Data & privacy → Delete account. You're signed out everywhere, published apps go offline and renewal stops at once. Everything is permanently deleted after ${ACCOUNT_DELETION_GRACE_DAYS} days; until then support can restore it. You can download your projects as ZIPs first.`),
+Settings → Data & privacy → Delete account. You're signed out everywhere and published apps go offline. A paid plan is not cancelled by closing the account; tick "Cancel my plan's renewal too" in the dialog, or cancel on Plans & credits first. Everything is permanently deleted after ${ACCOUNT_DELETION_GRACE_DAYS} days; until then support can restore it. You can download your projects as ZIPs first.`),
     a("customer-id", "Your customer ID", ["customer id", "account id", "support"], `
 Every account has a customer ID like cdq_7Kp4N9xQ2mR8, shown in Settings → Profile. It never changes. Quote it when you contact support.`),
     a("build", "Building and changing apps", ["build", "agent", "change", "fix", "error", "preview"], `

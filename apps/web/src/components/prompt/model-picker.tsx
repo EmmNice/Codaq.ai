@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Lock, Sparkles } from "lucide-react";
 import Link from "next/link";
-import { SELECTABLE_MODELS } from "@codaq/core";
+import { PLANS, SELECTABLE_MODELS, type PlanId } from "@codaq/core";
 import { cn } from "@codaq/ui";
 
 export type ModelChoice = "auto" | (typeof SELECTABLE_MODELS)[number]["id"];
@@ -130,7 +130,7 @@ export function ModelPicker({
                 </span>
                 {lock ? (
                   <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-pink/15 px-2 py-0.5 text-[10px] font-semibold text-pink">
-                    <Lock className="size-3" /> {lock}
+                    <Lock className="size-3" /> {PLANS[lock as PlanId]?.shortName ?? lock}
                   </span>
                 ) : (
                   o.id === current.id && <Check className="mt-0.5 size-4 shrink-0 text-pink" />

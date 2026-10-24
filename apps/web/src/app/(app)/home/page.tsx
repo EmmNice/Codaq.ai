@@ -67,7 +67,7 @@ export default function HomePage() {
     /* eslint-enable react-hooks/set-state-in-effect */
   }, [me.plan, setModel]);
 
-  const firstName = (me.name || me.email.split("@")[0] || "").split(" ")[0]!;
+  const firstName = (me.firstName || me.name || me.email.split("@")[0] || "").split(" ")[0]!;
   const greetingName = firstName.charAt(0).toUpperCase() + firstName.slice(1);
   const canSend = prompt.trim().length >= 3 && !busy && me.status === "ACTIVE";
 

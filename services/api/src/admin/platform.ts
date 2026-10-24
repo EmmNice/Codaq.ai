@@ -295,6 +295,8 @@ export const SettingsBody = z.object({
   markupX: z.number().min(MIN_MARKUP_X).max(MAX_MARKUP_X).optional(),
   /** Minimum margin floor (multiplier). markupX below this is rejected, not silently clamped. */
   minMarkupX: z.number().min(MIN_MARKUP_X).max(MAX_MARKUP_X).optional(),
+  /** Markup for Pay as you go accounts. Must be at least the plan markup. */
+  paygMarkupX: z.number().min(MIN_MARKUP_X).max(MAX_MARKUP_X).optional(),
   maintenanceMessage: z.string().trim().min(5).max(300),
   bugReportEmail: z.string().trim().email().max(200).optional(),
   billingCurrency: z.enum(BILLING_CURRENCIES).optional(),
@@ -418,6 +420,8 @@ export async function updateSettings(staff: Staff, body: z.infer<typeof Settings
       `Markup ${nextMarkup}× is below the minimum margin floor of ${floor}×. Lower the floor first, or choose a higher markup.`,
     );
   }
+  const nextPayg = rest.paygMarkupX ?? before.paygMarkupX;
+  if (nextPayg < nextMarkup) throw new HttpError(400, "PAYG_BELOW_PLAN", `Pay-as-you-go markup ${nextPayg}× can't be below the plan markup of ${nextMarkup}×.`);
   const next = normalizeConfig({ ...before, ...rest } as Partial<PlatformConfig>);
   const saved = await savePlatformConfig(next, staff.email);
   await staffAudit(staff, "UPDATE_SETTINGS", "platform", { reason, before, after: saved });

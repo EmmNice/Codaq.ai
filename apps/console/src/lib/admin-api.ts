@@ -9,7 +9,7 @@ import { getConfig } from "./config";
 /** Any assigned role name (seven enterprise roles + three legacy roles). */
 export type Role = AdminRole | string;
 export type AccountStatus = "ACTIVE" | "PAUSED" | "FLAGGED_FOR_FRAUD" | "SUSPENDED" | "BANNED" | "PENDING_DELETION";
-export type Plan = "FREE" | "PRO" | "SCALE" | "TEAM";
+export type Plan = "FREE" | "PAYG" | "PRO" | "SCALE" | "TEAM";
 type Cursor = string | null;
 
 export interface Staff {
@@ -69,6 +69,8 @@ export interface Alarm {
 export interface UserSummary {
   sub: string;
   customerId?: string;
+  username?: string;
+  purchasedMicro?: number;
   email: string;
   name?: string;
   plan: Plan;
@@ -328,6 +330,8 @@ export interface PlatformConfig {
   freeDailyRawCapUsd: number | null;
   markupX: number;
   minMarkupX: number;
+  /** Markup for Pay as you go accounts (never below markupX). */
+  paygMarkupX: number;
   maintenanceMessage: string;
   /** Set from Plans & models; the settings save leaves it alone (the server merges over the stored config). */
   planModels: Record<Plan, string[]> | null;

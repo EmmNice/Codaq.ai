@@ -36,7 +36,7 @@ import { ddb, nowIso } from "./db.js";
 import { env } from "./env.js";
 import { HttpError } from "./http.js";
 import { purgeWorkspacesOf } from "./workspaces.js";
-import { purgeSubscription, resumeAfterRestore, stopForClosedAccount } from "./subscriptions.js";
+import { purgeSubscription, resumeAfterRestore, setCancelAtPeriodEnd } from "./subscriptions.js";
 
 const s3 = new S3Client({});
 const cognito = new CognitoIdentityProviderClient({});
@@ -118,7 +118,7 @@ export async function deleteProject(sub: string, projectId: string, actor = sub)
 
 // ───────────────────────── Step 1: close (restorable) ─────────────────────────
 
-export async function requestAccountDeletion(sub: string, actor = sub): Promise<{ purgeAfter: string }> {
+export async function requestAccountDeletion(sub: string, actor = sub, opts: { cancelRenewal?: boolean } = {}): Promise<{ purgeAfter: string }> {
   const profile = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: keys.user(sub), ConsistentRead: true }))).Item;
   if (!profile) throw new HttpError(404, "PROFILE_NOT_FOUND");
   if (profile.status === "PENDING_DELETION") return { purgeAfter: String(profile.purgeAfter) };
@@ -150,8 +150,13 @@ export async function requestAccountDeletion(sub: string, actor = sub): Promise<
   const projects = await queryAll({ TableName: env.tableName, KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)", ExpressionAttributeValues: { ":pk": `USER#${sub}`, ":p": "PROJECT#" } });
   for (const p of projects) await takeDown(sub, String(p.SK).slice("PROJECT#".length), p.publishedSlug as string | undefined);
 
-  // No further card charges from this moment.
-  await stopForClosedAccount(sub);
+  // Closing an account doesn't cancel a plan on its own: Codaq only cancels when the customer
+  // chooses to. The close dialog offers it, and staff can do it later if the customer writes in.
+  if (opts.cancelRenewal) {
+    await setCancelAtPeriodEnd(sub, true, actor).catch((e) => {
+      if (!(e instanceof HttpError && e.code === "NO_SUBSCRIPTION")) throw e;
+    });
+  }
   await sendEmail({ to: String(profile.email), category: "security", content: accountClosed({ purgeAfterIso: purgeAfter }, emailLinks()), idempotencyKey: `closed-${sub}-${now}` }).catch(() => undefined);
   await audit({ actor, action: "ACCOUNT_DELETION_REQUESTED", target: sub, details: { purgeAfter } });
   return { purgeAfter };

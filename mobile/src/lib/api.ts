@@ -40,7 +40,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   return data as T;
 }
 
-export type PlanId = "FREE" | "PRO" | "SCALE" | "TEAM";
+export type PlanId = "FREE" | "PAYG" | "PRO" | "SCALE" | "TEAM";
 
 export interface ModelOption {
   id: string;

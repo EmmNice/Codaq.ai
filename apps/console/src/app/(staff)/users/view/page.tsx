@@ -127,6 +127,7 @@ function UserView() {
                   ["Sign-up IP", user.signupIp ?? "—"],
                   ["Joined", new Date(user.createdAt).toLocaleString()],
                   ["Customer ID", user.customerId ?? "not assigned yet"],
+                  ["Username", user.username ? `@${user.username}` : "not set"],
                   ["Internal ID", user.sub],
                   [
                     "Subscription",
@@ -312,7 +313,7 @@ function UserView() {
                       <div className="mt-2 flex gap-2">
                         <select value={plan} onChange={(e) => setPlan(e.target.value as Plan)} aria-label="Plan"
                           className="w-full rounded-lg border border-line bg-obsidian px-3 py-2 text-white outline-none focus:border-accent/70">
-                          {(["FREE", "PRO", "SCALE", "TEAM"] as const).map((p) => <option key={p}>{p}</option>)}
+                          {(["FREE", "PAYG", "PRO", "SCALE", "TEAM"] as const).map((p) => <option key={p}>{p}</option>)}
                         </select>
                         <button type="button" disabled={!reasonOk || plan === user.plan || busy !== null} className="btn-outline shrink-0 px-4 py-2 text-xs"
                           onClick={() => void run("plan", { action: "SET_PLAN", plan, reason }, `Change ${user.email} to ${plan}?`)}>

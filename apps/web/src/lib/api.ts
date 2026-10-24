@@ -38,10 +38,12 @@ export interface Me {
   customerId?: string | null;
   email: string;
   name?: string;
-  plan: "FREE" | "PRO" | "SCALE" | "TEAM";
+  plan: "FREE" | "PAYG" | "PRO" | "SCALE" | "TEAM";
   status: string;
   balanceMicro: number;
   periodCreditsMicro: number;
+  /** Bought pay-as-you-go credit still on the balance (it never resets). */
+  purchasedMicro?: number;
   currentPeriodEnd?: string;
   promptCount: number;
   createdAt?: string;
@@ -111,8 +113,8 @@ export const projectSettingsApi = {
 };
 
 export const account = {
-  updateName: (name: string) => api<{ name: string }>("/me", { method: "PUT", body: { name } }),
-  deleteAccount: (confirmEmail: string) => api<{ purgeAfter: string }>("/me", { method: "DELETE", body: { confirmEmail } }),
+  updateProfile: (body: { name?: string; firstName?: string; lastName?: string; username?: string }) => api<{ name?: string; firstName?: string; lastName?: string; username?: string }>("/me", { method: "PUT", body }),
+  deleteAccount: (confirmEmail: string, cancelRenewal = false) => api<{ purgeAfter: string }>("/me", { method: "DELETE", body: { confirmEmail, cancelRenewal } }),
   deleteProject: (projectId: string) => api<{ ok: true; database: string | null }>(`/projects/${projectId}`, { method: "DELETE" }),
 };
 

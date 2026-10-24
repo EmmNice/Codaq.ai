@@ -1,5 +1,5 @@
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { isPaidPlan, keys, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
+import { isPaidPlan, keys, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
 import { z } from "zod";
 import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
@@ -48,9 +48,15 @@ const CreateProject = z.object({
   /** Create the project in one of the caller's own workspaces. */
   workspaceId: z.string().min(1).max(40).optional(),
 });
-const UpdateMe = z.object({
-  name: z.string().trim().min(1).max(80),
-});
+const USERNAME_RULE = "Use 3-30 letters, numbers, - or _.";
+const UpdateMe = z
+  .object({
+    name: z.string().trim().min(1).max(80).optional(),
+    firstName: z.string().trim().min(1).max(40).optional(),
+    lastName: z.string().trim().max(40).optional(),
+    username: z.string().trim().toLowerCase().optional(),
+  })
+  .refine((b) => Object.values(b).some((v) => v !== undefined), "Nothing to update.");
 const ProjectSettings = z.object({ hideBadge: z.boolean().optional(), workspaceId: z.string().min(1).max(40).optional() });
 const USERNAME = /^[a-z0-9](?:[a-z0-9_-]{1,28}[a-z0-9])?$/;
 const Onboarding = z.object({
@@ -58,7 +64,7 @@ const Onboarding = z.object({
   step: z.enum(["welcome", "profile", "heard", "role", "plan", "done"]),
   firstName: z.string().trim().min(1).max(40).optional(),
   lastName: z.string().trim().max(40).optional(),
-  username: z.string().trim().toLowerCase().regex(USERNAME, "Use 3-30 letters, numbers, - or _.").optional(),
+  username: z.string().trim().toLowerCase().regex(USERNAME, USERNAME_RULE).optional(),
   heardFrom: z.string().trim().max(40).optional(),
   role: z.string().trim().max(40).optional(),
 });
@@ -68,12 +74,27 @@ const TokenBody = z.object({ token: z.string().min(20).max(100) });
 const DeleteMe = z.object({
   /** The account email, typed by the user to confirm. */
   confirmEmail: z.string().trim().min(3).max(254),
+  /** The customer chose to cancel their plan's renewal as well. Closing alone doesn't cancel it. */
+  cancelRenewal: z.boolean().default(false),
 });
 const SaveFiles = z.object({
   files: z.record(z.string(), z.string()),
   /** The project version the editor's files are based on. When set, a newer save is never overwritten. */
   baseVersion: z.number().int().min(0).optional(),
 });
+
+/** Claims a username for `sub` (they're unique) and releases the one it had. */
+async function claimUsername(sub: string, next: string, current: string | undefined) {
+  if (next === current) return;
+  if (!USERNAME.test(next)) throw new HttpError(400, "INVALID_USERNAME", USERNAME_RULE);
+  try {
+    await ddb.send(new PutCommand({ TableName: env.tableName, Item: { PK: `USERNAME#${next}`, SK: "OWNER", sub, createdAt: nowIso() }, ConditionExpression: "attribute_not_exists(PK) OR #s = :me", ExpressionAttributeNames: { "#s": "sub" }, ExpressionAttributeValues: { ":me": sub } }));
+  } catch (e) {
+    if ((e as { name?: string }).name === "ConditionalCheckFailedException") throw new HttpError(409, "USERNAME_TAKEN", "That username is taken.");
+    throw e;
+  }
+  if (current) await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: { PK: `USERNAME#${current}`, SK: "OWNER" }, ConditionExpression: "#s = :me", ExpressionAttributeNames: { "#s": "sub" }, ExpressionAttributeValues: { ":me": sub } })).catch(() => undefined);
+}
 
 /** Authenticated user API: profile, balance, projects and files. */
 export const main = handler(async (event: AuthedEvent) => {
@@ -99,6 +120,7 @@ export const main = handler(async (event: AuthedEvent) => {
         status: p.status,
         balanceMicro: p.balanceMicro,
         periodCreditsMicro: p.periodCreditsMicro,
+        purchasedMicro: purchasedCreditKept(p.purchasedMicro, p.balanceMicro),
         currentPeriodEnd: p.currentPeriodEnd,
         promptCount: p.promptCount,
         createdAt: p.createdAt,
@@ -117,28 +139,39 @@ export const main = handler(async (event: AuthedEvent) => {
       });
     }
     case "PUT /me": {
-      // Display name only. The email is the sign-in identity and can't be changed here.
-      const { name } = parseBody(event, UpdateMe);
+      // Name and username. The email is the sign-in identity and can't be changed here.
+      const body = parseBody(event, UpdateMe);
+      const p = (await getProfile(me.sub)) as (Awaited<ReturnType<typeof getProfile>> & { firstName?: string; lastName?: string; username?: string }) | null;
+      if (!p) throw new HttpError(404, "PROFILE_NOT_FOUND");
+      if (body.username !== undefined) await claimUsername(me.sub, body.username, p.username);
+      const set: Record<string, unknown> = { updatedAt: nowIso() };
+      if (body.firstName !== undefined) set.firstName = body.firstName;
+      if (body.lastName !== undefined) set.lastName = body.lastName;
+      if (body.username !== undefined) set.username = body.username;
+      // The display name follows first + last name unless one is given directly.
+      if (body.name !== undefined) set.name = body.name;
+      else if (body.firstName !== undefined || body.lastName !== undefined) set.name = [body.firstName ?? p.firstName, body.lastName ?? p.lastName].filter(Boolean).join(" ").trim() || p.name;
+      const ks = Object.keys(set);
       await ddb.send(
         new UpdateCommand({
           TableName: env.tableName,
           Key: keys.user(me.sub),
-          UpdateExpression: "SET #n = :n, updatedAt = :now",
+          UpdateExpression: `SET ${ks.map((_, i) => `#k${i} = :v${i}`).join(", ")}`,
           ConditionExpression: "attribute_exists(PK)",
-          ExpressionAttributeNames: { "#n": "name" },
-          ExpressionAttributeValues: { ":n": name, ":now": nowIso() },
+          ExpressionAttributeNames: Object.fromEntries(ks.map((k, i) => [`#k${i}`, k])),
+          ExpressionAttributeValues: Object.fromEntries(ks.map((k, i) => [`:v${i}`, set[k]])),
         }),
       );
-      return json(200, { name });
+      return json(200, { name: set.name ?? p.name, firstName: set.firstName ?? p.firstName, lastName: set.lastName ?? p.lastName, username: set.username ?? p.username });
     }
     case "DELETE /me": {
-      const { confirmEmail } = parseBody(event, DeleteMe);
+      const { confirmEmail, cancelRenewal } = parseBody(event, DeleteMe);
       const p = await getProfile(me.sub);
       if (!p) throw new HttpError(404, "PROFILE_NOT_FOUND");
       if (confirmEmail.toLowerCase() !== p.email.toLowerCase()) throw new HttpError(400, "CONFIRMATION_MISMATCH", "Type your account email exactly to confirm.");
       if (p.status === "BANNED" || p.status === "SUSPENDED") throw new HttpError(403, "ACCOUNT_BLOCKED", "Contact support to close this account.");
       // Closed now, kept 14 days so support can restore it, then permanently deleted.
-      return json(200, await requestAccountDeletion(me.sub));
+      return json(200, await requestAccountDeletion(me.sub, me.sub, { cancelRenewal }));
     }
     case "PUT /projects/{projectId}/settings": {
       const project = await getProject(me.sub, id!); // owner only
@@ -173,17 +206,7 @@ export const main = handler(async (event: AuthedEvent) => {
       const body = parseBody(event, Onboarding);
       const p = await getProfile(me.sub);
       if (!p) throw new HttpError(404, "PROFILE_NOT_FOUND");
-      const current = (p as { username?: string }).username;
-      if (body.username && body.username !== current) {
-        // Usernames are unique: claimed atomically, the old one released.
-        try {
-          await ddb.send(new PutCommand({ TableName: env.tableName, Item: { PK: `USERNAME#${body.username}`, SK: "OWNER", sub: me.sub, createdAt: nowIso() }, ConditionExpression: "attribute_not_exists(PK) OR #s = :me", ExpressionAttributeNames: { "#s": "sub" }, ExpressionAttributeValues: { ":me": me.sub } }));
-        } catch (e) {
-          if ((e as { name?: string }).name === "ConditionalCheckFailedException") throw new HttpError(409, "USERNAME_TAKEN", "That username is taken.");
-          throw e;
-        }
-        if (current) await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: { PK: `USERNAME#${current}`, SK: "OWNER" }, ConditionExpression: "#s = :me", ExpressionAttributeNames: { "#s": "sub" }, ExpressionAttributeValues: { ":me": me.sub } })).catch(() => undefined);
-      }
+      if (body.username) await claimUsername(me.sub, body.username, (p as { username?: string }).username);
       const set: Record<string, unknown> = { onboardingStep: body.step, updatedAt: nowIso() };
       for (const k of ["firstName", "lastName", "username", "heardFrom", "role"] as const) if (body[k] !== undefined) set[k] = body[k];
       if (body.firstName !== undefined) set.name = [body.firstName, body.lastName ?? (p as { lastName?: string }).lastName].filter(Boolean).join(" ").trim();

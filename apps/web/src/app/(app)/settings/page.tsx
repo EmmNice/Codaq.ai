@@ -26,7 +26,7 @@ import {
   UserCog,
 } from "lucide-react";
 import { zipSync, strToU8 } from "fflate";
-import { formatUsd } from "@codaq/core";
+import { formatUsd, PLANS } from "@codaq/core";
 import {
   Alert,
   cn,
@@ -39,7 +39,7 @@ import {
 import { useSession } from "@/components/app/session";
 import { GitHostIcon } from "@/components/app/git-icons";
 import { useAutonomy, useModelChoice } from "@/lib/agent-prefs";
-import { account, api, type Project } from "@/lib/api";
+import { account, api, onboardingApi, type Project } from "@/lib/api";
 import {
   changePassword,
   disableTotp,
@@ -305,29 +305,54 @@ function Row({
   );
 }
 
+const USERNAME = /^[a-z0-9](?:[a-z0-9_-]{1,28}[a-z0-9])?$/;
+
 function ProfileSection() {
   const { me, refresh } = useSession();
-  const [name, setName] = useState(me.name ?? "");
+  // Accounts from before onboarding asked for first and last names only have a display name.
+  const [first, setFirst] = useState(me.firstName ?? (me.name ?? "").split(" ")[0] ?? "");
+  const [last, setLast] = useState(me.lastName ?? (me.firstName ? "" : (me.name ?? "").split(" ").slice(1).join(" ")));
+  const [username, setUsername] = useState(me.username ?? "");
+  const [usernameState, setUsernameState] = useState<"idle" | "checking" | "available" | "taken" | "invalid">("idle");
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{
-    kind: "error" | "success";
-    text: string;
-  } | null>(null);
+  const [msg, setMsg] = useState<{ kind: "error" | "success"; text: string } | null>(null);
   const display = me.name || me.email.split("@")[0]!;
-  const dirty = name.trim() !== (me.name ?? "") && name.trim().length > 0;
+  const handle = username.trim().toLowerCase();
+  const usernameChanged = handle !== (me.username ?? "");
+  const dirty =
+    first.trim().length > 0 &&
+    (first.trim() !== (me.firstName ?? "") || last.trim() !== (me.lastName ?? "") || (usernameChanged && handle.length > 0));
+  const usernameOk = !usernameChanged || handle.length === 0 || usernameState === "available";
+
+  useEffect(() => {
+    if (!usernameChanged || !handle) {
+      // Reset when the field matches the saved username again.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setUsernameState("idle");
+      return;
+    }
+    if (!USERNAME.test(handle)) {
+      setUsernameState("invalid");
+      return;
+    }
+    setUsernameState("checking");
+    const t = setTimeout(() => {
+      onboardingApi
+        .usernameAvailable(handle)
+        .then((r) => setUsernameState(r.available ? "available" : "taken"))
+        .catch(() => setUsernameState("idle"));
+    }, 350);
+    return () => clearTimeout(t);
+  }, [handle, usernameChanged]);
 
   return (
     <>
-      <Panel
-        title="Your profile"
-        description="This is how you appear in Codaq, in emails we send you and in support conversations."
-      >
+      <Panel title="Your profile" description="This is how you appear in Codaq, in emails we send you and in support conversations.">
         <div className="flex items-center gap-4">
-          <span className="flex size-16 items-center justify-center rounded-full bg-pink text-2xl font-semibold text-white">
-            {display.charAt(0).toUpperCase()}
-          </span>
+          <span className="flex size-16 items-center justify-center rounded-full bg-pink text-2xl font-semibold text-white">{display.charAt(0).toUpperCase()}</span>
           <div className="min-w-0">
-            <p className="truncate font-medium text-white">{display}</p>
+            <p className="truncate text-lg font-medium text-white">{display}</p>
+            {me.username && <p className="truncate text-sm text-slate-2">@{me.username}</p>}
             <p className="truncate text-sm text-slate">{me.email}</p>
           </div>
         </div>
@@ -347,11 +372,11 @@ function ProfileSection() {
       <form
         onSubmit={async (e) => {
           e.preventDefault();
-          if (!dirty) return;
+          if (!dirty || !usernameOk) return;
           setBusy(true);
           setMsg(null);
           try {
-            await account.updateName(name.trim());
+            await account.updateProfile({ firstName: first.trim(), lastName: last.trim(), ...(usernameChanged && handle ? { username: handle } : {}) });
             await refresh();
             setMsg({ kind: "success", text: "Saved." });
           } catch (err) {
@@ -362,27 +387,36 @@ function ProfileSection() {
         }}
       >
         <Panel
-          title="Display name"
-          description="Up to 80 characters."
+          title="Name and username"
+          description="Your name is shown on your account and to people you invite. Your username is your unique handle on Codaq."
           footer={
-            <button
-              type="submit"
-              disabled={!dirty || busy}
-              className="btn-primary px-4 py-2"
-            >
+            <button type="submit" disabled={!dirty || !usernameOk || busy} className="btn-primary px-4 py-2">
               {busy && <Loader2 className="size-4 animate-spin" />} Save
             </button>
           }
         >
           <div className="max-w-md space-y-3">
             {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
-            <Input
-              label="Name"
-              autoComplete="name"
-              maxLength={80}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Input label="First name" autoComplete="given-name" maxLength={40} value={first} onChange={(e) => setFirst(e.target.value)} />
+              <Input label="Last name" autoComplete="family-name" maxLength={40} value={last} onChange={(e) => setLast(e.target.value)} />
+            </div>
+            <div>
+              <Input label="Username" autoComplete="username" autoCapitalize="off" spellCheck={false} maxLength={30} value={username} placeholder="yourname" onChange={(e) => setUsername(e.target.value.replace(/\s/g, ""))} />
+              <p className={cn("mt-1.5 text-xs", usernameState === "taken" || usernameState === "invalid" ? "text-[#ffb3c1]" : usernameState === "available" ? "text-success" : "text-slate")}>
+                {usernameState === "checking"
+                  ? "Checking…"
+                  : usernameState === "available"
+                    ? `@${handle} is available.`
+                    : usernameState === "taken"
+                      ? `@${handle} is taken.`
+                      : usernameState === "invalid"
+                        ? "Use 3-30 letters, numbers, - or _. Start and end with a letter or number."
+                        : me.username
+                          ? `You appear as @${me.username}.`
+                          : "Pick a unique handle, like @yourname."}
+              </p>
+            </div>
           </div>
         </Panel>
       </form>
@@ -414,10 +448,7 @@ function CopyButton({ value }: { value: string }) {
 
 function AccountSection() {
   const { me, logout } = useSession();
-  const planName =
-    me.plan === "FREE"
-      ? "Free"
-      : `${me.plan[0]}${me.plan.slice(1).toLowerCase()}`;
+  const planName = PLANS[me.plan]?.name ?? me.plan;
   return (
     <>
       <Panel title="Account details">
@@ -1024,9 +1055,7 @@ function UsageSection() {
           <div className="rounded-xl border border-line-soft bg-obsidian/60 p-4">
             <p className="text-xs text-slate">Plan</p>
             <p className="mt-1 text-xl text-white">
-              {me.plan === "FREE"
-                ? "Free"
-                : `${me.plan[0]}${me.plan.slice(1).toLowerCase()}`}
+              {PLANS[me.plan]?.name ?? me.plan}
             </p>
           </div>
         </div>
@@ -1156,12 +1185,25 @@ function DeleteAccountPanel() {
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [renewal, setRenewal] = useState<{ planName: string; renewsOn: string } | null>(null);
+  const [cancelRenewal, setCancelRenewal] = useState(false);
   const matches = typed.trim().toLowerCase() === me.email.toLowerCase();
+
+  useEffect(() => {
+    if (!open) return;
+    // Closing an account doesn't cancel a plan by itself, so say so when one will renew.
+    api<{ subscription: { planName: string; status: string; cancelAtPeriodEnd: boolean; currentPeriodEnd: string } | null }>("/billing")
+      .then((b) => {
+        const s = b.subscription;
+        if (s && (s.status === "active" || s.status === "past_due") && !s.cancelAtPeriodEnd) setRenewal({ planName: s.planName, renewsOn: new Date(s.currentPeriodEnd).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }) });
+      })
+      .catch(() => undefined);
+  }, [open]);
   return (
     <Panel
       danger
       title="Delete account"
-      description="Your account is closed straight away: you're signed out everywhere and your published apps go offline. Everything is kept for 14 days in case you change your mind (contact support to restore it), then permanently deleted. Download your projects first if you want a copy."
+      description="Your account is closed straight away: you're signed out everywhere and your published apps go offline. Everything is kept for 14 days in case you change your mind (contact support to restore it), then permanently deleted. Download your projects first if you want a copy. A paid plan keeps renewing unless you cancel it."
       footer={
         !open ? (
           <button
@@ -1183,7 +1225,7 @@ function DeleteAccountPanel() {
             setBusy(true);
             setError(null);
             try {
-              await account.deleteAccount(typed.trim());
+              await account.deleteAccount(typed.trim(), cancelRenewal);
               await signOut().catch(() => undefined);
               router.replace("/");
             } catch (err) {
@@ -1193,6 +1235,17 @@ function DeleteAccountPanel() {
           }}
         >
           {error && <Alert>{error}</Alert>}
+          {renewal && (
+            <div className="rounded-xl border border-line-soft bg-obsidian/60 p-4 text-sm text-slate-2">
+              <p>
+                Your <span className="text-white">{renewal.planName}</span> plan renews on {renewal.renewsOn}. Closing your account doesn&apos;t cancel it: your card is still charged unless you cancel renewal.
+              </p>
+              <label className="mt-3 flex items-start gap-2 text-white">
+                <input type="checkbox" className="mt-0.5" checked={cancelRenewal} onChange={(e) => setCancelRenewal(e.target.checked)} />
+                Cancel my plan&apos;s renewal too
+              </label>
+            </div>
+          )}
           <Input
             label={`Type ${me.email} to confirm`}
             autoComplete="off"

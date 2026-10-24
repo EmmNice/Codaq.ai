@@ -3,7 +3,7 @@
  * Codaq renews it (lib/subscriptions.ts). Credits are only granted for payments Paystack confirms:
  * on the return page (verify) and by the signed webhook, whichever comes first.
  */
-import { PAID_PLANS, PLANS, type PaidPlanId } from "@codaq/core";
+import { PAID_PLANS, PAYG_TOPUP, PLANS, purchasedCreditKept, rateForPlan, multiplierOf, type PaidPlanId } from "@codaq/core";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { z } from "zod";
 import { audit } from "../lib/audit.js";
@@ -11,16 +11,27 @@ import { env } from "../lib/env.js";
 import { handler, HttpError, json, liveCaller, parseBody, type AuthedEvent } from "../lib/http.js";
 import { metadataOf, verifyPaystackSignature, type PaystackTransaction } from "../lib/paystack.js";
 import { appSecret } from "../lib/secrets.js";
-import { getSubscription, paymentsEnabled, paystack, quote, removeCard, setCancelAtPeriodEnd, settlePayment, startCheckout } from "../lib/subscriptions.js";
+import { getProfile } from "../lib/ledger.js";
+import { platformConfig } from "../lib/platform-config.js";
+import { getSubscription, paymentsEnabled, paystack, quote, removeCard, setCancelAtPeriodEnd, settlePayment, startCheckout, startTopUp } from "../lib/subscriptions.js";
 
 const Checkout = z.object({ plan: z.enum(PAID_PLANS as [PaidPlanId, ...PaidPlanId[]]), interval: z.enum(["month", "year"]).default("month") });
+const TopUp = z.object({ amountUsd: z.number().positive().max(PAYG_TOPUP.maxUsd) });
 const Verify = z.object({ reference: z.string().regex(/^[\w.=-]{6,100}$/) });
 
 /** What the customer's billing page shows (the card is described, never exposed). */
 async function billingView(sub: string) {
-  const s = await getSubscription(sub);
+  const [s, profile, config] = await Promise.all([getSubscription(sub), getProfile(sub), platformConfig()]);
   return {
     paymentsEnabled: await paymentsEnabled(),
+    payg: {
+      ...PAYG_TOPUP,
+      /** Bought credit still on the balance. It never resets. */
+      purchasedMicro: profile ? purchasedCreditKept(profile.purchasedMicro, profile.balanceMicro) : 0,
+      /** How much more the same usage costs on Pay as you go than on a monthly plan (e.g. 1.33). */
+      costVsPlan: Math.round((multiplierOf(rateForPlan(config, "PAYG")) / multiplierOf(rateForPlan(config, "PRO"))) * 100) / 100,
+      currency: config.billingCurrency,
+    },
     subscription: s && {
       plan: s.plan,
       planName: PLANS[s.plan].name,
@@ -64,6 +75,11 @@ export const main = handler(async (event: AuthedEvent) => {
       return json(200, { status: tx.status, ...(await billingView(me.sub)) });
     }
 
+    case "POST /billing/topup": {
+      const { amountUsd } = parseBody(event, TopUp);
+      return json(200, await startTopUp(me.sub, amountUsd, `${origin}/billing`));
+    }
+
     case "POST /billing/cancel":
       await setCancelAtPeriodEnd(me.sub, true, me.sub);
       return json(200, await billingView(me.sub));
@@ -92,6 +108,7 @@ export const webhook = handler(async (event: APIGatewayProxyEventV2) => {
   if (!verifyPaystackSignature(raw, event.headers["x-paystack-signature"], key)) throw new HttpError(401, "INVALID_SIGNATURE");
   const evt = JSON.parse(raw) as { event: string; data: PaystackTransaction };
   if (evt.event === "charge.success") {
+    // Subscriptions, renewals and pay-as-you-go top-ups all settle here.
     // Re-read from Paystack rather than trusting the payload's amounts.
     const tx = await (await paystack()).verify(evt.data.reference);
     const r = await settlePayment(tx);

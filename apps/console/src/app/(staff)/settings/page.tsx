@@ -204,6 +204,23 @@ export default function SettingsPage() {
                         </div>
                       </label>
                     </div>
+                    <label className="block">
+                      <span className="text-xs font-medium text-slate-2">Pay-as-you-go markup</span>
+                      <div className="mt-1.5 flex max-w-[50%] items-center gap-2 pr-1.5">
+                        <input
+                          type="number"
+                          min={draft.markupX}
+                          max={data.markupBounds.max}
+                          step={0.1}
+                          value={draft.paygMarkupX}
+                          onChange={(e) => setDraft((d) => d && { ...d, paygMarkupX: Math.min(data.markupBounds.max, Math.max(data.markupBounds.min, Number(e.target.value) || data.markupBounds.min)) })}
+                          className={cn(inputClass, "font-mono")}
+                        />
+                        <span className="text-slate">×</span>
+                      </div>
+                      <span className="mt-1 block text-[11px] text-slate">Used instead of the markup for accounts on Pay as you go (no subscription). It can&apos;t be lower than the markup above.</span>
+                    </label>
+                    {draft.paygMarkupX < draft.markupX && <p className="text-[11px] text-danger">The pay-as-you-go markup is below the plan markup. Saving will be rejected.</p>}
                     {draft.markupX < draft.minMarkupX && (
                       <p className="text-[11px] text-danger">Markup is below the margin floor. Saving will be rejected — raise the markup or lower the floor.</p>
                     )}

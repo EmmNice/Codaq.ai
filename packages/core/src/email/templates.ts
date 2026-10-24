@@ -249,7 +249,7 @@ export function billingNotice(
       blocks: [
         { p: `We couldn't take your payment${data.amountUsd ? ` of <strong>${escapeHtml(data.amountUsd)}</strong>` : ""}.${data.nextAttempt ? ` We'll try again on ${escapeHtml(data.nextAttempt)}.` : ""}` },
         { button: { href: `${url}/billing`, label: "Update payment method" } },
-        { muted: "If the payment keeps failing, your plan will be paused." },
+        { muted: "We try again up to three more times over about nine days. If every try fails, your plan ends and the account moves to Free (or Pay as you go if you have bought credit left)." },
       ],
     });
   }
