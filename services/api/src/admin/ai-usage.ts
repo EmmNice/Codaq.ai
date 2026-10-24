@@ -34,7 +34,16 @@ async function billedBedrock(start: string, end: string): Promise<{ usd: number;
   const hit = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: key }))).Item;
   if (hit && Date.now() - Date.parse(String(hit.at)) < 6 * 3_600_000) return hit.value as { usd: number; byService: { service: string; usd: number }[]; at: string };
   try {
-    const r = await ce.send(new GetCostAndUsageCommand({ TimePeriod: { Start: start, End: end }, Granularity: "MONTHLY", Metrics: ["UnblendedCost"], GroupBy: [{ Type: "DIMENSION", Key: "SERVICE" }] }));
+    const r = await ce.send(
+      new GetCostAndUsageCommand({
+        TimePeriod: { Start: start, End: end },
+        Granularity: "MONTHLY",
+        Metrics: ["UnblendedCost"],
+        GroupBy: [{ Type: "DIMENSION", Key: "SERVICE" }],
+        // Usage only: AWS credits are separate records that would otherwise net the cost to $0.
+        Filter: { Dimensions: { Key: "RECORD_TYPE", Values: ["Usage"] } },
+      }),
+    );
     const totals = new Map<string, number>();
     for (const period of r.ResultsByTime ?? [])
       for (const g of period.Groups ?? []) {

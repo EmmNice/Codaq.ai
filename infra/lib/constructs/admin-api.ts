@@ -55,7 +55,7 @@ export class AdminApi extends Construct {
       description: "Codaq Admin API for the staff console",
       corsPreflight: {
         allowOrigins: props.allowedOrigins,
-        allowMethods: [apigw.CorsHttpMethod.GET, apigw.CorsHttpMethod.POST, apigw.CorsHttpMethod.PUT],
+        allowMethods: [apigw.CorsHttpMethod.GET, apigw.CorsHttpMethod.POST, apigw.CorsHttpMethod.PUT, apigw.CorsHttpMethod.DELETE],
         allowHeaders: ["authorization", "content-type", "idempotency-key"],
         maxAge: Duration.hours(1),
       },
@@ -133,9 +133,10 @@ export class AdminApi extends Construct {
 
     const authorizer = new authorizers.HttpUserPoolAuthorizer("StaffJwt", props.staffPool, { userPoolClients: [props.staffClient] });
     const integration = new integrations.HttpLambdaIntegration("AdminInt", handler);
-    for (const [method, path] of ADMIN_ROUTES) {
-      api.addRoutes({ path, methods: [method as apigw.HttpMethod], integration, authorizer });
-    }
+    // One catch-all route: the handler matches ADMIN_ROUTES itself (keeps the stack under
+    // CloudFormation's resource limit; one route + permission per endpoint used ~120).
+    void ADMIN_ROUTES;
+    api.addRoutes({ path: "/v1/{proxy+}", methods: [apigw.HttpMethod.ANY], integration, authorizer });
 
     this.url = api.apiEndpoint;
   }

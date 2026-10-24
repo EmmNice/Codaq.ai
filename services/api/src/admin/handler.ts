@@ -33,7 +33,7 @@ import {
 } from "./platform.js";
 import { requirePermission, staffFrom, type Staff } from "./rbac.js";
 import type { Permission } from "@codaq/core";
-import type { ADMIN_ROUTES } from "./routes.js";
+import { ADMIN_ROUTES as ADMIN_ROUTE_LIST, type ADMIN_ROUTES } from "./routes.js";
 import { changeStaffRole, inviteAdmin, InviteBody, listStaffAndInvites, revokeAdmin, RoleChangeBody, StaffActionBody } from "./staff-mgmt.js";
 import { assertSessionActive } from "./session.js";
 import { inbox as supportInbox, StaffReplyBody, staffReply, ticketDetail, TicketUpdateBody, updateTicket } from "./support.js";
@@ -168,17 +168,39 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
   "PUT /v1/settings": ["settings:write", ({ staff, event }) => updateSettings(staff, parseBody(event, SettingsBody))],
 };
 
+/**
+ * API Gateway sends every /v1/* request through one catch-all route (a stack has a resource
+ * limit, and a route plus a permission per endpoint used most of it), so the route is matched
+ * here against the same ADMIN_ROUTES table. Explicit route keys (tests) still work.
+ */
+const MATCHERS = ADMIN_ROUTE_LIST.map(([method, path]) => {
+  const names: string[] = [];
+  const pattern = new RegExp(`^${path.replace(/\{(\w+)\}/g, (_m, n: string) => (names.push(n), "([^/]+)"))}$`);
+  return { key: `${method} ${path}` as RouteKey, method, pattern, names };
+});
+
+export function resolveRoute(event: Pick<AuthedEvent, "routeKey" | "rawPath" | "pathParameters" | "requestContext">): { key: RouteKey; params: Record<string, string> } | null {
+  if (event.routeKey in ROUTES) return { key: event.routeKey as RouteKey, params: (event.pathParameters ?? {}) as Record<string, string> };
+  const method = event.requestContext.http.method;
+  for (const m of MATCHERS) {
+    if (m.method !== method) continue;
+    const hit = m.pattern.exec(event.rawPath);
+    if (hit) return { key: m.key, params: Object.fromEntries(m.names.map((n, i) => [n, decodeURIComponent(hit[i + 1]!)])) };
+  }
+  return null;
+}
+
 export const main = handler(async (event: AuthedEvent) => {
   const staff = staffFrom(event);
   await assertSessionActive(staff.sub); // reject immediately if this session was revoked
-  const route = ROUTES[event.routeKey as RouteKey];
-  if (!route) throw new HttpError(404, "NOT_FOUND");
-  const [permission, run] = route;
+  const resolved = resolveRoute(event);
+  if (!resolved) throw new HttpError(404, "NOT_FOUND");
+  const [permission, run] = ROUTES[resolved.key];
   if (permission) requirePermission(staff, permission);
   const result = await run({
     staff,
     event,
-    p: (event.pathParameters ?? {}) as Record<string, string>,
+    p: resolved.params,
     q: (event.queryStringParameters ?? {}) as Record<string, string>,
   });
   return json(200, result);
