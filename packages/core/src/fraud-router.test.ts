@@ -251,3 +251,15 @@ describe("project names", () => {
     expect(projectNameFromPrompt("Can you make me a todo app?")).toBe("Todo app");
   });
 });
+
+describe("build sizing guards cost", () => {
+  it("doesn't send a small app to the heavy model just because the classifier said heavy", () => {
+    const r = decideRoute({ requestedModel: "auto", classifierOutput: "build heavy", prompt: "Build a tip calculator with a bill amount, tip percentage buttons and a split between people.", fileCount: 0, previous: null });
+    expect(r.complexity).toBe("standard");
+    expect(r.model).toBe("claude-sonnet-4-6");
+  });
+  it("still uses the heavy model for genuinely complex builds", () => {
+    const r = decideRoute({ requestedModel: "auto", classifierOutput: "build standard", prompt: "Build a full-stack e-commerce store with authentication, payments and an admin dashboard.", fileCount: 0, previous: null });
+    expect(r.complexity).toBe("heavy");
+  });
+});
