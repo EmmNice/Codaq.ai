@@ -10,13 +10,14 @@
  */
 import type { Tool } from "@aws-sdk/client-bedrock-runtime";
 import { findImages, scanFiles } from "@codaq/core";
-import { buildApp } from "@codaq/core/preview";
+import { buildApp, resolveLocal } from "@codaq/core/preview";
 import { requiredEnvVars } from "../deploy/env-vars.js";
 import { hasBuildScript } from "../deploy/providers.js";
 import { z } from "zod";
 import { validatePath } from "../lib/projects.js";
 import type { BrowserReport, BrowserRequest } from "./browser-check.js";
 import type { ExecResult, Workspace } from "./sandbox.js";
+import { assessRisk, type PermissionRequest } from "./permissions.js";
 
 export type FileMap = Record<string, string>;
 
@@ -86,7 +87,20 @@ export interface ToolContext {
   timeLeftMs?: () => number;
   /** Paid media tools; present only on stages with the matching capability. */
   media?: MediaTools;
+  /** The project as it was when the task started (what counts as "the user's" files). */
+  startFiles?: FileMap;
+  /**
+   * Asks the user to allow a sensitive step (autonomous mode answers "approved" at once).
+   * Unset = no permission system (unit tests): everything is allowed.
+   */
+  approve?: (req: PermissionRequest) => Promise<Decision>;
+  /** Asks the user a question mid-task; resolves with their answer, or null (no answer / autonomous mode). */
+  ask?: (q: { question: string; options: string[] }) => Promise<string | null>;
+  /** Decisions already made in this task, by request key (never ask twice for the same thing). */
+  approvals?: Map<string, Decision>;
 }
+
+export type Decision = "approved" | "denied" | "timeout";
 
 export interface MediaTools {
   /** Generates and stores one image; returns its permanent URL. Throws with a user-safe message. */
@@ -606,6 +620,102 @@ export const TOOLS = [
   }),
 
   define({
+    name: "request_permission",
+    description:
+      "Ask the user before a step with big consequences that the platform can't detect on its own: removing a feature or page, a full redesign, replacing their content or data model, changing auth, or anything they might not expect. Routine work never needs this. Returns whether they allowed it.",
+    schema: z.object({ action: z.string().min(3).max(200), reason: z.string().min(3).max(600) }),
+    jsonSchema: {
+      type: "object",
+      properties: { action: { type: "string", description: "What you want to do, e.g. 'Replace the landing page design'" }, reason: { type: "string", description: "Why, and what changes for the user" } },
+      required: ["action", "reason"],
+    },
+    summary: (i) => `ask permission: ${i.action}`,
+    handler: async ({ action, reason }, ctx) => {
+      if (!ctx.approve) return { ok: true, approved: true };
+      const key = `agent:${action.toLowerCase().slice(0, 120)}`;
+      const approvals = (ctx.approvals ??= new Map());
+      const decision = approvals.get(key) ?? (await ctx.approve({ key, kind: "agent", title: action, detail: reason }));
+      approvals.set(key, decision);
+      if (decision === "approved") return { ok: true, approved: true };
+      return { ok: true, approved: false, note: decision === "denied" ? "The user said no. Don't do it; continue another way." : "No answer in time. Treat it as no; continue without it and mention it in your summary." };
+    },
+  }),
+
+  define({
+    name: "ask_user",
+    description:
+      "Ask the user one short question mid-task when a missing decision would otherwise force you to guess something important (which data source, which of two incompatible directions). Offer 2-4 options when you can. Don't use it for routine or styling choices. Returns their answer, or null if they didn't answer (then pick the most sensible option and say so in your summary).",
+    schema: z.object({ question: z.string().min(5).max(400), options: z.array(z.string().min(1).max(120)).max(4).optional() }),
+    jsonSchema: {
+      type: "object",
+      properties: { question: { type: "string" }, options: { type: "array", items: { type: "string" }, description: "2-4 suggested answers" } },
+      required: ["question"],
+    },
+    summary: (i) => `ask: ${i.question.slice(0, 80)}`,
+    handler: async ({ question, options }, ctx) => {
+      if (!ctx.ask) return { ok: true, answer: null, note: "Asking isn't available here. Decide yourself and state the assumption in your summary." };
+      const answer = await ctx.ask({ question, options: options ?? [] });
+      return answer === null
+        ? { ok: true, answer: null, note: "No answer (or autonomous mode). Decide yourself using the most sensible option and state the assumption in your summary." }
+        : { ok: true, answer };
+    },
+  }),
+
+  define({
+    name: "rename_file",
+    description:
+      "Rename or move a project file and update every relative import of it in JS/TS files, like an IDE refactor. Use this instead of write_file + delete_file. Returns the files whose imports were updated.",
+    schema: z.object({ from: z.string().min(1).max(200), to: z.string().min(1).max(200) }),
+    jsonSchema: { type: "object", properties: { from: { type: "string" }, to: { type: "string" } }, required: ["from", "to"] },
+    summary: (i) => `rename ${i.from} → ${i.to}`,
+    handler: async ({ from, to }, ctx) => {
+      if (!(from in ctx.files)) return { ok: false, error: `No such file: ${from}` };
+      let target: string;
+      try {
+        target = validatePath(to);
+      } catch (e) {
+        return { ok: false, error: (e as Error).message };
+      }
+      if (target in ctx.files) return { ok: false, error: `${target} already exists.` };
+      const updated = renameWithImports(ctx, from, target);
+      return { ok: true, from, to: target, importsUpdated: updated };
+    },
+  }),
+
+  define({
+    name: "look_at_page",
+    description:
+      "Take a screenshot of the web app in the headless browser and LOOK at it yourself, like a developer checking their work: layout, spacing, hierarchy, contrast, images, anything that looks broken or unfinished. Optionally at mobile size, scrolled down, or after clicks. Use it after building or changing a UI, then fix what you see.",
+    schema: z.object({
+      viewport: z.enum(["desktop", "mobile"]).optional(),
+      scrollTo: z.number().min(0).max(1).optional(),
+      actions: z.array(z.object({ type: z.enum(["click", "clickText", "wait"]), selector: z.string().max(200).optional(), text: z.string().max(200).optional(), ms: z.number().int().max(5000).optional() })).max(5).optional(),
+    }),
+    jsonSchema: {
+      type: "object",
+      properties: {
+        viewport: { type: "string", enum: ["desktop", "mobile"] },
+        scrollTo: { type: "number", description: "0 = top, 0.5 = middle, 1 = bottom of the page" },
+        actions: { type: "array", items: { type: "object", properties: { type: { type: "string", enum: ["click", "clickText", "wait"] }, selector: { type: "string" }, text: { type: "string" }, ms: { type: "integer" } }, required: ["type"] } },
+      },
+    },
+    summary: (i) => `look at the page (${i.viewport ?? "desktop"}${i.scrollTo ? `, scrolled ${Math.round(i.scrollTo * 100)}%` : ""})`,
+    handler: async ({ viewport, scrollTo, actions }, ctx) => {
+      if (!buildApp(ctx.files, "preview").entry) return { ok: false, error: "There's no web app to look at (no src/main.jsx or src/App.jsx)." };
+      const r = await ctx.browser({
+        files: ctx.files,
+        viewport: viewport === "mobile" ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+        screenshot: true,
+        scrollTo,
+        actions: actions as BrowserRequest["actions"],
+      });
+      if (!r.screenshot) return { ok: false, error: "The screenshot failed.", pageErrors: r.pageErrors.slice(0, 3) };
+      // The loop turns _image into an image block the model can see.
+      return { ok: true, rendered: r.rendered, pageErrors: r.pageErrors.slice(0, 3), brokenImages: r.brokenImages.slice(0, 3), overflowPx: r.horizontalOverflowPx, _image: r.screenshot };
+    },
+  }),
+
+  define({
     name: "git_status",
     description: "Show what this task has changed so far compared with the project version it started from (files added, edited, deleted), with diffs.",
     schema: z.object({}),
@@ -635,6 +745,23 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
     return { result: { ok: false, error }, ok: false, summary: name };
   }
   const summary = (tool.summary as (i: unknown) => string)(parsed.data);
+  if (ctx.approve) {
+    const risk = assessRisk(name, parsed.data as Record<string, unknown>, { startFiles: ctx.startFiles ?? {}, files: ctx.files });
+    if (risk) {
+      const approvals = (ctx.approvals ??= new Map());
+      const decision = approvals.get(risk.key) ?? (await ctx.approve(risk));
+      approvals.set(risk.key, decision);
+      if (decision !== "approved") {
+        ctx.log({ tool: name, summary: `${summary} (not allowed)`, ok: false, durationMs: 0 });
+        const why = decision === "denied" ? "The user said no to this step" : "The user didn't answer the permission request in time";
+        return {
+          result: { ok: false, permission: decision, error: `${why}: ${risk.title}. Don't do it and don't try a workaround that has the same effect. Continue with the rest of the task another way, and say in your summary what you skipped.` },
+          ok: false,
+          summary: `${summary} (not allowed)`,
+        };
+      }
+    }
+  }
   ctx.evidence.seq++;
   let result: Record<string, unknown>;
   try {
@@ -710,4 +837,54 @@ export function syncBack(
     (isNew ? added : updated).push(path);
   }
   return { added, updated, skipped };
+}
+
+const CODE_FILE = /\.(m?[jt]sx?|cjs)$/;
+const SPEC_RE = /(\bimport\s*(?:[\w*{}\s,$]+?\s*from\s*)?|\bexport\s*(?:\*(?:\s+as\s+\w+)?|\{[^}]*\})\s*from\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)(["'])([^"']+)\2/g;
+
+function relativeSpec(fromFile: string, toFile: string, keepExt: boolean): string {
+  const a = fromFile.split("/").slice(0, -1);
+  const b = toFile.split("/");
+  let i = 0;
+  while (i < a.length && i < b.length - 1 && a[i] === b[i]) i++;
+  const up = a.length - i;
+  let spec = [...Array(up).fill(".."), ...b.slice(i)].join("/");
+  if (!spec.startsWith(".")) spec = `./${spec}`;
+  if (!keepExt) spec = spec.replace(/\.(m?[jt]sx?|cjs)$/, "").replace(/\/index$/, "");
+  return spec;
+}
+
+/** Moves `from` to `to` and rewrites relative/alias imports that pointed at it. Returns updated files. */
+export function renameWithImports(ctx: ToolContext, from: string, to: string): string[] {
+  const before = { ...ctx.files };
+  const content = ctx.files[from]!;
+  delete ctx.files[from];
+  ctx.changed.delete(from);
+  ctx.deleted.add(from);
+  putFile(ctx, to, content);
+  const updated: string[] = [];
+  for (const [file, code] of Object.entries(ctx.files)) {
+    if (!CODE_FILE.test(file)) continue;
+    const self = file === to;
+    const origin = self ? from : file; // the moved file's own imports resolve from its old location
+    let changed = false;
+    const next = code.replace(SPEC_RE, (m, lead: string, q: string, spec: string) => {
+      if (!/^(\.|@\/|~\/)/.test(spec)) return m;
+      const resolved = resolveLocal(origin, spec, before);
+      if (!resolved) return m;
+      const dest = resolved === from ? to : resolved;
+      if (!self && resolved !== from) return m;
+      const alias = spec.startsWith("@/") || spec.startsWith("~/");
+      const keepExt = /\.(m?[jt]sx?|cjs)$/.test(spec);
+      const nextSpec = alias && dest.startsWith("src/") ? `${spec.slice(0, 2)}${keepExt ? dest.slice(4) : dest.slice(4).replace(/\.(m?[jt]sx?|cjs)$/, "")}` : relativeSpec(self ? to : file, dest, keepExt);
+      if (nextSpec === spec) return m;
+      changed = true;
+      return `${lead}${q}${nextSpec}${q}`;
+    });
+    if (changed) {
+      putFile(ctx, file, next);
+      if (!self) updated.push(file);
+    }
+  }
+  return updated.sort();
 }

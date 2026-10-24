@@ -8,7 +8,7 @@
  */
 import type { Finding } from "@codaq/core";
 
-const POPULAR_NPM = [
+export const POPULAR_NPM = [
   "react", "react-dom", "react-router-dom", "next", "vue", "svelte", "express", "fastify", "axios", "lodash",
   "zod", "prisma", "@prisma/client", "mongoose", "pg", "mysql2", "sequelize", "typeorm", "drizzle-orm", "redis",
   "jsonwebtoken", "bcrypt", "bcryptjs", "dotenv", "cors", "helmet", "stripe", "uuid", "dayjs", "date-fns",
@@ -18,7 +18,7 @@ const POPULAR_NPM = [
   "@reduxjs/toolkit", "react-hook-form", "yup", "formik", "styled-components", "@emotion/react", "three",
   "d3", "leaflet", "react-leaflet", "firebase", "@supabase/supabase-js", "openai", "@anthropic-ai/sdk",
 ];
-const POPULAR_PYPI = [
+export const POPULAR_PYPI = [
   "requests", "flask", "django", "fastapi", "uvicorn", "pydantic", "sqlalchemy", "psycopg2", "psycopg2-binary",
   "numpy", "pandas", "boto3", "celery", "redis", "pytest", "python-dotenv", "httpx", "jinja2", "gunicorn",
   "alembic", "stripe", "openai", "anthropic", "pillow", "scipy", "scikit-learn", "matplotlib", "beautifulsoup4",

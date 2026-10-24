@@ -45,7 +45,7 @@ export interface Verification {
 }
 
 export interface LoopEvent {
-  kind: "text" | "tool_start" | "tool_end" | "verify" | "repair" | "model";
+  kind: "text" | "tool_start" | "tool_end" | "verify" | "repair" | "model" | "steer";
   text?: string;
   tool?: string;
   summary?: string;
@@ -61,6 +61,11 @@ export interface LoopDeps {
   ctx: ToolContext;
   verify: () => Promise<Verification>;
   onEvent: (e: LoopEvent) => void | Promise<void>;
+  /**
+   * Messages the user sent while the task is running ("live steering"). Called before every
+   * model turn and before the task is accepted as finished; each message is returned once.
+   */
+  pollMessages?: () => Promise<{ id: string; text: string }[]>;
   isCancelled: () => Promise<boolean>;
   /** Credit still available for model calls, in micro-USD (reservation minus other costs so far). */
   budgetMicro: () => number;
@@ -98,6 +103,8 @@ export interface LoopResult {
   verification: Verification | null;
   modelsUsed: string[];
   toolCalls: number;
+  /** Ids of mid-task user messages that were applied. */
+  steered: string[];
 }
 
 const UNAVAILABLE = new Set(["ResourceNotFoundException", "AccessDeniedException", "ModelNotReadyException"]);
@@ -119,11 +126,26 @@ export function summaryText(text: string): string {
   return (s || text.replace(/<plan>[\s\S]*?(<\/plan>|$)/, "").trim()).slice(0, 6000);
 }
 
-const chars = (messages: Message[]) => JSON.stringify(messages).length;
+/** Rough size of a screenshot to the model (~1,400 tokens), so images don't skew estimates. */
+const IMAGE_CHARS = 6_000;
+const chars = (messages: Message[]) =>
+  JSON.stringify(messages, (_k, v) => (v && typeof v === "object" && "image" in v && (v as { image?: unknown }).image ? "x".repeat(IMAGE_CHARS) : v)).length;
 const estTokens = (n: number) => Math.ceil((n / 4) * 1.1);
 
 /** Replaces old tool outputs with a stub once the conversation gets long (keeps cost bounded). */
 function compact(messages: Message[]) {
+  // Keep only the newest screenshot: older ones cost tokens on every turn and are out of date.
+  let seenImage = false;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    for (const block of messages[i]!.content ?? []) {
+      const r = (block as ContentBlock.ToolResultMember).toolResult;
+      if (!r?.content) continue;
+      if (r.content.some((c) => "image" in c && c.image)) {
+        if (seenImage) r.content = r.content.map((c) => ("image" in c && c.image ? { text: "[earlier screenshot removed — take a new one with look_at_page if needed]" } : c));
+        seenImage = true;
+      }
+    }
+  }
   if (chars(messages) < COMPACT_ABOVE_CHARS) return;
   for (const m of messages.slice(0, -6)) {
     for (const block of m.content ?? []) {
@@ -146,6 +168,12 @@ function withCachePoints(messages: Message[], system: SystemContentBlock[], cach
   return { messages: msgs, system: [...system, { cachePoint: { type: "default" } } as SystemContentBlock] };
 }
 
+/** How a mid-task user message is put in front of the model. */
+export function steeringText(texts: string[]): string {
+  const quoted = texts.map((t) => `"""${t.slice(0, 4000)}"""`).join("\n");
+  return `The user sent ${texts.length === 1 ? "a new message" : "new messages"} while you were working:\n${quoted}\n\nApply ${texts.length === 1 ? "it" : "them"} to the current task now. If it adds or changes requirements, incorporate them; if it contradicts earlier instructions or work, follow the new message and undo the parts it overrides; if it's a question, answer it briefly in your next text and keep working. Start your next text with one short line acknowledging what you're changing.`;
+}
+
 export async function runAgentLoop(input: { system: string; history: Message[]; userText: string }, deps: LoopDeps): Promise<LoopResult> {
   const system: SystemContentBlock[] = [{ text: input.system }];
   const messages: Message[] = [...input.history, { role: "user", content: [{ text: input.userText }] }];
@@ -158,6 +186,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
   let raw = 0;
   let toolCalls = 0;
   let repairRounds = 0;
+  const steered: string[] = [];
   let finalText = "";
   let plan: string[] = [];
   let verification: Verification | null = null;
@@ -174,6 +203,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
     verification,
     modelsUsed: [...new Set(calls.map((c) => c.model))],
     toolCalls,
+    steered,
   });
 
   const hard = deps.hardDeadline ?? Number.POSITIVE_INFINITY;
@@ -182,6 +212,15 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
   for (let turn = 0; turn < maxModelCalls; turn++) {
     if (await deps.isCancelled()) return done("user");
     if (Date.now() > Math.min(deps.deadline, hard)) return done("time", "The task ran out of time.");
+    const incoming = (await deps.pollMessages?.().catch(() => [])) ?? [];
+    if (incoming.length) {
+      const last = messages.at(-1);
+      const block = { text: steeringText(incoming.map((m) => m.text)) } as ContentBlock;
+      if (last?.role === "user") last.content = [...(last.content ?? []), block];
+      else messages.push({ role: "user", content: [block] });
+      steered.push(...incoming.map((m) => m.id));
+      await deps.onEvent({ kind: "steer", text: incoming.map((m) => m.id).join(",") });
+    }
     compact(messages);
 
     const model = deps.models[modelIndex]!;
@@ -299,9 +338,14 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
           if (n >= SAME_FAILURE_WARN) result.note = `This exact call has failed ${n} times. Change your approach, or stop and report the problem.`;
         }
         await deps.onEvent({ kind: "tool_end", tool: name, summary, ok });
+        // A tool can return a screenshot (_image, base64 PNG) for the model to look at.
+        const image = typeof result._image === "string" ? result._image : null;
+        delete result._image;
         let body = JSON.stringify(result);
         if (body.length > MAX_RESULT_CHARS) body = `${body.slice(0, MAX_RESULT_CHARS)}… [truncated]`;
-        results.push({ toolResult: { toolUseId, status: ok ? "success" : "error", content: [{ text: body }] } });
+        const content: ContentBlock[] = [{ text: body }];
+        if (image) content.push({ image: { format: "png", source: { bytes: Buffer.from(image, "base64") } } } as ContentBlock);
+        results.push({ toolResult: { toolUseId, status: ok ? "success" : "error", content: content as never } });
       }
       messages.push({ role: "user", content: results });
       continue;
@@ -309,6 +353,15 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
 
     if (res.stopReason === "max_tokens") {
       messages.push({ role: "user", content: [{ text: "Your reply was cut off at the length limit. Continue with smaller steps (one file per write_file call)." }] });
+      continue;
+    }
+
+    // A message that arrived during the last turn is applied before the task is accepted as done.
+    const late = (await deps.pollMessages?.().catch(() => [])) ?? [];
+    if (late.length) {
+      messages.push({ role: "user", content: [{ text: steeringText(late.map((m) => m.text)) }] });
+      steered.push(...late.map((m) => m.id));
+      await deps.onEvent({ kind: "steer", text: late.map((m) => m.id).join(",") });
       continue;
     }
 

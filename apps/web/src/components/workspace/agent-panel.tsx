@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
+  MessageCircleQuestion,
+  Zap,
   ArrowUp,
   Check,
   ChevronDown,
@@ -20,6 +22,7 @@ import {
 import { formatUsd } from "@codaq/core";
 import { cn, LogoMark } from "@codaq/ui";
 import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker";
+import { useModelChoice, type Autonomy } from "@/lib/agent-prefs";
 import type { BuildChecks, Generation, SecurityReport } from "@/lib/api";
 import { Markdown } from "./markdown";
 
@@ -40,6 +43,29 @@ export interface StreamState {
   costMicro: number;
 }
 
+/** A message the user sent while a task was running. */
+export interface SteerItem {
+  id: string;
+  text: string;
+  /** queued: not sent yet (task still starting, or a chat reply). sent: waiting for the agent's next step. */
+  status: "queued" | "sent" | "applied";
+}
+
+export interface PendingPermission {
+  requestId: string;
+  kind: string;
+  title: string;
+  detail: string;
+  expiresAt: string;
+}
+
+export interface PendingQuestion {
+  requestId: string;
+  question: string;
+  options: string[];
+  expiresAt: string;
+}
+
 export interface Notice {
   kind: "error" | "info" | "upgrade";
   text: string;
@@ -54,6 +80,13 @@ export function AgentPanel({
   onStop,
   onRestore,
   onOpenFile,
+  onSteer,
+  steers = [],
+  permission = null,
+  question = null,
+  onDecide,
+  autonomy = "ask",
+  onAutonomyChange,
 }: {
   generations: Generation[];
   stream: StreamState | null;
@@ -63,9 +96,18 @@ export function AgentPanel({
   onStop: () => void;
   onRestore: (index: number) => void;
   onOpenFile: (path: string) => void;
+  /** Sends a message to the task that's running (live steering / answering a question). */
+  onSteer?: (text: string) => void;
+  steers?: SteerItem[];
+  permission?: PendingPermission | null;
+  question?: PendingQuestion | null;
+  onDecide?: (requestId: string, decision: "approved" | "denied") => void;
+  autonomy?: Autonomy;
+  onAutonomyChange?: (a: Autonomy) => void;
 }) {
   const [prompt, setPrompt] = useState("");
-  const [model, setModel] = useState<ModelChoice>("auto");
+  // Remembered across refreshes, so a chosen model doesn't snap back to Auto.
+  const [model, setModel] = useModelChoice();
   const scroller = useRef<HTMLDivElement>(null);
   const busy = Boolean(stream);
 
@@ -75,8 +117,13 @@ export function AgentPanel({
 
   const submit = () => {
     const p = prompt.trim();
-    if (!p || busy || disabled) return;
-    onSend(p, model);
+    if (!p || disabled) return;
+    if (busy) {
+      if (!onSteer) return;
+      onSteer(p); // the running task applies it at its next step
+    } else {
+      onSend(p, model);
+    }
     setPrompt("");
   };
 
@@ -149,6 +196,44 @@ export function AgentPanel({
               onOpenFile={onOpenFile}
               footer={<span className="text-slate">Working…</span>}
             />
+            {steers.map((m) => (
+              <div key={m.id} className="flex flex-col items-end gap-1">
+                <div className="max-w-[85%] rounded-2xl rounded-br-md bg-pink/[0.10] px-3.5 py-2 text-sm break-words whitespace-pre-wrap text-white ring-1 ring-pink/20">{m.text}</div>
+                <span className="text-[11px] text-slate">
+                  {m.status === "applied" ? "Applied" : m.status === "sent" ? "Codaq will apply this at its next step" : stream.mode === "chat" ? "Will be sent when this reply finishes" : "Sending…"}
+                </span>
+              </div>
+            ))}
+            {permission && (
+              <div role="alertdialog" aria-label="Permission needed" className="rounded-xl border border-warning/40 bg-warning/10 p-3.5 text-sm">
+                <p className="flex items-center gap-1.5 font-medium text-white">
+                  <ShieldAlert className="size-4 text-warning" /> Codaq needs your permission
+                </p>
+                <p className="mt-1.5 font-medium text-white">{permission.title}</p>
+                <p className="mt-1 whitespace-pre-wrap text-slate-2">{permission.detail}</p>
+                <div className="mt-3 flex gap-2">
+                  <button type="button" onClick={() => onDecide?.(permission.requestId, "approved")} className="btn-primary px-3 py-1.5 text-xs">Allow</button>
+                  <button type="button" onClick={() => onDecide?.(permission.requestId, "denied")} className="btn-outline px-3 py-1.5 text-xs">Don&apos;t allow</button>
+                </div>
+                <p className="mt-2 text-[11px] text-slate">Codaq is paused on this step. If you don&apos;t answer within a few minutes it skips it and carries on.</p>
+              </div>
+            )}
+            {question && (
+              <div role="dialog" aria-label="Question from Codaq" className="rounded-xl border border-line bg-charcoal-2 p-3.5 text-sm">
+                <p className="flex items-center gap-1.5 font-medium text-white">
+                  <MessageCircleQuestion className="size-4 text-pink" /> Codaq has a question
+                </p>
+                <p className="mt-1.5 text-slate-2">{question.question}</p>
+                {question.options.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {question.options.map((o) => (
+                      <button key={o} type="button" onClick={() => onSteer?.(o)} className="btn-outline px-3 py-1.5 text-xs">{o}</button>
+                    ))}
+                  </div>
+                )}
+                <p className="mt-2 text-[11px] text-slate">Pick an option or type your answer below.</p>
+              </div>
+            )}
           </Turn>
         )}
 
@@ -196,15 +281,36 @@ export function AgentPanel({
                 submit();
               }
             }}
-            placeholder={generations.length ? "Ask for a change…" : "Describe your app…"}
+            placeholder={busy ? (question ? "Type your answer…" : "Message Codaq while it works…") : generations.length ? "Ask for a change…" : "Describe your app…"}
             className="block w-full resize-none bg-transparent px-1.5 py-1 text-base text-white sm:text-[15px] outline-none placeholder:text-slate focus-visible:outline-none"
           />
           <div className="mt-1.5 flex items-center justify-between">
-            <ModelPicker value={model} onChange={setModel} direction="up" />
+            <div className="flex items-center gap-1.5">
+              <ModelPicker value={model} onChange={setModel} direction="up" />
+              {onAutonomyChange && (
+                <button
+                  type="button"
+                  onClick={() => onAutonomyChange(autonomy === "auto" ? "ask" : "auto")}
+                  aria-pressed={autonomy === "auto"}
+                  title={autonomy === "auto" ? "Autonomous: Codaq does sensitive steps (deleting your files, new packages, destructive commands) without asking. Click to make it ask first." : "Codaq asks before sensitive steps. Click to let it work autonomously without asking."}
+                  className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs transition", autonomy === "auto" ? "bg-pink/20 text-white ring-1 ring-pink/40" : "bg-white/[0.06] text-slate-2 hover:text-white")}
+                >
+                  {autonomy === "auto" ? <Zap className="size-3.5" /> : <ShieldCheck className="size-3.5" />}
+                  {autonomy === "auto" ? "Autonomous" : "Ask first"}
+                </button>
+              )}
+            </div>
             {busy ? (
-              <button type="button" onClick={onStop} className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs text-white hover:bg-white/15" aria-label="Stop">
-                <CircleStop className="size-4" /> Stop
-              </button>
+              <div className="flex items-center gap-1.5">
+                {onSteer && prompt.trim() && (
+                  <button type="submit" aria-label="Send to Codaq while it works" className="flex size-8 items-center justify-center rounded-full bg-pink text-white transition">
+                    <ArrowUp className="size-4" />
+                  </button>
+                )}
+                <button type="button" onClick={onStop} className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs text-white hover:bg-white/15" aria-label="Stop">
+                  <CircleStop className="size-4" /> Stop
+                </button>
+              </div>
             ) : (
               <button
                 type="submit"

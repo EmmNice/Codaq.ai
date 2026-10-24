@@ -84,6 +84,8 @@ export interface GenerateJob {
   model: string; // "auto" or a ModelId
   /** Set for automatic/user "fix this error" requests: always agent mode. */
   fix?: boolean;
+  /** "ask" (default): the agent asks before sensitive steps. "auto": autonomous, never waits. */
+  autonomy?: "ask" | "auto";
 }
 
 export { cancelKey } from "../lib/cancel.js";
@@ -269,7 +271,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   if (!chat) {
     await addStats({ router_micro: routerCharge?.userChargeMicro ?? 0 }).catch(() => undefined);
     return runToolAgent(
-      { sub: job.sub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", balanceMicro: profile.balanceMicro, hardDeadline: deadline },
+      { sub: job.sub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", balanceMicro: profile.balanceMicro, hardDeadline: deadline, autonomy: job.autonomy ?? "ask" },
       route,
       model,
       priorMessages,

@@ -37,7 +37,16 @@ export type ServerMessage =
   | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number }
   | { type: "balance"; balanceMicro: number }
   /** Informational message shown above the conversation (e.g. a secret was masked). */
-  | { type: "notice"; generationId: string; message: string };
+  | { type: "notice"; generationId: string; message: string }
+  /** Mid-task messages the agent has now applied (client ids). */
+  | { type: "steer_ack"; generationId: string; ids: string[] }
+  /** The agent wants to do something sensitive and is waiting for the user's decision. */
+  | { type: "permission_request"; generationId: string; requestId: string; kind: string; title: string; detail: string; expiresAt: string }
+  /** A permission request was settled (by the user, by autonomous mode, or because time ran out). */
+  | { type: "permission_resolved"; generationId: string; requestId: string; decision: "approved" | "denied" | "timeout"; auto?: boolean }
+  /** The agent asks the user a question; their next message answers it. */
+  | { type: "question"; generationId: string; requestId: string; question: string; options: string[]; expiresAt: string }
+  | { type: "question_resolved"; generationId: string; requestId: string; answered: boolean };
 
 /** Returns false if the client is gone (closed tab) so the caller can stop paying for tokens. */
 export async function send(connectionId: string, msg: ServerMessage): Promise<boolean> {

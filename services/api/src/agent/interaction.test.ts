@@ -1,0 +1,148 @@
+import type { ConverseCommandOutput, Message } from "@aws-sdk/client-bedrock-runtime";
+import { getModel } from "@codaq/core";
+import { describe, expect, it } from "vitest";
+import { runAgentLoop, type LoopDeps } from "./loop.js";
+import { assessRisk } from "./permissions.js";
+import { renameWithImports, runTool, type Decision, type ToolContext } from "./tools.js";
+
+const sonnet = getModel("claude-sonnet-4-6");
+const reply = (stopReason: "tool_use" | "end_turn", content: unknown[]): ConverseCommandOutput =>
+  ({ output: { message: { role: "assistant", content } }, stopReason, usage: { inputTokens: 100, outputTokens: 50, totalTokens: 150 }, metrics: { latencyMs: 1 }, $metadata: {} }) as never;
+
+function ctx(files: Record<string, string>, over: Partial<ToolContext> = {}): ToolContext {
+  return {
+    files,
+    workspace: async () => ({ writeFiles: async () => ({ written: 0 }), exec: async () => ({ exitCode: 0, stdout: "", stderr: "", durationMs: 1, timedOut: false }) }) as never,
+    browser: async () => ({ ok: true, buildErrors: [], pageErrors: [], consoleErrors: [], failedRequests: [], rendered: true, text: "", actionErrors: [], horizontalOverflowPx: 0, imageCount: 0, brokenImages: [], screenshot: Buffer.from("png").toString("base64"), durationMs: 1 }),
+    changed: new Set(),
+    deleted: new Set(),
+    read: new Set(),
+    evidence: { seq: 0, lastChange: -1, lastExec: -1, lastBrowserOk: -1, commands: [], servers: [], http: [] },
+    log: () => undefined,
+    ...over,
+  };
+}
+const deps = (over: Partial<LoopDeps> & Pick<LoopDeps, "converse" | "ctx">): LoopDeps => ({
+  models: [sonnet], verify: async () => ({ ok: true, failures: [], report: {} }), onEvent: () => undefined, isCancelled: async () => false, budgetMicro: () => 50_000_000, deadline: Date.now() + 600_000, ...over,
+});
+
+describe("sensitive-step detection", () => {
+  const start = { "src/App.jsx": Array.from({ length: 120 }, (_, i) => `line ${i}`).join("\n"), "package.json": JSON.stringify({ dependencies: { react: "^18.3.1" } }) };
+  const pc = { startFiles: start, files: { ...start, "src/New.jsx": "x" } };
+
+  it("asks before deleting the user's file, not one created in this task", () => {
+    expect(assessRisk("delete_file", { path: "src/App.jsx" }, pc)?.kind).toBe("delete");
+    expect(assessRisk("delete_file", { path: "src/New.jsx" }, pc)).toBeNull();
+  });
+  it("asks before rewriting most of a substantial file, not for small edits", () => {
+    expect(assessRisk("write_file", { path: "src/App.jsx", content: "export default () => null;" }, pc)?.kind).toBe("rewrite");
+    expect(assessRisk("edit_file", { path: "src/App.jsx", oldText: "line 3\n", newText: "line three\n" }, pc)).toBeNull();
+  });
+  it("asks before adding an uncommon dependency, not a well-known one", () => {
+    const add = (dep: string) => JSON.stringify({ dependencies: { react: "^18.3.1", [dep]: "^1.0.0" } });
+    expect(assessRisk("write_file", { path: "package.json", content: add("left-padx") }, pc)?.kind).toBe("dependency");
+    expect(assessRisk("write_file", { path: "package.json", content: add("zod") }, pc)).toBeNull();
+    expect(assessRisk("run_command", { command: "npm install some-obscure-pkg" }, pc)?.kind).toBe("dependency");
+    expect(assessRisk("run_command", { command: "npm install" }, pc)).toBeNull();
+    expect(assessRisk("run_command", { command: "pip install fastapi uvicorn" }, pc)).toBeNull();
+  });
+  it("asks before destructive SQL or commands", () => {
+    expect(assessRisk("write_file", { path: "server/db/migrations/002.sql", content: "DROP TABLE users;" }, pc)?.kind).toBe("destructive-data");
+    expect(assessRisk("run_command", { command: "npx prisma migrate reset --force" }, pc)?.kind).toBe("destructive-command");
+    expect(assessRisk("run_command", { command: "npm test" }, pc)).toBeNull();
+  });
+});
+
+describe("permission gate in tool execution", () => {
+  const start = { "src/old.js": "export const x = 1;" };
+  it("doesn't run a declined step, and asks only once for the same thing", async () => {
+    const asked: string[] = [];
+    const c = ctx({ ...start }, { startFiles: start, approve: async (r) => (asked.push(r.title), "denied" as Decision) });
+    const r1 = await runTool("delete_file", { path: "src/old.js" }, c);
+    const r2 = await runTool("delete_file", { path: "src/old.js" }, c);
+    expect(r1.ok).toBe(false);
+    expect(String(r1.result.error)).toMatch(/said no/);
+    expect(r2.ok).toBe(false);
+    expect(asked).toHaveLength(1);
+    expect("src/old.js" in c.files).toBe(true);
+  });
+  it("runs it once approved (autonomous mode approves without waiting)", async () => {
+    const c = ctx({ ...start }, { startFiles: start, approve: async () => "approved" });
+    const r = await runTool("delete_file", { path: "src/old.js" }, c);
+    expect(r.ok).toBe(true);
+    expect("src/old.js" in c.files).toBe(false);
+  });
+  it("request_permission and ask_user relay the user's answer", async () => {
+    const c = ctx({}, { approve: async () => "denied", ask: async () => "Use Postgres" });
+    expect((await runTool("request_permission", { action: "Remove the blog", reason: "unused" }, c)).result.approved).toBe(false);
+    expect((await runTool("ask_user", { question: "Which database?", options: ["Postgres", "SQLite"] }, c)).result.answer).toBe("Use Postgres");
+  });
+});
+
+describe("rename_file updates imports", () => {
+  it("moves the file and rewrites every relative import of it, including its own", () => {
+    const c = ctx({
+      "src/App.jsx": 'import Card from "./Card.jsx";\nimport { fmt } from "./util";\nexport default () => <Card />;',
+      "src/pages/Home.jsx": 'import Card from "../Card";\nexport default Card;',
+      "src/Card.jsx": 'import { fmt } from "./util";\nexport default function Card() { return fmt(1); }',
+      "src/util.js": "export const fmt = (x) => x;",
+    });
+    const updated = renameWithImports(c, "src/Card.jsx", "src/components/ProductCard.jsx");
+    expect(updated).toEqual(["src/App.jsx", "src/pages/Home.jsx"]);
+    expect(c.files["src/App.jsx"]).toContain('from "./components/ProductCard.jsx"');
+    expect(c.files["src/App.jsx"]).toContain('from "./util"');
+    expect(c.files["src/pages/Home.jsx"]).toContain('from "../components/ProductCard"');
+    expect(c.files["src/components/ProductCard.jsx"]).toContain('from "../util"');
+    expect("src/Card.jsx" in c.files).toBe(false);
+  });
+});
+
+describe("live steering", () => {
+  it("puts a mid-task message in front of the model at the next step and reports it applied", async () => {
+    const seen: Message[][] = [];
+    let n = 0;
+    const converse: LoopDeps["converse"] = async (_m, input) => {
+      seen.push(input.messages as Message[]);
+      return n++ === 0 ? reply("tool_use", [{ toolUse: { toolUseId: "t1", name: "list_files", input: {} } }]) : reply("end_turn", [{ text: "<summary>done</summary>" }]);
+    };
+    const queue = [[], [{ id: "m1", text: "Make the buttons green instead" }]];
+    const events: string[] = [];
+    const r = await runAgentLoop(
+      { system: "s", history: [], userText: "Build a todo app" },
+      deps({ converse, ctx: ctx({}), pollMessages: async () => queue.shift() ?? [], onEvent: (e) => void (e.kind === "steer" && events.push(e.text ?? "")) }),
+    );
+    expect(JSON.stringify(seen[1]!.at(-1))).toContain("Make the buttons green instead");
+    expect(r.steered).toEqual(["m1"]);
+    expect(events).toEqual(["m1"]);
+  });
+
+  it("doesn't finish while a message that arrived during the last turn is unapplied", async () => {
+    let calls = 0;
+    const converse: LoopDeps["converse"] = async () => (calls++, reply("end_turn", [{ text: "<summary>done</summary>" }]));
+    const queue = [[], [{ id: "late", text: "Also add a dark mode" }]];
+    let verifies = 0;
+    const r = await runAgentLoop(
+      { system: "s", history: [], userText: "x" },
+      deps({ converse, ctx: ctx({}), pollMessages: async () => queue.shift() ?? [], verify: async () => (verifies++, { ok: true, failures: [], report: {} }) }),
+    );
+    expect(calls).toBe(2); // went back to the model with the late message
+    expect(verifies).toBe(1);
+    expect(r.steered).toEqual(["late"]);
+  });
+});
+
+describe("look_at_page", () => {
+  it("returns the screenshot to the model as an image block", async () => {
+    const files = { "index.html": '<div id="root"></div>', "src/main.jsx": 'import App from "./App.jsx";', "src/App.jsx": "export default () => <h1>Hi</h1>;" };
+    let n = 0;
+    let second: Message[] = [];
+    const converse: LoopDeps["converse"] = async (_m, input) => {
+      if (n++ === 1) second = input.messages as Message[];
+      return n === 1 ? reply("tool_use", [{ toolUse: { toolUseId: "t1", name: "look_at_page", input: {} } }]) : reply("end_turn", [{ text: "<summary>ok</summary>" }]);
+    };
+    await runAgentLoop({ system: "s", history: [], userText: "x" }, deps({ converse, ctx: ctx(files) }));
+    const result = (second.at(-1)!.content![0] as { toolResult: { content: object[] } }).toolResult.content;
+    expect(result.some((c) => "image" in c)).toBe(true);
+    expect(JSON.stringify(result[0])).not.toContain("_image");
+  });
+});
