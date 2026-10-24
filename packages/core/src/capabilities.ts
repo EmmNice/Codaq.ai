@@ -37,7 +37,7 @@ export const NOT_YET_AVAILABLE = [
 ];
 
 /** Plain-language capability block injected into the agent and chat prompts. */
-export function capabilitySummary(): string {
+export function capabilitySummary(opts: { managedDatabase?: boolean } = {}): string {
   const rows = CAPABILITIES.map(
     (c) =>
       `- ${c.stack}: write ✓ · live preview ${c.preview ? "✓" : "✗"} · run in Console ${c.run ? "✓" : "✗"} · deploy: ${c.deploy}`,
@@ -45,6 +45,7 @@ export function capabilitySummary(): string {
   return [
     "What Codaq can do with each kind of project (do not promise more than this):",
     ...rows,
-    `Not available yet: ${NOT_YET_AVAILABLE.join("; ")}.`,
+    ...(opts.managedDatabase ? ["Managed database: Codaq can give a project its own serverless PostgreSQL-compatible database (Aurora DSQL), with credentials managed automatically."] : []),
+    `Not available yet: ${NOT_YET_AVAILABLE.filter((n) => !(opts.managedDatabase && n.startsWith("a managed database"))).join("; ")}.`,
   ].join("\n");
 }

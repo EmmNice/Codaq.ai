@@ -1,4 +1,5 @@
 import { capabilitySummary } from "@codaq/core";
+import { capability } from "../lib/env.js";
 import type { FileMap } from "../lib/projects.js";
 
 /**
@@ -10,7 +11,7 @@ import type { FileMap } from "../lib/projects.js";
  * security scan and automatic fix loop that run after every response. Results of those checks
  * are shown to the user by the editor, not claimed by the model.
  */
-const CAPABILITIES = capabilitySummary();
+const CAPABILITIES = capabilitySummary({ managedDatabase: capability("appDatabases") });
 
 const HONESTY = `## Honesty (mandatory)
 - You cannot run, build, test, preview or deploy anything yourself. Codaq checks the build after you

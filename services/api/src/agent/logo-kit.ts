@@ -52,6 +52,7 @@ Rules:
 - The mark: simple, geometric, memorable, meaningful for this business (an abstract symbol or a monogram). 2–3 colours max. No gradients unless subtle; no tiny details; no filters, no images, no <foreignObject>, no scripts, no external references.
 - Every shape must be intentional: no stray boxes, unused rects or background rectangles (backgrounds must be transparent).
 - Set width/height and a tight viewBox on each SVG.
+- Never put a tagline or any second line of small text inside the lockup: it becomes illegible in a navigation bar. Mark + brand name only.
 Reply with ONLY this JSON:
 {"logo":"<svg…>","logoDark":"<svg…>","icon":"<svg…>","palette":[{"name":"Primary","hex":"#……"}],"fontSuggestion":"web font that pairs with the wordmark","rationale":"one or two sentences"}`;
 
@@ -131,7 +132,7 @@ export async function createLogoKit(brief: LogoBrief, deps: LogoDeps): Promise<L
   const briefText = [
     `Brand name (exact spelling): ${brief.brand}`,
     `Business: ${brief.description}`,
-    brief.tagline ? `Tagline (optional in the lockup): ${brief.tagline}` : "",
+    brief.tagline ? `Tagline (context only — do NOT draw it in the logo): ${brief.tagline}` : "",
     brief.style ? `Style: ${brief.style}` : "",
     brief.colors ? `Colours: ${brief.colors}` : "",
   ].filter(Boolean).join("\n");

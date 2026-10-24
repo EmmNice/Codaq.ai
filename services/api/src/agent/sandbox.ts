@@ -117,6 +117,10 @@ export class Workspace {
   readFile(path: string) {
     return this.call<{ content: string }>("POST", "/files/read", { path });
   }
+  /** Sets project environment variables for later commands (memory only, never on disk). */
+  setEnv(vars: Record<string, string>) {
+    return this.call<{ set: string[] }>("POST", "/env/set", { vars });
+  }
   snapshot() {
     return this.call<{ files: Record<string, string> }>("POST", "/files/snapshot", {}, 60_000);
   }

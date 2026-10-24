@@ -57,7 +57,8 @@ import { vetDependencies } from "../agent/packages.js";
 import type { BrowserReport, BrowserRequest } from "../agent/browser-check.js";
 import { runAgentLoop, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
 import { TOOL_AGENT_SYSTEM_PROMPT } from "../agent/tool-prompt.js";
-import { redact, syncBack, syncWorkspace, type ToolContext } from "../agent/tools.js";
+import { clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext } from "../agent/tools.js";
+import { appDatabaseEnv, countAppDatabases, DB_HELPER_JS, DSQL_RULES, provisionAppDatabase } from "../lib/app-db.js";
 import { Workspace } from "../agent/sandbox.js";
 import { emailLinks, sendEmail } from "../lib/email.js";
 import { REVIEW_MODEL, reviewDesign, type DesignReview } from "../agent/design-review.js";
@@ -133,12 +134,20 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
   const models = [model, ...FALLBACK_MODELS.filter((m: string) => !config.disabledModels.includes(m) && m !== model.id).map(getModel)];
 
   // Lazily start one workspace container; stopped in the finally below.
+  // Managed database (capability "appDatabases"): existing variables are loaded up front so the
+  // workspace can use the database even when this task doesn't call provision_database.
+  clearSecrets();
+  let dbEnv: Record<string, string> | null = capability("appDatabases") ? await appDatabaseEnv(job.sub, job.projectId).catch(() => null) : null;
+  if (dbEnv?.CODAQ_DB_SECRET) registerSecret(dbEnv.CODAQ_DB_SECRET);
+
   let workspace: Workspace | null = null as Workspace | null;
   let workspaceStartedAt = 0;
   const getWorkspace = async () => {
     if (!workspace) {
       workspaceStartedAt = Date.now();
       workspace = await Workspace.start({ language: workspaceLanguage(files), tag: `${job.sub}/${job.projectId}`, generationId: job.generationId });
+      // Managed database variables live only in the daemon's memory (never in files or commands).
+      if (dbEnv) await workspace.setEnv(dbEnv).catch((e) => console.warn("could not set workspace env", e));
       // Recorded on the reservation so the failure handler can stop it if this worker is killed.
       await ddb
         .send(new UpdateCommand({ TableName: env.tableName, Key: keys.reservation(job.sub, job.generationId), UpdateExpression: "SET workspaceTaskArn = :t", ConditionExpression: "attribute_exists(PK)", ExpressionAttributeValues: { ":t": workspace.taskArn } }))
@@ -169,6 +178,24 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
         }
       : undefined;
 
+  const dbTools = capability("appDatabases")
+    ? {
+        provisionDatabase: async () => {
+          const owner = await getProfile(job.sub);
+          const r = await provisionAppDatabase({
+            sub: job.sub,
+            projectId: job.projectId,
+            plan: owner?.plan ?? "FREE",
+            countForOwner: () => countAppDatabases(job.sub),
+            deadline: Math.min(hard - 60_000, Date.now() + 120_000),
+          });
+          registerSecret(r.vars.CODAQ_DB_SECRET!);
+          dbEnv = r.vars;
+          if (workspace) await workspace.setEnv(r.vars);
+          return { created: r.created, host: r.host, envVars: Object.keys(r.vars), rules: DSQL_RULES, helper: DB_HELPER_JS };
+        },
+      }
+    : {};
   const logoTools =
     capability("logoKit")
       ? {
@@ -191,7 +218,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
           },
         }
       : {};
-  const mediaTools = imageTools || capability("logoKit") ? { ...(imageTools ?? {}), ...logoTools } : undefined;
+  const mediaTools = imageTools || capability("logoKit") || capability("appDatabases") ? { ...(imageTools ?? {}), ...logoTools, ...dbTools } : undefined;
 
   // ── Talking to the user mid-task: live steering, permissions, questions ─────────────────────
   const autonomous = job.autonomy === "auto";
@@ -281,7 +308,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     list_files: "Looking at the project", read_file: "Reading", search_files: "Searching the code", write_file: "Writing", edit_file: "Editing", delete_file: "Deleting",
     run_command: "Running", start_server: "Starting the server", http_request: "Testing an endpoint", server_logs: "Reading server logs",
     check_build: "Checking the build", check_in_browser: "Opening it in a browser", prepare_deployment: "Checking deployment readiness", git_status: "Reviewing changes",
-    find_images: "Choosing images", generate_image: "Creating an image", create_logo: "Designing your logo", rename_file: "Renaming", look_at_page: "Looking at the page", ask_user: "Asking you", request_permission: "Asking for permission",
+    find_images: "Choosing images", generate_image: "Creating an image", create_logo: "Designing your logo", rename_file: "Renaming", look_at_page: "Looking at the page", ask_user: "Asking you", request_permission: "Asking for permission", provision_database: "Setting up your database",
   };
   const onEvent = async (e: LoopEvent) => {
     if (e.kind === "text" && e.text && !planStreamed) {
