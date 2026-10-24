@@ -170,11 +170,17 @@ function fail(job: GenerateJob, code: string, message: string, balanceMicro?: nu
 export async function main(job: GenerateJob, context?: { getRemainingTimeInMillis?: () => number }): Promise<void> {
   // The hard deadline comes from the Lambda itself, so agent work always ends before it is stopped.
   const deadline = hardDeadline(Date.now(), context?.getRemainingTimeInMillis?.() ?? WORKER_TIMEOUT_SECONDS * 1000);
+  // Keep the event loop alive for the whole task. Some awaits (AbortSignal.timeout, idle keep-alive
+  // sockets) hold only unref'd handles; if the loop drains while one is pending, Node exits and
+  // Lambda reports Runtime.NodeJsExit mid-task (seen 2026-10-24). Cleared when the task ends.
+  const keepAlive = setInterval(() => undefined, 30_000);
   try {
     await run(job, deadline);
   } catch (e) {
     console.error("generation crashed", { generationId: job.generationId, e });
     await fail(job, "INTERNAL", "Something went wrong. Any unused credit is returned automatically within 30 minutes.");
+  } finally {
+    clearInterval(keepAlive);
   }
 }
 
