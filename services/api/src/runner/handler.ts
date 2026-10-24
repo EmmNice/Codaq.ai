@@ -171,7 +171,7 @@ async function startRun(sub: string, projectId: string): Promise<RunRecord> {
         launchType: "FARGATE",
         count: 1,
         networkConfiguration: {
-          awsvpcConfiguration: { subnets: env.runnerSubnets, securityGroups: [env.runnerSecurityGroup], assignPublicIp: "ENABLED" },
+          awsvpcConfiguration: { subnets: env.runnerSubnets, securityGroups: [env.runnerSecurityGroup], assignPublicIp: env.runnerAssignPublicIp },
         },
         overrides: {
           containerOverrides: [
@@ -183,6 +183,7 @@ async function startRun(sub: string, projectId: string): Promise<RunRecord> {
                 { name: "PORT", value: String(RUN_PORT) },
                 { name: "HOST", value: "0.0.0.0" },
                 { name: "CODAQ_FILES_URL", value: filesUrl },
+                ...env.egressProxyEnv(),
               ],
             },
           ],

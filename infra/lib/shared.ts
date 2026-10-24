@@ -1,8 +1,32 @@
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Duration, RemovalPolicy, aws_dynamodb as dynamodb, aws_lambda as lambda, aws_lambda_nodejs as nodejs, aws_logs as logs } from "aws-cdk-lib";
-import type { Construct } from "constructs";
+import { Duration, RemovalPolicy, aws_dynamodb as dynamodb, aws_lambda as lambda, aws_lambda_nodejs as nodejs, aws_logs as logs, custom_resources as cr } from "aws-cdk-lib";
+import { Construct } from "constructs";
 import type { StageConfig } from "../config/stages.js";
+
+/**
+ * Resolves an AWS-managed prefix list id (e.g. the S3 or DynamoDB gateway range) at deploy time,
+ * so a security group can allow egress to it. CDK has no native lookup for managed lists.
+ */
+export class AwsManagedPrefixList extends Construct {
+  readonly prefixListId: string;
+  constructor(scope: Construct, id: string, name: string) {
+    super(scope, id);
+    const call = {
+      service: "@aws-sdk/client-ec2",
+      action: "DescribeManagedPrefixListsCommand",
+      parameters: { Filters: [{ Name: "prefix-list-name", Values: [name] }] },
+      physicalResourceId: cr.PhysicalResourceId.of(name),
+    };
+    const lookup = new cr.AwsCustomResource(this, "Lookup", {
+      onCreate: call,
+      onUpdate: call,
+      policy: cr.AwsCustomResourcePolicy.fromSdkCalls({ resources: cr.AwsCustomResourcePolicy.ANY_RESOURCE }),
+      installLatestAwsSdk: false,
+    });
+    this.prefixListId = lookup.getResponseField("PrefixLists.0.PrefixListId");
+  }
+}
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(here, "../..");

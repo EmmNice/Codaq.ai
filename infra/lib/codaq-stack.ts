@@ -134,6 +134,8 @@ export class CodaqStack extends Stack {
       projectsBucket: data.projectsBucket,
       vpc: runner.vpc,
       cluster: runner.cluster,
+      egress: runner.egress,
+      isolatedSubnets: runner.isolatedSubnets,
     });
     agent.grantWorker(platform.functions.worker);
     // Publish renders the built app in the browser-check Lambda before going live.
