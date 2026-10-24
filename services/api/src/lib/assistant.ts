@@ -104,7 +104,9 @@ export async function answer(input: { sessionId: string; turns: AssistantTurn[];
   const text = res.output?.message?.content?.map((b) => ("text" in b ? (b.text ?? "") : "")).join("").trim();
   const reply = (out.reply ?? text ?? "").trim() || `Sorry, I couldn't answer that. Please email ${env.supportEmail}.`;
   const topic: Topic = ["billing", "account", "login", "building", "other"].includes(String(out.topic)) ? (out.topic as Topic) : "other";
-  const needsHuman = Boolean(out.needsHuman);
+  // The model sometimes misses a plain "let me talk to a person", so check the last message too.
+  const lastUser = turns.filter((t) => t.role === "user").at(-1)?.text ?? "";
+  const needsHuman = Boolean(out.needsHuman) || asksForPerson(lastUser);
 
   const usage = res.usage ?? { inputTokens: 0, outputTokens: 0 };
   const cost = computeChargeDetailed({ inputTokens: usage.inputTokens ?? 0, outputTokens: usage.outputTokens ?? 0 }, model.pricing);
@@ -146,4 +148,9 @@ export async function answer(input: { sessionId: string; turns: AssistantTurn[];
     .catch(() => undefined);
 
   return { reply, topic, needsHuman, handoff };
+}
+
+/** True when the customer directly asks for a person. "Agent" is left out because it's also our build agent. */
+export function asksForPerson(text: string): boolean {
+  return /\b(a human|real person|a person|someone from (codaq|support|your team)|support team|staff member)(?![\w-])/i.test(text);
 }
