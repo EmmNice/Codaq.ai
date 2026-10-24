@@ -60,7 +60,10 @@ stage config yet; add it (and store credentials) before the first store build.
   then `cd android && ./gradlew assembleRelease`. It uses `.env`, takes its update channel from
   `CODAQ_PROFILE` (default `lab`, see `app.config.js`), and is **signed with the debug key**, so it
   is for testing only and can never go to Google Play.
-- **OTA (EAS Update)**: `node scripts/publish-update.mjs <lab|preview> "what changed"`. It takes the
+- **OTA (EAS Update)**: `node scripts/publish-update.mjs <lab|preview> "what changed"`. It refuses
+  to publish when the update's runtime (fingerprint) doesn't match the latest finished EAS build on
+  that channel, because such an update reaches no phone. Every launch logs
+  `[codaq] js=<embedded|update id> channel=… runtime=…`; support and the device tests read it. It takes the
   stage settings from that eas.json profile and ignores `.env`. It refuses `production`.
   `runtimeVersion` uses the `fingerprint` policy, so an update only reaches builds with the same
   native code. A change to native modules or the app config needs a new build. Installed apps

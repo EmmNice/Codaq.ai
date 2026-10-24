@@ -31,8 +31,24 @@ if (profile === "production") {
 }
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("EXPO_PUBLIC_")));
-Object.assign(env, p.env ?? {}, { EXPO_NO_DOTENV: "1", CODAQ_PROFILE: profile });
+// CODAQ_PROFILE is deliberately NOT set: it changes app.config.js output, which is part of the
+// fingerprint (runtimeVersion). Updates must be published with the same config the builds used,
+// or they get a runtime no installed build has and are never delivered (2026-10-24).
+delete env.CODAQ_PROFILE;
+Object.assign(env, p.env ?? {}, { EXPO_NO_DOTENV: "1" });
 console.log(`Publishing to channel "${p.channel}" (stage ${env.EXPO_PUBLIC_STAGE}): ${message}`);
+// Refuse to publish an update no build can run: compare with the runtime of the latest finished
+// build on this channel.
+const run = (args) => execFileSync("npx", ["--yes", "eas-cli@latest", ...args], { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+const fingerprint = JSON.parse(execFileSync("npx", ["expo-updates", "fingerprint:generate", "--platform", "android"], { cwd: root, env, encoding: "utf8" })).hash;
+const builds = JSON.parse(run(["build:list", "--platform", "android", "--status", "finished", "--channel", p.channel, "--limit", "1", "--json", "--non-interactive"]) || "[]");
+const buildRuntime = builds[0]?.runtime?.version ?? builds[0]?.runtimeVersion;
+if (buildRuntime && buildRuntime !== fingerprint && !process.argv.includes("--force")) {
+  console.error(`✗ This update's runtime ${fingerprint} doesn't match the latest "${p.channel}" build (${buildRuntime}).`);
+  console.error("  Native code or app config changed since that build: make a new build first (or pass --force).");
+  process.exit(1);
+}
+console.log(`runtime ${fingerprint}${buildRuntime ? " (matches the latest build)" : " (no finished EAS build on this channel to compare)"}`);
 execFileSync("npx", ["--yes", "eas-cli@latest", "update", "--channel", p.channel, "--message", message, "--platform", "android", "--non-interactive"], {
   cwd: root,
   env,

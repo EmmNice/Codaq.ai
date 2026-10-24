@@ -1,4 +1,5 @@
 import { Stack, type ErrorBoundaryProps } from "expo-router";
+import * as Updates from "expo-updates";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Button, Center, Spinner, Text } from "@/components/ui";
@@ -39,6 +40,10 @@ function RootStack() {
     </Stack>
   );
 }
+
+// Which JS is running (shipped in the build, or an OTA update). Goes to logcat / the iOS log:
+// support and the device tests read it. No user data.
+console.log(`[codaq] js=${Updates.isEmbeddedLaunch ? "embedded" : Updates.updateId} channel=${Updates.channel ?? "-"} runtime=${Updates.runtimeVersion ?? "-"}`);
 
 /**
  * Any render error lands here instead of closing the app (release builds have no red screen;

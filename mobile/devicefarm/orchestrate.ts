@@ -63,6 +63,7 @@ try {
       prompt: "Build a one-page counter app: a big heading that says Hello from Android and a button that counts clicks.",
       followUp: "Make the heading pink.",
       otaUpdateId: process.env.DF_OTA_UPDATE_ID || undefined,
+      noDiagnostics: process.env.DF_NO_DIAGNOSTICS === "1",
     }),
   );
   execFileSync("npm", ["pack", "--silent"], { cwd: work });
