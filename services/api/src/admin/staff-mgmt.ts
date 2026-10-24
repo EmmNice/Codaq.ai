@@ -9,8 +9,8 @@
  *
  * Only this module can assign/change roles or revoke access. Revoking disables the Cognito user and
  * globally signs them out, so short-lived sessions (30 min, revocation enabled) stop immediately.
- * A super admin cannot change or revoke their own account, and the last super admin is protected,
- * so the platform can never be locked out of staff management.
+ * Super admins can't be invited, changed or revoked here at all: that is done by the account owner
+ * with infra/scripts/grant-super-admin.ts. Nobody can change or revoke their own account.
  */
 import {
   AdminAddUserToGroupCommand,
@@ -21,10 +21,9 @@ import {
   AdminUserGlobalSignOutCommand,
   CognitoIdentityProviderClient,
   ListUsersCommand,
-  ListUsersInGroupCommand,
 } from "@aws-sdk/client-cognito-identity-provider";
 import { PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { ASSIGNABLE_ROLES, isAdminRole, keys, primaryRole, type AdminRole } from "@codaq/core";
+import { ASSIGNABLE_ROLES, isAdminRole, isSuperAdmin, keys, primaryRole, type AdminRole } from "@codaq/core";
 import { z } from "zod";
 import { ddb, newId, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
@@ -36,7 +35,7 @@ import type { Staff } from "./rbac.js";
 
 const cognito = new CognitoIdentityProviderClient({});
 const INVITE_TTL_DAYS = 3; // matches the staff pool's temporary-password validity
-const ALL_ROLE_GROUPS = [...ASSIGNABLE_ROLES, "VIEWER", "SUPPORT", "ADMIN"];
+const ALL_ROLE_GROUPS = ["SUPER_ADMIN", ...ASSIGNABLE_ROLES, "VIEWER", "SUPPORT", "ADMIN"];
 const roleEnum = z.enum(ASSIGNABLE_ROLES as [AdminRole, ...AdminRole[]]);
 
 export const InviteBody = z.object({ email: z.string().trim().email().max(200), role: roleEnum, reason: Reason });
@@ -66,14 +65,7 @@ async function usernameForSub(sub: string): Promise<{ username: string; email: s
   return { username: u.Username, email: attr(u, "email") ?? u.Username };
 }
 
-async function countSuperAdmins(): Promise<number> {
-  const subs = new Set<string>();
-  for (const g of ["SUPER_ADMIN", "ADMIN"]) {
-    const r = await cognito.send(new ListUsersInGroupCommand({ UserPoolId: pool(), GroupName: g, Limit: 60 })).catch(() => ({ Users: [] }));
-    for (const u of r.Users ?? []) if ((u.Enabled ?? true) && attr(u, "sub")) subs.add(attr(u, "sub")!);
-  }
-  return subs.size;
-}
+const SUPER_ADMIN_LOCKED = "Super admin accounts are managed by the account owner, not from the console.";
 
 // ───────────────────────── List ─────────────────────────
 
@@ -175,8 +167,7 @@ export async function changeStaffRole(staff: Staff, targetSub: string, body: z.i
   if (targetSub === staff.sub) throw new HttpError(403, "SELF_ROLE_CHANGE", "You cannot change your own role (ask another super admin).");
   const { username, email } = await usernameForSub(targetSub);
   const current = await groupsOf(username);
-  const losingSuper = current.some((r) => r === "SUPER_ADMIN" || r === "ADMIN") && !(body.role === "SUPER_ADMIN");
-  if (losingSuper && (await countSuperAdmins()) <= 1) throw new HttpError(409, "LAST_SUPER_ADMIN", "This is the last super admin; assign another before changing this role.");
+  if (isSuperAdmin(current)) throw new HttpError(403, "SUPER_ADMIN_LOCKED", SUPER_ADMIN_LOCKED);
 
   // Set the account's role to exactly the new role (remove every other role group first).
   for (const g of current.filter((g) => ALL_ROLE_GROUPS.includes(g) && g !== body.role)) {
@@ -195,9 +186,7 @@ export async function revokeAdmin(staff: Staff, targetSub: string, body: z.infer
   if (targetSub === staff.sub) throw new HttpError(403, "SELF_REVOKE", "You cannot revoke your own access.");
   const { username, email } = await usernameForSub(targetSub);
   const current = await groupsOf(username);
-  if (current.some((r) => r === "SUPER_ADMIN" || r === "ADMIN") && (await countSuperAdmins()) <= 1) {
-    throw new HttpError(409, "LAST_SUPER_ADMIN", "This is the last super admin; assign another before revoking.");
-  }
+  if (isSuperAdmin(current)) throw new HttpError(403, "SUPER_ADMIN_LOCKED", SUPER_ADMIN_LOCKED);
   // Disable the account and kill all sessions, then strip every role group.
   await cognito.send(new AdminUserGlobalSignOutCommand({ UserPoolId: pool(), Username: username })).catch(() => undefined);
   await cognito.send(new AdminDisableUserCommand({ UserPoolId: pool(), Username: username }));

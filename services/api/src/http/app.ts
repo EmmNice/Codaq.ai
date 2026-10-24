@@ -39,6 +39,7 @@ import {
   sharedProjects,
 } from "../lib/workspaces.js";
 import { emailLinks, sendEmail } from "../lib/email.js";
+import { ensureCustomerId } from "../lib/customer-id.js";
 import { workspaceInvite } from "@codaq/core";
 
 const CreateProject = z.object({
@@ -85,10 +86,13 @@ export const main = handler(async (event: AuthedEvent) => {
 
   switch (route) {
     case "GET /me": {
-      const [p, { disabledModels }, approved] = await Promise.all([getProfile(me.sub), platformConfig(), approvedModels().catch(() => [] as string[])]);
+      const [p, { disabledModels, planModels: pm }, approved] = await Promise.all([getProfile(me.sub), platformConfig(), approvedModels().catch(() => [] as string[])]);
       if (!p) throw new HttpError(404, "PROFILE_NOT_FOUND", "Your account is still being set up. Refresh in a moment.");
+      // Accounts from before customer IDs existed get theirs on first load.
+      const customerId = await ensureCustomerId(p.sub, p.customerId).catch(() => p.customerId ?? null);
       return json(200, {
         sub: p.sub,
+        customerId,
         email: p.email,
         name: p.name,
         plan: p.plan,
@@ -100,7 +104,8 @@ export const main = handler(async (event: AuthedEvent) => {
         createdAt: p.createdAt,
         purgeAfter: (p as { purgeAfter?: string }).purgeAfter,
         // Models AWS hasn't enabled yet are left out entirely until the access check confirms them.
-        models: SELECTABLE_MODELS.filter((m) => !disabledModels.includes(m.id) && modelReachable(m.id, approved)).map((m) => ({ id: m.id, label: m.label, provider: m.provider, description: m.description, tier: m.tier, available: planAllowsModel(p.plan, m.id), minPlan: minPlanForModel(m.id) })),
+        models: SELECTABLE_MODELS.filter((m) => !disabledModels.includes(m.id) && modelReachable(m.id, approved) && minPlanForModel(m.id, pm ?? undefined))
+          .map((m) => ({ id: m.id, label: m.label, provider: m.provider, description: m.description, tier: m.tier, available: planAllowsModel(p.plan, m.id, pm ?? undefined), minPlan: minPlanForModel(m.id, pm ?? undefined) })),
         limits: limitsFor(p.plan),
         onboardedAt: (p as { onboardedAt?: string }).onboardedAt,
         onboardingStep: (p as { onboardingStep?: string }).onboardingStep,

@@ -93,6 +93,14 @@ export const ago = (iso?: string | null) => {
   if (s < 86400) return `${Math.round(s / 3600)}h ago`;
   return `${Math.round(s / 86400)}d ago`;
 };
+/** Amount in a currency's minor unit: "$12.00" for USD, "1,234.00 NGN" otherwise. */
+export const money = (minor: number | null | undefined, currency = "USD") => {
+  const v = ((minor ?? 0) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return currency === "USD" ? `$${v}` : `${v} ${currency}`;
+};
+/** Plain dollars (not micro-USD), e.g. AWS figures: "$1,234.56". */
+export const dollars = (n: number | null | undefined, precision = 2) => `$${(n ?? 0).toLocaleString("en-US", { minimumFractionDigits: precision, maximumFractionDigits: precision })}`;
+export const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" }) : "—");
 export const shortId = (id?: string | null) => (id ? `${id.slice(0, 8)}…` : "—");
 
 // ───────────────────────── Layout pieces ─────────────────────────
@@ -233,6 +241,16 @@ const PILL: Record<string, string> = {
   flagged_for_fraud: "border-warning/50 text-warning",
   attention: "border-warning/50 text-warning",
   "pending confirmation": "border-warning/50 text-warning",
+  past_due: "border-danger/40 text-danger",
+  canceled: "border-warning/50 text-warning",
+  ended: "border-line text-slate",
+  investigating: "border-accent/50 text-accent-300",
+  solved: "border-success/40 text-success",
+  done: "border-success/40 text-success",
+  published: "border-success/40 text-success",
+  draft: "border-line text-slate",
+  queued: "border-line text-slate-2",
+  sending: "border-accent/50 text-accent-300",
   insufficient_data: "border-line text-slate",
   failed: "border-danger/40 text-danger",
   alarm: "border-danger/50 bg-danger/10 text-danger",

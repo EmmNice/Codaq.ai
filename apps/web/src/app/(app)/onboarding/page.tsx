@@ -277,7 +277,7 @@ function PlanStep({ busy, onFree, onPaid }: { busy: boolean; onFree: () => void;
     setError(null);
     try {
       const r = await api<{ url: string }>("/billing/checkout", { body: { plan: id, interval: yearly ? "year" : "month" } });
-      onPaid(r.url); // onboarding is completed first, then Stripe checkout opens
+      onPaid(r.url); // onboarding is completed first, then Paystack checkout opens
     } catch (e) {
       setError((e as Error).message);
       setPaying(null);

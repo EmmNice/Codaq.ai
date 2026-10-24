@@ -14,6 +14,7 @@ import {
   AGENT_DEADLINE_MS,
   limitsFor,
   planAllowsModel,
+  type PlanModels,
   type PlanId,
   hardDeadline,
   WORKER_TIMEOUT_SECONDS,
@@ -49,7 +50,8 @@ import {
 } from "../lib/ledger.js";
 import { getFiles, getProject, LIMITS, renameProject, saveVersion, VersionConflictError, type FileMap } from "../lib/projects.js";
 import { isCancelled } from "../lib/cancel.js";
-import { getDecision, steerPoller } from "../lib/interaction.js";
+import { getDecision, getSecretOutcome, putSecretRequest, steerPoller, type SecretOutcome } from "../lib/interaction.js";
+import { loadProjectEnv, projectEnvKeys } from "../lib/project-env.js";
 import type { Decision } from "../agent/tools.js";
 import type { PermissionRequest } from "../agent/permissions.js";
 import { newId } from "../lib/db.js";
@@ -118,7 +120,7 @@ export async function runToolAgent(
   route: RouteDecision,
   model: ModelSpec,
   history: Message[],
-  config: { disabledModels: string[]; rate: MarkupRate; plan: PlanId; router?: { chargeMicro: number; rawMicro: number } },
+  config: { disabledModels: string[]; planModels?: PlanModels; rate: MarkupRate; plan: PlanId; router?: { chargeMicro: number; rawMicro: number } },
 ): Promise<void> {
   const rate = config.rate;
   // Defence in depth: the worker already refuses agent work on plans without the agent.
@@ -157,7 +159,7 @@ export async function runToolAgent(
 
   // Models for the loop: the routed model, then cheaper enabled fallbacks (Auto resilience).
   const cheaper = (m: ModelSpec) => m.pricing.output <= model.pricing.output;
-  const planOk = (m: string) => planAllowsModel(config.plan, m);
+  const planOk = (m: string) => planAllowsModel(config.plan, m, config.planModels);
   const models = [model, ...FALLBACK_MODELS.filter((m: string) => !config.disabledModels.includes(m) && m !== model.id && planOk(m)).map(getModel).filter(cheaper)];
   const boost = limitsFor(config.plan).boost;
 
@@ -168,6 +170,9 @@ export async function runToolAgent(
   let dbEnv: Record<string, string> | null = capability("appDatabases") ? await appDatabaseEnv(owner, job.projectId).catch(() => null) : null;
   if (dbEnv?.CODAQ_DB_SECRET) registerSecret(dbEnv.CODAQ_DB_SECRET);
 
+  // Keys the user gave through request_secret this task (applied when the workspace starts later).
+  const secretEnv: Record<string, string> = {};
+
   let workspace: Workspace | null = null as Workspace | null;
   let workspaceStartedAt = 0;
   const getWorkspace = async () => {
@@ -176,6 +181,7 @@ export async function runToolAgent(
       workspace = await Workspace.start({ language: workspaceLanguage(files), tag: `${job.sub}/${job.projectId}`, generationId: job.generationId });
       // Managed database variables live only in the daemon's memory (never in files or commands).
       if (dbEnv) await workspace.setEnv(await sandboxDbVars(dbEnv, job.projectId)).catch((e) => console.warn("could not set workspace env", e));
+      if (Object.keys(secretEnv).length) await workspace.setEnv(secretEnv).catch((e) => console.warn("could not set workspace secrets", (e as Error).name));
       // Recorded on the reservation so the failure handler can stop it if this worker is killed.
       await ddb
         .send(new UpdateCommand({ TableName: env.tableName, Key: keys.reservation(job.sub, job.generationId), UpdateExpression: "SET workspaceTaskArn = :t", ConditionExpression: "attribute_exists(PK)", ExpressionAttributeValues: { ":t": workspace.taskArn } }))
@@ -315,6 +321,52 @@ export async function runToolAgent(
     return answer?.text ?? null;
   };
 
+  /**
+   * request_secret: the editor shows a secure box and the WS handler stores the value in the
+   * owner's encrypted project env. Here we only learn saved/skipped, then read the value back
+   * into the workspace env (redacted from all tool output). It never enters messages or logs.
+   */
+  const exposeSecret = async (name: string) => {
+    const value = (await loadProjectEnv(owner, job.projectId))[name];
+    if (!value) return;
+    registerSecret(value);
+    secretEnv[name] = value;
+    if (workspace) await workspace.setEnv({ [name]: value });
+  };
+  const requestSecret = async (req: { name: string; description: string; link?: string }): Promise<{ saved: boolean; alreadySet?: boolean }> => {
+    if ((await projectEnvKeys(job.projectId)).includes(req.name)) {
+      await exposeSecret(req.name).catch((e) => console.warn("could not load existing variable", { name: req.name, error: (e as Error).name }));
+      return { saved: true, alreadySet: true };
+    }
+    if (autonomous) {
+      await stream(`! Skipped asking for ${req.name} (autonomous mode). Add it under Environment variables.\n`);
+      return { saved: false };
+    }
+    const requestId = newId();
+    let until = Date.now() + waitMs();
+    await putSecretRequest(job.generationId, requestId, { sub: job.sub, ownerSub: owner, projectId: job.projectId, name: req.name });
+    const delivered = await send(job.connectionId, { type: "secret_request", generationId: job.generationId, requestId, name: req.name, description: req.description, link: req.link, expiresAt: new Date(until).toISOString() });
+    if (!delivered) until = Date.now();
+    await stream(`? Waiting for a key: ${req.name}\n`);
+    let outcome: SecretOutcome | null = null;
+    while (Date.now() < until) {
+      outcome = await getSecretOutcome(job.sub, job.generationId, requestId).catch(() => null);
+      if (outcome) break;
+      if (await isCancelled(job.generationId, job.sub)) break;
+      await sleep(1_500);
+    }
+    let saved = outcome === "saved";
+    if (saved) {
+      await exposeSecret(req.name).catch((e) => {
+        console.warn("could not set the new variable in the workspace", { name: req.name, error: (e as Error).name });
+        saved = false;
+      });
+    }
+    await send(job.connectionId, { type: "secret_resolved", generationId: job.generationId, requestId, name: req.name, saved });
+    await stream(`${saved ? "+ Saved" : "! Not provided"}: ${req.name}\n`);
+    return { saved };
+  };
+
   const ctx: ToolContext = {
     media: mediaTools,
     files,
@@ -330,6 +382,7 @@ export async function runToolAgent(
     approve: (req) => approve(req),
     popularity: weeklyDownloads,
     ask: (q) => ask(q),
+    requestSecret,
   };
 
   // The editor only ever sees a clean activity feed — never the model's raw text, code blocks or
@@ -341,7 +394,7 @@ export async function runToolAgent(
     list_files: "Looking at the project", read_file: "Reading", search_files: "Searching the code", write_file: "Writing", edit_file: "Editing", delete_file: "Deleting",
     run_command: "Running", start_server: "Starting the server", http_request: "Testing an endpoint", server_logs: "Reading server logs",
     check_build: "Checking the build", check_in_browser: "Opening it in a browser", prepare_deployment: "Checking deployment readiness", git_status: "Reviewing changes",
-    find_images: "Choosing images", generate_image: "Creating an image", create_logo: "Designing your logo", rename_file: "Renaming", look_at_page: "Looking at the page", ask_user: "Asking you", request_permission: "Asking for permission", provision_database: "Setting up your database",
+    find_images: "Choosing images", generate_image: "Creating an image", create_logo: "Designing your logo", rename_file: "Renaming", look_at_page: "Looking at the page", ask_user: "Asking you", request_permission: "Asking for permission", provision_database: "Setting up your database", request_secret: "Asking for a key",
   };
   const onEvent = async (e: LoopEvent) => {
     if (e.kind === "text" && e.text && !planStreamed) {

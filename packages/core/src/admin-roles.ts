@@ -7,7 +7,8 @@
  * (enforcement), the console (per-role navigation) and infra (Cognito groups) so they can't drift.
  *
  * Least privilege: each role grants only the permissions its function needs. Only SUPER_ADMIN holds
- * `staff:manage` (invite, assign/revoke roles) — the privilege-escalation boundary.
+ * `staff:manage` (invite, assign/revoke roles) — the privilege-escalation boundary. Super admins are
+ * not created or changed from the console (see infra/scripts/grant-super-admin.ts).
  */
 
 export const PERMISSIONS = [
@@ -23,6 +24,8 @@ export const PERMISSIONS = [
   "projects:read",
   "projects:write", // take published apps down
   "billing:read",
+  "billing:write", // cancel subscriptions, stop renewals, refund
+  "plans:write", // which models each plan includes; announces changes to customers
   "credit:request", // Four-Eyes: create a credit allocation request
   "credit:approve", // Four-Eyes: approve/reject/revoke an allocation
   "fraud:read",
@@ -33,6 +36,9 @@ export const PERMISSIONS = [
   "settings:write",
   "support:read", // customer support inbox
   "support:write", // reply to customers, change ticket status/priority/assignee
+  "cases:read", // investigation cases (bugs, incidents)
+  "cases:write",
+  "kb:write", // support knowledge base articles
   "staff:manage", // invite admins, assign/change roles, revoke access (SUPER_ADMIN only)
 ] as const;
 
@@ -55,9 +61,8 @@ export const ADMIN_ROLE_DESCRIPTIONS = {
 
 export type AdminRole = keyof typeof ADMIN_ROLE_DESCRIPTIONS;
 
-/** Roles that may be assigned through the console invitation flow (legacy roles are not offered). */
+/** Roles that may be assigned from the console. Super admin and the legacy roles are not offered. */
 export const ASSIGNABLE_ROLES: AdminRole[] = [
-  "SUPER_ADMIN",
   "TECHNICAL_ADMIN",
   "AI_OPERATIONS_ADMIN",
   "BILLING_FINANCE_ADMIN",
@@ -70,17 +75,22 @@ const ALL: Permission[] = [...PERMISSIONS];
 
 export const ROLE_PERMISSIONS: Record<AdminRole, Permission[]> = {
   SUPER_ADMIN: ALL,
-  TECHNICAL_ADMIN: ["analytics:read", "ai:read", "runtime:read", "runtime:write", "logs:read", "projects:read", "projects:write", "settings:read", "settings:write", "support:read"],
-  AI_OPERATIONS_ADMIN: ["analytics:read", "ai:read", "logs:read", "settings:read", "support:read"],
-  BILLING_FINANCE_ADMIN: ["analytics:read", "users:read", "users:write", "users:setplan", "billing:read", "credit:request", "credit:approve", "settings:read", "support:read", "support:write"],
-  CUSTOMER_SUPPORT_ADMIN: ["analytics:read", "users:read", "users:write", "runtime:read", "runtime:write", "logs:read", "projects:read", "fraud:read", "fraud:write", "support:read", "support:write"],
-  SECURITY_COMPLIANCE_ADMIN: ["analytics:read", "users:read", "projects:read", "projects:write", "fraud:read", "fraud:write", "security:write", "audit:read", "logs:read", "support:read"],
+  TECHNICAL_ADMIN: ["analytics:read", "ai:read", "runtime:read", "runtime:write", "logs:read", "projects:read", "projects:write", "settings:read", "settings:write", "support:read", "cases:read", "cases:write"],
+  AI_OPERATIONS_ADMIN: ["analytics:read", "ai:read", "logs:read", "settings:read", "plans:write", "support:read", "cases:read", "kb:write"],
+  BILLING_FINANCE_ADMIN: ["analytics:read", "users:read", "users:write", "users:setplan", "billing:read", "billing:write", "credit:request", "credit:approve", "settings:read", "support:read", "support:write", "cases:read"],
+  CUSTOMER_SUPPORT_ADMIN: ["analytics:read", "users:read", "users:write", "runtime:read", "runtime:write", "logs:read", "projects:read", "fraud:read", "fraud:write", "support:read", "support:write", "cases:read", "cases:write", "kb:write"],
+  SECURITY_COMPLIANCE_ADMIN: ["analytics:read", "users:read", "projects:read", "projects:write", "fraud:read", "fraud:write", "security:write", "audit:read", "logs:read", "support:read", "cases:read", "cases:write"],
   ANALYTICS_ADMIN: ["analytics:read", "users:read", "ai:read", "billing:read", "projects:read"],
   // Legacy mappings (reproduce the old VIEWER/SUPPORT/ADMIN behaviour, plus the support inbox).
   VIEWER: ["analytics:read", "users:read", "ai:read", "runtime:read", "projects:read", "billing:read", "fraud:read", "support:read"],
   SUPPORT: ["analytics:read", "users:read", "users:write", "ai:read", "runtime:read", "runtime:write", "logs:read", "projects:read", "billing:read", "fraud:read", "fraud:write", "support:read", "support:write"],
   ADMIN: ALL,
 };
+
+/** Super admins (and the legacy ADMIN role, its equivalent) can only be managed outside the console. */
+export function isSuperAdmin(roles: string[]): boolean {
+  return roles.includes("SUPER_ADMIN") || roles.includes("ADMIN");
+}
 
 export function isAdminRole(s: string): s is AdminRole {
   return s in ROLE_PERMISSIONS;

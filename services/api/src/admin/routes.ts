@@ -12,6 +12,7 @@ export const ADMIN_ROUTES = [
   ["POST", "/v1/users/{sub}/actions"],
   // AI operations & agent monitoring
   ["GET", "/v1/ai"],
+  ["GET", "/v1/ai/usage"],
   ["GET", "/v1/evals"],
   ["GET", "/v1/generations"],
   ["GET", "/v1/generations/detail"],
@@ -28,6 +29,11 @@ export const ADMIN_ROUTES = [
   ["GET", "/v1/published"],
   // Billing
   ["GET", "/v1/billing"],
+  ["GET", "/v1/subscriptions"],
+  ["POST", "/v1/subscriptions/{sub}/actions"],
+  // Plans & models
+  ["GET", "/v1/plans"],
+  ["PUT", "/v1/plans/models"],
   // FraudShield & security
   ["GET", "/v1/fraud"],
   ["POST", "/v1/fraud/{alertId}/resolve"],
@@ -46,6 +52,18 @@ export const ADMIN_ROUTES = [
   ["GET", "/v1/support/tickets/{ticketId}"],
   ["POST", "/v1/support/tickets/{ticketId}/reply"],
   ["POST", "/v1/support/tickets/{ticketId}/update"],
+  // Knowledge base (support assistant)
+  ["GET", "/v1/knowledge"],
+  ["POST", "/v1/knowledge"],
+  ["PUT", "/v1/knowledge/{articleId}"],
+  ["DELETE", "/v1/knowledge/{articleId}"],
+  ["POST", "/v1/knowledge/test"],
+  // Cases (investigations)
+  ["GET", "/v1/cases"],
+  ["POST", "/v1/cases"],
+  ["GET", "/v1/cases/{caseId}"],
+  ["POST", "/v1/cases/{caseId}/notes"],
+  ["POST", "/v1/cases/{caseId}/update"],
   // Staff & access management (Super Admin)
   ["GET", "/v1/staff"],
   ["POST", "/v1/staff/invite"],

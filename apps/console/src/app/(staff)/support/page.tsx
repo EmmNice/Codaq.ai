@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Briefcase, Loader2 } from "lucide-react";
 import { Alert, cn } from "@codaq/ui";
 import { Shell } from "@/components/shell";
 import { useStaff } from "@/components/staff-session";
@@ -20,10 +22,21 @@ type Tab = (typeof TABS)[number]["id"];
 const PRIORITY_TONE: Record<string, string> = { urgent: "text-danger", high: "text-warning", normal: "text-slate-2", low: "text-slate" };
 
 export default function SupportInboxPage() {
+  return (
+    <Suspense>
+      <SupportInbox />
+    </Suspense>
+  );
+}
+
+function SupportInbox() {
   const { staff } = useStaff();
+  const router = useRouter();
+  // Bug-report emails link to /support?ticket=<id>.
+  const fromUrl = useSearchParams().get("ticket");
   const allowed = can.readSupport(staff.role);
   const [tab, setTab] = useState<Tab>("open");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(fromUrl);
   const { data, error, loading, refresh } = useLoad(() => (allowed ? adminApi.tickets(tab === "all" ? {} : { status: tab }) : Promise.resolve(null)), [allowed, tab]);
 
   if (!allowed) {
@@ -38,7 +51,17 @@ export default function SupportInboxPage() {
     <Shell title="Support inbox">
       <ErrorNote error={error} />
       {selected ? (
-        <TicketView id={selected} canWrite={can.writeSupport(staff.role)} onBack={() => { setSelected(null); void refresh(); }} />
+        <TicketView
+          key={selected}
+          id={selected}
+          canWrite={can.writeSupport(staff.role)}
+          canCase={can.writeCases(staff.role)}
+          onBack={() => {
+            setSelected(null);
+            if (fromUrl) router.replace("/support");
+            void refresh();
+          }}
+        />
       ) : (
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-3">
@@ -70,7 +93,9 @@ export default function SupportInboxPage() {
   );
 }
 
-function TicketView({ id, canWrite, onBack }: { id: string; canWrite: boolean; onBack: () => void }) {
+function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: boolean; canCase: boolean; onBack: () => void }) {
+  const router = useRouter();
+  const [opening, setOpening] = useState(false);
   const [data, setData] = useState<{ ticket: Ticket; messages: TicketMessage[] } | null>(null);
   const [reply, setReply] = useState("");
   const [internal, setInternal] = useState(false);
@@ -95,9 +120,34 @@ function TicketView({ id, canWrite, onBack }: { id: string; canWrite: boolean; o
 
   if (!data) return <p className="text-sm text-slate">{error ?? "Loading…"}</p>;
   const t = data.ticket;
+
+  const openCase = async () => {
+    setOpening(true);
+    setError(null);
+    try {
+      const first = data.messages.find((m) => m.author === "customer" && !m.internal)?.body.trim();
+      const { case: c } = await adminApi.createCase({
+        title: t.subject.length >= 4 ? t.subject.slice(0, 160) : `Ticket #${t.ref}: ${t.subject}`,
+        description: (first && first.length >= 4 ? first : t.subject).slice(0, 8000).padEnd(4, "."),
+        severity: t.priority === "urgent" ? "high" : "medium",
+        ticketId: t.id,
+      });
+      router.push(`/cases/view?id=${encodeURIComponent(c.id)}`);
+    } catch (e) {
+      setError((e as Error).message);
+      setOpening(false);
+    }
+  };
   return (
     <div className="space-y-4">
-      <button type="button" onClick={onBack} className="text-xs text-accent-300 hover:underline">← Back to inbox</button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button type="button" onClick={onBack} className="text-xs text-accent-300 hover:underline">← Back to inbox</button>
+        {canCase && (
+          <button type="button" disabled={opening} onClick={() => void openCase()} className="btn-outline px-3 py-1.5 text-xs" title="Start an investigation case linked to this ticket">
+            {opening ? <Loader2 className="size-3.5 animate-spin" /> : <Briefcase className="size-3.5" />} Open a case
+          </button>
+        )}
+      </div>
       {error && <Alert kind="error">{error}</Alert>}
       <div className="grid gap-4 xl:grid-cols-[1fr_300px]">
         <Card title={`#${t.ref} · ${t.subject}`}>

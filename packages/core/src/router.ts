@@ -1,5 +1,5 @@
 import { isModelId, MODELS, modelReachable, type ModelId } from "./models.js";
-import { minPlanForModel, planAllowsModel } from "./entitlements.js";
+import { minPlanForModel, planAllowsModel, type PlanModels } from "./entitlements.js";
 import type { PlanId } from "./plans.js";
 
 /**
@@ -179,19 +179,22 @@ const AUTO_MODELS: Record<Mode, Record<Complexity, ModelId[]>> = {
  * models the access check confirmed). Free never runs the agent (the worker refuses it), so its
  * agent fallback is only a placeholder.
  */
-export function autoModelFor(plan: PlanId, mode: Mode, complexity: Complexity, approved: readonly string[] = []): ModelId {
-  const pick = AUTO_MODELS[mode][complexity].find((id) => planAllowsModel(plan, id) && modelReachable(id, approved));
+export function autoModelFor(plan: PlanId, mode: Mode, complexity: Complexity, approved: readonly string[] = [], planModels?: PlanModels): ModelId {
+  const allowed = (id: ModelId) => planAllowsModel(plan, id, planModels) && modelReachable(id, approved);
+  const pick = AUTO_MODELS[mode][complexity].find(allowed);
   if (pick) return pick;
-  if (planAllowsModel(plan, "claude-sonnet-4-6")) return "claude-sonnet-4-6";
-  return "nova-pro";
+  // Staff may have changed the plan's models: take the plan's strongest remaining one.
+  const rest = (["claude-sonnet-4-6", "claude-opus-4-6", "claude-haiku-4-5", "nova-pro", "gpt-oss-120b", "llama-4-maverick"] as ModelId[]).find(allowed);
+  return rest ?? "nova-pro";
 }
 
 export class PlanModelError extends Error {
   constructor(
     public readonly model: string,
-    public readonly requiredPlan: PlanId,
+    public readonly requiredPlan: PlanId | null,
   ) {
-    super(`${MODELS[model as ModelId]?.label ?? model} needs the ${requiredPlan[0]}${requiredPlan.slice(1).toLowerCase()} plan or higher.`);
+    const label = MODELS[model as ModelId]?.label ?? model;
+    super(requiredPlan ? `${label} needs the ${requiredPlan[0]}${requiredPlan.slice(1).toLowerCase()} plan or higher.` : `${label} isn't offered on any plan right now.`);
   }
 }
 
@@ -237,6 +240,8 @@ export function decideRoute(input: {
   plan?: PlanId;
   /** Pending models AWS has since enabled (from the access check). */
   approvedModels?: readonly string[];
+  /** Staff's plan → model lists, when changed from the defaults. */
+  planModels?: PlanModels;
 }): RouteDecision {
   const plan = input.plan ?? "SCALE";
   const approved = input.approvedModels ?? [];
@@ -244,7 +249,7 @@ export function decideRoute(input: {
     if (!isModelId(input.requestedModel) || !MODELS[input.requestedModel].selectable || !modelReachable(input.requestedModel, approved)) {
       throw new Error(`Model not available: ${input.requestedModel}`);
     }
-    if (!planAllowsModel(plan, input.requestedModel)) throw new PlanModelError(input.requestedModel, minPlanForModel(input.requestedModel));
+    if (!planAllowsModel(plan, input.requestedModel, input.planModels)) throw new PlanModelError(input.requestedModel, minPlanForModel(input.requestedModel, input.planModels));
   }
   const classified = input.classifierOutput ? parseIntentOutput(input.classifierOutput) : null;
   const { intent, complexity } = classified ?? heuristicIntent(input.prompt, input.fileCount > 0, input.previous);
@@ -275,6 +280,6 @@ export function decideRoute(input: {
   }
 
   const model =
-    input.requestedModel && input.requestedModel !== "auto" ? (input.requestedModel as ModelId) : autoModelFor(plan, mode, effComplexity, approved);
+    input.requestedModel && input.requestedModel !== "auto" ? (input.requestedModel as ModelId) : autoModelFor(plan, mode, effComplexity, approved, input.planModels);
   return { intent: finalIntent, mode, complexity: effComplexity, model, reason: classified ? "classifier" : "heuristic" };
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { BILLING_CURRENCIES, type BillingCurrency } from "@codaq/core";
 import { Alert, cn } from "@codaq/ui";
 import { Shell } from "@/components/shell";
 import { useStaff } from "@/components/staff-session";
@@ -22,6 +23,8 @@ function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange: (v: 
     </button>
   );
 }
+
+const isPaystack = (d: unknown): d is { secretKey: boolean; mode: "live" | "test" | null } => typeof d === "object" && d !== null && "secretKey" in d;
 
 export default function SettingsPage() {
   const { staff } = useStaff();
@@ -46,6 +49,16 @@ export default function SettingsPage() {
   }
 
   const dirty = Boolean(data && draft && JSON.stringify(draft) !== JSON.stringify(data.config));
+  // Mirrors the server's limits so a bad value is caught before the confirm dialog.
+  const invalid = !draft
+    ? null
+    : draft.billingCurrency !== "USD" && !(draft.usdExchangeRate > 0)
+      ? "Enter an exchange rate above 0."
+      : draft.bugReportEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.bugReportEmail)
+        ? "Enter a valid bug report email."
+        : !(draft.supportDailyCapUsd >= 0 && draft.supportDailyCapUsd <= 1000)
+          ? "The assistant's daily cap must be between $0 and $1,000."
+          : null;
   const capInput = (key: "globalDailyRawCapUsd" | "freeDailyRawCapUsd", hardMicro: number, label: string) => (
     <label className="block">
       <span className="text-xs font-medium text-slate-2">{label}</span>
@@ -75,7 +88,7 @@ export default function SettingsPage() {
             <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => setDraft(data!.config)}>
               Discard
             </button>
-            <button type="button" className="btn-primary px-3 py-1.5 text-xs" onClick={() => setConfirming(true)}>
+            <button type="button" className="btn-primary px-3 py-1.5 text-xs disabled:opacity-50" disabled={Boolean(invalid)} title={invalid ?? undefined} onClick={() => setConfirming(true)}>
               Save changes
             </button>
           </div>
@@ -87,6 +100,7 @@ export default function SettingsPage() {
         {data && draft && (
           <div className="space-y-4 sm:space-y-6">
             {notice && <Alert kind="success">{notice}</Alert>}
+            {dirty && invalid && <Alert>{invalid}</Alert>}
             {draft.updatedAt && (
               <p className="text-[11px] text-slate">
                 Last changed {when(draft.updatedAt)} by {draft.updatedBy}. Changes reach every server within about 15 seconds.
@@ -124,7 +138,7 @@ export default function SettingsPage() {
                           <div className="min-w-0 flex-1">
                             <p className="text-white">{m.label}</p>
                             <p className="text-[11px] text-slate">
-                              {m.minPlan === "FREE" ? "All plans" : `${m.minPlan[0]}${m.minPlan.slice(1).toLowerCase()} and above`}
+                              {m.minPlan === null ? "Not on any plan" : m.minPlan === "FREE" ? "All plans" : `${m.minPlan[0]}${m.minPlan.slice(1).toLowerCase()} and above`}
                               {m.awaitingAccess ? " · waiting for AWS access (hidden from customers)" : ""}
                             </p>
                           </div>
@@ -212,6 +226,89 @@ export default function SettingsPage() {
               </div>
             </div>
 
+            <div className="grid gap-4 xl:grid-cols-2">
+              <Card title="Billing">
+                <div className="space-y-3 p-4">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block">
+                      <span className="text-xs font-medium text-slate-2">Currency customers are charged in</span>
+                      <select
+                        value={draft.billingCurrency}
+                        onChange={(e) => setDraft({ ...draft, billingCurrency: e.target.value as BillingCurrency })}
+                        className={cn(inputClass, "mt-1.5")}
+                      >
+                        {BILLING_CURRENCIES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {draft.billingCurrency !== "USD" && (
+                      <label className="block">
+                        <span className="text-xs font-medium text-slate-2">Exchange rate ({draft.billingCurrency} per US$1)</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step="any"
+                          value={draft.usdExchangeRate}
+                          onChange={(e) => setDraft({ ...draft, usdExchangeRate: Number(e.target.value) })}
+                          className={cn(inputClass, "mt-1.5 font-mono")}
+                        />
+                      </label>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate">Prices are set in USD; customers are charged in this currency at this rate. The currency must be enabled on your Paystack account.</p>
+                </div>
+              </Card>
+
+              <Card title="Support">
+                <div className="space-y-3 p-4">
+                  <label className="block">
+                    <span className="text-xs font-medium text-slate-2">Bug report email</span>
+                    <input
+                      type="email"
+                      value={draft.bugReportEmail}
+                      onChange={(e) => setDraft({ ...draft, bugReportEmail: e.target.value.trim() })}
+                      placeholder="bugs@yourcompany.com"
+                      className={cn(inputClass, "mt-1.5")}
+                    />
+                    <span className="mt-1 block text-[11px] text-slate">Bug reports land in the support inbox and are also emailed here.</span>
+                  </label>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block">
+                      <span className="text-xs font-medium text-slate-2">Support assistant model</span>
+                      <select value={draft.supportModel} onChange={(e) => setDraft({ ...draft, supportModel: e.target.value })} className={cn(inputClass, "mt-1.5")}>
+                        {!data.selectableModels.some((m) => m.id === draft.supportModel) && <option value={draft.supportModel}>{draft.supportModel}</option>}
+                        {data.selectableModels.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                            {m.awaitingAccess ? " (waiting for AWS)" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="text-xs font-medium text-slate-2">Assistant daily spend cap</span>
+                      <div className="mt-1.5 flex items-center gap-2">
+                        <span className="text-slate">$</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={1000}
+                          step={1}
+                          value={draft.supportDailyCapUsd}
+                          onChange={(e) => setDraft({ ...draft, supportDailyCapUsd: Number(e.target.value) })}
+                          className={cn(inputClass, "font-mono")}
+                        />
+                      </div>
+                    </label>
+                  </div>
+                  <p className="text-[11px] text-slate">Raw AWS cost per UTC day. Past the cap, the assistant points people to email instead.</p>
+                </div>
+              </Card>
+            </div>
+
             <Card title="Integrations & service status" actions={<button type="button" className="text-xs text-accent-300 hover:underline" onClick={() => void refresh()}>Check again</button>}>
               <ul className="divide-y divide-line-soft">
                 {data.integrations.map((i) => (
@@ -220,6 +317,11 @@ export default function SettingsPage() {
                       <span className="flex-1 text-white">{i.name}</span>
                       <Pill value={i.status} />
                     </div>
+                    {isPaystack(i.detail) && (
+                      <p className="mt-1 text-[11px] text-slate">
+                        {i.detail.secretKey ? `Secret key set · ${i.detail.mode === "live" ? "live mode" : "test mode (no real charges)"}` : "No secret key: add paystackSecretKey to the app secret."}
+                      </p>
+                    )}
                     {Array.isArray(i.detail) && (
                       <ul className="mt-2 flex flex-wrap gap-2">
                         {(i.detail as { label: string; access: string }[]).map((d) => (
@@ -286,7 +388,8 @@ export default function SettingsPage() {
         confirmLabel="Save"
         onClose={() => setConfirming(false)}
         onConfirm={async (reason) => {
-          const { updatedAt: _u, updatedBy: _b, ...config } = draft!;
+          // planModels is owned by Plans & models; leaving it out means the server keeps the stored value.
+          const { updatedAt: _u, updatedBy: _b, planModels: _p, ...config } = draft!;
           await adminApi.saveSettings({ ...config, reason });
           setNotice("Settings saved.");
           await refresh();

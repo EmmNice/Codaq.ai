@@ -86,6 +86,31 @@ describe("permission gate in tool execution", () => {
   });
 });
 
+describe("request_secret", () => {
+  it("returns only the name and outcome to the model, never a value", async () => {
+    const asked: { name: string; description: string; link?: string }[] = [];
+    const c = ctx({}, { requestSecret: async (r) => (asked.push(r), { saved: true }) });
+    const r = await runTool("request_secret", { name: "STRIPE_SECRET_KEY", description: "Stripe secret key for checkout", link: "https://dashboard.stripe.com/apikeys" }, c);
+    expect(r.result).toEqual({ ok: true, name: "STRIPE_SECRET_KEY", saved: true });
+    expect(asked).toEqual([{ name: "STRIPE_SECRET_KEY", description: "Stripe secret key for checkout", link: "https://dashboard.stripe.com/apikeys" }]);
+  });
+  it("reports an existing variable without asking again", async () => {
+    const c = ctx({}, { requestSecret: async () => ({ saved: true, alreadySet: true }) });
+    expect((await runTool("request_secret", { name: "OPENAI_API_KEY", description: "OpenAI key for the chat feature" }, c)).result).toEqual({ ok: true, name: "OPENAI_API_KEY", saved: true, alreadySet: true });
+  });
+  it("reports a skipped key as not saved", async () => {
+    const c = ctx({}, { requestSecret: async () => ({ saved: false }) });
+    expect((await runTool("request_secret", { name: "OPENAI_API_KEY", description: "OpenAI key for the chat feature" }, c)).result).toEqual({ ok: true, name: "OPENAI_API_KEY", saved: false });
+  });
+  it("rejects names that aren't UPPER_SNAKE_CASE and non-https links before asking", async () => {
+    let asked = 0;
+    const c = ctx({}, { requestSecret: async () => (asked++, { saved: true }) });
+    expect((await runTool("request_secret", { name: "stripe-key", description: "Stripe secret key" }, c)).ok).toBe(false);
+    expect((await runTool("request_secret", { name: "STRIPE_KEY", description: "Stripe secret key", link: "javascript:alert(1)" }, c)).ok).toBe(false);
+    expect(asked).toBe(0);
+  });
+});
+
 describe("rename_file updates imports", () => {
   it("moves the file and rewrites every relative import of it, including its own", () => {
     const c = ctx({

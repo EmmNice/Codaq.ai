@@ -7,7 +7,7 @@ import {
   CognitoIdentityProviderClient,
 } from "@aws-sdk/client-cognito-identity-provider";
 import { QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { canonicalEmail, keys, securityAlert, usd, type AccountStatus, type UserProfile } from "@codaq/core";
+import { canonicalEmail, isCustomerId, keys, securityAlert, usd, type AccountStatus, type UserProfile } from "@codaq/core";
 import { z } from "zod";
 import { ddb, isConditionalFailure, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
@@ -15,6 +15,7 @@ import { HttpError } from "../lib/http.js";
 import { adminAdjust, getProfile } from "../lib/ledger.js";
 import { emailLinks, sendEmail } from "../lib/email.js";
 import { encodeCursor, decodeCursor, Reason, staffAudit } from "./common.js";
+import { subForCustomerId } from "../lib/customer-id.js";
 import { creditLimitFor, requirePermission, type Staff } from "./rbac.js";
 
 const cognito = new CognitoIdentityProviderClient({});
@@ -36,6 +37,7 @@ export type UserAction = z.infer<typeof UserActionBody>;
 export function toUserSummary(u: Record<string, unknown>) {
   return {
     sub: u.sub,
+    customerId: u.customerId,
     email: u.email,
     name: u.name,
     plan: u.plan,
@@ -48,8 +50,6 @@ export function toUserSummary(u: Record<string, unknown>) {
     promptCount: u.promptCount,
     signupIp: u.signupIp,
     flaggedReason: u.flaggedReason,
-    stripeCustomerId: u.stripeCustomerId,
-    stripeSubscriptionId: u.stripeSubscriptionId,
     currentPeriodEnd: u.currentPeriodEnd,
     createdAt: u.createdAt,
     updatedAt: u.updatedAt,
@@ -57,6 +57,26 @@ export function toUserSummary(u: Record<string, unknown>) {
     purgeAfter: u.purgeAfter,
     supersededBy: u.supersededBy,
   };
+}
+
+/**
+ * A customer by customer ID (cdq_…), email or internal id (sub). Used wherever staff type in
+ * "which customer", so they never need the internal id.
+ */
+export async function findCustomer(ref: string) {
+  const q = ref.trim();
+  if (isCustomerId(q)) {
+    const sub = await subForCustomerId(q);
+    return sub ? getProfile(sub) : null;
+  }
+  if (q.includes("@")) {
+    const res = await ddb.send(
+      new QueryCommand({ TableName: env.tableName, IndexName: "GSI1", KeyConditionExpression: "GSI1PK = :pk", ExpressionAttributeValues: { ":pk": `EMAIL#${canonicalEmail(q)}` } }),
+    );
+    const sub = res.Items?.[0]?.sub;
+    return sub ? getProfile(String(sub)) : null;
+  }
+  return getProfile(q);
 }
 
 export async function listUsers(q: string | undefined, status: string | undefined, plan: string | undefined, cursor?: string) {
@@ -73,7 +93,7 @@ export async function listUsers(q: string | undefined, status: string | undefine
     return { users: users.filter(Boolean).map((u) => toUserSummary(u as unknown as Record<string, unknown>)), cursor: null };
   }
   if (q) {
-    const u = await getProfile(q);
+    const u = await findCustomer(q);
     return { users: u ? [toUserSummary(u as unknown as Record<string, unknown>)] : [], cursor: null };
   }
   const filters: string[] = [];

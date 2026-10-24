@@ -17,9 +17,9 @@ import { CreateClusterCommand, DeleteClusterCommand, DSQLClient, GetClusterComma
 import { DsqlSigner } from "@aws-sdk/dsql-signer";
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import pg from "pg";
-import { decryptSecret, encryptSecret } from "./crypto.js";
 import { ddb, nowIso } from "./db.js";
 import { env } from "./env.js";
+import { loadProjectEnv, saveProjectEnv } from "./project-env.js";
 
 const REGION = process.env.AWS_REGION ?? "us-east-1";
 export const TOKEN_TTL_SEC = 15 * 60;
@@ -139,22 +139,6 @@ async function adminExec(host: string, statements: string[]) {
   } finally {
     await c.end().catch(() => undefined);
   }
-}
-
-/** Existing env vars for a project (decrypted). */
-async function loadProjectEnv(sub: string, projectId: string): Promise<Record<string, string>> {
-  const item = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `PROJECT#${projectId}`, SK: "ENV" } }))).Item;
-  if (!item?.data) return {};
-  return JSON.parse(await decryptSecret(String(item.data), { sub, projectId })) as Record<string, string>;
-}
-
-async function saveProjectEnv(sub: string, projectId: string, vars: Record<string, string>) {
-  await ddb.send(
-    new PutCommand({
-      TableName: env.tableName,
-      Item: { PK: `PROJECT#${projectId}`, SK: "ENV", type: "PROJECT_ENV", sub, data: await encryptSecret(JSON.stringify(vars), { sub, projectId }), keys: Object.keys(vars), updatedAt: nowIso() },
-    }),
-  );
 }
 
 export interface ProvisionResult {

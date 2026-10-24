@@ -34,6 +34,8 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
 
 export interface Me {
   sub: string;
+  /** Public customer ID (cdq_…) to quote to support. */
+  customerId?: string | null;
   email: string;
   name?: string;
   plan: "FREE" | "PRO" | "SCALE" | "TEAM";

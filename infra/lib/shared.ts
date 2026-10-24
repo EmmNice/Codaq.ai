@@ -132,7 +132,7 @@ export function grantDeletion(
       resources: [props.userPool.userPoolArn],
     }),
   );
-  // Stripe key, to cancel or resume the subscription.
+  // Paystack key, to forget the saved card when an account is deleted.
   props.appSecret.grantRead(fn);
   fn.addEnvironment("APP_SECRET_ARN", props.appSecret.secretArn);
   fn.addToRolePolicy(

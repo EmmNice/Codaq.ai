@@ -81,7 +81,7 @@ export default function AuditPage() {
                 setActor(actorInput.trim());
               }}
             >
-              <input value={actorInput} onChange={(e) => setActorInput(e.target.value)} placeholder="staff:<id>, a customer ID, or stripe" aria-label="Actor" className={inputClass} />
+              <input value={actorInput} onChange={(e) => setActorInput(e.target.value)} placeholder="staff:<id>, a customer ID, or paystack" aria-label="Actor" className={inputClass} />
               <button type="submit" className="btn-outline shrink-0 px-4 py-2 text-xs">
                 Show
               </button>

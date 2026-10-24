@@ -1,13 +1,12 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
-import { Check, ExternalLink, Loader2, Sparkles } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { Check, CreditCard, Loader2, Sparkles } from "lucide-react";
 import { formatUsd, PAID_PLANS, PLANS, toUsd, yearlyPriceMicro, type PaidPlanId } from "@codaq/core";
 import { useSession } from "@/components/app/session";
-import { Alert } from "@codaq/ui";
+import { Alert, cn } from "@codaq/ui";
 import { api } from "@/lib/api";
-import { cn } from "@codaq/ui";
 
 interface LedgerEntry {
   kind: string;
@@ -18,26 +17,127 @@ interface LedgerEntry {
   createdAt: string;
 }
 
+interface Subscription {
+  plan: PaidPlanId;
+  planName: string;
+  interval: "month" | "year";
+  status: "active" | "past_due" | "canceled" | "ended";
+  currency: string;
+  amountMinor: number;
+  currentPeriodEnd: string;
+  cancelAtPeriodEnd: boolean;
+  failedAttempts: number;
+  nextAttemptAt: string | null;
+  card: { brand: string; last4: string; expMonth: number; expYear: number } | null;
+}
+
+interface BillingView {
+  paymentsEnabled: boolean;
+  subscription: Subscription | null;
+  status?: string;
+}
+
+const date = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+const amount = (minor: number, currency: string) => (currency === "USD" ? formatUsd(minor * 10_000) : `${(minor / 100).toLocaleString(undefined, { minimumFractionDigits: 2 })} ${currency}`);
+
+function SubscriptionCard({ s, busy, onAction }: { s: Subscription; busy: string | null; onAction: (a: "cancel" | "resume" | "card/remove") => void }) {
+  const live = s.status === "active" || s.status === "past_due";
+  return (
+    <section className="card mt-6 p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-xs text-slate">Your plan</p>
+          <p className="mt-0.5 text-lg font-semibold text-white">
+            {s.planName} <span className="text-sm font-normal text-slate">· {amount(s.amountMinor, s.currency)} per {s.interval}</span>
+          </p>
+          <p className="mt-1 text-sm text-slate-2">
+            {!live ? "Ended." : s.cancelAtPeriodEnd ? `Ends on ${date(s.currentPeriodEnd)}. You won't be charged again.` : `Renews on ${date(s.currentPeriodEnd)}.`}
+          </p>
+        </div>
+        {s.card && (
+          <div className="flex items-center gap-2 rounded-xl border border-line-soft bg-obsidian/60 px-3 py-2 text-sm text-slate-2">
+            <CreditCard className="size-4 text-slate" />
+            <span className="capitalize">{s.card.brand}</span> •••• {s.card.last4}
+            <span className="text-xs text-slate">
+              {String(s.card.expMonth).padStart(2, "0")}/{String(s.card.expYear).slice(-2)}
+            </span>
+          </div>
+        )}
+      </div>
+      {s.status === "past_due" && (
+        <div className="mt-4">
+          <Alert>
+            Your last payment didn&apos;t go through{s.nextAttemptAt ? `. We'll try again on ${date(s.nextAttemptAt)}` : ""}. To use another card, choose your plan below and pay with it.
+          </Alert>
+        </div>
+      )}
+      {live && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {s.cancelAtPeriodEnd ? (
+            s.card && (
+              <button type="button" className="btn-outline px-3 py-1.5 text-xs" disabled={busy !== null} onClick={() => onAction("resume")}>
+                {busy === "resume" && <Loader2 className="size-3.5 animate-spin" />} Keep my plan
+              </button>
+            )
+          ) : (
+            <button type="button" className="btn-outline px-3 py-1.5 text-xs" disabled={busy !== null} onClick={() => onAction("cancel")}>
+              {busy === "cancel" && <Loader2 className="size-3.5 animate-spin" />} Cancel renewal
+            </button>
+          )}
+          {s.card && (
+            <button type="button" className="btn-ghost px-3 py-1.5 text-xs" disabled={busy !== null} onClick={() => onAction("card/remove")}>
+              {busy === "card/remove" && <Loader2 className="size-3.5 animate-spin" />} Remove card
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function BillingInner() {
   const { me, refresh } = useSession();
   const params = useSearchParams();
-  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const router = useRouter();
+  const [view, setView] = useState<BillingView | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
-  const status = params.get("status");
   const [yearly, setYearly] = useState(false);
+  // Paystack sends the customer back with ?reference=… (and ?trxref=…).
+  const reference = params.get("reference") ?? params.get("trxref");
+
+  const load = useCallback(async () => {
+    const v = await api<BillingView>("/billing").catch(() => ({ paymentsEnabled: false, subscription: null }));
+    setView(v);
+  }, []);
 
   useEffect(() => {
-    api<{ paymentsEnabled: boolean }>("/billing").then((r) => setEnabled(r.paymentsEnabled)).catch(() => setEnabled(false));
+    // Loading data on mount; the state is set when the requests resolve.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
     api<{ entries: LedgerEntry[] }>("/me/ledger").then((r) => setLedger(r.entries)).catch(() => undefined);
-    if (status === "success") {
-      // Credits arrive via the Stripe webhook a few seconds after checkout.
-      const t = setInterval(() => void refresh(), 3000);
-      setTimeout(() => clearInterval(t), 30_000);
-      return () => clearInterval(t);
-    }
-  }, [refresh, status]);
+  }, [load]);
+
+  useEffect(() => {
+    if (!reference) return;
+    // Paystack just sent the customer back; confirm the payment once.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setBusy("verify");
+    api<BillingView>("/billing/verify", { body: { reference } })
+      .then(async (v) => {
+        setView(v);
+        if (v.status === "success") setNotice("Payment received. Your plan and credit are ready.");
+        else setError("We couldn't confirm the payment yet. If you were charged, it will show here within a few minutes.");
+        await refresh();
+      })
+      .catch((e: Error) => setError(e.message))
+      .finally(() => {
+        setBusy(null);
+        router.replace("/billing");
+      });
+  }, [reference, refresh, router]);
 
   async function checkout(plan: PaidPlanId) {
     setBusy(plan);
@@ -51,18 +151,23 @@ function BillingInner() {
     }
   }
 
-  async function portal() {
-    setBusy("portal");
+  async function act(action: "cancel" | "resume" | "card/remove") {
+    if (action === "card/remove" && !window.confirm("Remove your card? Your plan won't renew; it stays active until the period ends.")) return;
+    setBusy(action);
+    setError(null);
     try {
-      const r = await api<{ url: string }>("/billing/portal", { method: "POST" });
-      window.location.assign(r.url);
+      setView(await api<BillingView>(`/billing/${action}`, { method: "POST" }));
+      setNotice(action === "cancel" ? "Renewal cancelled. Your plan stays active until the period ends." : action === "resume" ? "Your plan will renew as usual." : "Card removed.");
     } catch (e) {
       setError((e as Error).message);
+    } finally {
       setBusy(null);
     }
   }
 
-  const tiers = PAID_PLANS.map((id) => ({ id, plan: PLANS[id] }));
+  const s = view?.subscription ?? null;
+  const live = s && (s.status === "active" || s.status === "past_due");
+  const enabled = view?.paymentsEnabled ?? false;
 
   return (
     <div className="mx-auto max-w-5xl px-5 pt-8 pb-16 lg:pt-12">
@@ -73,11 +178,13 @@ function BillingInner() {
       </p>
 
       <div className="mt-6 space-y-3">
-        {status === "success" && <Alert kind="success">Payment received — your credits will appear in a few seconds.</Alert>}
-        {status === "cancelled" && <Alert kind="info">Checkout cancelled. You haven&apos;t been charged.</Alert>}
-        {enabled === false && <Alert kind="info">Paid plans are launching soon. You can keep building with your free credits.</Alert>}
+        {busy === "verify" && <Alert kind="info">Confirming your payment…</Alert>}
+        {notice && <Alert kind="success">{notice}</Alert>}
+        {view && !enabled && <Alert kind="info">Paid plans are launching soon. You can keep building with your free credit.</Alert>}
         {error && <Alert>{error}</Alert>}
       </div>
+
+      {s && s.status !== "ended" && <SubscriptionCard s={s} busy={busy} onAction={(a) => void act(a)} />}
 
       <div className="mt-8 flex justify-end">
         <div className="inline-flex rounded-xl border border-line bg-charcoal p-1" role="tablist" aria-label="Billing period">
@@ -90,48 +197,43 @@ function BillingInner() {
         </div>
       </div>
       <div className="mt-4 grid gap-4 md:grid-cols-3">
-        {tiers.map(({ plan, id }) => (
-          <div key={id} className={cn("card flex flex-col p-6", plan.highlighted && "border-pink/60 shadow-[0_0_60px_-20px_rgb(255_19_240/0.7)]")}>
-            <div className="flex items-center justify-between">
-              <h2 className="font-semibold text-white">{plan.name}</h2>
-              {plan.highlighted && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-pink px-2 py-0.5 text-[10px] font-semibold text-white">
-                  <Sparkles className="size-3" /> Popular
-                </span>
-              )}
+        {PAID_PLANS.map((id) => {
+          const plan = PLANS[id];
+          const current = live && s.plan === id && s.interval === (yearly ? "year" : "month") && !s.cancelAtPeriodEnd && s.status === "active";
+          return (
+            <div key={id} className={cn("card flex flex-col p-6", plan.highlighted && "border-pink/60 shadow-[0_0_60px_-20px_rgb(255_19_240/0.7)]")}>
+              <div className="flex items-center justify-between">
+                <h2 className="font-semibold text-white">{plan.name}</h2>
+                {plan.highlighted && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-pink px-2 py-0.5 text-[10px] font-semibold text-white">
+                    <Sparkles className="size-3" /> Popular
+                  </span>
+                )}
+              </div>
+              <p className="mt-3 text-3xl font-bold text-white">
+                ${yearly ? toUsd(yearlyPriceMicro(plan.priceMicro)) : toUsd(plan.priceMicro)}
+                <span className="text-sm font-normal text-slate">/{yearly ? "year" : "mo"}</span>
+              </p>
+              {yearly && <p className="text-xs text-slate">${(toUsd(yearlyPriceMicro(plan.priceMicro)) / 12).toFixed(2)}/mo, 12 months of credit at once</p>}
+              <p className="mt-1 text-sm text-pink-300">{formatUsd(plan.creditsMicro)} AI credits / month</p>
+              <ul className="mt-5 flex-1 space-y-2 text-sm">
+                {plan.features.map((f) => (
+                  <li key={f} className="flex gap-2 text-slate-2">
+                    <Check className="mt-0.5 size-4 shrink-0 text-pink" /> {f}
+                  </li>
+                ))}
+              </ul>
+              <button type="button" disabled={!enabled || busy !== null || Boolean(current)} onClick={() => void checkout(id)} className={cn("mt-6 w-full", plan.highlighted ? "btn-primary" : "btn-outline")}>
+                {busy === id && <Loader2 className="size-4 animate-spin" />}
+                {current ? "Current plan" : live ? `Switch to ${plan.name}` : `Get ${plan.name}`}
+              </button>
             </div>
-            <p className="mt-3 text-3xl font-bold text-white">
-              ${yearly ? toUsd(yearlyPriceMicro(plan.priceMicro)) : toUsd(plan.priceMicro)}
-              <span className="text-sm font-normal text-slate">/{yearly ? "year" : "mo"}</span>
-            </p>
-            {yearly && <p className="text-xs text-slate">${(toUsd(yearlyPriceMicro(plan.priceMicro)) / 12).toFixed(2)}/mo, 12 months of credit at once</p>}
-            <p className="mt-1 text-sm text-pink-300">{formatUsd(plan.creditsMicro)} AI credits / month</p>
-            <ul className="mt-5 flex-1 space-y-2 text-sm">
-              {plan.features.map((f) => (
-                <li key={f} className="flex gap-2 text-slate-2">
-                  <Check className="mt-0.5 size-4 shrink-0 text-pink" /> {f}
-                </li>
-              ))}
-            </ul>
-            <button
-              type="button"
-              disabled={!enabled || busy !== null || me.plan === id}
-              onClick={() => void checkout(id)}
-              className={cn("mt-6 w-full", plan.highlighted ? "btn-primary" : "btn-outline")}
-            >
-              {busy === id && <Loader2 className="size-4 animate-spin" />}
-              {me.plan === id ? "Current plan" : `Get ${plan.name}`}
-            </button>
-          </div>
-        ))}
-
+          );
+        })}
       </div>
-
-      {me.plan !== "FREE" && (
-        <button type="button" onClick={() => void portal()} disabled={busy !== null} className="btn-outline mt-6">
-          Manage subscription & invoices <ExternalLink className="size-4" />
-        </button>
-      )}
+      <p className="mt-4 text-xs text-slate">
+        Payments are processed by Paystack. Your card is saved securely by Paystack and charged automatically each {yearly ? "year" : "month"} until you cancel. Switching plans starts a new period; credit already on your account is kept.
+      </p>
 
       <section className="mt-12">
         <h2 className="text-sm font-semibold text-white">Credit history</h2>
@@ -157,9 +259,7 @@ function BillingInner() {
                   <tr key={i} className="text-slate-2">
                     <td className="px-4 py-2.5 whitespace-nowrap">{new Date(e.createdAt).toLocaleString()}</td>
                     <td className="px-4 py-2.5">{e.kind.replace(/_/g, " ").toLowerCase()}</td>
-                    <td className="px-4 py-2.5 text-xs text-slate">
-                      {e.modelId ? `${e.modelId} · ${(e.inputTokens ?? 0).toLocaleString()} in / ${(e.outputTokens ?? 0).toLocaleString()} out` : ""}
-                    </td>
+                    <td className="px-4 py-2.5 text-xs text-slate">{e.modelId ? `${e.modelId} · ${(e.inputTokens ?? 0).toLocaleString()} in / ${(e.outputTokens ?? 0).toLocaleString()} out` : ""}</td>
                     <td className={cn("px-4 py-2.5 text-right font-mono", e.amountUsd < 0 ? "text-slate-2" : "text-success")}>
                       {e.amountUsd < 0 ? "−" : "+"}${Math.abs(e.amountUsd).toFixed(4)}
                     </td>
@@ -176,10 +276,8 @@ function BillingInner() {
 
 export default function BillingPage() {
   return (
-    <>
-      <Suspense>
-        <BillingInner />
-      </Suspense>
-    </>
+    <Suspense>
+      <BillingInner />
+    </Suspense>
   );
 }

@@ -36,8 +36,7 @@ import { ddb, nowIso } from "./db.js";
 import { env } from "./env.js";
 import { HttpError } from "./http.js";
 import { purgeWorkspacesOf } from "./workspaces.js";
-import { appSecret } from "./secrets.js";
-import { Stripe } from "./stripe.js";
+import { purgeSubscription, resumeAfterRestore, stopForClosedAccount } from "./subscriptions.js";
 
 const s3 = new S3Client({});
 const cognito = new CognitoIdentityProviderClient({});
@@ -99,17 +98,6 @@ async function dropConnections(sub: string) {
   for (const c of conns) await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: keys.connection(String(c.GSI1SK).slice("CONN#".length)) })).catch(() => undefined);
 }
 
-/** Best-effort Stripe change (no-op when billing isn't configured). */
-async function stripe(action: (s: Stripe) => Promise<unknown>) {
-  if (!process.env.APP_SECRET_ARN) return;
-  try {
-    const key = (await appSecret()).stripeSecretKey;
-    if (key) await action(new Stripe(key));
-  } catch (e) {
-    console.warn("stripe update failed", (e as Error).message);
-  }
-}
-
 /**
  * Deletes a project: takes its app offline, deletes its database, marks it deleted (it disappears
  * from the account and stops counting toward the plan's project limit) and deletes its files.
@@ -162,7 +150,8 @@ export async function requestAccountDeletion(sub: string, actor = sub): Promise<
   const projects = await queryAll({ TableName: env.tableName, KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)", ExpressionAttributeValues: { ":pk": `USER#${sub}`, ":p": "PROJECT#" } });
   for (const p of projects) await takeDown(sub, String(p.SK).slice("PROJECT#".length), p.publishedSlug as string | undefined);
 
-  if (profile.stripeSubscriptionId) await stripe((s) => s.request("POST", `/subscriptions/${profile.stripeSubscriptionId}`, { cancel_at_period_end: "true" }));
+  // No further card charges from this moment.
+  await stopForClosedAccount(sub);
   await sendEmail({ to: String(profile.email), category: "security", content: accountClosed({ purgeAfterIso: purgeAfter }, emailLinks()), idempotencyKey: `closed-${sub}-${now}` }).catch(() => undefined);
   await audit({ actor, action: "ACCOUNT_DELETION_REQUESTED", target: sub, details: { purgeAfter } });
   return { purgeAfter };
@@ -199,7 +188,7 @@ export async function restoreAccount(sub: string, actor: string): Promise<{ stat
   await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: queueKey(String(profile.purgeAfter), sub) }));
   await cognito.send(new AdminUpdateUserAttributesCommand({ UserPoolId: env.userPoolId, Username: sub, UserAttributes: [{ Name: "email", Value: email }, { Name: "email_verified", Value: "true" }] }));
   if (status === "ACTIVE" || status === "PAUSED" || status === "FLAGGED_FOR_FRAUD") await cognito.send(new AdminEnableUserCommand({ UserPoolId: env.userPoolId, Username: sub }));
-  if (profile.stripeSubscriptionId) await stripe((s) => s.request("POST", `/subscriptions/${profile.stripeSubscriptionId}`, { cancel_at_period_end: "false" }));
+  await resumeAfterRestore(sub);
   await sendEmail({ to: email, category: "support", content: accountRestored({}, emailLinks()), idempotencyKey: `restored-${sub}-${Date.now()}` }).catch(() => undefined);
   await audit({ actor, action: "ACCOUNT_RESTORED", target: sub, details: { status } });
   return { status };
@@ -261,10 +250,8 @@ export async function purgeAccount(sub: string, actor = "system"): Promise<{ pro
     await deleteItems(await queryAll({ TableName: env.tableName, KeyConditionExpression: "PK = :pk", ExpressionAttributeValues: { ":pk": String(t.PK) } }));
   }
   await dropConnections(sub);
-  if (profile?.stripeCustomerId) {
-    if (profile.stripeSubscriptionId) await stripe((s) => s.request("DELETE", `/subscriptions/${profile.stripeSubscriptionId}`));
-    await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: keys.stripeCustomer(String(profile.stripeCustomerId)) })).catch(() => undefined);
-  }
+  // Forget the saved card at Paystack (the subscription item goes with the rest below).
+  await purgeSubscription(sub);
 
   // Everything under the account except the ledger (financial records).
   await deleteItems(all.filter((i) => !String(i.SK).startsWith("LEDGER#")));

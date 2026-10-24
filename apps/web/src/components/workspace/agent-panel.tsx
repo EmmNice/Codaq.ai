@@ -14,6 +14,7 @@ import {
   CircleX,
   FilePen,
   FilePlus2,
+  KeyRound,
   Loader2,
   RotateCcw,
   ShieldAlert,
@@ -67,6 +68,19 @@ export interface PendingQuestion {
   expiresAt: string;
 }
 
+/** The agent needs a secret (API key). The value is never kept in this state. */
+export interface PendingSecret {
+  requestId: string;
+  name: string;
+  description: string;
+  link?: string;
+  expiresAt: string;
+  /** Sent, waiting for the agent to confirm. */
+  sending?: boolean;
+  /** Why the last attempt wasn't saved (expired, too many attempts…). */
+  error?: string;
+}
+
 export interface Notice {
   kind: "error" | "info" | "upgrade";
   text: string;
@@ -85,7 +99,9 @@ export function AgentPanel({
   steers = [],
   permission = null,
   question = null,
+  secret = null,
   onDecide,
+  onSecret,
   autonomy = "ask",
   onAutonomyChange,
 }: {
@@ -103,6 +119,9 @@ export function AgentPanel({
   permission?: PendingPermission | null;
   question?: PendingQuestion | null;
   onDecide?: (requestId: string, decision: "approved" | "denied") => void;
+  secret?: PendingSecret | null;
+  /** value null = skip. */
+  onSecret?: (requestId: string, value: string | null) => void;
   autonomy?: Autonomy;
   onAutonomyChange?: (a: Autonomy) => void;
 }) {
@@ -232,6 +251,7 @@ export function AgentPanel({
                 <p className="mt-2 text-[11px] text-slate">Codaq is paused on this step. If you don&apos;t answer within a few minutes it skips it and carries on.</p>
               </div>
             )}
+            {secret && <SecretBox key={secret.requestId} secret={secret} onSubmit={(v) => onSecret?.(secret.requestId, v)} />}
             {question && (
               <div role="dialog" aria-label="Question from Codaq" className="rounded-xl border border-line bg-charcoal-2 p-3.5 text-sm">
                 <p className="flex items-center gap-1.5 font-medium text-white">
@@ -541,5 +561,59 @@ function SecurityBadge({ report }: { report: SecurityReport }) {
         </ul>
       )}
     </div>
+  );
+}
+
+/** Secure box for request_secret. The value lives only in this input and is cleared as soon as it is sent. */
+function SecretBox({ secret, onSubmit }: { secret: PendingSecret; onSubmit: (value: string | null) => void }) {
+  const [value, setValue] = useState("");
+  const link = secret.link && /^https:\/\//.test(secret.link) ? secret.link : null;
+  const save = () => {
+    if (!value || secret.sending) return;
+    onSubmit(value);
+    setValue("");
+  };
+  return (
+    <form
+      role="alertdialog"
+      aria-labelledby={`secret-${secret.requestId}`}
+      className="rounded-xl border border-pink/40 bg-pink/[0.06] p-3.5 text-sm"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+    >
+      <p id={`secret-${secret.requestId}`} className="flex items-center gap-1.5 font-medium text-white">
+        <KeyRound className="size-4 text-pink" /> Codaq needs a key
+      </p>
+      <p className="mt-1.5 whitespace-pre-wrap text-slate-2">{secret.description}</p>
+      {link && (
+        <a href={link} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-xs text-pink hover:underline">
+          Where to get it
+        </a>
+      )}
+      <label htmlFor={`secret-name-${secret.requestId}`} className="mt-3 block text-[11px] text-slate">Name</label>
+      <input id={`secret-name-${secret.requestId}`} readOnly value={secret.name} className="mt-1 w-full rounded-lg border border-line bg-obsidian px-2.5 py-1.5 font-mono text-xs text-slate-2 outline-none" />
+      <label htmlFor={`secret-value-${secret.requestId}`} className="mt-2 block text-[11px] text-slate">Value</label>
+      <input
+        id={`secret-value-${secret.requestId}`}
+        type="password"
+        autoComplete="off"
+        spellCheck={false}
+        maxLength={8000}
+        value={value}
+        disabled={secret.sending}
+        onChange={(e) => setValue(e.target.value)}
+        className="mt-1 w-full rounded-lg border border-line bg-obsidian px-2.5 py-1.5 font-mono text-xs text-white outline-none focus:border-pink/60"
+      />
+      {secret.error && <p className="mt-2 text-xs text-[#ffb3c1]">{secret.error}</p>}
+      <div className="mt-3 flex gap-2">
+        <button type="submit" disabled={!value || secret.sending} className="btn-primary px-3 py-1.5 text-xs">
+          {secret.sending ? "Saving…" : "Save"}
+        </button>
+        <button type="button" disabled={secret.sending} onClick={() => onSubmit(null)} className="btn-outline px-3 py-1.5 text-xs">Skip</button>
+      </div>
+      <p className="mt-2 text-[11px] text-slate">Stored encrypted with this project&apos;s environment variables. Codaq&apos;s AI never sees the value.</p>
+    </form>
   );
 }

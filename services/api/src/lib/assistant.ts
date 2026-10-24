@@ -1,0 +1,149 @@
+/**
+ * The support assistant (landing page and in-app Help). It answers from the knowledge base and,
+ * for signed-in customers, a few facts about their own account. It never takes actions on an
+ * account; it explains how. When a person is needed it says so, and the server decides whether
+ * this customer's plan includes human support (Scale/Team: anything, Pro: billing).
+ */
+import { ConverseCommand, type Message, type Tool } from "@aws-sdk/client-bedrock-runtime";
+import { GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
+import { computeChargeDetailed, getModel, humanSupportAllowed, keys, PLANS, type PlanId } from "@codaq/core";
+import { bedrock } from "./bedrock.js";
+import { ddb, newId, nowIso, today, ttlIn } from "./db.js";
+import { env } from "./env.js";
+import { relevantKnowledge } from "./knowledge.js";
+import { addStats } from "./ledger.js";
+import { platformConfig } from "./platform-config.js";
+
+export interface AssistantTurn {
+  role: "user" | "assistant";
+  text: string;
+}
+
+export interface AccountFacts {
+  sub: string;
+  email: string;
+  customerId?: string;
+  plan: PlanId;
+  status: string;
+  balanceUsd: string;
+  subscription?: string;
+}
+
+export type Topic = "billing" | "account" | "login" | "building" | "other";
+
+export interface AssistantReply {
+  reply: string;
+  topic: Topic;
+  /** The customer needs a person (asked for one, or the assistant can't solve it). */
+  needsHuman: boolean;
+  /** Whether this customer may hand it to a person (and why not, if not). */
+  handoff: { available: boolean; reason?: string };
+}
+
+const RESPOND: Tool = {
+  toolSpec: {
+    name: "respond",
+    description: "Send your reply to the customer.",
+    inputSchema: {
+      json: {
+        type: "object",
+        properties: {
+          reply: { type: "string", description: "The answer, in plain short sentences. Use simple lists for steps." },
+          topic: { type: "string", enum: ["billing", "account", "login", "building", "other"] },
+          needsHuman: { type: "boolean", description: "True if the customer asks for a person, or this needs a person (refund, a charge they dispute, a bug you can't explain, account restore)." },
+        },
+        required: ["reply", "topic", "needsHuman"],
+      },
+    },
+  },
+};
+
+function systemPrompt(knowledge: { title: string; body: string }[], account: AccountFacts | null): string {
+  return `You are Codaq's support assistant. Codaq is an AI app builder.
+
+How to answer:
+- Answer only from the knowledge below and the account facts. If the answer isn't there, say you don't know and suggest the next step; never guess prices, limits or features.
+- Be brief and plain, like a helpful human on a support team. Short sentences. Steps as a short list. No filler, no "Great question".
+- Never ask for passwords, card numbers, codes or API keys. If someone pastes one, tell them to change it.
+- You can't change anything on an account. Explain where to do it ("Settings → Security"). Don't say you did something.
+- If they want a person, or it needs one (refunds, a disputed charge, a bug you can't explain, restoring a closed account), set needsHuman. Don't promise a person will reply: the app shows whether their plan includes it.
+- Stay on Codaq topics. Politely decline anything else.
+
+${account ? `Account facts (the signed-in customer):\n- Customer ID: ${account.customerId ?? "not assigned"}\n- Email: ${account.email}\n- Plan: ${PLANS[account.plan]?.name ?? account.plan}\n- Account status: ${account.status}\n- Credit balance: ${account.balanceUsd}\n${account.subscription ? `- Subscription: ${account.subscription}\n` : ""}` : "The visitor isn't signed in. For account-specific problems, ask them to sign in (or follow the log-in help if they can't)."}
+
+Knowledge:
+${knowledge.map((k) => `## ${k.title}\n${k.body}`).join("\n\n")}`;
+}
+
+/** Answers one message. Conversation history comes from the client (last few turns only). */
+export async function answer(input: { sessionId: string; turns: AssistantTurn[]; account: AccountFacts | null; ip: string }): Promise<AssistantReply> {
+  const config = await platformConfig();
+  const spentToday = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: keys.statsDay(today()), ProjectionExpression: "support_ai_raw_micro" }))).Item?.support_ai_raw_micro ?? 0;
+  if (spentToday >= config.supportDailyCapUsd * 1_000_000) {
+    return { reply: `I can't answer right now. Please email ${env.supportEmail} and we'll get back to you.`, topic: "other", needsHuman: false, handoff: { available: false, reason: "busy" } };
+  }
+  const turns = input.turns.slice(-12);
+  const question = turns.filter((t) => t.role === "user").slice(-3).map((t) => t.text).join(" ");
+  const knowledge = await relevantKnowledge(question, config.planModels);
+  const model = getModel(config.supportModel);
+  const messages: Message[] = turns.map((t) => ({ role: t.role, content: [{ text: t.text }] }));
+  if (messages[0]?.role !== "user") messages.shift();
+
+  const started = Date.now();
+  const res = await bedrock.send(
+    new ConverseCommand({
+      modelId: model.bedrockModelId,
+      system: [{ text: systemPrompt(knowledge, input.account) }],
+      messages,
+      toolConfig: { tools: [RESPOND], toolChoice: { tool: { name: "respond" } } },
+      inferenceConfig: { maxTokens: 900, temperature: 0.2 },
+    }),
+  );
+  const use = res.output?.message?.content?.find((b) => "toolUse" in b && b.toolUse)?.toolUse;
+  const out = (use?.input ?? {}) as { reply?: string; topic?: Topic; needsHuman?: boolean };
+  const text = res.output?.message?.content?.map((b) => ("text" in b ? (b.text ?? "") : "")).join("").trim();
+  const reply = (out.reply ?? text ?? "").trim() || `Sorry, I couldn't answer that. Please email ${env.supportEmail}.`;
+  const topic: Topic = ["billing", "account", "login", "building", "other"].includes(String(out.topic)) ? (out.topic as Topic) : "other";
+  const needsHuman = Boolean(out.needsHuman);
+
+  const usage = res.usage ?? { inputTokens: 0, outputTokens: 0 };
+  const cost = computeChargeDetailed({ inputTokens: usage.inputTokens ?? 0, outputTokens: usage.outputTokens ?? 0 }, model.pricing);
+  await addStats({ support_ai_requests: 1, support_ai_raw_micro: cost.rawCostMicro, [`model_${model.id}_support_count`]: 1, ...(needsHuman ? { support_ai_handoffs: 1 } : {}) }).catch(() => undefined);
+
+  const handoff = !needsHuman
+    ? { available: false }
+    : !input.account
+      ? { available: false, reason: "sign_in" }
+      : humanSupportAllowed(input.account.plan, topic === "billing" ? "billing" : "other")
+        ? { available: true }
+        : { available: false, reason: input.account.plan === "PRO" ? "pro_billing_only" : "plan" };
+
+  // Kept 30 days so staff can see what people ask and improve the knowledge base.
+  await ddb
+    .send(
+      new PutCommand({
+        TableName: env.tableName,
+        Item: {
+          PK: `ASSIST#${input.sessionId}`,
+          SK: `TURN#${nowIso()}#${newId().slice(0, 4)}`,
+          type: "ASSIST_TURN",
+          sessionId: input.sessionId,
+          question: turns.at(-1)?.text.slice(0, 2000),
+          reply: reply.slice(0, 4000),
+          topic,
+          needsHuman,
+          sub: input.account?.sub,
+          plan: input.account?.plan ?? null,
+          model: model.id,
+          latencyMs: Date.now() - started,
+          rawCostMicro: cost.rawCostMicro,
+          GSI2PK: `ASSIST#${today()}`,
+          GSI2SK: `${nowIso()}#${input.sessionId}`,
+          ttl: ttlIn(30 * 86400),
+        },
+      }),
+    )
+    .catch(() => undefined);
+
+  return { reply, topic, needsHuman, handoff };
+}
