@@ -46,12 +46,25 @@ try {
   const meFree = (await A("GET", "/me")).body;
   const claudeOpen = meFree.models.filter((m: { provider: string; available: boolean }) => m.provider === "Anthropic" && m.available);
   check("Free: no Claude model is available", claudeOpen.length === 0, meFree.models.map((m: { id: string; available: boolean }) => `${m.id}:${m.available}`));
-  check("Free: limits say no workspaces, collaborators or badge removal", meFree.limits.extraWorkspaces === 0 && meFree.limits.membersPerWorkspace === 0 && meFree.limits.removeBadge === false, meFree.limits);
+  check("Free: limits say no agent, workspaces, collaborators or badge removal", meFree.limits.agent === false && meFree.limits.extraWorkspaces === 0 && meFree.limits.membersPerWorkspace === 0 && meFree.limits.removeBadge === false, meFree.limits);
+  const freeOpen = meFree.models.filter((m: { available: boolean }) => m.available).map((m: { id: string }) => m.id).sort();
+  check("Free: exactly gpt-oss-120b, Llama 4 and Nova Pro", JSON.stringify(freeOpen) === JSON.stringify(["gpt-oss-120b", "llama-4-maverick", "nova-pro"]), freeOpen);
+  const pendingShown = meFree.models.filter((m: { id: string }) => /5-5|fable|gpt-6/.test(m.id)).map((m: { id: string }) => m.id);
+  check("models still waiting for AWS access are not offered", pendingShown.length === 0, pendingShown);
   const pFree = await h.createProject("Free plan app", APP);
   const askClaude = await h.generate(pFree, "What does this app do?", { model: "claude-sonnet-4-6", timeoutMs: 120_000 });
   check("Free: requesting Claude is refused (MODEL_NOT_IN_PLAN)", askClaude.error?.code === "MODEL_NOT_IN_PLAN", askClaude.error);
   const auto = await h.generate(pFree, "In one sentence, what does this app show?", { timeoutMs: 180_000 });
-  check("Free: Auto answers with a non-Claude model", Boolean(auto.done) && !String(auto.model ?? "").startsWith("claude"), { model: auto.model, error: auto.error });
+  check("Free: chat works on Auto with a non-Claude model", Boolean(auto.done) && !String(auto.model ?? "").startsWith("claude"), { model: auto.model, error: auto.error });
+  const oss = await h.generate(pFree, "In one short sentence: what is React?", { model: "gpt-oss-120b", timeoutMs: 180_000 });
+  check("Free: OpenAI gpt-oss-120b answers in chat", Boolean(oss.done) && oss.model === "gpt-oss-120b" && String((oss.done as { message?: string } | undefined)?.message ?? "").length > 5, { model: oss.model, error: oss.error });
+  const bal0 = (await A("GET", "/me")).body.balanceMicro;
+  const build = await h.generate(pFree, 'Change the heading in src/App.jsx to "Hello from Free". Change nothing else.', { timeoutMs: 180_000 });
+  const bal1 = (await A("GET", "/me")).body.balanceMicro;
+  const filesAfter = (await A("GET", `/projects/${pFree}`)).body.files ?? {};
+  check("Free: the building agent is refused (AGENT_NOT_IN_PLAN)", build.error?.code === "AGENT_NOT_IN_PLAN", build.error ?? { model: build.model });
+  check("Free: the refused build changed no files", !String(filesAfter["src/App.jsx"] ?? "").includes("Hello from Free"));
+  check("Free: the refused build cost nothing", bal1 === bal0, { bal0, bal1 });
   const wsFree = await A("POST", "/workspaces", { name: "Should fail" });
   check("Free: creating a workspace is refused (Pro needed)", wsFree.status === 403 && wsFree.body.error === "PLAN_REQUIRED", wsFree.body);
   const hideFree = await A("PUT", `/projects/${pFree}/settings`, { hideBadge: true });
@@ -64,9 +77,10 @@ try {
   await setPlan(subA, "PRO");
   const mePro = (await A("GET", "/me")).body;
   const proClaude = mePro.models.filter((m: { provider: string; available: boolean }) => m.provider === "Anthropic" && m.available).map((m: { id: string }) => m.id).sort();
-  check("Pro: exactly Claude Opus 4.6 and Sonnet 4.6", JSON.stringify(proClaude) === JSON.stringify(["claude-opus-4-6", "claude-sonnet-4-6"]), proClaude);
-  const askHaiku = await h.generate(pFree, "Say hi", { model: "claude-haiku-4-5", timeoutMs: 120_000 });
-  check("Pro: Haiku (Scale model) is refused", askHaiku.error?.code === "MODEL_NOT_IN_PLAN", askHaiku.error);
+  check("Pro: exactly Claude Sonnet 4.6 and Haiku 4.5 (no Opus)", JSON.stringify(proClaude) === JSON.stringify(["claude-haiku-4-5", "claude-sonnet-4-6"]), proClaude);
+  check("Pro: the agent is included", mePro.limits.agent === true, mePro.limits);
+  const askOpus = await h.generate(pFree, "Say hi", { model: "claude-opus-4-6", timeoutMs: 120_000 });
+  check("Pro: Opus (Scale model) is refused", askOpus.error?.code === "MODEL_NOT_IN_PLAN", askOpus.error);
   const hidePro = await A("PUT", `/projects/${pFree}/settings`, { hideBadge: true });
   check("Pro: hiding the badge is allowed (republish needed)", hidePro.status === 200 && hidePro.body.republishNeeded === true, hidePro.body);
   const pubPro = await A("POST", `/projects/${pFree}/publish`, {});
@@ -86,7 +100,7 @@ try {
   // ── Scale plan: collaborators ──────────────────────────────────────────
   await setPlan(subA, "SCALE");
   const meScale = (await A("GET", "/me")).body;
-  check("Scale: every model available, Boost on", meScale.models.every((m: { available: boolean }) => m.available) && meScale.limits.boost === true && meScale.limits.parallelTasks === 4, meScale.limits);
+  check("Scale: every enabled model available, Boost on", meScale.models.every((m: { available: boolean }) => m.available) && meScale.models.some((m: { id: string }) => m.id === "claude-opus-4-6") && meScale.limits.boost === true && meScale.limits.parallelTasks === 4, meScale.limits);
   const emailB = `ooto+ws${Date.now().toString(36)}@simulator.amazonses.com`;
   const pwB = "Collab-Passw0rd-1";
   await hx.resetSignupCounters();
@@ -97,7 +111,7 @@ try {
   await cognito.send(new AdminConfirmSignUpCommand({ UserPoolId: h.out.UserPoolId, Username: uB.Username! }));
   await new Promise((r) => setTimeout(r, 1500));
   // Test credit for B (the free credit is once per email and earlier runs used it).
-  await ddb.send(new UpdateCommand({ TableName: h.out.TableName, Key: { PK: `USER#${subB}`, SK: "PROFILE" }, UpdateExpression: "SET balanceMicro = :b, #p = :p", ExpressionAttributeNames: { "#p": "plan" }, ExpressionAttributeValues: { ":b": 2_000_000, ":p": "PRO" } }));
+  await ddb.send(new UpdateCommand({ TableName: h.out.TableName, Key: { PK: `USER#${subB}`, SK: "PROFILE" }, UpdateExpression: "SET balanceMicro = :b, #p = :p", ConditionExpression: "attribute_exists(PK)", ExpressionAttributeNames: { "#p": "plan" }, ExpressionAttributeValues: { ":b": 2_000_000, ":p": "PRO" } }));
   const tB = await login(emailB, pwB);
   const B = (m: string, p: string, b?: unknown) => h.api(m, p, b, tB);
 

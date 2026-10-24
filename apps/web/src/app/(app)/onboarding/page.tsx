@@ -264,8 +264,8 @@ function ProfileStep({ d, set, busy, onContinue }: { d: Draft; set: (p: Partial<
 }
 
 const OFFER: { id: PaidPlanId; perks: string[] }[] = [
-  { id: "PRO", perks: ["Claude Opus 4.6 and Sonnet 4.6", "Remove the \"Made with Codaq\" badge", "Up to 5 extra workspaces", "2 tasks at once"] },
-  { id: "SCALE", perks: ["Every AI model, including new ones", "Invite collaborators to workspaces", "Boost agent: 4 tasks at once, bigger builds", "Up to 20 extra workspaces"] },
+  { id: "PRO", perks: ["The Codaq agent builds your apps", "Claude Sonnet 4.6 and Haiku 4.5", "Remove the \"Made with Codaq\" badge", "Up to 5 extra workspaces"] },
+  { id: "SCALE", perks: ["Claude Opus 4.6, plus Opus 5.5 when released", "Invite collaborators to workspaces", "Boost agent: 4 tasks at once, bigger builds", "Up to 20 extra workspaces"] },
 ];
 
 function PlanStep({ busy, onFree, onPaid }: { busy: boolean; onFree: () => void; onPaid: (path: string) => void }) {
@@ -286,7 +286,7 @@ function PlanStep({ busy, onFree, onPaid }: { busy: boolean; onFree: () => void;
   return (
     <div className="flex flex-1 flex-col pt-6">
       <h1 className="text-2xl font-semibold tracking-tight text-white">Welcome to Codaq!</h1>
-      <p className="mt-1.5 text-[15px] text-slate">Choose a plan for the strongest AI models and more monthly credit.</p>
+      <p className="mt-1.5 text-[15px] text-slate">Free includes AI chat. Choose a plan to have the Codaq agent build your apps.</p>
       <div className="mt-4 flex justify-end">
         <div className="inline-flex rounded-xl bg-charcoal-2 p-1" role="tablist" aria-label="Billing period">
           {[

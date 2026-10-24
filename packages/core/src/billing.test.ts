@@ -135,14 +135,15 @@ describe("plans", () => {
 });
 
 describe("model line-up", () => {
-  it("exposes exactly 5 models to users and keeps the router hidden", async () => {
+  it("exposes the 6 enabled models (newer ones wait for AWS access) and keeps the router hidden", async () => {
     const { SELECTABLE_MODELS, MODELS } = await import("./models.js");
-    expect(SELECTABLE_MODELS.map((m) => m.id)).toEqual([
+    expect(SELECTABLE_MODELS.filter((m) => m.access !== "pending").map((m) => m.id)).toEqual([
       "claude-opus-4-6",
       "claude-sonnet-4-6",
       "claude-haiku-4-5",
       "llama-4-maverick",
       "nova-pro",
+      "gpt-oss-120b",
     ]);
     expect(MODELS["nova-micro"].selectable).toBe(false);
   });

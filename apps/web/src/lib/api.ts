@@ -45,7 +45,7 @@ export interface Me {
   createdAt?: string;
   purgeAfter?: string;
   models: { id: string; label: string; provider: string; description: string; tier: string; available: boolean; minPlan: Me["plan"] }[];
-  limits: { extraWorkspaces: number; membersPerWorkspace: number; removeBadge: boolean; parallelTasks: number; boost: boolean };
+  limits: { agent: boolean; extraWorkspaces: number; membersPerWorkspace: number; removeBadge: boolean; parallelTasks: number; boost: boolean };
   onboardedAt?: string;
   onboardingStep?: OnboardingStep;
   firstName?: string;

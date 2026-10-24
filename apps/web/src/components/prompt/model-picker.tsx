@@ -8,10 +8,13 @@ import { cn } from "@codaq/ui";
 
 export type ModelChoice = "auto" | (typeof SELECTABLE_MODELS)[number]["id"];
 
-const OPTIONS: { id: ModelChoice; label: string; hint: string }[] = [
-  { id: "auto", label: "Auto", hint: "Codaq picks the best model per task" },
+const AUTO_OPTION = { id: "auto" as ModelChoice, label: "Auto", hint: "Codaq picks the best model per task" };
+const ALL_OPTIONS: { id: ModelChoice; label: string; hint: string }[] = [
+  AUTO_OPTION,
   ...SELECTABLE_MODELS.map((m) => ({ id: m.id as ModelChoice, label: m.label, hint: m.description })),
 ];
+/** Signed out (no /me yet): only models AWS has enabled; newer ones appear once the server lists them. */
+const DEFAULT_IDS = new Set<string>(SELECTABLE_MODELS.filter((m) => m.access !== "pending").map((m) => m.id));
 
 export function ModelPicker({
   value,
@@ -29,12 +32,15 @@ export function ModelPicker({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  // The server's list is the truth: it leaves out models staff switched off and models AWS
+  // hasn't enabled yet. Anything not on it is never offered.
+  const OPTIONS = ALL_OPTIONS.filter((o) => o.id === "auto" || (access ? access.some((m) => m.id === o.id) : DEFAULT_IDS.has(o.id)));
   const lockFor = (id: string) => {
     const a = access?.find((m) => m.id === id);
     return a && !a.available ? a.minPlan : null;
   };
-  // A saved choice the plan no longer includes falls back to Auto.
-  const current = (!lockFor(value) && OPTIONS.find((o) => o.id === value)) || OPTIONS[0]!;
+  // A saved choice the plan no longer includes (or that is no longer offered) falls back to Auto.
+  const current = (!lockFor(value) && OPTIONS.find((o) => o.id === value)) || AUTO_OPTION;
 
   useEffect(() => {
     if (!open) return;

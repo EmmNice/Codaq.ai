@@ -13,10 +13,15 @@ import { ratePerMillion, type NanoUsd } from "./money.js";
  */
 
 /**
- * Curated line-up (deliberately small — users choose between 5, not dozens):
- *   Top 3:   Claude Opus 4.6, Claude Sonnet 4.6, Claude Haiku 4.5
- *   Lower 3: Amazon Nova Pro, Llama 4 Maverick, Amazon Nova Micro (internal router only)
- * Users see 5 models + "Auto". Nova Micro is never user-selectable.
+ * Curated line-up. Which plan gets which model lives in entitlements.ts.
+ *   Claude Opus 4.6, Sonnet 4.6, Haiku 4.5 · Amazon Nova Pro · Llama 4 Maverick · OpenAI gpt-oss-120b
+ *   Amazon Nova Micro is the internal router and never user-selectable.
+ *
+ * Models marked `access: "pending"` are newer models AWS has not yet enabled for this account
+ * (calls return AccessDeniedException). They stay hidden until the hourly access check
+ * (jobs/model-access.ts) gets a real answer from them, then appear automatically for the plans
+ * entitlements.ts gives them. Their prices are the providers' published list prices plus the 10%
+ * Regional uplift for `us.` profiles; re-check against the AWS Price List when access arrives.
  */
 export type ModelId =
   | "claude-opus-4-6"
@@ -24,7 +29,15 @@ export type ModelId =
   | "claude-haiku-4-5"
   | "llama-4-maverick"
   | "nova-pro"
-  | "nova-micro";
+  | "gpt-oss-120b"
+  | "nova-micro"
+  // Awaiting AWS access
+  | "claude-opus-5-5"
+  | "claude-sonnet-5-5"
+  | "claude-fable-5-1"
+  | "gpt-6-1-sol"
+  | "gpt-6-astra"
+  | "gpt-6-luna";
 
 export type ModelTier = "router" | "fast" | "balanced" | "frontier";
 
@@ -38,7 +51,7 @@ export interface ModelPricing {
 export interface ModelSpec {
   id: ModelId;
   label: string;
-  provider: "Anthropic" | "Meta" | "Amazon";
+  provider: "Anthropic" | "Meta" | "Amazon" | "OpenAI";
   bedrockModelId: string;
   tier: ModelTier;
   /** Hard cap on output tokens per call (runaway-generation guard). */
@@ -47,6 +60,8 @@ export interface ModelSpec {
   pricing: ModelPricing;
   /** Shown in the model picker. Router-only models are hidden. */
   selectable: boolean;
+  /** "pending": AWS hasn't enabled it for this account yet; hidden until the access check passes. */
+  access?: "granted" | "pending";
   description: string;
 }
 
@@ -116,6 +131,97 @@ export const MODELS: Record<ModelId, ModelSpec> = {
     selectable: true,
     description: "Amazon's capable general model with a long context window.",
   },
+  "gpt-oss-120b": {
+    id: "gpt-oss-120b",
+    label: "OpenAI gpt-oss-120b",
+    provider: "OpenAI",
+    // Invoked directly (no inference profile): AWS Price List us-east-1 USE1-gpt-oss-120b-*-tokens.
+    bedrockModelId: "openai.gpt-oss-120b-1:0",
+    tier: "fast",
+    maxOutputTokens: 8_000,
+    contextWindow: 128_000,
+    pricing: m(0.15, 0.6),
+    selectable: true,
+    description: "OpenAI's open-weight model: quick answers and planning at a low cost.",
+  },
+  "claude-opus-5-5": {
+    id: "claude-opus-5-5",
+    label: "Claude Opus 5.5",
+    provider: "Anthropic",
+    bedrockModelId: "us.anthropic.claude-opus-5-5",
+    tier: "frontier",
+    maxOutputTokens: 16_000,
+    contextWindow: 200_000,
+    pricing: m(4.4, 22),
+    selectable: true,
+    access: "pending",
+    description: "Anthropic's newest Opus: the strongest reasoning for complex apps.",
+  },
+  "claude-sonnet-5-5": {
+    id: "claude-sonnet-5-5",
+    label: "Claude Sonnet 5.5",
+    provider: "Anthropic",
+    bedrockModelId: "us.anthropic.claude-sonnet-5-5",
+    tier: "balanced",
+    maxOutputTokens: 16_000,
+    contextWindow: 200_000,
+    pricing: m(2.2, 11),
+    selectable: true,
+    access: "pending",
+    description: "Anthropic's newest Sonnet: fast, strong all-round builder.",
+  },
+  "claude-fable-5-1": {
+    id: "claude-fable-5-1",
+    label: "Claude Fable 5.1",
+    provider: "Anthropic",
+    bedrockModelId: "us.anthropic.claude-fable-5-1",
+    tier: "frontier",
+    maxOutputTokens: 16_000,
+    contextWindow: 200_000,
+    pricing: m(11, 55),
+    selectable: true,
+    access: "pending",
+    description: "Anthropic's flagship for the hardest, longest tasks.",
+  },
+  "gpt-6-1-sol": {
+    id: "gpt-6-1-sol",
+    label: "OpenAI GPT-6.1 Sol",
+    provider: "OpenAI",
+    bedrockModelId: "us.openai.gpt-6.1-sol",
+    tier: "balanced",
+    maxOutputTokens: 16_000,
+    contextWindow: 200_000,
+    pricing: m(2.2, 11),
+    selectable: true,
+    access: "pending",
+    description: "OpenAI's strong everyday model for coding and multi-step work.",
+  },
+  "gpt-6-astra": {
+    id: "gpt-6-astra",
+    label: "OpenAI GPT-6 Astra",
+    provider: "OpenAI",
+    bedrockModelId: "us.openai.gpt-6-astra",
+    tier: "frontier",
+    maxOutputTokens: 16_000,
+    contextWindow: 200_000,
+    pricing: m(11, 55),
+    selectable: true,
+    access: "pending",
+    description: "OpenAI's most capable model.",
+  },
+  "gpt-6-luna": {
+    id: "gpt-6-luna",
+    label: "OpenAI GPT-6 Luna",
+    provider: "OpenAI",
+    bedrockModelId: "us.openai.gpt-6-luna",
+    tier: "fast",
+    maxOutputTokens: 8_000,
+    contextWindow: 200_000,
+    pricing: m(0.11, 0.55),
+    selectable: true,
+    access: "pending",
+    description: "OpenAI's fast, low-cost model for quick edits.",
+  },
   "nova-micro": {
     id: "nova-micro",
     label: "Amazon Nova Micro",
@@ -131,6 +237,20 @@ export const MODELS: Record<ModelId, ModelSpec> = {
 };
 
 export const SELECTABLE_MODELS: ModelSpec[] = Object.values(MODELS).filter((x) => x.selectable);
+
+/** Models still waiting for AWS to enable them on this account. */
+export const PENDING_MODELS: ModelSpec[] = Object.values(MODELS).filter((x) => x.access === "pending");
+
+/**
+ * Whether a model can be called. `approved` is the set of pending models the access check has
+ * confirmed; models AWS already enabled are always callable.
+ */
+export function modelReachable(id: string, approved: ReadonlySet<string> | readonly string[] = []): boolean {
+  const spec = (MODELS as Record<string, ModelSpec | undefined>)[id];
+  if (!spec) return false;
+  if (spec.access !== "pending") return true;
+  return Array.isArray(approved) ? approved.includes(id) : (approved as ReadonlySet<string>).has(id);
+}
 
 export const DEFAULT_BUILD_MODEL: ModelId = "claude-sonnet-4-6";
 export const ROUTER_MODEL: ModelId = "nova-micro";

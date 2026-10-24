@@ -21,7 +21,7 @@ export interface Staff {
 }
 
 export interface Overview {
-  users: { total: number; signups30d: number | null };
+  users: { total: number; complete: boolean; closing: number; everSignedUp: number; signups30d: number | null; byPlan: Record<string, number> };
   revenue: { totalMicro: number; last30dMicro: number; invoices30d: number };
   ai: {
     rawCostMicro: number;
@@ -31,9 +31,18 @@ export interface Overview {
     grossMarginPct: number | null;
     shortfallMicro: number;
     freeTierRawMicro: number;
+    last30dFreeRawMicro: number;
+    outstandingCreditMicro: number;
     creditsGrantedMicro: number;
   };
-  agent: { requests30d: number; builds30d: number; buildSuccessPct: number | null; modelErrors30d: number };
+  agent: {
+    requests30d: number;
+    builds30d: number;
+    buildSuccessPct: number | null;
+    modelErrors30d: number;
+    errors30d: { model: number; agent: number; worker: number };
+    agentRefusedFree30d: number;
+  };
   health: {
     stage: string;
     generationPaused: boolean;
@@ -45,6 +54,7 @@ export interface Overview {
     activeRuns: number;
     openFraudAlerts: number;
     alarms: Alarm[];
+    alarmsUnavailable: boolean;
   };
   daily: { day: string; rawCostMicro: number; chargedMicro: number; revenueMicro: number; generations: number; buildPassed: number; buildFailed: number }[];
 }
@@ -327,7 +337,7 @@ export interface PlatformConfig {
 export interface Settings {
   config: PlatformConfig;
   features: Record<string, string>;
-  selectableModels: { id: string; label: string }[];
+  selectableModels: { id: string; label: string; provider: string; minPlan: Plan; awaitingAccess: boolean }[];
   hardCaps: { globalDailyRawCapMicro: number; freeDailyRawCapMicro: number };
   effectiveCaps: { globalDailyRawCapMicro: number; freeDailyRawCapMicro: number };
   markupBounds: { min: number; max: number };

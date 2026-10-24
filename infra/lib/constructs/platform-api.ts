@@ -26,13 +26,22 @@ const IMAGE_MODEL_REGION = "us-west-2";
 const IMAGE_MODELS = ["stability.stable-image-core-v1:1"];
 
 /** Bedrock models the worker may invoke. Keep in sync with packages/core/src/models.ts. */
-const BEDROCK_MODELS = [
+export const BEDROCK_MODELS = [
   "anthropic.claude-opus-4-6-v1",
   "anthropic.claude-sonnet-4-6",
   "anthropic.claude-haiku-4-5-20251001-v1:0",
   "meta.llama4-maverick-17b-instruct-v1:0",
   "amazon.nova-pro-v1:0",
   "amazon.nova-micro-v1:0",
+  "openai.gpt-oss-120b-1:0",
+  // Awaiting AWS access (granted ahead so they work the moment AWS enables them; the hourly
+  // access check decides when customers see them).
+  "anthropic.claude-opus-5-5",
+  "anthropic.claude-sonnet-5-5",
+  "anthropic.claude-fable-5-1",
+  "openai.gpt-6.1-sol",
+  "openai.gpt-6-astra",
+  "openai.gpt-6-luna",
 ];
 
 export interface PlatformApiProps {

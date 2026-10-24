@@ -27,40 +27,112 @@ import {
 } from "lucide-react";
 import { zipSync, strToU8 } from "fflate";
 import { formatUsd } from "@codaq/core";
-import { Alert, cn, Input, PasswordInput, Select, Spinner, Switch } from "@codaq/ui";
+import {
+  Alert,
+  cn,
+  Input,
+  PasswordInput,
+  Select,
+  Spinner,
+  Switch,
+} from "@codaq/ui";
 import { useSession } from "@/components/app/session";
 import { GitHostIcon } from "@/components/app/git-icons";
 import { useAutonomy, useModelChoice } from "@/lib/agent-prefs";
 import { account, api, type Project } from "@/lib/api";
-import { changePassword, disableTotp, signOut, startTotpSetup, totpEnabled } from "@/lib/auth";
-import { GIT_INFO, integrationsApi, PROVIDER_INFO, type Connected } from "@/lib/integrations";
+import {
+  changePassword,
+  disableTotp,
+  signOut,
+  startTotpSetup,
+  totpEnabled,
+} from "@/lib/auth";
+import {
+  GIT_INFO,
+  integrationsApi,
+  PROVIDER_INFO,
+  type Connected,
+} from "@/lib/integrations";
 import { timeAgo } from "@/lib/time";
 import { useTheme, type ThemeChoice } from "@/lib/theme";
 import type { ModelChoice } from "@/components/prompt/model-picker";
 
-type Tab = "profile" | "account" | "security" | "appearance" | "agent" | "connections" | "usage" | "data";
+type Tab =
+  | "profile"
+  | "account"
+  | "security"
+  | "appearance"
+  | "agent"
+  | "connections"
+  | "usage"
+  | "data";
 
-const GROUPS: { title: string; items: { id: Tab; label: string; icon: typeof User; description: string }[] }[] = [
+const GROUPS: {
+  title: string;
+  items: { id: Tab; label: string; icon: typeof User; description: string }[];
+}[] = [
   {
     title: "Account",
     items: [
-      { id: "profile", label: "Profile", icon: User, description: "Your name and how you appear" },
-      { id: "account", label: "Account", icon: UserCog, description: "Email, plan and account ID" },
-      { id: "security", label: "Security", icon: ShieldCheck, description: "Password, two-factor and sessions" },
+      {
+        id: "profile",
+        label: "Profile",
+        icon: User,
+        description: "Your name and how you appear",
+      },
+      {
+        id: "account",
+        label: "Account",
+        icon: UserCog,
+        description: "Email, plan and account ID",
+      },
+      {
+        id: "security",
+        label: "Security",
+        icon: ShieldCheck,
+        description: "Password, two-factor and sessions",
+      },
     ],
   },
   {
     title: "Workspace",
     items: [
-      { id: "appearance", label: "Appearance", icon: Palette, description: "Light, dark or match your device" },
-      { id: "agent", label: "AI & agent", icon: Bot, description: "Default model and autonomy" },
-      { id: "connections", label: "Connected accounts", icon: Link2, description: "GitHub, GitLab and hosting" },
-      { id: "usage", label: "Usage & billing", icon: CreditCard, description: "Credits, plan and recent usage" },
+      {
+        id: "appearance",
+        label: "Appearance",
+        icon: Palette,
+        description: "Light, dark or match your device",
+      },
+      {
+        id: "agent",
+        label: "AI & agent",
+        icon: Bot,
+        description: "Default model and autonomy",
+      },
+      {
+        id: "connections",
+        label: "Connected accounts",
+        icon: Link2,
+        description: "GitHub, GitLab and hosting",
+      },
+      {
+        id: "usage",
+        label: "Usage & billing",
+        icon: CreditCard,
+        description: "Credits, plan and recent usage",
+      },
     ],
   },
   {
     title: "Data",
-    items: [{ id: "data", label: "Data & privacy", icon: Database, description: "Export your projects, delete your account" }],
+    items: [
+      {
+        id: "data",
+        label: "Data & privacy",
+        icon: Database,
+        description: "Export your projects, delete your account",
+      },
+    ],
   },
 ];
 const TABS = GROUPS.flatMap((g) => g.items);
@@ -78,33 +150,58 @@ export default function SettingsPage() {
     <div className="mx-auto max-w-6xl px-5 pt-8 pb-16 lg:pt-12">
       <div className={cn(tab && "hidden lg:block")}>
         <h1 className="text-2xl font-bold text-white">Settings</h1>
-        <p className="mt-1 text-sm text-slate">Manage your account, security and how Codaq works for you.</p>
+        <p className="mt-1 text-sm text-slate">
+          Manage your account, security and how Codaq works for you.
+        </p>
       </div>
 
       <div className="mt-8 flex gap-10">
         {/* Desktop: persistent left navigation. Phone: this list is the first screen. */}
-        <nav aria-label="Settings" className={cn("w-full shrink-0 lg:block lg:w-60", tab ? "hidden" : "block")}>
+        <nav
+          aria-label="Settings"
+          className={cn(
+            "w-full shrink-0 lg:block lg:w-60",
+            tab ? "hidden" : "block",
+          )}
+        >
           {GROUPS.map((g) => (
             <div key={g.title} className="mb-6">
-              <p className="mb-2 px-3 text-xs font-semibold tracking-wider text-slate uppercase">{g.title}</p>
+              <p className="mb-2 px-3 text-xs font-semibold tracking-wider text-slate uppercase">
+                {g.title}
+              </p>
               <ul className="overflow-hidden rounded-2xl border border-line-soft bg-charcoal lg:rounded-none lg:border-0 lg:bg-transparent">
                 {g.items.map((t) => {
                   const active = (tab ?? "profile") === t.id;
                   return (
-                    <li key={t.id} className="border-b border-line-soft last:border-0 lg:border-0">
+                    <li
+                      key={t.id}
+                      className="border-b border-line-soft last:border-0 lg:border-0"
+                    >
                       <button
                         type="button"
                         onClick={() => open(t.id)}
                         aria-current={active ? "page" : undefined}
                         className={cn(
                           "flex w-full items-center gap-3 px-4 py-3.5 text-left transition lg:rounded-lg lg:px-3 lg:py-2",
-                          active ? "lg:bg-white/[0.08] lg:text-white" : "text-slate-2 hover:bg-white/[0.04] hover:text-white",
+                          active
+                            ? "lg:bg-white/[0.08] lg:text-white"
+                            : "text-slate-2 hover:bg-white/[0.04] hover:text-white",
                         )}
                       >
-                        <t.icon className={cn("size-[18px] shrink-0", active ? "lg:text-pink" : "text-slate")} strokeWidth={1.75} />
+                        <t.icon
+                          className={cn(
+                            "size-[18px] shrink-0",
+                            active ? "lg:text-pink" : "text-slate",
+                          )}
+                          strokeWidth={1.75}
+                        />
                         <span className="min-w-0 flex-1">
-                          <span className="block text-[15px] text-white lg:text-sm lg:text-inherit">{t.label}</span>
-                          <span className="block truncate text-xs text-slate lg:hidden">{t.description}</span>
+                          <span className="block text-[15px] text-white lg:text-sm lg:text-inherit">
+                            {t.label}
+                          </span>
+                          <span className="block truncate text-xs text-slate lg:hidden">
+                            {t.description}
+                          </span>
                         </span>
                         <ChevronRight className="size-4 text-slate lg:hidden" />
                       </button>
@@ -116,12 +213,20 @@ export default function SettingsPage() {
           ))}
         </nav>
 
-        <div className={cn("min-w-0 flex-1", tab ? "block" : "hidden lg:block")}>
-          <button type="button" onClick={() => router.push("/settings")} className="mb-4 inline-flex items-center gap-1 text-sm text-slate hover:text-white lg:hidden">
+        <div
+          className={cn("min-w-0 flex-1", tab ? "block" : "hidden lg:block")}
+        >
+          <button
+            type="button"
+            onClick={() => router.push("/settings")}
+            className="mb-4 inline-flex items-center gap-1 text-sm text-slate hover:text-white lg:hidden"
+          >
             <ChevronLeft className="size-4" /> Settings
           </button>
           <header className="mb-6 border-b border-line-soft pb-5">
-            <h2 className="text-xl font-semibold text-white">{current.label}</h2>
+            <h2 className="text-xl font-semibold text-white">
+              {current.label}
+            </h2>
             <p className="mt-1 text-sm text-slate">{current.description}</p>
           </header>
           <div className="space-y-6">
@@ -140,24 +245,62 @@ export default function SettingsPage() {
   );
 }
 
-function Panel({ title, description, children, footer, danger }: { title: string; description?: React.ReactNode; children?: React.ReactNode; footer?: React.ReactNode; danger?: boolean }) {
+function Panel({
+  title,
+  description,
+  children,
+  footer,
+  danger,
+}: {
+  title: string;
+  description?: React.ReactNode;
+  children?: React.ReactNode;
+  footer?: React.ReactNode;
+  danger?: boolean;
+}) {
   return (
-    <section className={cn("overflow-hidden rounded-2xl border bg-charcoal", danger ? "border-danger/40" : "border-line")}>
+    <section
+      className={cn(
+        "overflow-hidden rounded-2xl border bg-charcoal",
+        danger ? "border-danger/40" : "border-line",
+      )}
+    >
       <div className="p-5 sm:p-6">
-        <h3 className={cn("font-semibold", danger ? "text-[#ffb3c1]" : "text-white")}>{title}</h3>
-        {description && <p className="mt-1 text-sm text-slate">{description}</p>}
+        <h3
+          className={cn(
+            "font-semibold",
+            danger ? "text-[#ffb3c1]" : "text-white",
+          )}
+        >
+          {title}
+        </h3>
+        {description && (
+          <p className="mt-1 text-sm text-slate">{description}</p>
+        )}
         {children && <div className="mt-5">{children}</div>}
       </div>
-      {footer && <div className="flex flex-wrap items-center justify-end gap-3 border-t border-line-soft bg-white/[0.02] px-5 py-3 sm:px-6">{footer}</div>}
+      {footer && (
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-line-soft bg-white/[0.02] px-5 py-3 sm:px-6">
+          {footer}
+        </div>
+      )}
     </section>
   );
 }
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+function Row({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
   return (
     <div className="flex flex-col gap-1 border-b border-line-soft py-3 last:border-0 sm:flex-row sm:items-center sm:gap-6">
       <dt className="w-40 shrink-0 text-sm text-slate">{label}</dt>
-      <dd className="min-w-0 flex-1 text-sm break-words text-white">{children}</dd>
+      <dd className="min-w-0 flex-1 text-sm break-words text-white">
+        {children}
+      </dd>
     </div>
   );
 }
@@ -166,15 +309,23 @@ function ProfileSection() {
   const { me, refresh } = useSession();
   const [name, setName] = useState(me.name ?? "");
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ kind: "error" | "success"; text: string } | null>(null);
+  const [msg, setMsg] = useState<{
+    kind: "error" | "success";
+    text: string;
+  } | null>(null);
   const display = me.name || me.email.split("@")[0]!;
   const dirty = name.trim() !== (me.name ?? "") && name.trim().length > 0;
 
   return (
     <>
-      <Panel title="Your profile" description="This is how you appear in Codaq, in emails we send you and in support conversations.">
+      <Panel
+        title="Your profile"
+        description="This is how you appear in Codaq, in emails we send you and in support conversations."
+      >
         <div className="flex items-center gap-4">
-          <span className="flex size-16 items-center justify-center rounded-full bg-pink text-2xl font-semibold text-white">{display.charAt(0).toUpperCase()}</span>
+          <span className="flex size-16 items-center justify-center rounded-full bg-pink text-2xl font-semibold text-white">
+            {display.charAt(0).toUpperCase()}
+          </span>
           <div className="min-w-0">
             <p className="truncate font-medium text-white">{display}</p>
             <p className="truncate text-sm text-slate">{me.email}</p>
@@ -202,14 +353,24 @@ function ProfileSection() {
           title="Display name"
           description="Up to 80 characters."
           footer={
-            <button type="submit" disabled={!dirty || busy} className="btn-primary px-4 py-2">
+            <button
+              type="submit"
+              disabled={!dirty || busy}
+              className="btn-primary px-4 py-2"
+            >
               {busy && <Loader2 className="size-4 animate-spin" />} Save
             </button>
           }
         >
           <div className="max-w-md space-y-3">
             {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
-            <Input label="Name" autoComplete="name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+            <Input
+              label="Name"
+              autoComplete="name"
+              maxLength={80}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
           </div>
         </Panel>
       </form>
@@ -230,30 +391,53 @@ function CopyButton({ value }: { value: string }) {
       }}
       className="ml-2 inline-flex rounded p-1 text-slate hover:text-white"
     >
-      {done ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
+      {done ? (
+        <Check className="size-3.5 text-success" />
+      ) : (
+        <Copy className="size-3.5" />
+      )}
     </button>
   );
 }
 
 function AccountSection() {
   const { me, logout } = useSession();
-  const planName = me.plan === "FREE" ? "Free" : `${me.plan[0]}${me.plan.slice(1).toLowerCase()}`;
+  const planName =
+    me.plan === "FREE"
+      ? "Free"
+      : `${me.plan[0]}${me.plan.slice(1).toLowerCase()}`;
   return (
     <>
       <Panel title="Account details">
         <dl>
           <Row label="Email">
             {me.email}
-            <p className="mt-0.5 text-xs text-slate">Your email is your sign-in. Each email can have only one Codaq account, so it can&apos;t be changed.</p>
+            <p className="mt-0.5 text-xs text-slate">
+              Your email is your sign-in. Each email can have only one Codaq
+              account, so it can&apos;t be changed.
+            </p>
           </Row>
           <Row label="Plan">
             {planName}{" "}
-            <Link href="/billing" className="ml-2 text-xs text-pink hover:underline">
+            <Link
+              href="/billing"
+              className="ml-2 text-xs text-pink hover:underline"
+            >
               {me.plan === "FREE" ? "Upgrade" : "Manage"}
             </Link>
           </Row>
-          {me.createdAt && <Row label="Member since">{new Date(me.createdAt).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })}</Row>}
-          <Row label="Status">{me.status === "ACTIVE" ? "Active" : me.status.toLowerCase()}</Row>
+          {me.createdAt && (
+            <Row label="Member since">
+              {new Date(me.createdAt).toLocaleDateString(undefined, {
+                year: "numeric",
+                month: "long",
+                day: "numeric",
+              })}
+            </Row>
+          )}
+          <Row label="Status">
+            {me.status === "ACTIVE" ? "Active" : me.status.toLowerCase()}
+          </Row>
           <Row label="Account ID">
             <span className="font-mono text-xs text-slate-2">{me.sub}</span>
             <CopyButton value={me.sub} />
@@ -264,7 +448,11 @@ function AccountSection() {
         title="Sign out"
         description="Sign out of Codaq in this browser."
         footer={
-          <button type="button" className="btn-outline px-4 py-2" onClick={() => void logout()}>
+          <button
+            type="button"
+            className="btn-outline px-4 py-2"
+            onClick={() => void logout()}
+          >
             <LogOut className="size-4" /> Log out
           </button>
         }
@@ -288,14 +476,29 @@ function PasswordPanel() {
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ kind: "error" | "success"; text: string } | null>(null);
-  const strongEnough = next.length >= 10 && /[a-z]/.test(next) && /[A-Z]/.test(next) && /\d/.test(next);
+  const [msg, setMsg] = useState<{
+    kind: "error" | "success";
+    text: string;
+  } | null>(null);
+  const strongEnough =
+    next.length >= 10 &&
+    /[a-z]/.test(next) &&
+    /[A-Z]/.test(next) &&
+    /\d/.test(next);
   return (
     <form
       onSubmit={async (e) => {
         e.preventDefault();
-        if (next !== confirm) return setMsg({ kind: "error", text: "The new passwords don't match." });
-        if (!strongEnough) return setMsg({ kind: "error", text: "Use at least 10 characters with upper and lower case letters and a number." });
+        if (next !== confirm)
+          return setMsg({
+            kind: "error",
+            text: "The new passwords don't match.",
+          });
+        if (!strongEnough)
+          return setMsg({
+            kind: "error",
+            text: "Use at least 10 characters with upper and lower case letters and a number.",
+          });
         setBusy(true);
         setMsg(null);
         try {
@@ -315,14 +518,25 @@ function PasswordPanel() {
         title="Password"
         description="Use a password you don't use anywhere else."
         footer={
-          <button type="submit" disabled={busy || !current || !next || !confirm} className="btn-primary px-4 py-2">
-            {busy && <Loader2 className="size-4 animate-spin" />} Change password
+          <button
+            type="submit"
+            disabled={busy || !current || !next || !confirm}
+            className="btn-primary px-4 py-2"
+          >
+            {busy && <Loader2 className="size-4 animate-spin" />} Change
+            password
           </button>
         }
       >
         <div className="max-w-md space-y-4">
           {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
-          <PasswordInput label="Current password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
+          <PasswordInput
+            label="Current password"
+            autoComplete="current-password"
+            required
+            value={current}
+            onChange={(e) => setCurrent(e.target.value)}
+          />
           <PasswordInput
             label="New password"
             autoComplete="new-password"
@@ -332,7 +546,13 @@ function PasswordPanel() {
             onChange={(e) => setNext(e.target.value)}
             hint="At least 10 characters with upper and lower case letters and a number."
           />
-          <PasswordInput label="Confirm new password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+          <PasswordInput
+            label="Confirm new password"
+            autoComplete="new-password"
+            required
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+          />
         </div>
       </Panel>
     </form>
@@ -342,21 +562,35 @@ function PasswordPanel() {
 function TwoFactorPanel() {
   const { me } = useSession();
   const [enabled, setEnabled] = useState<boolean | null>(null);
-  const [setup, setSetup] = useState<{ secret: string; associate: (c: string) => Promise<void> } | null>(null);
+  const [setup, setSetup] = useState<{
+    secret: string;
+    associate: (c: string) => Promise<void>;
+  } | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ kind: "error" | "success"; text: string } | null>(null);
-  const otpUri = setup ? `otpauth://totp/Codaq:${encodeURIComponent(me.email)}?secret=${setup.secret}&issuer=Codaq` : "";
+  const [msg, setMsg] = useState<{
+    kind: "error" | "success";
+    text: string;
+  } | null>(null);
+  const otpUri = setup
+    ? `otpauth://totp/Codaq:${encodeURIComponent(me.email)}?secret=${setup.secret}&issuer=Codaq`
+    : "";
 
   useEffect(() => {
-    totpEnabled().then(setEnabled).catch(() => setEnabled(false));
+    totpEnabled()
+      .then(setEnabled)
+      .catch(() => setEnabled(false));
   }, []);
 
   const badge =
     enabled === null ? null : enabled ? (
-      <span className="rounded-full bg-success/15 px-2.5 py-0.5 text-xs font-medium text-success">On</span>
+      <span className="rounded-full bg-success/15 px-2.5 py-0.5 text-xs font-medium text-success">
+        On
+      </span>
     ) : (
-      <span className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-xs font-medium text-slate-2">Off</span>
+      <span className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-xs font-medium text-slate-2">
+        Off
+      </span>
     );
 
   return (
@@ -364,7 +598,8 @@ function TwoFactorPanel() {
       title="Two-factor authentication"
       description={
         <>
-          Ask for a code from an authenticator app (Google Authenticator, 1Password, Authy) every time you log in. {badge}
+          Ask for a code from an authenticator app (Google Authenticator,
+          1Password, Authy) every time you log in. {badge}
         </>
       }
     >
@@ -378,13 +613,21 @@ function TwoFactorPanel() {
             className="btn-outline px-4 py-2"
             disabled={busy}
             onClick={async () => {
-              if (!confirm("Turn off two-factor authentication? Your account will be protected by your password only.")) return;
+              if (
+                !confirm(
+                  "Turn off two-factor authentication? Your account will be protected by your password only.",
+                )
+              )
+                return;
               setBusy(true);
               setMsg(null);
               try {
                 await disableTotp();
                 setEnabled(false);
-                setMsg({ kind: "success", text: "Two-factor authentication is off." });
+                setMsg({
+                  kind: "success",
+                  text: "Two-factor authentication is off.",
+                });
               } catch (e) {
                 setMsg({ kind: "error", text: (e as Error).message });
               } finally {
@@ -411,7 +654,12 @@ function TwoFactorPanel() {
               }
             }}
           >
-            {busy ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />} Set up authenticator app
+            {busy ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <KeyRound className="size-4" />
+            )}{" "}
+            Set up authenticator app
           </button>
         ) : (
           <form
@@ -425,7 +673,10 @@ function TwoFactorPanel() {
                 setSetup(null);
                 setCode("");
                 setEnabled(true);
-                setMsg({ kind: "success", text: "Two-factor authentication is on. You'll be asked for a code when you log in." });
+                setMsg({
+                  kind: "success",
+                  text: "Two-factor authentication is on. You'll be asked for a code when you log in.",
+                });
               } catch (err) {
                 setMsg({ kind: "error", text: (err as Error).message });
               } finally {
@@ -439,7 +690,9 @@ function TwoFactorPanel() {
               <li>Type the 6-digit code it shows.</li>
             </ol>
             <div className="rounded-xl border border-line-soft bg-obsidian p-4 text-sm">
-              <p className="font-mono text-sm break-all text-white select-all">{setup.secret}</p>
+              <p className="font-mono text-sm break-all text-white select-all">
+                {setup.secret}
+              </p>
               <div className="mt-2 flex items-center gap-3">
                 <CopyButton value={setup.secret} />
                 <a href={otpUri} className="text-xs text-pink underline">
@@ -458,10 +711,18 @@ function TwoFactorPanel() {
               className="font-mono tracking-[0.4em]"
             />
             <div className="flex gap-2">
-              <button type="submit" disabled={busy || code.length !== 6} className="btn-primary px-4 py-2">
+              <button
+                type="submit"
+                disabled={busy || code.length !== 6}
+                className="btn-primary px-4 py-2"
+              >
                 {busy && <Loader2 className="size-4 animate-spin" />} Turn on
               </button>
-              <button type="button" className="btn-ghost px-4 py-2" onClick={() => setSetup(null)}>
+              <button
+                type="button"
+                className="btn-ghost px-4 py-2"
+                onClick={() => setSetup(null)}
+              >
                 Cancel
               </button>
             </div>
@@ -491,7 +752,8 @@ function SessionsPanel() {
             router.replace("/login");
           }}
         >
-          {busy && <Loader2 className="size-4 animate-spin" />} Sign out of all devices
+          {busy && <Loader2 className="size-4 animate-spin" />} Sign out of all
+          devices
         </button>
       }
     />
@@ -500,14 +762,23 @@ function SessionsPanel() {
 
 function AppearanceSection() {
   const [theme, setTheme] = useTheme();
-  const choices: { id: ThemeChoice; label: string; icon: typeof Sun; hint: string }[] = [
+  const choices: {
+    id: ThemeChoice;
+    label: string;
+    icon: typeof Sun;
+    hint: string;
+  }[] = [
     { id: "light", label: "Light", icon: Sun, hint: "Bright background" },
     { id: "dark", label: "Dark", icon: Moon, hint: "Easy on the eyes" },
     { id: "system", label: "System", icon: Monitor, hint: "Match your device" },
   ];
   return (
     <Panel title="Theme" description="Applies on this device.">
-      <div role="radiogroup" aria-label="Theme" className="grid gap-3 sm:grid-cols-3">
+      <div
+        role="radiogroup"
+        aria-label="Theme"
+        className="grid gap-3 sm:grid-cols-3"
+      >
         {choices.map((c) => (
           <button
             key={c.id}
@@ -515,9 +786,19 @@ function AppearanceSection() {
             role="radio"
             aria-checked={theme === c.id}
             onClick={() => setTheme(c.id)}
-            className={cn("rounded-xl border p-4 text-left transition", theme === c.id ? "border-pink bg-pink/[0.06]" : "border-line hover:border-slate/50")}
+            className={cn(
+              "rounded-xl border p-4 text-left transition",
+              theme === c.id
+                ? "border-pink bg-pink/[0.06]"
+                : "border-line hover:border-slate/50",
+            )}
           >
-            <c.icon className={cn("size-5", theme === c.id ? "text-pink" : "text-slate")} />
+            <c.icon
+              className={cn(
+                "size-5",
+                theme === c.id ? "text-pink" : "text-slate",
+              )}
+            />
             <p className="mt-2 text-sm font-medium text-white">{c.label}</p>
             <p className="text-xs text-slate">{c.hint}</p>
           </button>
@@ -532,26 +813,73 @@ function AgentSection() {
   const [model, setModel] = useModelChoice();
   const [autonomy, setAutonomy] = useAutonomy();
   const options = [
-    { value: "auto" as ModelChoice, label: "Auto (recommended)", description: "Codaq picks the best model for each task" },
+    {
+      value: "auto" as ModelChoice,
+      label: "Auto (recommended)",
+      description: "Codaq picks the best model for each task",
+    },
     // Only models the platform currently allows (staff can switch models off).
-    ...me.models.filter((m) => m.available).map((m) => ({ value: m.id as ModelChoice, label: m.label, description: m.description })),
+    ...me.models
+      .filter((m) => m.available)
+      .map((m) => ({
+        value: m.id as ModelChoice,
+        label: m.label,
+        description: m.description,
+      })),
   ];
   return (
     <>
-      <Panel title="Default model" description="Used for new messages. You can still switch models in the prompt box; your choice is remembered on this device.">
+      <Panel
+        title="Default model"
+        description="Used for new messages. You can still switch models in the prompt box; your choice is remembered on this device."
+      >
         <div className="max-w-md">
-          <Select label="Model" hideLabel value={model} onChange={setModel} options={options} />
+          <Select
+            label="Model"
+            hideLabel
+            value={model}
+            onChange={setModel}
+            options={options}
+          />
         </div>
       </Panel>
-      <Panel title="Autonomous mode" description="When on, Codaq works through a task without stopping to ask before sensitive steps (installing packages, deleting files, running servers). You can still message it while it works.">
-        <div className="flex items-center justify-between gap-4 rounded-xl border border-line-soft bg-obsidian/60 px-4 py-3">
-          <div>
-            <p className="text-sm font-medium text-white">{autonomy === "auto" ? "On — works without asking" : "Off — asks before sensitive steps"}</p>
-            <p className="text-xs text-slate">Applies on this device.</p>
+      {me.limits.agent === false ? (
+        <Panel
+          title="Codaq agent"
+          description="The agent writes, runs and fixes your app's code."
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line-soft bg-obsidian/60 px-4 py-3">
+            <p className="text-sm text-slate-2">
+              The Free plan includes AI chat only. The agent is on Pro and
+              above.
+            </p>
+            <a href="/billing" className="btn-primary px-3 py-1.5 text-xs">
+              Upgrade
+            </a>
           </div>
-          <Switch label="Autonomous mode" checked={autonomy === "auto"} onChange={(v) => setAutonomy(v ? "auto" : "ask")} />
-        </div>
-      </Panel>
+        </Panel>
+      ) : (
+        <Panel
+          title="Autonomous mode"
+          description="When on, Codaq works through a task without stopping to ask before sensitive steps (installing packages, deleting files, running servers). You can still message it while it works."
+        >
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-line-soft bg-obsidian/60 px-4 py-3">
+            <div>
+              <p className="text-sm font-medium text-white">
+                {autonomy === "auto"
+                  ? "On — works without asking"
+                  : "Off — asks before sensitive steps"}
+              </p>
+              <p className="text-xs text-slate">Applies on this device.</p>
+            </div>
+            <Switch
+              label="Autonomous mode"
+              checked={autonomy === "auto"}
+              onChange={(v) => setAutonomy(v ? "auto" : "ask")}
+            />
+          </div>
+        </Panel>
+      )}
     </>
   );
 }
@@ -566,8 +894,18 @@ function ConnectionsSection() {
       .catch((e) => setError((e as Error).message));
   }, []);
   const rows = [
-    ...(["github", "gitlab"] as const).map((id) => ({ id, label: GIT_INFO[id].label, kind: "Git — import repositories", icon: <GitHostIcon host={id} className="size-4" /> })),
-    ...(["vercel", "netlify", "railway"] as const).map((id) => ({ id, label: PROVIDER_INFO[id].label, kind: "Hosting — deploy projects", icon: <ExternalLink className="size-4" /> })),
+    ...(["github", "gitlab"] as const).map((id) => ({
+      id,
+      label: GIT_INFO[id].label,
+      kind: "Git — import repositories",
+      icon: <GitHostIcon host={id} className="size-4" />,
+    })),
+    ...(["vercel", "netlify", "railway"] as const).map((id) => ({
+      id,
+      label: PROVIDER_INFO[id].label,
+      kind: "Hosting — deploy projects",
+      icon: <ExternalLink className="size-4" />,
+    })),
   ];
   return (
     <Panel
@@ -592,9 +930,22 @@ function ConnectionsSection() {
                 <span className="text-slate-2">{r.icon}</span>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-white">{r.label}</p>
-                  <p className="truncate text-xs text-slate">{c ? `${c.account} · connected ${timeAgo(c.connectedAt)}` : r.kind}</p>
+                  <p className="truncate text-xs text-slate">
+                    {c
+                      ? `${c.account} · connected ${timeAgo(c.connectedAt)}`
+                      : r.kind}
+                  </p>
                 </div>
-                <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-medium", c ? "bg-success/15 text-success" : "bg-white/[0.06] text-slate")}>{c ? "Connected" : "Not connected"}</span>
+                <span
+                  className={cn(
+                    "rounded-full px-2.5 py-0.5 text-xs font-medium",
+                    c
+                      ? "bg-success/15 text-success"
+                      : "bg-white/[0.06] text-slate",
+                  )}
+                >
+                  {c ? "Connected" : "Not connected"}
+                </span>
               </li>
             );
           })}
@@ -620,11 +971,21 @@ function UsageSection() {
       .then((r) => {
         const since = Date.now() - 30 * 86400_000;
         setLedger(r.entries);
-        setSpent30(r.entries.filter((e) => e.amountUsd < 0 && Date.parse(e.createdAt) >= since).reduce((n, e) => n - e.amountUsd, 0));
+        setSpent30(
+          r.entries
+            .filter((e) => e.amountUsd < 0 && Date.parse(e.createdAt) >= since)
+            .reduce((n, e) => n - e.amountUsd, 0),
+        );
       })
       .catch(() => setLedger([]));
   }, []);
-  const pct = me.periodCreditsMicro > 0 ? Math.min(100, Math.round((me.balanceMicro / me.periodCreditsMicro) * 100)) : 0;
+  const pct =
+    me.periodCreditsMicro > 0
+      ? Math.min(
+          100,
+          Math.round((me.balanceMicro / me.periodCreditsMicro) * 100),
+        )
+      : 0;
   return (
     <>
       <Panel
@@ -638,24 +999,38 @@ function UsageSection() {
         <div className="grid gap-4 sm:grid-cols-3">
           <div className="rounded-xl border border-line-soft bg-obsidian/60 p-4">
             <p className="text-xs text-slate">Remaining</p>
-            <p className="mt-1 font-mono text-xl text-white">{formatUsd(me.balanceMicro)}</p>
+            <p className="mt-1 font-mono text-xl text-white">
+              {formatUsd(me.balanceMicro)}
+            </p>
           </div>
           <div className="rounded-xl border border-line-soft bg-obsidian/60 p-4">
             <p className="text-xs text-slate">Used (last 30 days)</p>
-            <p className="mt-1 font-mono text-xl text-white">${spent30.toFixed(2)}</p>
+            <p className="mt-1 font-mono text-xl text-white">
+              ${spent30.toFixed(2)}
+            </p>
           </div>
           <div className="rounded-xl border border-line-soft bg-obsidian/60 p-4">
             <p className="text-xs text-slate">Plan</p>
-            <p className="mt-1 text-xl text-white">{me.plan === "FREE" ? "Free" : `${me.plan[0]}${me.plan.slice(1).toLowerCase()}`}</p>
+            <p className="mt-1 text-xl text-white">
+              {me.plan === "FREE"
+                ? "Free"
+                : `${me.plan[0]}${me.plan.slice(1).toLowerCase()}`}
+            </p>
           </div>
         </div>
         {me.periodCreditsMicro > 0 && (
           <div className="mt-4">
             <div className="h-2 overflow-hidden rounded-full bg-white/[0.06]">
-              <div className="h-full rounded-full bg-pink" style={{ width: `${pct}%` }} />
+              <div
+                className="h-full rounded-full bg-pink"
+                style={{ width: `${pct}%` }}
+              />
             </div>
             <p className="mt-1.5 text-xs text-slate">
-              {pct}% of {formatUsd(me.periodCreditsMicro)} left{me.currentPeriodEnd ? ` · renews ${new Date(me.currentPeriodEnd).toLocaleDateString()}` : ""}
+              {pct}% of {formatUsd(me.periodCreditsMicro)} left
+              {me.currentPeriodEnd
+                ? ` · renews ${new Date(me.currentPeriodEnd).toLocaleDateString()}`
+                : ""}
             </p>
           </div>
         )}
@@ -668,16 +1043,27 @@ function UsageSection() {
         ) : (
           <ul className="divide-y divide-line-soft">
             {ledger.slice(0, 10).map((e, i) => (
-              <li key={i} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+              <li
+                key={i}
+                className="flex items-center justify-between gap-3 py-2.5 text-sm"
+              >
                 <span className="min-w-0">
-                  <span className="block truncate text-slate-2 capitalize">{e.kind.replace(/_/g, " ").toLowerCase()}</span>
+                  <span className="block truncate text-slate-2 capitalize">
+                    {e.kind.replace(/_/g, " ").toLowerCase()}
+                  </span>
                   <span className="block text-xs text-slate">
                     {timeAgo(e.createdAt)}
                     {e.modelId ? ` · ${e.modelId}` : ""}
                   </span>
                 </span>
-                <span className={cn("shrink-0 font-mono", e.amountUsd < 0 ? "text-slate-2" : "text-success")}>
-                  {e.amountUsd < 0 ? "−" : "+"}${Math.abs(e.amountUsd).toFixed(4)}
+                <span
+                  className={cn(
+                    "shrink-0 font-mono",
+                    e.amountUsd < 0 ? "text-slate-2" : "text-success",
+                  )}
+                >
+                  {e.amountUsd < 0 ? "−" : "+"}$
+                  {Math.abs(e.amountUsd).toFixed(4)}
                 </span>
               </li>
             ))}
@@ -700,11 +1086,17 @@ function DataSection() {
       let i = 0;
       for (const p of projects) {
         setProgress(`Exporting ${++i} of ${projects.length}…`);
-        const { files } = await api<{ project: Project; files: Record<string, string> }>(`/projects/${p.projectId}`);
+        const { files } = await api<{
+          project: Project;
+          files: Record<string, string>;
+        }>(`/projects/${p.projectId}`);
         const folder = `${p.name.replace(/[^\w.-]+/g, "-").slice(0, 60) || "project"}-${p.projectId.slice(0, 6)}`;
-        for (const [path, content] of Object.entries(files)) tree[`${folder}/${path}`] = strToU8(content);
+        for (const [path, content] of Object.entries(files))
+          tree[`${folder}/${path}`] = strToU8(content);
       }
-      const blob = new Blob([zipSync(tree, { level: 6 }) as BlobPart], { type: "application/zip" });
+      const blob = new Blob([zipSync(tree, { level: 6 }) as BlobPart], {
+        type: "application/zip",
+      });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = `codaq-projects-${new Date().toISOString().slice(0, 10)}.zip`;
@@ -723,8 +1115,18 @@ function DataSection() {
         title="Export your projects"
         description={`Download the latest version of all ${projects.length} project${projects.length === 1 ? "" : "s"} as one zip file. Your code is always yours.`}
         footer={
-          <button type="button" disabled={progress !== null || projects.length === 0} onClick={() => void exportAll()} className="btn-outline px-4 py-2">
-            {progress ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />} {progress ?? "Download all projects"}
+          <button
+            type="button"
+            disabled={progress !== null || projects.length === 0}
+            onClick={() => void exportAll()}
+            className="btn-outline px-4 py-2"
+          >
+            {progress ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Download className="size-4" />
+            )}{" "}
+            {progress ?? "Download all projects"}
           </button>
         }
       >
@@ -750,7 +1152,11 @@ function DeleteAccountPanel() {
       description="Your account is closed straight away: you're signed out everywhere and your published apps go offline. Everything is kept for 14 days in case you change your mind (contact support to restore it), then permanently deleted. Download your projects first if you want a copy."
       footer={
         !open ? (
-          <button type="button" onClick={() => setOpen(true)} className="btn border border-danger/50 px-4 py-2 text-[#ffb3c1] hover:bg-danger/10">
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="btn border border-danger/50 px-4 py-2 text-[#ffb3c1] hover:bg-danger/10"
+          >
             Delete account
           </button>
         ) : undefined
@@ -775,10 +1181,22 @@ function DeleteAccountPanel() {
           }}
         >
           {error && <Alert>{error}</Alert>}
-          <Input label={`Type ${me.email} to confirm`} autoComplete="off" autoCapitalize="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
+          <Input
+            label={`Type ${me.email} to confirm`}
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+          />
           <div className="flex gap-2">
-            <button type="submit" disabled={!matches || busy} className="btn bg-danger px-4 py-2 text-white hover:bg-danger/90 disabled:opacity-50">
-              {busy && <Loader2 className="size-4 animate-spin" />} Close and delete my account
+            <button
+              type="submit"
+              disabled={!matches || busy}
+              className="btn bg-danger px-4 py-2 text-white hover:bg-danger/90 disabled:opacity-50"
+            >
+              {busy && <Loader2 className="size-4 animate-spin" />} Close and
+              delete my account
             </button>
             <button
               type="button"

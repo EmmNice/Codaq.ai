@@ -30,7 +30,7 @@ export default function OverviewPage() {
   const { data, error, loading, refresh } = useLoad(() => adminApi.overview(), [], 60_000);
   const h = data?.health;
   const alarmsFiring = h?.alarms.filter((a) => a.state === "ALARM") ?? [];
-  const healthy = h && !h.generationPaused && alarmsFiring.length === 0 && h.featuresOff.length === 0;
+  const healthy = h && !h.generationPaused && !h.alarmsUnavailable && alarmsFiring.length === 0 && h.featuresOff.length === 0;
 
   return (
     <Shell title="Overview" actions={<RefreshButton onClick={() => void refresh()} loading={loading} />}>
@@ -43,6 +43,7 @@ export default function OverviewPage() {
               <div className="min-w-0 flex-1">
                 <p className="font-medium text-white">{healthy ? "All systems normal" : "Needs attention"}</p>
                 <p className="text-xs text-slate">
+                  {h.alarmsUnavailable ? "Alarm status couldn't be read · " : ""}
                   {alarmsFiring.length ? `${alarmsFiring.length} alarm(s) firing · ` : ""}
                   {h.featuresOff.length ? `Switched off: ${h.featuresOff.join(", ")} · ` : ""}
                   {h.generationPaused ? "AI generation paused · " : ""}
@@ -57,24 +58,39 @@ export default function OverviewPage() {
             </Card>
 
             <MetricGrid>
-              <Metric label="Customers" value={num(data.users.total)} hint={data.users.signups30d != null ? `${num(data.users.signups30d)} new in 30 days` : undefined} />
+              <Metric
+                label="Customers"
+                value={num(data.users.total)}
+                hint={[
+                  data.users.signups30d != null ? `${num(data.users.signups30d)} signed up in 30 days` : null,
+                  data.users.closing ? `${num(data.users.closing)} closing` : null,
+                  data.users.everSignedUp > data.users.total ? `${num(data.users.everSignedUp - data.users.total)} deleted` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || "Accounts that exist now"}
+              />
               <Metric label="Revenue (30 days)" value={usd(data.revenue.last30dMicro)} hint={`${num(data.revenue.invoices30d)} paid invoices · all time ${usd(data.revenue.totalMicro)}`} />
-              <Metric label="AI cost (30 days)" value={usd(data.ai.last30dRawMicro)} hint={`Charged ${usd(data.ai.last30dChargedMicro)} · free tier ${usd(data.ai.freeTierRawMicro)} all time`} />
+              <Metric label="AWS cost (30 days)" value={usd(data.ai.last30dRawMicro)} hint={`AI models, build containers, images · charged ${usd(data.ai.last30dChargedMicro)} · Free plan ${usd(data.ai.last30dFreeRawMicro)}`} />
               <Metric
                 label="Build success (30 days)"
                 value={pct(data.agent.buildSuccessPct)}
                 tone={data.agent.buildSuccessPct == null ? undefined : data.agent.buildSuccessPct >= 90 ? "good" : data.agent.buildSuccessPct >= 75 ? "warn" : "bad"}
-                hint={`${num(data.agent.builds30d)} web builds · ${num(data.agent.requests30d)} AI requests`}
+                hint={`${num(data.agent.builds30d)} checked builds · ${num(data.agent.requests30d)} AI requests`}
               />
               <Metric label="Gross margin (all time)" value={pct(data.ai.grossMarginPct)} hint={data.ai.shortfallMicro ? `Shortfall ${usd(data.ai.shortfallMicro, 4)}` : "No shortfall"} />
-              <Metric label="AI charged (all time)" value={usd(data.ai.chargedMicro)} hint={`Raw AWS cost ${usd(data.ai.rawCostMicro)}`} />
-              <Metric label="Free credit granted" value={usd(data.ai.creditsGrantedMicro)} hint="One-time $5 per verified email" />
-              <Metric label="Model errors (30 days)" value={num(data.agent.modelErrors30d)} tone={data.agent.modelErrors30d ? "warn" : undefined} />
+              <Metric label="Usage charged (all time)" value={usd(data.ai.chargedMicro)} hint={`AWS cost ${usd(data.ai.rawCostMicro)}`} />
+              <Metric label="Free credit granted (all time)" value={usd(data.ai.creditsGrantedMicro)} hint={`$5 once per verified email, incl. deleted accounts · unused now ${usd(data.ai.outstandingCreditMicro)}`} />
+              <Metric
+                label="Failed AI tasks (30 days)"
+                value={num(data.agent.modelErrors30d)}
+                tone={data.agent.modelErrors30d ? "warn" : undefined}
+                hint={`Model ${num(data.agent.errors30d.model)} · agent ${num(data.agent.errors30d.agent)} · timed out ${num(data.agent.errors30d.worker)}`}
+              />
             </MetricGrid>
 
             <div className="grid gap-4 xl:grid-cols-[1fr_360px]">
-              <Card title="Last 30 days: AI charged vs raw cost">
-                <Bars data={data.daily} a="chargedMicro" b="rawCostMicro" labelA="Charged" labelB="Raw AWS cost" format={(n) => usd(n, 4)} />
+              <Card title="Last 30 days: usage charged vs AWS cost">
+                <Bars data={data.daily} a="chargedMicro" b="rawCostMicro" labelA="Charged" labelB="AWS cost" format={(n) => usd(n, 4)} />
               </Card>
               <Card title="Spend safeguards (today, UTC)">
                 <div className="space-y-4 p-4">

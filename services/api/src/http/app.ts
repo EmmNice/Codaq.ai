@@ -1,5 +1,5 @@
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { isPaidPlan, keys, limitsFor, minPlanForModel, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
+import { isPaidPlan, keys, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
 import { z } from "zod";
 import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
@@ -18,6 +18,7 @@ import {
 } from "../lib/projects.js";
 import { hit, MINUTE } from "../lib/rate.js";
 import { platformConfig } from "../lib/platform-config.js";
+import { approvedModels } from "../lib/model-access.js";
 import { deleteProject, requestAccountDeletion } from "../lib/deletion.js";
 import {
   acceptInvite,
@@ -84,7 +85,7 @@ export const main = handler(async (event: AuthedEvent) => {
 
   switch (route) {
     case "GET /me": {
-      const [p, { disabledModels }] = await Promise.all([getProfile(me.sub), platformConfig()]);
+      const [p, { disabledModels }, approved] = await Promise.all([getProfile(me.sub), platformConfig(), approvedModels().catch(() => [] as string[])]);
       if (!p) throw new HttpError(404, "PROFILE_NOT_FOUND", "Your account is still being set up. Refresh in a moment.");
       return json(200, {
         sub: p.sub,
@@ -98,7 +99,8 @@ export const main = handler(async (event: AuthedEvent) => {
         promptCount: p.promptCount,
         createdAt: p.createdAt,
         purgeAfter: (p as { purgeAfter?: string }).purgeAfter,
-        models: SELECTABLE_MODELS.filter((m) => !disabledModels.includes(m.id)).map((m) => ({ id: m.id, label: m.label, provider: m.provider, description: m.description, tier: m.tier, available: planAllowsModel(p.plan, m.id), minPlan: minPlanForModel(m.id) })),
+        // Models AWS hasn't enabled yet are left out entirely until the access check confirms them.
+        models: SELECTABLE_MODELS.filter((m) => !disabledModels.includes(m.id) && modelReachable(m.id, approved)).map((m) => ({ id: m.id, label: m.label, provider: m.provider, description: m.description, tier: m.tier, available: planAllowsModel(p.plan, m.id), minPlan: minPlanForModel(m.id) })),
         limits: limitsFor(p.plan),
         onboardedAt: (p as { onboardedAt?: string }).onboardedAt,
         onboardingStep: (p as { onboardingStep?: string }).onboardingStep,

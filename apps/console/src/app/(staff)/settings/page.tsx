@@ -121,7 +121,13 @@ export default function SettingsPage() {
                       const on = !draft.disabledModels.includes(m.id);
                       return (
                         <li key={m.id} className="flex items-center gap-3 px-4 py-3">
-                          <span className="flex-1 text-white">{m.label}</span>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-white">{m.label}</p>
+                            <p className="text-[11px] text-slate">
+                              {m.minPlan === "FREE" ? "All plans" : `${m.minPlan[0]}${m.minPlan.slice(1).toLowerCase()} and above`}
+                              {m.awaitingAccess ? " · waiting for AWS access (hidden from customers)" : ""}
+                            </p>
+                          </div>
                           <Toggle
                             label={m.label}
                             on={on}
@@ -131,7 +137,7 @@ export default function SettingsPage() {
                       );
                     })}
                   </ul>
-                  <p className="border-t border-line-soft px-4 py-2 text-[11px] text-slate">A switched-off model disappears from the model picker, and Auto routes around it.</p>
+                  <p className="border-t border-line-soft px-4 py-2 text-[11px] text-slate">A switched-off model disappears from the model picker, and Auto routes around it. Newer models appear by themselves within an hour of AWS enabling them.</p>
                 </Card>
 
                 <Card title="Pricing markup">

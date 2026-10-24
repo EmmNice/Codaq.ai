@@ -113,8 +113,20 @@ async function browserCheck(req: BrowserRequest): Promise<BrowserReport> {
   return JSON.parse(Buffer.from(res.Payload ?? []).toString()) as BrowserReport;
 }
 
-export async function runToolAgent(job: AgentJob, route: RouteDecision, model: ModelSpec, history: Message[], config: { disabledModels: string[]; rate: MarkupRate; plan: PlanId }): Promise<void> {
+export async function runToolAgent(
+  job: AgentJob,
+  route: RouteDecision,
+  model: ModelSpec,
+  history: Message[],
+  config: { disabledModels: string[]; rate: MarkupRate; plan: PlanId; router?: { chargeMicro: number; rawMicro: number } },
+): Promise<void> {
   const rate = config.rate;
+  // Defence in depth: the worker already refuses agent work on plans without the agent.
+  if (!limitsFor(config.plan).agent) {
+    await send(job.connectionId, { type: "error", generationId: job.generationId, code: "AGENT_NOT_IN_PLAN", message: "Building apps uses the Codaq agent, which is on Pro and above." });
+    return;
+  }
+  const router = config.router ?? { chargeMicro: 0, rawMicro: 0 };
   const startedAt = Date.now();
   // Without a Lambda deadline (local runs), assume a full worker timeout from now.
   const hard = job.hardDeadline ?? hardDeadline(startedAt, WORKER_TIMEOUT_SECONDS * 1000);
@@ -485,10 +497,15 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     console.error("agent run crashed", { generationId: job.generationId, err });
     const wsSec = workspaceStartedAt ? (Date.now() - workspaceStartedAt) / 1000 : 0;
     const ws = wsSec ? workspaceChargeMicro(wsSec, rate) : { chargeMicro: 0, rawMicro: 0 };
+    // Model work done before the crash is real AWS spend: charge it (raw cost recovered from the
+    // charge at this task's markup) so margins and the console's cost figures stay true.
+    const modelRaw = Math.ceil(lastModelCharge / Math.max(1, multiplierOf(rate)));
     const settled = await settle({
       sub: job.sub, generationId: job.generationId, reservedMicro,
-      chargeMicro: ws.chargeMicro + review.chargeMicro + media.chargeMicro, rawCostMicro: ws.rawMicro + review.rawMicro + media.rawMicro, modelId: model.id, projectId: job.projectId,
-      inputTokens: 0, outputTokens: 0, plan: "FREE", reason: "agent-error",
+      chargeMicro: lastModelCharge + router.chargeMicro + ws.chargeMicro + review.chargeMicro + media.chargeMicro,
+      rawCostMicro: modelRaw + router.rawMicro + ws.rawMicro + review.rawMicro + media.rawMicro,
+      modelId: model.id, projectId: job.projectId,
+      inputTokens: 0, outputTokens: 0, plan: config.plan, reason: "agent-error",
     }).catch(() => ({ balanceMicro: undefined as number | undefined }));
     await addStats({ agent_errors: 1 }).catch(() => undefined);
     await send(job.connectionId, {
@@ -534,8 +551,8 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     sub: job.sub,
     generationId: job.generationId,
     reservedMicro,
-    chargeMicro: result.chargeMicro + wsCharge.chargeMicro + review.chargeMicro + media.chargeMicro,
-    rawCostMicro: result.rawMicro + wsCharge.rawMicro + review.rawMicro + media.rawMicro,
+    chargeMicro: result.chargeMicro + router.chargeMicro + wsCharge.chargeMicro + review.chargeMicro + media.chargeMicro,
+    rawCostMicro: result.rawMicro + router.rawMicro + wsCharge.rawMicro + review.rawMicro + media.rawMicro,
     modelId: result.modelsUsed[0] ?? model.id,
     projectId: job.projectId,
     inputTokens: result.calls.reduce((s, c) => s + c.inputTokens, 0),
