@@ -5,7 +5,7 @@
  *                            customer's plan includes human support for this topic.
  */
 import { CognitoJwtVerifier } from "aws-jwt-verify";
-import { formatUsd, humanSupportAllowed, PLANS, type PlanId } from "@codaq/core";
+import { contactMessage, formatUsd, humanSupportAllowed, PLANS, type PlanId } from "@codaq/core";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { z } from "zod";
 import { answer, type AccountFacts } from "../lib/assistant.js";
@@ -13,9 +13,11 @@ import { env } from "../lib/env.js";
 import { clientIp, handler, HttpError, json, parseBody } from "../lib/http.js";
 import { getProfile } from "../lib/ledger.js";
 import { notifyStaff } from "../lib/notify.js";
-import { DAY, hit, MINUTE } from "../lib/rate.js";
+import { DAY, hit, HOUR, MINUTE } from "../lib/rate.js";
 import { getSubscription } from "../lib/subscriptions.js";
 import { createTicket } from "../lib/support.js";
+import { emailLinks, sendEmail } from "../lib/email.js";
+import { platformConfig } from "../lib/platform-config.js";
 
 const Turn = z.object({ role: z.enum(["user", "assistant"]), text: z.string().trim().min(1).max(2000) });
 const Chat = z.object({
@@ -25,6 +27,27 @@ const Chat = z.object({
   page: z.object({ path: z.string().max(200), title: z.string().max(200).optional() }).optional(),
 });
 const Handoff = z.object({ sessionId: z.string().regex(/^[\w-]{8,64}$/), topic: z.enum(["billing", "account", "login", "building", "other"]), turns: z.array(Turn).min(1).max(20) });
+
+const CONTACT_TOPICS = {
+  sales: "Sales and plans",
+  support: "Help with my account or a build",
+  billing: "Billing and refunds",
+  partnership: "Partnerships and press",
+  privacy: "Privacy and my data",
+  security: "Security",
+  legal: "Legal, copyright or abuse",
+  other: "Something else",
+} as const;
+const Contact = z.object({
+  name: z.string().trim().min(1).max(80),
+  email: z.email().max(254),
+  company: z.string().trim().max(120).optional(),
+  topic: z.enum(Object.keys(CONTACT_TOPICS) as [keyof typeof CONTACT_TOPICS, ...(keyof typeof CONTACT_TOPICS)[]]),
+  subject: z.string().trim().min(4).max(140),
+  message: z.string().trim().min(10).max(5000),
+  /** Hidden field people never see; bots fill it in. */
+  website: z.string().max(200).optional(),
+});
 
 let verifier: ReturnType<typeof CognitoJwtVerifier.create<{ userPoolId: string; tokenUse: "id"; clientId: string }>> | null = null;
 
@@ -85,6 +108,35 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
       });
       await notifyStaff(`Codaq support: assistant hand-off (#${ticket.ref})`, `${p.email} (${p.plan}) asked for a person. Topic: ${body.topic}.`);
       return json(201, { ticket: { id: ticket.id, ref: ticket.ref } });
+    }
+
+    // Contact form on the website: lands in the staff support inbox and is emailed to the team.
+    case "POST /contact": {
+      if ((await hit("CONTACT_IP", ip, HOUR)) > 5) throw new HttpError(429, "RATE_LIMITED", "You've sent several messages already. Please try again later.");
+      const body = parseBody(event, Contact);
+      if (body.website) return json(201, { ok: true }); // bot: accept quietly, store nothing
+      const sub = await signedIn(event);
+      const topic = CONTACT_TOPICS[body.topic];
+      const lines = [`From: ${body.name} <${body.email}>`, body.company ? `Company: ${body.company}` : "", `Topic: ${topic}`, sub ? `Signed in as account ${sub}` : "Not signed in", "", body.message].filter((l, i) => l || i > 3);
+      const ticket = await createTicket({
+        sub: sub ?? `visitor:${body.email.toLowerCase()}`,
+        email: body.email.toLowerCase(),
+        name: body.name,
+        subject: `[Contact] ${body.subject}`.slice(0, 140),
+        body: lines.join("\n").slice(0, 8000),
+        category: body.topic === "billing" ? "billing" : body.topic === "support" ? "account" : "other",
+        priority: body.topic === "security" ? "high" : "normal",
+        context: `contact form, ip ${ip}`,
+      });
+      const { contactEmail } = await platformConfig();
+      await sendEmail({
+        to: contactEmail,
+        category: "support",
+        content: contactMessage({ ref: ticket.ref, name: body.name, email: body.email, company: body.company, topic, subject: body.subject, message: body.message, signedIn: Boolean(sub) }, emailLinks()),
+        idempotencyKey: `contact-${ticket.id}`,
+      }).catch((e) => console.warn("contact email failed", (e as Error).message));
+      await notifyStaff(`Codaq contact (#${ticket.ref}): ${body.subject}`, `${lines.join("\n")}\n\nReply to ${body.email}. Ticket #${ticket.ref} is in the console's support inbox.`);
+      return json(201, { ok: true, ref: ticket.ref });
     }
 
     default:

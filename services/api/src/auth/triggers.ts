@@ -111,7 +111,7 @@ export async function postConfirmation(event: PostConfirmationTriggerEvent): Pro
     for (const c of closed) await supersedeDeletedAccount(c.sub, sub);
   }
 
-  const { created } = await createProfileWithSignupCredit({ sub, email, name: attrs.name, signupIp: mine?.ip as string | undefined });
+  const { created } = await createProfileWithSignupCredit({ sub, email, name: attrs.name, signupIp: mine?.ip as string | undefined, termsVersion: mine?.termsVersion as string | undefined, termsAcceptedAt: mine?.termsAcceptedAt as string | undefined });
   // Not created and no profile of our own: the atomic email-owner record belongs to someone else.
   if (!created && !(await getProfile(sub))) await rejectDuplicate("email-owner-record");
   // The sign-up hold on this email has done its job once the account exists.

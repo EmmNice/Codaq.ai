@@ -41,6 +41,8 @@ const Body = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   /** The person saw the "recently closed account" warning and chose to start fresh. */
   replaceDeleted: z.boolean().optional(),
+  /** Version of the Terms of Service shown on the sign-up page, recorded as accepted. */
+  termsVersion: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 /** How long an unverified sign-up holds its email before another variant may take it over. */
@@ -51,13 +53,13 @@ const PENDING_HOLD_SECONDS = 24 * 3600;
  * user. Two variants of one inbox ("john.doe@" / "johndoe+x@gmail.com") or two simultaneous
  * requests can therefore never both create an account. Re-sending for the same address is fine.
  */
-async function reservePending(email: string, ip: string, replacesDeleted = false): Promise<boolean> {
+async function reservePending(email: string, ip: string, replacesDeleted = false, termsVersion?: string): Promise<boolean> {
   const now = Math.floor(Date.now() / 1000);
   try {
     await ddb.send(
       new PutCommand({
         TableName: env.tableName,
-        Item: { PK: `PENDING#${canonicalEmail(email)}`, SK: "SIGNUP", email: email.toLowerCase(), ip, createdAtEpoch: now, ttl: ttlIn(7 * 86400), ...(replacesDeleted ? { replacesDeleted: true } : {}) },
+        Item: { PK: `PENDING#${canonicalEmail(email)}`, SK: "SIGNUP", email: email.toLowerCase(), ip, createdAtEpoch: now, ttl: ttlIn(7 * 86400), ...(replacesDeleted ? { replacesDeleted: true } : {}), ...(termsVersion ? { termsVersion, termsAcceptedAt: new Date().toISOString() } : {}) },
         ConditionExpression: "attribute_not_exists(PK) OR attribute_not_exists(email) OR email = :email OR createdAtEpoch < :cutoff",
         ExpressionAttributeValues: { ":email": email.toLowerCase(), ":cutoff": now - PENDING_HOLD_SECONDS },
       }),
@@ -103,7 +105,7 @@ async function emailOwners(email: string): Promise<{ sub: string; status: string
 }
 
 export const main = handler(async (event: APIGatewayProxyEventV2) => {
-  const { email, password, name, replaceDeleted } = parseBody(event, Body);
+  const { email, password, name, replaceDeleted, termsVersion } = parseBody(event, Body);
   await requireFeature("signups");
   const ip = clientIp(event);
 
@@ -140,7 +142,7 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
     });
   }
 
-  if (!(await reservePending(email, ip, Boolean(closed.length && replaceDeleted)))) {
+  if (!(await reservePending(email, ip, Boolean(closed.length && replaceDeleted), termsVersion))) {
     throw new HttpError(409, "EMAIL_EXISTS", "An account with this email is already being set up. Check your inbox for the verification code, or log in.");
   }
 

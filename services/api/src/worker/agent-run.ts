@@ -160,6 +160,8 @@ export async function runToolAgent(
   // Models for the loop: the routed model, then cheaper enabled fallbacks (Auto resilience).
   const cheaper = (m: ModelSpec) => m.pricing.output <= model.pricing.output;
   const planOk = (m: string) => planAllowsModel(config.plan, m, config.planModels);
+  // If the chosen model (picked or Auto) is unavailable, the task carries on with a cheaper one
+  // and the customer is told which.
   const models = [model, ...FALLBACK_MODELS.filter((m: string) => !config.disabledModels.includes(m) && m !== model.id && planOk(m)).map(getModel).filter(cheaper)];
   const boost = limitsFor(config.plan).boost;
 

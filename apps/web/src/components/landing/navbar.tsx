@@ -7,9 +7,9 @@ import { Logo } from "@codaq/ui";
 import { cn } from "@codaq/ui";
 
 const links = [
-  { href: "/#features", label: "Product" },
-  { href: "/#platform", label: "Platform" },
-  { href: "/#pricing", label: "Pricing" },
+  { href: "/features", label: "Product" },
+  { href: "/platform", label: "Platform" },
+  { href: "/pricing", label: "Pricing" },
   { href: "/docs", label: "Docs" },
 ];
 

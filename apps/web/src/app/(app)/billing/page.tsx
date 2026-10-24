@@ -285,7 +285,11 @@ function BillingInner() {
         })}
       </div>
       <p className="mt-4 text-xs text-slate">
-        Payments are secure and your card details never reach Codaq. Your plan renews automatically each {yearly ? "year" : "month"} until you cancel; we never cancel a plan for you. Each renewal replaces unused plan credit. Switching plans starts a new period and brings this period&apos;s unused credit with it. Need more credit before your plan renews? Use Pay as you go below.
+        Payments are secure and your card details never reach Codaq. Your plan renews automatically each {yearly ? "year" : "month"} until you cancel; we never cancel a plan for you. Each renewal replaces unused plan credit. Switching plans starts a new period and brings this period&apos;s unused credit with it. Need more credit before your plan renews? Use Pay as you go below. By subscribing you agree to the{" "}
+        <a href="/legal/billing" target="_blank" className="text-pink hover:underline">
+          Billing, Subscription and Refund Policy
+        </a>
+        .
       </p>
 
       {view && <PayAsYouGo view={view} busy={busy} enabled={enabled} subscribed={Boolean(live)} onBuy={(usd) => void buyCredit(usd)} />}

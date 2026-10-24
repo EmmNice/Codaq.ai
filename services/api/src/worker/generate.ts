@@ -412,6 +412,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     let res;
     // Model unavailable (no access / regional outage) before any tokens: on Auto, step down
     // through cheaper models. Only cheaper ones, so the reservation for the first model covers it.
+    // Model unavailable before any tokens (picked or Auto): continue on a cheaper model and say so.
     const fallbacks = FALLBACK_MODELS.filter((m) => !config.disabledModels.includes(m) && planAllowsModel(profile.plan, m, config.planModels ?? undefined)).map(getModel).filter(
       (f) => f.id !== model.id && f.pricing.input <= model.pricing.input && f.pricing.output <= model.pricing.output,
     );
@@ -422,8 +423,9 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
       } catch (e) {
         const name = (e as { name?: string }).name ?? "";
         const next = fallbacks.shift();
-        if (job.model !== "auto" || !UNAVAILABLE_ERRORS.includes(name) || !next) throw e;
+        if (!UNAVAILABLE_ERRORS.includes(name) || !next) throw e;
         console.warn("model unavailable, falling back", { from: model.id, to: next.id, name });
+        await send(job.connectionId, { type: "notice", generationId: job.generationId, message: `${model.label} is unavailable right now, so ${next.label} is answering instead.` });
         fellBack = true;
         model = next;
         meter = new StreamMeter(model, inputEstimate, reserved - routerMicro, rate);

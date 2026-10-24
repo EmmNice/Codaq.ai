@@ -306,7 +306,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
         modelIndex++;
         // Reasoning blocks are signed by the model that wrote them; another model must not get them.
         if (anySuccess) for (const m of messages) if (m.content) m.content = m.content.filter((b) => !("reasoningContent" in b && b.reasoningContent));
-        await deps.onEvent({ kind: "model", model: deps.models[modelIndex]!.id, text: `${model.label} unavailable (${name}); switching to ${deps.models[modelIndex]!.label}` });
+        await deps.onEvent({ kind: "model", model: deps.models[modelIndex]!.id, text: `${model.label} is unavailable right now, so ${deps.models[modelIndex]!.label} is continuing this task.` });
         turn--;
         continue;
       }

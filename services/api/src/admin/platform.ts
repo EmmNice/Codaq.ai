@@ -299,6 +299,7 @@ export const SettingsBody = z.object({
   paygMarkupX: z.number().min(MIN_MARKUP_X).max(MAX_MARKUP_X).optional(),
   maintenanceMessage: z.string().trim().min(5).max(300),
   bugReportEmail: z.string().trim().email().max(200).optional(),
+  contactEmail: z.string().trim().email().max(200).optional(),
   billingCurrency: z.enum(BILLING_CURRENCIES).optional(),
   usdExchangeRate: z.number().positive().max(1_000_000).optional(),
   supportModel: z.enum(SELECTABLE_MODELS.map((m) => m.id) as [string, ...string[]]).optional(),
