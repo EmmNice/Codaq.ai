@@ -4,10 +4,10 @@ Everything the AI does is paid from your **credit balance**, shown in dollars. T
 
 | Source | Amount | Expires |
 | --- | --- | --- |
-| Free credit | $5.00 once, when you verify your email (once per email address, ever) | No, but it never refills |
+| Free credit | $5.00 once, when you verify your email (once per email address, ever) | It never refills, and whatever is left is replaced when you start a plan |
 | Plan credit (Pro, Scale, Team) | The plan's monthly amount, at each payment | Replaced at the next renewal; unused plan credit doesn't roll over |
 | Pay-as-you-go credit | What you buy | Never, while the account exists |
-| Credit from Codaq (goodwill, promotions) | Varies | Has an end date; whatever is unspent at that date is removed |
+| Credit from Codaq (goodwill, promotions) | Varies | Has an end date; whatever is unspent at that date is removed. Like free credit, it's replaced when a plan starts, renews or ends |
 
 All of it goes into one balance. How the parts combine when plans renew or end is explained under [Resets and renewals](#resets-and-renewals).
 
@@ -55,18 +55,18 @@ If a task crashes or is interrupted, it's settled at the cost metered so far and
 
 ## Resets and renewals
 
-- **Free credit** doesn't reset.
+- **Free credit** doesn't reset. Buying a plan replaces your balance with the plan's credit plus any bought credit, so leftover free credit (and credit from Codaq) isn't kept.
 - **Plan credit** is set to the plan's amount each time the plan is paid for, at the start of each billing period. Monthly periods run from the day you paid to the same day next month (the 31st becomes the last day of shorter months). Unused plan credit from the previous period is replaced, not added.
 - **Yearly plans** get 12 months of credit at the start of the year, and it's replaced at the yearly renewal.
 - **Bought credit is never removed by a renewal.** Plan credit is always used first; at renewal, whatever is left on your balance, up to the amount you've bought and not used, is kept on top of the new plan credit.
-- **Switching plans** starts a new period: the new plan's credit plus this period's unused plan credit, which lasts until the new plan's first renewal.
-- **When a plan ends** (cancelled, or payment failed), plan credit is removed. Bought credit stays, and the account moves to Pay as you go; with no bought credit it moves to Free with a $0 balance.
+- **Switching plans** starts a new period: the new plan's credit plus this period's unused plan credit, which lasts until the new plan's first renewal. If your last renewal payment failed (past due), the unused credit doesn't come with you.
+- **When a plan ends** (cancelled, or payment failed), everything except bought credit is removed. Bought credit stays, and the account moves to Pay as you go; with no bought credit it moves to Free with a $0 balance.
 
 Example: you're on Pro and bought $25 of credit. Your balance is $45. You use $30: the $20 of plan credit goes first, then $10 of bought credit. At renewal your balance becomes $20 (new plan credit) + $15 (bought credit left) = $35.
 
 ## When credit runs out
 
-- New tasks and runs are refused: "You're out of credits. Upgrade your plan to keep building." (or "…to run code.").
+- New tasks are refused with "You're out of credits. Upgrade your plan to keep building." and Console runs with "You're out of credit. Upgrade your plan to run code."
 - A task that's running stops when its hold is used up. Files written so far are kept.
 - A database's daily charge takes what the balance has; the rest isn't charged.
 
@@ -74,7 +74,7 @@ Add credit with Pay as you go or a plan on **Plans & credits**.
 
 ## Daily capacity
 
-To protect the service, Codaq has a daily ceiling on total AI spend across all customers, and a lower one for Free accounts. When it's reached you'll see "Codaq is at capacity right now. Please try again later." or "Free capacity for today is used up." These reset at 00:00 UTC. Nothing is charged for a refused request.
+To protect the service, Codaq has a daily ceiling on total AI spend across all customers, and a lower one for Free accounts. When it's reached you'll see "Codaq is at capacity right now. Please try again later." or "Free capacity for today is used up. Upgrade for priority access." These reset at 00:00 UTC. Nothing is charged for a refused request.
 
 ## Seeing your usage
 

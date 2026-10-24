@@ -28,7 +28,7 @@ Public endpoints that need no token: `POST /auth/signup`, `POST /assistant/chat`
 
 Send JSON bodies with `Content-Type: application/json`. Responses are JSON. Amounts of money are integers in **micro-dollars** (`balanceMicro: 4880000` is $4.88) unless the field ends in `Usd`.
 
-Errors always look like this:
+Errors from Codaq look like this (requests the gateway refuses itself, such as a missing token or throttling, return only `{ "message": ... }`):
 
 ```json
 { "error": "INSUFFICIENT_BALANCE", "message": "You're out of credit. Upgrade your plan to run code.", "details": {} }
@@ -41,12 +41,12 @@ Errors always look like this:
 | Scope | Limit |
 | --- | --- |
 | Whole API | 100 requests per second, bursts of 200 |
-| Per account | 120 requests per minute |
+| Per account | 120 requests per minute (60 for integrations and deploys, 30 for import and support, 10 workspace invitations) |
 | WebSocket connections | 30 per minute per account |
 | Publish, deploy, import | 20 per hour each |
 | Assistant | 15 per minute and 200 per day per IP |
 
-Going over returns `429 RATE_LIMITED`. Wait and retry with backoff.
+Going over usually returns `429 RATE_LIMITED` (sign-ups, support requests and hand-offs use `TOO_MANY_SIGNUPS`, `TOO_MANY_TICKETS` and `TOO_MANY`; gateway throttling and WebSocket connection limits return a plain 429). Wait and retry with backoff.
 
 ## Example
 

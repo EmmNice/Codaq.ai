@@ -31,7 +31,7 @@ The workspace has no access to your Codaq account or to Codaq's systems, and int
 | --- | --- | --- | --- |
 | Credit set aside (at most your balance) | $0.75 | $3.00 | $10.00 |
 | No new step after | 4 min | 8 min | 10.5 min |
-| Model calls / tool calls | 40 / 80 | 40 / 80 (Boost: 60 / 120) | 70 / 140 (Boost: 90 / 180) |
+| Model calls / tool calls | 40 / 80 (Boost: 60 / 120) | 40 / 80 (Boost: 60 / 120) | 70 / 140 (Boost: 90 / 180) |
 
 A task always stops by about 15 minutes, keeping the last 2.5 minutes for checks and saving. When about a fifth of the steps are left, the agent is told to wrap up. If the same step fails 5 times in a row, the task stops ("The same step failed 5 times").
 

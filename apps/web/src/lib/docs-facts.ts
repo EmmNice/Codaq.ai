@@ -49,7 +49,7 @@ const TABLES: Record<string, () => string> = {
         ["Usage rate", ...PLAN_ORDER.map((p) => (p === "PAYG" ? "About a third more than plans" : "Standard"))],
         ["The building agent", ...PLAN_ORDER.map((p) => (PLAN_LIMITS[p].agent ? "Yes" : "No, chat only"))],
         ["Tasks at the same time", ...PLAN_ORDER.map((p) => PLAN_LIMITS[p].parallelTasks)],
-        ["Boost agent (bigger step budget, stronger Auto choice)", ...PLAN_ORDER.map((p) => yes(PLAN_LIMITS[p].boost))],
+        ["Boost agent (bigger step budget on large tasks)", ...PLAN_ORDER.map((p) => yes(PLAN_LIMITS[p].boost))],
         ["Extra workspaces", ...PLAN_ORDER.map((p) => PLAN_LIMITS[p].extraWorkspaces)],
         ["Collaborators per workspace", ...PLAN_ORDER.map((p) => PLAN_LIMITS[p].membersPerWorkspace || "None")],
         ["Remove \"Made with Codaq\" badge", ...PLAN_ORDER.map((p) => yes(PLAN_LIMITS[p].removeBadge))],

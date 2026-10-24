@@ -26,7 +26,7 @@ See [API keys and environment variables](/docs/building/secrets-and-env).
 
 ## AI safety
 
-- Messages are screened by an Amazon Bedrock guardrail that blocks prompt attacks and abusive content and masks credentials and card numbers. If the screening service is unavailable, messages are allowed through rather than blocking your work.
+- Messages are screened by an Amazon Bedrock guardrail that blocks prompt attacks aimed at Codaq's instructions or your secrets, blocks abusive content, and masks credentials and card numbers. If the screening service is unavailable, messages are allowed through rather than blocking your work.
 - Messages that try to override Codaq's instructions are answered in chat and never reach the agent.
 - AI models run on Amazon Bedrock. Your prompts and code are sent to the model chosen for each request.
 
@@ -48,7 +48,7 @@ Card details are handled by Paystack and never reach Codaq. Codaq keeps only a r
 | Support requests | 2 years |
 | Unfinished sign-ups | Up to 7 days |
 | The credit ledger (charges and payments) | Kept after account deletion, as a financial record |
-| Audit log of staff and billing actions | Kept for security and accounting |
+| Audit log of staff and billing actions | 400 days |
 
 ## Staff access
 

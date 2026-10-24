@@ -24,9 +24,9 @@ If the card is declined, your plan becomes **past due** but stays active, and Co
 
 <!-- facts:retries -->
 
-That's up to four attempts over about nine days. The billing page shows "Your last payment didn't go through" with the date of the next try. To pay with a different card, choose your plan again on Plans & credits and pay with the new card; that starts a new period from that day.
+That's up to four attempts over about nine days. The billing page shows "Your last payment didn't go through" with the date of the next try. To pay with a different card, choose your plan again on Plans & credits and pay with the new card. That pays for a new period starting that day, and replaces the saved card.
 
-If every attempt fails, the plan ends: its credit is removed and the account moves to Free (or to Pay as you go if you have bought credit left).
+If every attempt fails, the plan ends: everything on the balance except bought credit is removed and the account moves to Free (or to Pay as you go if you have bought credit left).
 
 ## Cancelling
 
@@ -45,7 +45,7 @@ Changed your mind before the period ends? Choose **Keep my plan** and it renews 
 Choose another plan (or switch between monthly and yearly) on Plans & credits. Switching:
 
 - charges the full price of the new plan straight away and starts a new period from today;
-- brings this period's unused plan credit with you, on top of the new plan's credit, until the new plan's first renewal;
+- brings this period's unused plan credit with you, on top of the new plan's credit, until the new plan's first renewal (not if the plan is past due);
 - doesn't refund or credit the unused time on your old plan. This applies to downgrades too.
 
 There's no proration. If you want to move to a cheaper plan without paying twice in one month, cancel renewal and buy the new plan when the current period ends.

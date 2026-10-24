@@ -125,7 +125,7 @@ export async function runToolAgent(
   const rate = config.rate;
   // Defence in depth: the worker already refuses agent work on plans without the agent.
   if (!limitsFor(config.plan).agent) {
-    await send(job.connectionId, { type: "error", generationId: job.generationId, code: "AGENT_NOT_IN_PLAN", message: "Building apps uses the Codaq agent, which is on Pro and above." });
+    await send(job.connectionId, { type: "error", generationId: job.generationId, code: "AGENT_NOT_IN_PLAN", message: "Building apps uses the Codaq agent, which is on Pay as you go and every paid plan." });
     return;
   }
   const router = config.router ?? { chargeMicro: 0, rawMicro: 0 };

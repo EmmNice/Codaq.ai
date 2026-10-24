@@ -14,7 +14,7 @@ If a token is refused you'll see, for example, "Vercel rejected the token. Check
 
 ## 2. Set environment variables
 
-In the project, open **Publish → Your cloud → Environment variables** and add what the app needs. Codaq won't deploy if variables the app uses are missing ("Set these variables before deploying: …"). See [API keys and environment variables](/docs/building/secrets-and-env).
+In the project, open **Publish → Your cloud → Environment variables** and add what the app needs. Codaq won't deploy if variables listed in the project's `.env.example` are missing ("Set these variables before deploying: …"). Variables that are only used in the code are listed but not checked. See [API keys and environment variables](/docs/building/secrets-and-env).
 
 ## 3. Deploy
 

@@ -22,21 +22,21 @@ In `GET /me`, each entry in `models` has `id`, `label`, `provider`, `tier`, `ava
 | `POST /projects` | `name`, optional `description`, `workspaceId` | `201` `project` | `PROJECT_LIMIT` |
 | `GET /projects/{projectId}` | | `project`, `files` (path → content) | `PROJECT_NOT_FOUND` |
 | `PUT /projects/{projectId}/files` | `files` (path → content), optional `baseVersion` | `version` | `VERSION_CONFLICT`, `INVALID_PATH`, `FILE_TOO_LARGE`, `TOO_MANY_FILES`, `PROJECT_TOO_LARGE` |
-| `GET /projects/{projectId}/generations` | optional `cursor` | Recent AI tasks, newest first (30 per page) | `INVALID_CURSOR` |
+| `GET /projects/{projectId}/generations` | | `generations[]`: the 30 most recent AI tasks, oldest first (no paging) | |
 | `POST /projects/{projectId}/restore/{version}` | | `version` (the new version) | `INVALID_VERSION` |
 | `PUT /projects/{projectId}/settings` | `hideBadge` or `workspaceId` | Saved values, `republishNeeded` | `PLAN_REQUIRED`, `OWNER_ONLY` |
 | `DELETE /projects/{projectId}` | | `ok`, `database` | `OWNER_ONLY` |
 | `POST /projects/{projectId}/publish` | | `url`, `slug` | `PUBLISH_LIMIT`, `BUILD_FAILED`, `NO_WEB_ENTRY`, `INSECURE`, `DOES_NOT_RENDER`, `RUNTIME_ERROR` |
-| `GET` / `PUT /projects/{projectId}/env` | `PUT`: `vars` (name → value, or `null` to delete) | Variable names (values are never returned) | `INVALID_KEY`, `TOO_MANY_VARS` |
+| `GET` / `PUT /projects/{projectId}/env` | `PUT`: `vars` (name → value, or `null` to delete) | `GET`: `vars[]` (`key`, `required`, `hint`, `set`, masked `preview`; full values are never returned). `PUT`: `keys` | `INVALID_KEY`, `TOO_MANY_VARS` |
 
 ## Console runs
 
 | Method and path | Returns | Notable errors |
 | --- | --- | --- |
-| `GET /projects/{projectId}/runs` | Runs and today's minutes | |
-| `POST /projects/{projectId}/runs` | The new run | `RUN_LIMIT`, `NOTHING_TO_RUN`, `INSUFFICIENT_BALANCE`, `TOO_MANY_CONCURRENT`, `RUN_START_FAILED` |
-| `GET /projects/{projectId}/runs/{runId}` | The run, its status, output and `previewUrl` | `RUN_NOT_FOUND` |
-| `POST /projects/{projectId}/runs/{runId}/stop` | The stopped run | `RUN_NOT_ACTIVE` |
+| `GET /projects/{projectId}/runs` | `run` (the active run, or `null`) and `dailyMinutes` | |
+| `POST /projects/{projectId}/runs` | `201` `run` | `RUN_LIMIT`, `NOTHING_TO_RUN`, `INSUFFICIENT_BALANCE`, `TOO_MANY_CONCURRENT`, `RUN_START_FAILED` |
+| `GET /projects/{projectId}/runs/{runId}` | `run` (with its status and, while running, `previewUrl`) and its output | `RUN_NOT_FOUND` |
+| `POST /projects/{projectId}/runs/{runId}/stop` | `run` (stopping a run that already ended just returns it) | `RUN_NOT_FOUND` |
 
 ## Workspaces
 
@@ -61,7 +61,7 @@ In `GET /me`, each entry in `models` has `id`, `label`, `provider`, `tier`, `ava
 | `DELETE /integrations/{provider}` | | `ok` | |
 | `POST /projects/{projectId}/deploy/{provider}` | | `url`, `dashboardUrl`, `mode` (`source`, `static` or `setup-only`) | `NOT_CONNECTED`, `MISSING_ENV`, `TOKEN_REJECTED`, `PROVIDER_ERROR` |
 | `GET /import/git/{provider}/repos` | | `repos[]` | `NOT_CONNECTED` |
-| `POST /import/git` | `provider` (`github` or `gitlab`), `repo`, optional `ref`, `name` | `201` the project | `INVALID_REPO`, `REPO_TOO_LARGE`, `NOTHING_TO_IMPORT`, `BAD_ARCHIVE` |
+| `POST /import/git` | `provider` (`github` or `gitlab`), `repo`, optional `ref`, `name` | `201` `project`, `imported`, `skippedCount`, `skippedSummary`, `source` | `INVALID_REPO`, `REPO_NOT_FOUND`, `TOKEN_REJECTED`, `REPO_TOO_LARGE`, `NOTHING_TO_IMPORT`, `BAD_ARCHIVE`, `GIT_HOST_ERROR` |
 
 `provider` for deploys is `vercel`, `netlify` or `railway`; for integrations it can also be `github` or `gitlab`.
 
@@ -72,7 +72,7 @@ In `GET /me`, each entry in `models` has `id`, `label`, `provider`, `tier`, `ava
 | `GET /billing` | | `paymentsEnabled`, `subscription` (plan, interval, status, amount, `currentPeriodEnd`, `cancelAtPeriodEnd`, card brand and last 4), `payg` (`minUsd`, `maxUsd`, `presetsUsd`, `purchasedMicro`, `costVsPlan`, `currency`) | |
 | `GET /billing/quote?plan=&interval=` | `plan`: `PRO`, `SCALE`, `TEAM`; `interval`: `month`, `year` | `currency`, `amountMinor`, `usdRate` | |
 | `POST /billing/checkout` | `plan`, `interval` | `url` (Paystack page), `reference` | `ALREADY_SUBSCRIBED`, `PAYMENTS_NOT_CONFIGURED`, `ACCOUNT_BLOCKED` |
-| `POST /billing/topup` | `amountUsd` (5–500) | `url`, `reference` | `INVALID_AMOUNT`, `PAYMENTS_NOT_CONFIGURED` |
+| `POST /billing/topup` | `amountUsd` (5–500, whole cents) | `url`, `reference` | `INVALID_AMOUNT`, `PAYMENTS_NOT_CONFIGURED` |
 | `POST /billing/verify` | `reference` | `status` and the billing view | `NOT_FOUND` |
 | `POST /billing/cancel` | | The billing view | `NO_SUBSCRIPTION` |
 | `POST /billing/resume` | | The billing view | `NO_SUBSCRIPTION`, `NO_CARD` |

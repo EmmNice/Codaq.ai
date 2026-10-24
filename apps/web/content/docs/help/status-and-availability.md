@@ -4,7 +4,7 @@ Codaq caps total AI spend per day, with a lower cap for Free accounts, so a sudd
 
 ## Maintenance switches
 
-Codaq can switch off parts of the service for maintenance: sign-ups, AI generation, the Console, publishing and deploys. While one is off you'll see its name with a maintenance message, for example "Publishing to Codaq hosting: This feature is temporarily unavailable. Please try again soon." Everything else keeps working.
+Codaq can switch off parts of the service for maintenance: sign-ups, AI generation, the code runner (Console tab), publishing to Codaq hosting, and deploys to Vercel, Netlify and Railway. While one is off you'll see its name with a maintenance message, for example "Publishing to Codaq hosting: This feature is temporarily unavailable. Please try again soon." Everything else keeps working.
 
 ## What's live and what isn't yet
 

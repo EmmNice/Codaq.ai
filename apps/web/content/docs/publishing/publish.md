@@ -9,7 +9,7 @@ Codaq builds the app the same way the preview does, so what you saw is what goes
 
 - checks the build succeeds and that there's a web entry (`src/main.jsx`, `src/App.jsx` or `index.html`);
 - runs the security scan and refuses to publish if it finds a serious problem such as a leaked key;
-- opens the app in a headless browser and refuses to publish a blank page ("The app renders a blank page in the browser, so it wasn't published") or one that throws an error when it loads.
+- opens the app in a headless browser (when that check is available) and refuses to publish a blank page ("The app renders a blank page in the browser, so it wasn't published") or one that throws an error when it loads.
 
 When it's done you get the address. It stays the same each time you publish that project: the project's name plus a short code, for example `…/salon-bookings-3f2a1b/`.
 
@@ -31,7 +31,7 @@ Custom domains for Codaq-hosted apps aren't available yet. Use Vercel or Netlify
 
 ## The "Made with Codaq" badge
 
-Apps published on Free show a small "Made with Codaq" badge. On Pay as you go and paid plans you can hide it in the project's settings; publish again for it to disappear. If you move back to Free, the badge returns the next time you publish.
+Apps published or deployed on Free show a small "Made with Codaq" badge. On Pay as you go and paid plans you can hide it in the project's settings; publish again for it to disappear. If you move back to Free, the badge returns the next time you publish.
 
 ## Taking an app offline
 

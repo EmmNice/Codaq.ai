@@ -146,7 +146,8 @@ export async function startCheckout(sub: string, plan: PaidPlanId, interval: Bil
   if (!profile) throw new HttpError(404, "PROFILE_NOT_FOUND");
   if (profile.status !== "ACTIVE") throw new HttpError(403, "ACCOUNT_BLOCKED", "Your account can't start a subscription right now.");
   const current = await getSubscription(sub);
-  if (current && (current.status === "active" || current.status === "past_due") && current.plan === plan && current.interval === interval && !current.cancelAtPeriodEnd) {
+  // Past due may buy the same plan again: that's how a customer pays with a different card.
+  if (current && current.status === "active" && current.plan === plan && current.interval === interval && !current.cancelAtPeriodEnd) {
     throw new HttpError(409, "ALREADY_SUBSCRIBED", `You're already on ${PLANS[plan].name}.`);
   }
   const { currency, amountMinor, usdRate } = await quote(plan, interval);
@@ -497,7 +498,8 @@ export async function renew(sub: string, now = new Date(), client?: Paystack): P
 
   const attempt = s.failedAttempts + 1;
   // Unique per period and attempt: Paystack refuses a reused reference, so a retry can never double-charge.
-  const ref = reference("ren", sub, `${Date.parse(s.currentPeriodEnd).toString(36)}-a${attempt}`);
+  // A bank-confirmation charge that later failed already used this attempt's reference.
+  const ref = reference("ren", sub, `${Date.parse(s.currentPeriodEnd).toString(36)}-a${attempt}${s.pendingReference ? "p" : ""}`);
   let tx: PaystackTransaction | null = null;
   let error: string | null = null;
   try {
@@ -507,7 +509,7 @@ export async function renew(sub: string, now = new Date(), client?: Paystack): P
       currency: s.currency,
       authorizationCode: s.card!.authorizationCode,
       reference: ref,
-      metadata: { sub, plan: s.plan, interval: s.interval, purpose: "renewal", attempt },
+      metadata: { sub, plan: s.plan, interval: s.interval, purpose: "renewal", attempt, customerId: profile?.customerId },
     });
   } catch (e) {
     error = (e as Error).message;

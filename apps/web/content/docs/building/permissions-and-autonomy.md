@@ -7,13 +7,13 @@ By default the agent asks before it does things that are hard to undo or risky. 
 | Deleting a file that existed before the task | Delete *path* |
 | Rewriting most of a file you had (60% or more of a file with at least 80 lines) | Rewrite most of *path* |
 | Adding a rarely used or unknown package (fewer than 5,000 weekly downloads on npm or PyPI) | Add an uncommon package: … |
-| Code that drops or deletes database data (DROP, TRUNCATE, DELETE FROM) | A warning about destructive data changes |
+| Writing code that deletes database data (DROP, TRUNCATE, DELETE FROM) | Write a data-destroying migration in *path* |
 | Commands such as resetting a database, force-pushing or `git reset --hard` | Run a command that may … |
 | A judgement call the agent wants you to make | The agent's own question |
 
 Uncommon packages are flagged because little-used or misspelled packages are a common way malicious code gets into projects. Well-known packages and families such as `@types/*`, `@radix-ui/*` and `@tanstack/*` don't ask.
 
-Choose **Allow** or **Don't allow**. If you don't answer within about two minutes, the request counts as denied and the agent works around it.
+Choose **Allow** or **Don't allow**. If you don't answer within about two minutes (less near the end of a task, or straight away if Codaq isn't open to receive the request), the request counts as denied and the agent works around it.
 
 ## Questions and API keys
 
