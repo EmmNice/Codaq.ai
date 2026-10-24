@@ -58,7 +58,7 @@ const UpdateMe = z
   })
   .refine((b) => Object.values(b).some((v) => v !== undefined), "Nothing to update.");
 const ProjectSettings = z.object({ hideBadge: z.boolean().optional(), workspaceId: z.string().min(1).max(40).optional() });
-const USERNAME = /^[a-z0-9](?:[a-z0-9_-]{1,28}[a-z0-9])?$/;
+const USERNAME = /^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$/;
 const Onboarding = z.object({
   /** Which screen the person reached; saved after every step so they can resume. */
   step: z.enum(["welcome", "profile", "heard", "role", "plan", "done"]),

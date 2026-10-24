@@ -1,6 +1,6 @@
 import { isModelId, MODELS, modelReachable, type ModelId } from "./models.js";
 import { minPlanForModel, planAllowsModel, type PlanModels } from "./entitlements.js";
-import type { PlanId } from "./plans.js";
+import { PLANS, type PlanId } from "./plans.js";
 
 /**
  * Request routing: two independent decisions for every message.
@@ -194,7 +194,7 @@ export class PlanModelError extends Error {
     public readonly requiredPlan: PlanId | null,
   ) {
     const label = MODELS[model as ModelId]?.label ?? model;
-    super(requiredPlan ? `${label} needs the ${requiredPlan[0]}${requiredPlan.slice(1).toLowerCase()} plan or higher.` : `${label} isn't offered on any plan right now.`);
+    super(requiredPlan === "PAYG" ? `${label} needs Pay as you go or a paid plan.` : requiredPlan ? `${label} needs the ${PLANS[requiredPlan].name} plan or higher.` : `${label} isn't offered on any plan right now.`);
   }
 }
 
