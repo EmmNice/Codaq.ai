@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Bug, Check, Code2, Download, Eye, Loader2, MessageSquare, Rocket, TerminalSquare, Wrench } from "lucide-react";
 import { zipSync, strToU8 } from "fflate";
-import { cn, LogoMark, Spinner } from "@codaq/ui";
+import { cn, LogoMark, Select, Spinner } from "@codaq/ui";
 import { CreditBadge } from "@/components/app/credit-badge";
 import { useSession } from "@/components/app/session";
 import { AgentPanel, type Notice, type PendingPermission, type PendingQuestion, type SteerItem, type StreamState } from "@/components/workspace/agent-panel";
@@ -19,6 +19,7 @@ import type { ModelChoice } from "@/components/prompt/model-picker";
 import { api, type Generation, type Project } from "@/lib/api";
 import { takeAutostart } from "@/lib/autostart";
 import { liveParse } from "@/lib/live-parse";
+import { useBack } from "@/lib/nav";
 import { buildApp } from "@/lib/preview/build";
 import { previewDocument } from "@/lib/preview/html";
 import { CodaqSocket, type ServerMessage } from "@/lib/ws-client";
@@ -40,6 +41,7 @@ function pickDefaultFile(paths: string[]) {
 function Workspace() {
   const params = useSearchParams();
   const router = useRouter();
+  const goBack = useBack("/home");
   const projectId = params.get("p") ?? "";
   const { me, setBalance, refresh, refreshProjects } = useSession();
 
@@ -438,9 +440,9 @@ function Workspace() {
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-obsidian">
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line-soft px-2 sm:gap-3 sm:px-3">
-        <Link href="/home" className="btn-ghost p-2" aria-label="Back to home">
+        <button type="button" onClick={goBack} className="btn-ghost p-2" aria-label="Back" title="Back">
           <ArrowLeft className="size-4" />
-        </Link>
+        </button>
         <LogoMark className="hidden size-6 sm:block" glow={false} />
         <div className="min-w-0 flex-1 sm:flex-none">
           <h1 className="truncate text-sm font-medium text-white">{project.name}</h1>
@@ -540,21 +542,18 @@ function Workspace() {
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col">
                   <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line-soft px-3 text-xs">
-                    <label htmlFor="file-select" className="sr-only">
-                      File
-                    </label>
-                    <select
+                    <Select
                       id="file-select"
+                      label="File"
+                      hideLabel
+                      size="sm"
+                      className="min-w-0 flex-1 md:hidden"
+                      buttonClassName="font-mono text-xs"
+                      placeholder="Choose a file"
                       value={activeFile ?? ""}
-                      onChange={(e) => setActiveFile(e.target.value)}
-                      className="min-w-0 flex-1 rounded-md border border-line bg-obsidian px-2 py-1.5 font-mono text-xs text-white md:hidden"
-                    >
-                      {paths.map((p) => (
-                        <option key={p} value={p}>
-                          {p}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setActiveFile}
+                      options={paths.map((p) => ({ value: p, label: p }))}
+                    />
                     <span className="hidden truncate font-mono text-slate-2 md:inline">{activeFile ?? "No file selected"}</span>
                     {stream?.writing === activeFile && activeFile && <span className="text-pink">writing…</span>}
                   </div>

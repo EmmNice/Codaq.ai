@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { AuthShell } from "@/components/auth/auth-shell";
-import { Alert, Input, SubmitButton } from "@codaq/ui";
+import { Alert, cn, Input, PasswordInput, SubmitButton } from "@codaq/ui";
 import { api, ApiError } from "@/lib/api";
 import { confirmSignUp, resendCode, signIn } from "@/lib/auth";
 
@@ -97,7 +97,7 @@ function SignupForm() {
 
   return (
     <AuthShell
-      title="Create your Codaq account"
+      title="Create your account"
       subtitle="Includes $5 of AI credit. No card needed."
       footer={
         <>
@@ -120,23 +120,33 @@ function SignupForm() {
           </Alert>
         )}
         <Input label="Name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
-        <Input label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-        <Input
-          label="Password"
-          type="password"
-          autoComplete="new-password"
-          required
-          minLength={10}
-          hint="At least 10 characters with upper and lower case letters and a number."
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
+        <Input label="Email" type="email" inputMode="email" autoComplete="email" autoCapitalize="off" spellCheck={false} placeholder="you@example.com" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        <PasswordInput label="Password" autoComplete="new-password" required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} />
+        <PasswordChecklist password={password} />
         <SubmitButton busy={busy}>Create account</SubmitButton>
         <p className="text-center text-xs text-slate">
           By signing up you agree to the Codaq Terms of Service and Privacy Policy.
         </p>
       </form>
     </AuthShell>
+  );
+}
+
+/** Live password rules, matching the account password policy. */
+function PasswordChecklist({ password }: { password: string }) {
+  const rules = [
+    { ok: password.length >= 10, label: "10+ characters" },
+    { ok: /[a-z]/.test(password) && /[A-Z]/.test(password), label: "Upper & lower case" },
+    { ok: /\d/.test(password), label: "A number" },
+  ];
+  return (
+    <ul className="-mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="Password requirements">
+      {rules.map((r) => (
+        <li key={r.label} className={cn("inline-flex items-center gap-1.5 transition", r.ok ? "text-success" : "text-slate")}>
+          <span className={cn("size-1.5 rounded-full", r.ok ? "bg-success" : "bg-slate/60")} /> {r.label}
+        </li>
+      ))}
+    </ul>
   );
 }
 

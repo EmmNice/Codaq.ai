@@ -7,7 +7,6 @@ import { ArrowUp, ChevronRight, LayoutDashboard, Loader2, Plus, ShoppingBag, Spa
 import { Alert, cn } from "@codaq/ui";
 import { createProject, nameFromPrompt } from "@/components/app/new-project";
 import { useSession } from "@/components/app/session";
-import { AppShell } from "@/components/app/sidebar";
 import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker";
 import { useModelChoice } from "@/lib/agent-prefs";
 import type { Project } from "@/lib/api";
@@ -88,7 +87,7 @@ export default function HomePage() {
   }
 
   return (
-    <AppShell>
+    <>
       <div className="flex min-h-full flex-col">
         {showBanner && (
           <div className="relative border-b border-[#1d3b5c] bg-[#0f2740] px-12 py-4 text-center">
@@ -110,7 +109,7 @@ export default function HomePage() {
           </div>
         )}
 
-        <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-5 pt-16 pb-6 lg:pt-20">
+        <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-5 pt-10 pb-6 lg:pt-20">
           <h1 className="text-[2rem] leading-tight font-semibold tracking-tight text-white sm:text-4xl">
             {greetingName ? `${greetingName}, what` : "What"} are we working on today?
           </h1>
@@ -188,6 +187,6 @@ export default function HomePage() {
           </form>
         </div>
       </div>
-    </AppShell>
+    </>
   );
 }

@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useState } from "react";
 import { Globe, Search } from "lucide-react";
 import { useSession } from "@/components/app/session";
-import { AppShell } from "@/components/app/sidebar";
 import { timeAgo } from "@/lib/time";
 
 export default function ProjectsPage() {
@@ -13,8 +12,8 @@ export default function ProjectsPage() {
   const list = projects.filter((p) => p.name.toLowerCase().includes(q.toLowerCase()));
 
   return (
-    <AppShell>
-      <div className="mx-auto max-w-5xl px-5 pt-20 pb-16 lg:pt-12">
+    <>
+      <div className="mx-auto max-w-5xl px-5 pt-8 pb-16 lg:pt-12">
         <h1 className="text-2xl font-bold text-white">Library</h1>
         <p className="mt-1 text-sm text-slate">All your projects.</p>
         <div className="relative mt-6 max-w-sm">
@@ -49,6 +48,6 @@ export default function ProjectsPage() {
           )}
         </div>
       </div>
-    </AppShell>
+    </>
   );
 }

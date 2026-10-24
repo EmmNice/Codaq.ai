@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, ExternalLink, Loader2 } from "lucide-react";
 import { Alert, Spinner } from "@codaq/ui";
-import { AppShell } from "@/components/app/sidebar";
-import { integrationsApi, PROVIDER_INFO, type Connected, type ProviderId } from "@/lib/integrations";
+import { GIT_INFO, integrationsApi, PROVIDER_INFO, type Connected, type GitHost, type ProviderId } from "@/lib/integrations";
+import { GitConnect } from "@/components/app/git-connect";
+import { GitHostIcon } from "@/components/app/git-icons";
+import Link from "next/link";
 
 function ProviderCard({ id, connected, onChange }: { id: ProviderId; connected?: Connected; onChange: () => Promise<void> }) {
   const info = PROVIDER_INFO[id];
@@ -117,13 +119,10 @@ export default function IntegrationsPage() {
   }, [load]);
 
   return (
-    <AppShell>
-      <div className="mx-auto max-w-4xl px-5 pt-20 pb-16 lg:pt-14">
-        <h1 className="text-3xl font-medium tracking-tight text-white">Integrations</h1>
-        <p className="mt-2 text-slate">
-          Connect your own hosting accounts and Codaq will deploy your projects there, including their environment variables.
-        </p>
-        <p className="mt-1 text-sm text-slate">Tokens are encrypted and never shown again after you save them.</p>
+    <>
+      <div className="mx-auto max-w-4xl px-5 pt-8 pb-16 lg:pt-12">
+        <h1 className="text-2xl font-bold text-white">Integrations</h1>
+        <p className="mt-1 text-sm text-slate">Connect your Git and hosting accounts. Tokens are encrypted and never shown again after you save them.</p>
 
         {error && (
           <div className="mt-6">
@@ -135,13 +134,35 @@ export default function IntegrationsPage() {
             <Spinner />
           </div>
         ) : (
-          <div className="mt-8 grid gap-4">
-            {(Object.keys(PROVIDER_INFO) as ProviderId[]).map((id) => (
-              <ProviderCard key={id} id={id} connected={connected.find((c) => c.provider === id)} onChange={load} />
-            ))}
-          </div>
+          <>
+            <h2 className="mt-8 text-sm font-semibold tracking-wider text-slate uppercase">Git providers</h2>
+            <p className="mt-1 text-sm text-slate">
+              Import repositories into Codaq.{" "}
+              <Link href="/import" className="text-pink hover:underline">
+                Go to Import →
+              </Link>
+            </p>
+            <div className="mt-4 grid gap-4">
+              {(Object.keys(GIT_INFO) as GitHost[]).map((id) => (
+                <div key={id} className="rounded-2xl border border-line bg-charcoal p-6">
+                  <h3 className="flex items-center gap-2 text-lg font-medium text-white">
+                    <GitHostIcon host={id} className="size-5" /> {GIT_INFO[id].label}
+                  </h3>
+                  <p className="mt-1 mb-4 text-sm text-slate">{GIT_INFO[id].summary}</p>
+                  <GitConnect host={id} compact connected={connected.find((c) => c.provider === id)} onChange={load} />
+                </div>
+              ))}
+            </div>
+            <h2 className="mt-10 text-sm font-semibold tracking-wider text-slate uppercase">Hosting</h2>
+            <p className="mt-1 text-sm text-slate">Codaq deploys your projects to these accounts, including their environment variables.</p>
+            <div className="mt-4 grid gap-4">
+              {(Object.keys(PROVIDER_INFO) as ProviderId[]).map((id) => (
+                <ProviderCard key={id} id={id} connected={connected.find((c) => c.provider === id)} onChange={load} />
+              ))}
+            </div>
+          </>
         )}
       </div>
-    </AppShell>
+    </>
   );
 }

@@ -1,5 +1,7 @@
-import { forwardRef, useId } from "react";
-import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
+"use client";
+
+import { forwardRef, useId, useState } from "react";
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2 } from "lucide-react";
 import { cn } from "./cn";
 
 export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }>(
@@ -20,6 +22,53 @@ export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTML
           )}
           {...props}
         />
+        {hint && <p className="text-xs text-slate">{hint}</p>}
+      </div>
+    );
+  },
+);
+
+/** Password field with a show/hide toggle and a Caps Lock warning. */
+export const PasswordInput = forwardRef<HTMLInputElement, Omit<React.InputHTMLAttributes<HTMLInputElement>, "type"> & { label: string; hint?: string; labelAside?: React.ReactNode }>(
+  function PasswordInput({ label, hint, labelAside, className, id, onKeyUp, ...props }, ref) {
+    const auto = useId();
+    const inputId = id ?? auto;
+    const [show, setShow] = useState(false);
+    const [caps, setCaps] = useState(false);
+    return (
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor={inputId} className="block text-sm font-medium text-slate-2">
+            {label}
+          </label>
+          {labelAside}
+        </div>
+        <div className="relative">
+          <input
+            ref={ref}
+            id={inputId}
+            type={show ? "text" : "password"}
+            onKeyUp={(e) => {
+              setCaps(e.getModifierState?.("CapsLock") ?? false);
+              onKeyUp?.(e);
+            }}
+            className={cn(
+              "block w-full rounded-xl border border-line bg-obsidian py-2.5 pr-11 pl-3.5 text-base text-white sm:text-sm placeholder:text-slate/70 transition outline-none focus:border-pink/70 focus:shadow-[0_0_0_3px_rgb(255_19_240/0.15)]",
+              className,
+            )}
+            {...props}
+          />
+          <button
+            type="button"
+            onClick={() => setShow((s) => !s)}
+            aria-label={show ? "Hide password" : "Show password"}
+            aria-pressed={show}
+            className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-slate transition hover:text-white"
+          >
+            {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+          </button>
+        </div>
+        {caps && <p className="text-xs text-warning">Caps Lock is on.</p>}
         {hint && <p className="text-xs text-slate">{hint}</p>}
       </div>
     );

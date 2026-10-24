@@ -1,118 +1,709 @@
 "use client";
 
-import { useState } from "react";
-import { KeyRound, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import {
+  Bot,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  CreditCard,
+  Database,
+  Download,
+  ExternalLink,
+  KeyRound,
+  Link2,
+  Loader2,
+  LogOut,
+  ShieldCheck,
+  User,
+  UserCog,
+} from "lucide-react";
+import { zipSync, strToU8 } from "fflate";
+import { formatUsd } from "@codaq/core";
+import { Alert, cn, Input, PasswordInput, Select, Spinner, Switch } from "@codaq/ui";
 import { useSession } from "@/components/app/session";
-import { AppShell } from "@/components/app/sidebar";
-import { Alert, Input, SubmitButton } from "@codaq/ui";
-import { startTotpSetup } from "@/lib/auth";
+import { GitHostIcon } from "@/components/app/git-icons";
+import { useAutonomy, useModelChoice } from "@/lib/agent-prefs";
+import { account, api, type Project } from "@/lib/api";
+import { changePassword, disableTotp, signOut, startTotpSetup, totpEnabled } from "@/lib/auth";
+import { GIT_INFO, integrationsApi, PROVIDER_INFO, type Connected } from "@/lib/integrations";
+import { timeAgo } from "@/lib/time";
+import type { ModelChoice } from "@/components/prompt/model-picker";
+
+type Tab = "profile" | "account" | "security" | "agent" | "connections" | "usage" | "data";
+
+const GROUPS: { title: string; items: { id: Tab; label: string; icon: typeof User; description: string }[] }[] = [
+  {
+    title: "Account",
+    items: [
+      { id: "profile", label: "Profile", icon: User, description: "Your name and how you appear" },
+      { id: "account", label: "Account", icon: UserCog, description: "Email, plan and account ID" },
+      { id: "security", label: "Security", icon: ShieldCheck, description: "Password, two-factor and sessions" },
+    ],
+  },
+  {
+    title: "Workspace",
+    items: [
+      { id: "agent", label: "AI & agent", icon: Bot, description: "Default model and autonomy" },
+      { id: "connections", label: "Connected accounts", icon: Link2, description: "GitHub, GitLab and hosting" },
+      { id: "usage", label: "Usage & billing", icon: CreditCard, description: "Credits, plan and recent usage" },
+    ],
+  },
+  {
+    title: "Data",
+    items: [{ id: "data", label: "Data & privacy", icon: Database, description: "Export your projects, delete your account" }],
+  },
+];
+const TABS = GROUPS.flatMap((g) => g.items);
 
 export default function SettingsPage() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const raw = params.get("tab");
+  const tab = TABS.find((t) => t.id === raw)?.id ?? null;
+  const current = TABS.find((t) => t.id === (tab ?? "profile"))!;
+  // push (not replace): each section is a step in history, so Back returns to the previous one.
+  const open = (id: Tab) => router.push(`/settings?tab=${id}`);
+
+  return (
+    <div className="mx-auto max-w-6xl px-5 pt-8 pb-16 lg:pt-12">
+      <div className={cn(tab && "hidden lg:block")}>
+        <h1 className="text-2xl font-bold text-white">Settings</h1>
+        <p className="mt-1 text-sm text-slate">Manage your account, security and how Codaq works for you.</p>
+      </div>
+
+      <div className="mt-8 flex gap-10">
+        {/* Desktop: persistent left navigation. Phone: this list is the first screen. */}
+        <nav aria-label="Settings" className={cn("w-full shrink-0 lg:block lg:w-60", tab ? "hidden" : "block")}>
+          {GROUPS.map((g) => (
+            <div key={g.title} className="mb-6">
+              <p className="mb-2 px-3 text-xs font-semibold tracking-wider text-slate uppercase">{g.title}</p>
+              <ul className="overflow-hidden rounded-2xl border border-line-soft bg-charcoal lg:rounded-none lg:border-0 lg:bg-transparent">
+                {g.items.map((t) => {
+                  const active = (tab ?? "profile") === t.id;
+                  return (
+                    <li key={t.id} className="border-b border-line-soft last:border-0 lg:border-0">
+                      <button
+                        type="button"
+                        onClick={() => open(t.id)}
+                        aria-current={active ? "page" : undefined}
+                        className={cn(
+                          "flex w-full items-center gap-3 px-4 py-3.5 text-left transition lg:rounded-lg lg:px-3 lg:py-2",
+                          active ? "lg:bg-white/[0.08] lg:text-white" : "text-slate-2 hover:bg-white/[0.04] hover:text-white",
+                        )}
+                      >
+                        <t.icon className={cn("size-[18px] shrink-0", active ? "lg:text-pink" : "text-slate")} strokeWidth={1.75} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[15px] text-white lg:text-sm lg:text-inherit">{t.label}</span>
+                          <span className="block truncate text-xs text-slate lg:hidden">{t.description}</span>
+                        </span>
+                        <ChevronRight className="size-4 text-slate lg:hidden" />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </nav>
+
+        <div className={cn("min-w-0 flex-1", tab ? "block" : "hidden lg:block")}>
+          <button type="button" onClick={() => router.push("/settings")} className="mb-4 inline-flex items-center gap-1 text-sm text-slate hover:text-white lg:hidden">
+            <ChevronLeft className="size-4" /> Settings
+          </button>
+          <header className="mb-6 border-b border-line-soft pb-5">
+            <h2 className="text-xl font-semibold text-white">{current.label}</h2>
+            <p className="mt-1 text-sm text-slate">{current.description}</p>
+          </header>
+          <div className="space-y-6">
+            {current.id === "profile" && <ProfileSection />}
+            {current.id === "account" && <AccountSection />}
+            {current.id === "security" && <SecuritySection />}
+            {current.id === "agent" && <AgentSection />}
+            {current.id === "connections" && <ConnectionsSection />}
+            {current.id === "usage" && <UsageSection />}
+            {current.id === "data" && <DataSection />}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Panel({ title, description, children, footer, danger }: { title: string; description?: React.ReactNode; children?: React.ReactNode; footer?: React.ReactNode; danger?: boolean }) {
+  return (
+    <section className={cn("overflow-hidden rounded-2xl border bg-charcoal", danger ? "border-danger/40" : "border-line")}>
+      <div className="p-5 sm:p-6">
+        <h3 className={cn("font-semibold", danger ? "text-[#ffb3c1]" : "text-white")}>{title}</h3>
+        {description && <p className="mt-1 text-sm text-slate">{description}</p>}
+        {children && <div className="mt-5">{children}</div>}
+      </div>
+      {footer && <div className="flex flex-wrap items-center justify-end gap-3 border-t border-line-soft bg-white/[0.02] px-5 py-3 sm:px-6">{footer}</div>}
+    </section>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1 border-b border-line-soft py-3 last:border-0 sm:flex-row sm:items-center sm:gap-6">
+      <dt className="w-40 shrink-0 text-sm text-slate">{label}</dt>
+      <dd className="min-w-0 flex-1 text-sm break-words text-white">{children}</dd>
+    </div>
+  );
+}
+
+function ProfileSection() {
+  const { me, refresh } = useSession();
+  const [name, setName] = useState(me.name ?? "");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ kind: "error" | "success"; text: string } | null>(null);
+  const display = me.name || me.email.split("@")[0]!;
+  const dirty = name.trim() !== (me.name ?? "") && name.trim().length > 0;
+
+  return (
+    <>
+      <Panel title="Your profile" description="This is how you appear in Codaq, in emails we send you and in support conversations.">
+        <div className="flex items-center gap-4">
+          <span className="flex size-16 items-center justify-center rounded-full bg-pink text-2xl font-semibold text-white">{display.charAt(0).toUpperCase()}</span>
+          <div className="min-w-0">
+            <p className="truncate font-medium text-white">{display}</p>
+            <p className="truncate text-sm text-slate">{me.email}</p>
+          </div>
+        </div>
+      </Panel>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!dirty) return;
+          setBusy(true);
+          setMsg(null);
+          try {
+            await account.updateName(name.trim());
+            await refresh();
+            setMsg({ kind: "success", text: "Saved." });
+          } catch (err) {
+            setMsg({ kind: "error", text: (err as Error).message });
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <Panel
+          title="Display name"
+          description="Up to 80 characters."
+          footer={
+            <button type="submit" disabled={!dirty || busy} className="btn-primary px-4 py-2">
+              {busy && <Loader2 className="size-4 animate-spin" />} Save
+            </button>
+          }
+        >
+          <div className="max-w-md space-y-3">
+            {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
+            <Input label="Name" autoComplete="name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+        </Panel>
+      </form>
+    </>
+  );
+}
+
+function CopyButton({ value }: { value: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      aria-label="Copy"
+      onClick={async () => {
+        await navigator.clipboard.writeText(value).catch(() => undefined);
+        setDone(true);
+        setTimeout(() => setDone(false), 1500);
+      }}
+      className="ml-2 inline-flex rounded p-1 text-slate hover:text-white"
+    >
+      {done ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
+    </button>
+  );
+}
+
+function AccountSection() {
   const { me, logout } = useSession();
+  const planName = me.plan === "FREE" ? "Free" : `${me.plan[0]}${me.plan.slice(1).toLowerCase()}`;
+  return (
+    <>
+      <Panel title="Account details">
+        <dl>
+          <Row label="Email">
+            {me.email}
+            <p className="mt-0.5 text-xs text-slate">Your email is your sign-in. Each email can have only one Codaq account, so it can&apos;t be changed.</p>
+          </Row>
+          <Row label="Plan">
+            {planName}{" "}
+            <Link href="/billing" className="ml-2 text-xs text-pink hover:underline">
+              {me.plan === "FREE" ? "Upgrade" : "Manage"}
+            </Link>
+          </Row>
+          {me.createdAt && <Row label="Member since">{new Date(me.createdAt).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })}</Row>}
+          <Row label="Status">{me.status === "ACTIVE" ? "Active" : me.status.toLowerCase()}</Row>
+          <Row label="Account ID">
+            <span className="font-mono text-xs text-slate-2">{me.sub}</span>
+            <CopyButton value={me.sub} />
+          </Row>
+        </dl>
+      </Panel>
+      <Panel
+        title="Sign out"
+        description="Sign out of Codaq in this browser."
+        footer={
+          <button type="button" className="btn-outline px-4 py-2" onClick={() => void logout()}>
+            <LogOut className="size-4" /> Log out
+          </button>
+        }
+      />
+    </>
+  );
+}
+
+function SecuritySection() {
+  return (
+    <>
+      <PasswordPanel />
+      <TwoFactorPanel />
+      <SessionsPanel />
+    </>
+  );
+}
+
+function PasswordPanel() {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ kind: "error" | "success"; text: string } | null>(null);
+  const strongEnough = next.length >= 10 && /[a-z]/.test(next) && /[A-Z]/.test(next) && /\d/.test(next);
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (next !== confirm) return setMsg({ kind: "error", text: "The new passwords don't match." });
+        if (!strongEnough) return setMsg({ kind: "error", text: "Use at least 10 characters with upper and lower case letters and a number." });
+        setBusy(true);
+        setMsg(null);
+        try {
+          await changePassword(current, next);
+          setCurrent("");
+          setNext("");
+          setConfirm("");
+          setMsg({ kind: "success", text: "Password changed." });
+        } catch (err) {
+          setMsg({ kind: "error", text: (err as Error).message });
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <Panel
+        title="Password"
+        description="Use a password you don't use anywhere else."
+        footer={
+          <button type="submit" disabled={busy || !current || !next || !confirm} className="btn-primary px-4 py-2">
+            {busy && <Loader2 className="size-4 animate-spin" />} Change password
+          </button>
+        }
+      >
+        <div className="max-w-md space-y-4">
+          {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
+          <PasswordInput label="Current password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
+          <PasswordInput
+            label="New password"
+            autoComplete="new-password"
+            required
+            minLength={10}
+            value={next}
+            onChange={(e) => setNext(e.target.value)}
+            hint="At least 10 characters with upper and lower case letters and a number."
+          />
+          <PasswordInput label="Confirm new password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+        </div>
+      </Panel>
+    </form>
+  );
+}
+
+function TwoFactorPanel() {
+  const { me } = useSession();
+  const [enabled, setEnabled] = useState<boolean | null>(null);
   const [setup, setSetup] = useState<{ secret: string; associate: (c: string) => Promise<void> } | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "error" | "success"; text: string } | null>(null);
   const otpUri = setup ? `otpauth://totp/Codaq:${encodeURIComponent(me.email)}?secret=${setup.secret}&issuer=Codaq` : "";
 
+  useEffect(() => {
+    totpEnabled().then(setEnabled).catch(() => setEnabled(false));
+  }, []);
+
+  const badge =
+    enabled === null ? null : enabled ? (
+      <span className="rounded-full bg-success/15 px-2.5 py-0.5 text-xs font-medium text-success">On</span>
+    ) : (
+      <span className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-xs font-medium text-slate-2">Off</span>
+    );
+
   return (
-    <AppShell>
-      <div className="mx-auto max-w-3xl px-5 pt-20 pb-16 lg:pt-12">
-        <h1 className="text-2xl font-bold text-white">Settings & security</h1>
-
-        <section className="card mt-8 p-6">
-          <h2 className="font-semibold text-white">Account</h2>
-          <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-            <div>
-              <dt className="text-slate">Email</dt>
-              <dd className="text-white">{me.email}</dd>
-            </div>
-            <div>
-              <dt className="text-slate">Plan</dt>
-              <dd className="text-white">{me.plan}</dd>
-            </div>
-          </dl>
-        </section>
-
-        <section className="card mt-4 p-6">
-          <div className="flex items-start gap-3">
-            <ShieldCheck className="mt-0.5 size-5 text-pink" />
-            <div className="flex-1">
-              <h2 className="font-semibold text-white">Two-factor authentication</h2>
-              <p className="mt-1 text-sm text-slate">Protect your account with an authenticator app (Google Authenticator, 1Password, Authy).</p>
-            </div>
-          </div>
-          <div className="mt-5 space-y-4">
-            {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
-            {!setup ? (
-              <button
-                type="button"
-                className="btn-outline"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  setMsg(null);
-                  try {
-                    setSetup(await startTotpSetup());
-                  } catch (e) {
-                    setMsg({ kind: "error", text: (e as Error).message });
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                <KeyRound className="size-4" /> Set up authenticator app
-              </button>
-            ) : (
-              <form
-                className="space-y-4"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  setBusy(true);
-                  setMsg(null);
-                  try {
-                    await setup.associate(code);
-                    setSetup(null);
-                    setCode("");
-                    setMsg({ kind: "success", text: "Two-factor authentication is on. You'll be asked for a code when you log in." });
-                  } catch (err) {
-                    setMsg({ kind: "error", text: (err as Error).message });
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                <div className="rounded-xl border border-line-soft bg-obsidian p-4 text-sm">
-                  <p className="text-slate">In your authenticator app, add an account with this setup key:</p>
-                  <p className="mt-2 font-mono text-sm break-all text-white select-all">{setup.secret}</p>
-                  <a href={otpUri} className="mt-2 inline-block text-xs text-pink underline">
-                    Open in authenticator app
-                  </a>
-                </div>
-                <Input
-                  label="6-digit code from the app"
-                  inputMode="numeric"
-                  maxLength={6}
-                  required
-                  value={code}
-                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-                />
-                <SubmitButton busy={busy} className="w-auto px-6">
-                  Turn on
-                </SubmitButton>
-              </form>
-            )}
-          </div>
-        </section>
-
-        <section className="card mt-4 p-6">
-          <h2 className="font-semibold text-white">Sessions</h2>
-          <p className="mt-1 text-sm text-slate">Sign out of Codaq on every device.</p>
-          <button type="button" className="btn-outline mt-4" onClick={logout}>
-            Sign out everywhere
+    <Panel
+      title="Two-factor authentication"
+      description={
+        <>
+          Ask for a code from an authenticator app (Google Authenticator, 1Password, Authy) every time you log in. {badge}
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
+        {enabled === null ? (
+          <Spinner />
+        ) : enabled ? (
+          <button
+            type="button"
+            className="btn-outline px-4 py-2"
+            disabled={busy}
+            onClick={async () => {
+              if (!confirm("Turn off two-factor authentication? Your account will be protected by your password only.")) return;
+              setBusy(true);
+              setMsg(null);
+              try {
+                await disableTotp();
+                setEnabled(false);
+                setMsg({ kind: "success", text: "Two-factor authentication is off." });
+              } catch (e) {
+                setMsg({ kind: "error", text: (e as Error).message });
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Turn off
           </button>
-        </section>
+        ) : !setup ? (
+          <button
+            type="button"
+            className="btn-outline px-4 py-2"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setMsg(null);
+              try {
+                setSetup(await startTotpSetup());
+              } catch (e) {
+                setMsg({ kind: "error", text: (e as Error).message });
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />} Set up authenticator app
+          </button>
+        ) : (
+          <form
+            className="max-w-md space-y-4"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setBusy(true);
+              setMsg(null);
+              try {
+                await setup.associate(code);
+                setSetup(null);
+                setCode("");
+                setEnabled(true);
+                setMsg({ kind: "success", text: "Two-factor authentication is on. You'll be asked for a code when you log in." });
+              } catch (err) {
+                setMsg({ kind: "error", text: (err as Error).message });
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-2">
+              <li>Open your authenticator app and add an account.</li>
+              <li>Enter this setup key (or tap the link on this device).</li>
+              <li>Type the 6-digit code it shows.</li>
+            </ol>
+            <div className="rounded-xl border border-line-soft bg-obsidian p-4 text-sm">
+              <p className="font-mono text-sm break-all text-white select-all">{setup.secret}</p>
+              <div className="mt-2 flex items-center gap-3">
+                <CopyButton value={setup.secret} />
+                <a href={otpUri} className="text-xs text-pink underline">
+                  Open in authenticator app
+                </a>
+              </div>
+            </div>
+            <Input
+              label="6-digit code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              required
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+              className="font-mono tracking-[0.4em]"
+            />
+            <div className="flex gap-2">
+              <button type="submit" disabled={busy || code.length !== 6} className="btn-primary px-4 py-2">
+                {busy && <Loader2 className="size-4 animate-spin" />} Turn on
+              </button>
+              <button type="button" className="btn-ghost px-4 py-2" onClick={() => setSetup(null)}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
       </div>
-    </AppShell>
+    </Panel>
+  );
+}
+
+function SessionsPanel() {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  return (
+    <Panel
+      title="Sessions"
+      description="Signed in on a device you no longer use? Sign out everywhere, including this browser. You'll need to log in again."
+      footer={
+        <button
+          type="button"
+          className="btn-outline px-4 py-2"
+          disabled={busy}
+          onClick={async () => {
+            if (!confirm("Sign out of Codaq on every device?")) return;
+            setBusy(true);
+            await signOut(); // global sign-out revokes every refresh token
+            router.replace("/login");
+          }}
+        >
+          {busy && <Loader2 className="size-4 animate-spin" />} Sign out of all devices
+        </button>
+      }
+    />
+  );
+}
+
+function AgentSection() {
+  const { me } = useSession();
+  const [model, setModel] = useModelChoice();
+  const [autonomy, setAutonomy] = useAutonomy();
+  const options = [
+    { value: "auto" as ModelChoice, label: "Auto (recommended)", description: "Codaq picks the best model for each task" },
+    // Only models the platform currently allows (staff can switch models off).
+    ...me.models.map((m) => ({ value: m.id as ModelChoice, label: m.label, description: m.description })),
+  ];
+  return (
+    <>
+      <Panel title="Default model" description="Used for new messages. You can still switch models in the prompt box; your choice is remembered on this device.">
+        <div className="max-w-md">
+          <Select label="Model" hideLabel value={model} onChange={setModel} options={options} />
+        </div>
+      </Panel>
+      <Panel title="Autonomous mode" description="When on, Codaq works through a task without stopping to ask before sensitive steps (installing packages, deleting files, running servers). You can still message it while it works.">
+        <div className="flex items-center justify-between gap-4 rounded-xl border border-line-soft bg-obsidian/60 px-4 py-3">
+          <div>
+            <p className="text-sm font-medium text-white">{autonomy === "auto" ? "On — works without asking" : "Off — asks before sensitive steps"}</p>
+            <p className="text-xs text-slate">Applies on this device.</p>
+          </div>
+          <Switch label="Autonomous mode" checked={autonomy === "auto"} onChange={(v) => setAutonomy(v ? "auto" : "ask")} />
+        </div>
+      </Panel>
+    </>
+  );
+}
+
+function ConnectionsSection() {
+  const [connected, setConnected] = useState<Connected[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    integrationsApi
+      .list()
+      .then((r) => setConnected(r.connected))
+      .catch((e) => setError((e as Error).message));
+  }, []);
+  const rows = [
+    ...(["github", "gitlab"] as const).map((id) => ({ id, label: GIT_INFO[id].label, kind: "Git — import repositories", icon: <GitHostIcon host={id} className="size-4" /> })),
+    ...(["vercel", "netlify", "railway"] as const).map((id) => ({ id, label: PROVIDER_INFO[id].label, kind: "Hosting — deploy projects", icon: <ExternalLink className="size-4" /> })),
+  ];
+  return (
+    <Panel
+      title="Connected accounts"
+      description="Accounts Codaq can use on your behalf. Tokens are stored encrypted and never shown again."
+      footer={
+        <Link href="/integrations" className="btn-outline px-4 py-2">
+          Manage connections
+        </Link>
+      }
+    >
+      {error ? (
+        <Alert>{error}</Alert>
+      ) : !connected ? (
+        <Spinner />
+      ) : (
+        <ul className="divide-y divide-line-soft rounded-xl border border-line-soft">
+          {rows.map((r) => {
+            const c = connected.find((x) => x.provider === r.id);
+            return (
+              <li key={r.id} className="flex items-center gap-3 px-4 py-3">
+                <span className="text-slate-2">{r.icon}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-white">{r.label}</p>
+                  <p className="truncate text-xs text-slate">{c ? `${c.account} · connected ${timeAgo(c.connectedAt)}` : r.kind}</p>
+                </div>
+                <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-medium", c ? "bg-success/15 text-success" : "bg-white/[0.06] text-slate")}>{c ? "Connected" : "Not connected"}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+interface LedgerEntry {
+  kind: string;
+  amountUsd: number;
+  modelId?: string;
+  createdAt: string;
+}
+
+function UsageSection() {
+  const { me } = useSession();
+  const [ledger, setLedger] = useState<LedgerEntry[] | null>(null);
+  const [spent30, setSpent30] = useState(0);
+  useEffect(() => {
+    api<{ entries: LedgerEntry[] }>("/me/ledger")
+      .then((r) => {
+        const since = Date.now() - 30 * 86400_000;
+        setLedger(r.entries);
+        setSpent30(r.entries.filter((e) => e.amountUsd < 0 && Date.parse(e.createdAt) >= since).reduce((n, e) => n - e.amountUsd, 0));
+      })
+      .catch(() => setLedger([]));
+  }, []);
+  const pct = me.periodCreditsMicro > 0 ? Math.min(100, Math.round((me.balanceMicro / me.periodCreditsMicro) * 100)) : 0;
+  return (
+    <>
+      <Panel
+        title="Credits"
+        footer={
+          <Link href="/billing" className="btn-primary px-4 py-2">
+            {me.plan === "FREE" ? "Upgrade plan" : "Plans & billing"}
+          </Link>
+        }
+      >
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div className="rounded-xl border border-line-soft bg-obsidian/60 p-4">
+            <p className="text-xs text-slate">Remaining</p>
+            <p className="mt-1 font-mono text-xl text-white">{formatUsd(me.balanceMicro)}</p>
+          </div>
+          <div className="rounded-xl border border-line-soft bg-obsidian/60 p-4">
+            <p className="text-xs text-slate">Used (last 30 days)</p>
+            <p className="mt-1 font-mono text-xl text-white">${spent30.toFixed(2)}</p>
+          </div>
+          <div className="rounded-xl border border-line-soft bg-obsidian/60 p-4">
+            <p className="text-xs text-slate">Plan</p>
+            <p className="mt-1 text-xl text-white">{me.plan === "FREE" ? "Free" : `${me.plan[0]}${me.plan.slice(1).toLowerCase()}`}</p>
+          </div>
+        </div>
+        {me.periodCreditsMicro > 0 && (
+          <div className="mt-4">
+            <div className="h-2 overflow-hidden rounded-full bg-white/[0.06]">
+              <div className="h-full rounded-full bg-pink" style={{ width: `${pct}%` }} />
+            </div>
+            <p className="mt-1.5 text-xs text-slate">
+              {pct}% of {formatUsd(me.periodCreditsMicro)} left{me.currentPeriodEnd ? ` · renews ${new Date(me.currentPeriodEnd).toLocaleDateString()}` : ""}
+            </p>
+          </div>
+        )}
+      </Panel>
+      <Panel title="Recent activity">
+        {ledger === null ? (
+          <Spinner />
+        ) : ledger.length === 0 ? (
+          <p className="text-sm text-slate">No activity yet.</p>
+        ) : (
+          <ul className="divide-y divide-line-soft">
+            {ledger.slice(0, 10).map((e, i) => (
+              <li key={i} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                <span className="min-w-0">
+                  <span className="block truncate text-slate-2 capitalize">{e.kind.replace(/_/g, " ").toLowerCase()}</span>
+                  <span className="block text-xs text-slate">
+                    {timeAgo(e.createdAt)}
+                    {e.modelId ? ` · ${e.modelId}` : ""}
+                  </span>
+                </span>
+                <span className={cn("shrink-0 font-mono", e.amountUsd < 0 ? "text-slate-2" : "text-success")}>
+                  {e.amountUsd < 0 ? "−" : "+"}${Math.abs(e.amountUsd).toFixed(4)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+    </>
+  );
+}
+
+function DataSection() {
+  const { projects } = useSession();
+  const [progress, setProgress] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const exportAll = async () => {
+    setError(null);
+    try {
+      const tree: Record<string, Uint8Array> = {};
+      let i = 0;
+      for (const p of projects) {
+        setProgress(`Exporting ${++i} of ${projects.length}…`);
+        const { files } = await api<{ project: Project; files: Record<string, string> }>(`/projects/${p.projectId}`);
+        const folder = `${p.name.replace(/[^\w.-]+/g, "-").slice(0, 60) || "project"}-${p.projectId.slice(0, 6)}`;
+        for (const [path, content] of Object.entries(files)) tree[`${folder}/${path}`] = strToU8(content);
+      }
+      const blob = new Blob([zipSync(tree, { level: 6 }) as BlobPart], { type: "application/zip" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `codaq-projects-${new Date().toISOString().slice(0, 10)}.zip`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+      setProgress(null);
+    } catch (e) {
+      setError((e as Error).message);
+      setProgress(null);
+    }
+  };
+
+  return (
+    <>
+      <Panel
+        title="Export your projects"
+        description={`Download the latest version of all ${projects.length} project${projects.length === 1 ? "" : "s"} as one zip file. Your code is always yours.`}
+        footer={
+          <button type="button" disabled={progress !== null || projects.length === 0} onClick={() => void exportAll()} className="btn-outline px-4 py-2">
+            {progress ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />} {progress ?? "Download all projects"}
+          </button>
+        }
+      >
+        {error ? <Alert>{error}</Alert> : null}
+      </Panel>
+      <Panel
+        danger
+        title="Delete account"
+        description="Permanently delete your Codaq account, projects, published apps and stored tokens. Our team confirms the request with you by email before anything is deleted, and it can't be undone."
+        footer={
+          <Link href="/support?new=account" className="btn inline-flex border border-danger/50 px-4 py-2 text-[#ffb3c1] hover:bg-danger/10">
+            Request account deletion
+          </Link>
+        }
+      />
+    </>
   );
 }

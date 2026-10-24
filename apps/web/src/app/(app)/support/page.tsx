@@ -1,11 +1,12 @@
 "use client";
 
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Bug, CheckCircle2, LifeBuoy, MessageSquare, Plus, Send } from "lucide-react";
-import { cn } from "@codaq/ui";
+import { cn, Select } from "@codaq/ui";
 import { useSession } from "@/components/app/session";
-import { AppShell } from "@/components/app/sidebar";
 import { ApiError, support, type SupportMessage, type SupportTicket, type TicketStatus } from "@/lib/api";
+import { useBack } from "@/lib/nav";
 import { timeAgo } from "@/lib/time";
 
 const STATUS: Record<TicketStatus, { label: string; cls: string }> = {
@@ -28,7 +29,17 @@ export default function SupportPage() {
   const { projects } = useSession();
   const [tickets, setTickets] = useState<SupportTicket[] | null>(null);
   const [categories, setCategories] = useState<Record<string, string>>({});
-  const [view, setView] = useState<"list" | "new" | string>("list");
+  // The open view lives in the URL (?new=… or ?t=<ticket>), so the phone/browser Back button
+  // returns to the list instead of leaving Support.
+  const router = useRouter();
+  const params = useSearchParams();
+  const back = useBack("/support");
+  const view: "list" | "new" | string = params.get("t") ?? (params.get("new") ? "new" : "list");
+  const setView = useCallback((v: "list" | "new" | string, replace = false) => {
+    const url = v === "list" ? "/support" : v === "new" ? "/support?new=1" : `/support?t=${encodeURIComponent(v)}`;
+    if (replace) router.replace(url);
+    else router.push(url);
+  }, [router]);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -44,14 +55,11 @@ export default function SupportPage() {
     // Intentional load on mount (loading/error state only; doesn't cascade).
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
-    // Deep link: /support?new=bug&project=<id> opens the form pre-filled (used by the editor).
-    const q = new URLSearchParams(window.location.search);
-    if (q.get("new")) setView("new");
   }, [load]);
 
   return (
-    <AppShell>
-      <div className="mx-auto max-w-4xl px-5 pt-20 pb-16 lg:pt-12">
+    <>
+      <div className="mx-auto max-w-4xl px-5 pt-8 pb-16 lg:pt-12">
         {view === "list" && (
           <>
             <div className="flex flex-wrap items-end justify-between gap-3">
@@ -99,24 +107,25 @@ export default function SupportPage() {
           <NewTicket
             categories={categories}
             projects={projects.map((p) => ({ id: p.projectId, name: p.name }))}
-            onCancel={() => setView("list")}
+            initialCategory={params.get("new") && params.get("new") !== "1" ? params.get("new")! : "bug"}
+            initialProject={params.get("project") ?? ""}
+            onCancel={() => back()}
             onCreated={async (id) => {
               await load();
-              setView(id);
+              setView(id, true);
             }}
           />
         )}
 
-        {view !== "list" && view !== "new" && <TicketThread id={view} categories={categories} onBack={() => { setView("list"); void load(); }} />}
+        {view !== "list" && view !== "new" && <TicketThread id={view} categories={categories} onBack={() => { back(); void load(); }} />}
       </div>
-    </AppShell>
+    </>
   );
 }
 
-function NewTicket({ categories, projects, onCancel, onCreated }: { categories: Record<string, string>; projects: { id: string; name: string }[]; onCancel: () => void; onCreated: (id: string) => void }) {
-  const initial = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
-  const [category, setCategory] = useState(initial?.get("new") && initial.get("new") !== "1" ? initial.get("new")! : "bug");
-  const [projectId, setProjectId] = useState(initial?.get("project") ?? "");
+function NewTicket({ categories, projects, initialCategory, initialProject, onCancel, onCreated }: { categories: Record<string, string>; projects: { id: string; name: string }[]; initialCategory: string; initialProject: string; onCancel: () => void; onCreated: (id: string) => void }) {
+  const [category, setCategory] = useState(initialCategory in categories || !Object.keys(categories).length ? initialCategory : "bug");
+  const [projectId, setProjectId] = useState(initialProject);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [priority, setPriority] = useState("normal");
@@ -150,23 +159,13 @@ function NewTicket({ categories, projects, onCancel, onCreated }: { categories: 
       <div className="card mt-6 space-y-4 p-5">
         {error && <p className="rounded-xl border border-danger/40 bg-danger/10 p-3 text-sm text-[#ffb3c1]">{error}</p>}
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block">
-            <span className="text-xs font-medium text-slate-2">What is this about?</span>
-            <select value={category} onChange={(e) => setCategory(e.target.value)} className={cn(field, "mt-1.5")}>
-              {Object.entries(categories).map(([k, v]) => (
-                <option key={k} value={k}>{v}</option>
-              ))}
-            </select>
-          </label>
-          <label className="block">
-            <span className="text-xs font-medium text-slate-2">Project (optional)</span>
-            <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className={cn(field, "mt-1.5")}>
-              <option value="">Not about a specific project</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
-          </label>
+          <Select label="What is this about?" value={category} onChange={setCategory} options={Object.entries(categories).map(([value, label]) => ({ value, label }))} />
+          <Select
+            label="Project (optional)"
+            value={projectId}
+            onChange={setProjectId}
+            options={[{ value: "", label: "Not about a specific project" }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
+          />
         </div>
         <label className="block">
           <span className="text-xs font-medium text-slate-2">Title</span>
@@ -184,14 +183,18 @@ function NewTicket({ categories, projects, onCancel, onCreated }: { categories: 
           />
         </label>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <label className="flex items-center gap-2 text-sm text-slate-2">
-            Urgency
-            <select value={priority} onChange={(e) => setPriority(e.target.value)} className={cn(field, "w-auto py-1.5")}>
-              <option value="low">Low</option>
-              <option value="normal">Normal</option>
-              <option value="high">High — I&apos;m blocked</option>
-            </select>
-          </label>
+          <Select
+            label="Urgency"
+            size="sm"
+            className="w-full sm:w-56"
+            value={priority}
+            onChange={setPriority}
+            options={[
+              { value: "low", label: "Low", description: "Whenever you get to it" },
+              { value: "normal", label: "Normal", description: "It affects my work" },
+              { value: "high", label: "High — I'm blocked", description: "I can't continue without help" },
+            ]}
+          />
           <div className="flex gap-2">
             <button type="button" onClick={onCancel} className="btn-ghost px-4 py-2 text-sm">Cancel</button>
             <button type="button" disabled={busy} onClick={submit} className="btn-primary px-4 py-2 text-sm disabled:opacity-50">
