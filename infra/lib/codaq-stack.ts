@@ -183,6 +183,11 @@ export class CodaqStack extends Stack {
       fn.addToRolePolicy(new iam.PolicyStatement({ actions: ["lambda:InvokeFunction"], resources: [`arn:aws:lambda:${Aws.REGION}:${Aws.ACCOUNT_ID}:function:${purgeName}`] }));
     }
 
+    // Console runs reach the project database over PrivateLink under egress lockdown.
+    if (config.capabilities?.appDatabases) {
+      runner.functions.api.addToRolePolicy(new iam.PolicyStatement({ actions: ["dsql:GetVpcEndpointServiceName"], resources: [`arn:aws:dsql:${Aws.REGION}:${Aws.ACCOUNT_ID}:cluster/*`] }));
+    }
+
     // Hourly check for newer models AWS has enabled (Claude 5.5, GPT-6.x); see lib/model-access.ts.
     const modelAccess = new ServiceFunction(this, "ModelAccess", { config, table: data.table, entry: "jobs/model-access.ts", handler: "main", timeout: Duration.minutes(3) });
     modelAccess.addToRolePolicy(

@@ -18,6 +18,7 @@ import { configuredRate, MIN_BALANCE_TO_GENERATE, RUNNER_LIMITS, runnerChargeMic
 import { randomBytes } from "node:crypto";
 import { audit } from "../lib/audit.js";
 import { decryptSecret } from "../lib/crypto.js";
+import { sandboxDbVars } from "../lib/app-db.js";
 import { ddb, newId, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { caller, liveCaller, handler, HttpError, json, type AuthedEvent } from "../lib/http.js";
@@ -54,7 +55,9 @@ function view(run: RunRecord) {
 async function projectEnv(sub: string, projectId: string): Promise<Record<string, string>> {
   const item = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `PROJECT#${projectId}`, SK: "ENV" } }))).Item;
   if (!item?.data) return {};
-  return JSON.parse(await decryptSecret(String(item.data), { sub, projectId }));
+  const vars = JSON.parse(await decryptSecret(String(item.data), { sub, projectId })) as Record<string, string>;
+  // Locked-down runs reach the project database over PrivateLink (no internet route).
+  return sandboxDbVars(vars, projectId);
 }
 
 export const main = handler(async (event: AuthedEvent) => {

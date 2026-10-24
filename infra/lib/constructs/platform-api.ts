@@ -269,6 +269,8 @@ export class PlatformApi extends Construct {
         }),
       );
       worker.addToRolePolicy(new iam.PolicyStatement({ actions: ["dsql:GetCluster", "dsql:DbConnectAdmin"], resources: [clusters], conditions: { StringEquals: stageTag } }));
+      // Read-only: the PrivateLink hostname sandboxes use under egress lockdown.
+      worker.addToRolePolicy(new iam.PolicyStatement({ actions: ["dsql:GetVpcEndpointServiceName"], resources: [clusters] }));
     }
 
     // ── Generated images (capability "imageGeneration") ──────────────────────

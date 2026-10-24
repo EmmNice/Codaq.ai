@@ -62,7 +62,7 @@ import { runAgentLoop, summaryText, type LoopEvent, type Verification } from "..
 import { TOOL_AGENT_SYSTEM_PROMPT } from "../agent/tool-prompt.js";
 import { deploymentStatusBlock, withStatus } from "../agent/deployment-status.js";
 import { clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext } from "../agent/tools.js";
-import { appDatabaseEnv, countAppDatabases, DB_HELPER_JS, DSQL_RULES, provisionAppDatabase } from "../lib/app-db.js";
+import { appDatabaseEnv, countAppDatabases, DB_HELPER_JS, DSQL_RULES, provisionAppDatabase, sandboxDbVars } from "../lib/app-db.js";
 import { Workspace } from "../agent/sandbox.js";
 import { emailLinks, sendEmail } from "../lib/email.js";
 import { REVIEW_MODEL, reviewDesign, type DesignReview } from "../agent/design-review.js";
@@ -175,7 +175,7 @@ export async function runToolAgent(
       workspaceStartedAt = Date.now();
       workspace = await Workspace.start({ language: workspaceLanguage(files), tag: `${job.sub}/${job.projectId}`, generationId: job.generationId });
       // Managed database variables live only in the daemon's memory (never in files or commands).
-      if (dbEnv) await workspace.setEnv(dbEnv).catch((e) => console.warn("could not set workspace env", e));
+      if (dbEnv) await workspace.setEnv(await sandboxDbVars(dbEnv, job.projectId)).catch((e) => console.warn("could not set workspace env", e));
       // Recorded on the reservation so the failure handler can stop it if this worker is killed.
       await ddb
         .send(new UpdateCommand({ TableName: env.tableName, Key: keys.reservation(job.sub, job.generationId), UpdateExpression: "SET workspaceTaskArn = :t", ConditionExpression: "attribute_exists(PK)", ExpressionAttributeValues: { ":t": workspace.taskArn } }))
@@ -220,7 +220,7 @@ export async function runToolAgent(
           });
           registerSecret(r.vars.CODAQ_DB_SECRET!);
           dbEnv = r.vars;
-          if (workspace) await workspace.setEnv(r.vars);
+          if (workspace) await workspace.setEnv(await sandboxDbVars(r.vars, job.projectId));
           return { created: r.created, host: r.host, envVars: Object.keys(r.vars), rules: DSQL_RULES, helper: DB_HELPER_JS };
         },
       }

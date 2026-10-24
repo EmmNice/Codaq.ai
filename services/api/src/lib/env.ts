@@ -110,6 +110,9 @@ export const env = {
       { name: "https_proxy", value: url },
       { name: "NO_PROXY", value: no },
       { name: "no_proxy", value: no },
+      // Node's built-in fetch ignores the proxy variables unless told to (Node 22.21+); without
+      // this an app's fetch() has no route out of the isolated subnets at all.
+      { name: "NODE_USE_ENV_PROXY", value: "1" },
     ];
   },
   get wafIpSet() {

@@ -86,7 +86,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     // prod must not both own getcodaq.com). Dev sends from a subdomain.
     emailDomain: "dev.getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
-    capabilities: { ...OFF, guardrails: true, imageGeneration: true, logoKit: true }, // enabled one at a time after live checks
+    capabilities: { ...OFF, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true }, // enabled one at a time after live checks
     egressLockdown: true, // C1: untrusted code runs with no direct internet (verified on dev)
   },
   prod: {
@@ -104,7 +104,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     logRetentionDays: 30,
     emailDomain: "getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
-    capabilities: { ...OFF, guardrails: true, imageGeneration: true, logoKit: true }, // enabled one at a time after live checks
+    capabilities: { ...OFF, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true }, // enabled one at a time after live checks
     egressLockdown: true, // C1, verified on dev (eval/egress.ts)
   },
   // Isolated stage for agent-quality/feature work and live evals, so that work never redeploys
