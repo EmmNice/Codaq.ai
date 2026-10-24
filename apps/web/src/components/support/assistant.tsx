@@ -76,7 +76,7 @@ export function SupportAssistant() {
     try {
       // Inside the app, answers can use the account. On the landing page and docs they never do.
       const signedIn = !onPublicPage() && Boolean(await idToken().catch(() => null));
-      const r = await api<Reply>("/assistant/chat", { body: { sessionId: state.sessionId, turns: turns.filter((t) => t !== GREETING).slice(-12) }, auth: signedIn });
+      const r = await api<Reply>("/assistant/chat", { body: { sessionId: state.sessionId, turns: turns.filter((t) => t !== GREETING).slice(-12), page: { path: window.location.pathname.slice(0, 200), title: document.title.slice(0, 200) } }, auth: signedIn });
       setState((s) => ({ ...s, turns: [...s.turns, { role: "assistant", text: r.reply }] }));
       setLast(r);
     } catch (err) {

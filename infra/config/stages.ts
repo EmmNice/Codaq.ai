@@ -94,8 +94,10 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     publicSiteUrl: "https://getcodaq.com",
     supportEmail: "support@getcodaq.com",
     alertEmails: ["monigrantour@gmail.com"],
-    globalDailyRawCapUsd: 50,
-    freeDailyRawCapUsd: 10,
+    // Launch levels: a safety net against runaway cost, high enough not to stop normal use.
+    // Paid usage is prepaid credit; staff can lower either cap in the console at any time.
+    globalDailyRawCapUsd: 1000,
+    freeDailyRawCapUsd: 100,
     extraPlatformOrigins: [],
     consoleOrigins: [],
     hostConsole: true,

@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest --run --passWithNoTests",
-    "verify:preview": "tsx scripts/verify-preview.ts"
+    "verify:preview": "tsx scripts/verify-preview.ts",
+    "export:docs": "tsx scripts/export-docs-knowledge.ts"
   },
   "dependencies": {
     "@codaq/core": "0.1.0",

@@ -1,0 +1,2675 @@
+[
+ {
+  "id": "docs:getting-started/introduction",
+  "title": "What Codaq is",
+  "url": "/docs/getting-started/introduction",
+  "tags": [
+   "getting started",
+   "what",
+   "codaq"
+  ],
+  "body": "Codaq is an AI app builder. You describe the app you want in plain words, and Codaq writes the code, runs it, checks it in a real browser and shows it to you live. When you're happy with it you can publish it to a public address, deploy it to your own hosting, or download the source code. The code is yours."
+ },
+ {
+  "id": "docs:getting-started/introduction#how-it-works",
+  "title": "What Codaq is: How it works",
+  "url": "/docs/getting-started/introduction",
+  "tags": [
+   "getting started",
+   "what",
+   "codaq"
+  ],
+  "body": "Everything happens in a **project**. A project is a set of files (React for web apps, plus an optional Python, Node or Go backend) with a full history of versions.\n\nWhen you send a message, Codaq first decides what kind of request it is:\n\n- **A question or a plan** (\"what stack should I use?\", \"can you add payments later?\") gets a written answer. Nothing in your project changes.\n- **A build or a change** (\"build a booking site for my salon\", \"make the header sticky\") goes to the **Codaq agent**. The agent plans the work, writes and edits files, runs commands in an isolated workspace, opens the app in a headless browser to check it, and repairs what it finds before it reports back.\n\nEvery change the agent makes is saved as a new version, so you can always go back. See How the agent works (/docs/building/how-the-agent-works)."
+ },
+ {
+  "id": "docs:getting-started/introduction#what-you-can-build",
+  "title": "What Codaq is: What you can build",
+  "url": "/docs/getting-started/introduction",
+  "tags": [
+   "getting started",
+   "what",
+   "codaq"
+  ],
+  "body": "| Kind of app | Live preview | Run in the Console | Deploy |\n| --- | --- | --- | --- |\n| React web apps (JavaScript or TypeScript, Tailwind, React Router) | Yes | No (it runs in the preview) | Codaq hosting, Vercel, Netlify |\n| Plain HTML, CSS and JavaScript sites | Yes | No | Codaq hosting |\n| Python APIs (FastAPI, Flask) | No | Yes | Railway (project setup only) |\n| Node.js APIs (Express, Fastify, Koa, Hono) | No | Yes | Vercel (needs a build script), Railway (setup only) |\n| Go APIs (net/http, Gin, Echo) | No | Yes | Railway (setup only) |\n| Next.js | No | No | Vercel builds it |\n| Django, Vue, Java, Kotlin, Rust | No | No | Download only |\n\nNot available yet: pushing changes back to GitHub or GitLab, custom domains for apps published on Codaq, running automated test suites, and native mobile apps. A companion mobile app for iOS and Android covers the core build loop (chat, preview and publish) for your existing account."
+ },
+ {
+  "id": "docs:getting-started/introduction#what-it-costs",
+  "title": "What Codaq is: What it costs",
+  "url": "/docs/getting-started/introduction",
+  "tags": [
+   "getting started",
+   "what",
+   "codaq"
+  ],
+  "body": "Every account starts with **$5 of free AI credit**, no card needed. AI work is paid from credit: each request is charged by the tokens it uses, plus workspace time when the agent builds. Paid plans add monthly credit and unlock the agent, stronger models and team features. You can also buy credit with no subscription on **Pay as you go**. See Plans and what they include (/docs/billing/plans) and Credits and how usage is charged (/docs/billing/credits-and-usage).\n\n> **Note:** On the Free plan you can chat with Codaq to ask questions and plan your app, but building and changing apps uses the agent, which needs Pay as you go or a paid plan."
+ },
+ {
+  "id": "docs:getting-started/introduction#next-steps",
+  "title": "What Codaq is: Next steps",
+  "url": "/docs/getting-started/introduction",
+  "tags": [
+   "getting started",
+   "what",
+   "codaq"
+  ],
+  "body": "- Build your first app (/docs/getting-started/quickstart)\n- Writing good requests (/docs/getting-started/writing-prompts)\n- AI models and Auto (/docs/building/ai-models)"
+ },
+ {
+  "id": "docs:getting-started/quickstart",
+  "title": "Build your first app",
+  "url": "/docs/getting-started/quickstart",
+  "tags": [
+   "getting started",
+   "build",
+   "your",
+   "first"
+  ],
+  "body": "This walk-through takes you from a new account to a published app. It assumes you'll use the agent, which is included on Pay as you go and the paid plans. On Free you can follow the same steps and Codaq will answer in chat instead of building."
+ },
+ {
+  "id": "docs:getting-started/quickstart#1-create-an-account",
+  "title": "Build your first app: 1. Create an account",
+  "url": "/docs/getting-started/quickstart",
+  "tags": [
+   "getting started",
+   "build",
+   "your",
+   "first"
+  ],
+  "body": "Go to the Codaq home page and choose **Start building**. Enter your email and a password (at least 10 characters with upper and lower case letters and a number), then enter the 6-digit code we email you. You're signed in straight away with $5 of free credit. Details are in Creating an account (/docs/account/create-account).\n\nA short welcome flow asks for your name, a username, how you heard about Codaq and what describes you best. You can skip ahead and change all of it later in **Settings → Profile**."
+ },
+ {
+  "id": "docs:getting-started/quickstart#2-choose-how-you-ll-pay-for-building",
+  "title": "Build your first app: 2. Choose how you'll pay for building",
+  "url": "/docs/getting-started/quickstart",
+  "tags": [
+   "getting started",
+   "build",
+   "your",
+   "first"
+  ],
+  "body": "On **Plans & credits** (the billing page, also linked from the account menu at the bottom of the sidebar) you can:\n\n- buy pay-as-you-go credit from $5, with no subscription, or\n- choose Pro, Scale or Team for monthly credit and more features.\n\n> **Important:** Card payments are processed by Paystack. If the billing page says paid plans are launching soon, payments aren't switched on for this Codaq service yet; you can keep using your free credit."
+ },
+ {
+  "id": "docs:getting-started/quickstart#3-describe-your-app",
+  "title": "Build your first app: 3. Describe your app",
+  "url": "/docs/getting-started/quickstart",
+  "tags": [
+   "getting started",
+   "build",
+   "your",
+   "first"
+  ],
+  "body": "On **Home**, type what you want in the prompt box. Be specific about who it's for, the pages, the data and the style:\n\n```\nA booking site for a hair salon. A home page with services and prices, a\nbooking page where customers pick a service, a stylist and a time, and an\nadmin page listing bookings. Warm, modern look with soft colours.\n```\n\nLeave the model on **Auto** unless you have a reason to pick one. Press **Generate App**."
+ },
+ {
+  "id": "docs:getting-started/quickstart#4-watch-it-build",
+  "title": "Build your first app: 4. Watch it build",
+  "url": "/docs/getting-started/quickstart",
+  "tags": [
+   "getting started",
+   "build",
+   "your",
+   "first"
+  ],
+  "body": "Codaq opens the project. The agent panel shows the plan and each step as it happens (files written, commands run, browser checks). The **Preview** tab updates as files arrive. A counter shows the credit this task has used so far.\n\nYou can type into the chat while the agent works to steer it (\"use a dark header instead\"); it reads your message before its next step. **Stop** ends the task; you're only charged for work already done."
+ },
+ {
+  "id": "docs:getting-started/quickstart#5-change-it",
+  "title": "Build your first app: 5. Change it",
+  "url": "/docs/getting-started/quickstart",
+  "tags": [
+   "getting started",
+   "build",
+   "your",
+   "first"
+  ],
+  "body": "When the task finishes, ask for changes the same way: \"make the booking form ask for a phone number\", \"the prices on mobile overlap, fix it\". You can also open the **Code** tab and edit any file yourself; your edits save automatically.\n\nIf the preview shows an error, choose **Fix with AI**. Every change creates a version; use **Restore** next to an earlier message to go back."
+ },
+ {
+  "id": "docs:getting-started/quickstart#6-publish",
+  "title": "Build your first app: 6. Publish",
+  "url": "/docs/getting-started/quickstart",
+  "tags": [
+   "getting started",
+   "build",
+   "your",
+   "first"
+  ],
+  "body": "Choose **Publish** in the top bar. Codaq builds the app, checks it renders without errors and puts it on a public HTTPS address. Publish again to update it. See Publishing to Codaq (/docs/publishing/publish), or deploy to Vercel or Netlify (/docs/publishing/deploy) instead."
+ },
+ {
+  "id": "docs:getting-started/quickstart#where-to-go-next",
+  "title": "Build your first app: Where to go next",
+  "url": "/docs/getting-started/quickstart",
+  "tags": [
+   "getting started",
+   "build",
+   "your",
+   "first"
+  ],
+  "body": "- Writing good requests (/docs/getting-started/writing-prompts)\n- API keys and environment variables (/docs/building/secrets-and-env) if your app talks to a payment, email or AI provider\n- Credits and how usage is charged (/docs/billing/credits-and-usage)"
+ },
+ {
+  "id": "docs:getting-started/writing-prompts",
+  "title": "Writing good requests",
+  "url": "/docs/getting-started/writing-prompts",
+  "tags": [
+   "getting started",
+   "writing",
+   "good",
+   "requests"
+  ],
+  "body": "The agent builds what you describe, so a clear request saves time and credit. You don't need technical language; you need specifics."
+ },
+ {
+  "id": "docs:getting-started/writing-prompts#say-who-it-s-for-and-what-they-do",
+  "title": "Writing good requests: Say who it's for and what they do",
+  "url": "/docs/getting-started/writing-prompts",
+  "tags": [
+   "getting started",
+   "writing",
+   "good",
+   "requests"
+  ],
+  "body": "Start with the people using the app and the main things they do in it. \"A recipe app\" leaves almost everything to guesswork. \"A recipe app where home cooks save recipes from links, tag them, and plan meals for the week\" tells the agent which pages and data it needs."
+ },
+ {
+  "id": "docs:getting-started/writing-prompts#list-pages-data-and-rules",
+  "title": "Writing good requests: List pages, data and rules",
+  "url": "/docs/getting-started/writing-prompts",
+  "tags": [
+   "getting started",
+   "writing",
+   "good",
+   "requests"
+  ],
+  "body": "Mention the screens you expect, the information you store and any rules:\n\n- pages: home, product list, product page, cart, checkout, admin\n- data: products have a name, price, photos and stock count\n- rules: \"hide products with no stock\", \"only admins can edit prices\""
+ },
+ {
+  "id": "docs:getting-started/writing-prompts#describe-the-look",
+  "title": "Writing good requests: Describe the look",
+  "url": "/docs/getting-started/writing-prompts",
+  "tags": [
+   "getting started",
+   "writing",
+   "good",
+   "requests"
+  ],
+  "body": "Give a style and, if you have them, colours or a reference: \"clean and minimal, lots of white space, navy and coral\". The agent can find stock photos and design a logo for you; see Images and logos (/docs/building/images-and-logos)."
+ },
+ {
+  "id": "docs:getting-started/writing-prompts#mention-services-and-keys-up-front",
+  "title": "Writing good requests: Mention services and keys up front",
+  "url": "/docs/getting-started/writing-prompts",
+  "tags": [
+   "getting started",
+   "writing",
+   "good",
+   "requests"
+  ],
+  "body": "If the app uses a payment, email or AI provider, say so (\"take payments with Stripe\"). When the agent needs a key it shows a secure box where you paste it. Never paste keys into the chat; see API keys and environment variables (/docs/building/secrets-and-env)."
+ },
+ {
+  "id": "docs:getting-started/writing-prompts#build-in-steps",
+  "title": "Writing good requests: Build in steps",
+  "url": "/docs/getting-started/writing-prompts",
+  "tags": [
+   "getting started",
+   "writing",
+   "good",
+   "requests"
+  ],
+  "body": "Large requests work best in stages. Get the main flow working first, then add features one or two at a time. Smaller tasks finish faster, cost less and are easier to check. Each task has a credit budget and a time limit (see How the agent works (/docs/building/how-the-agent-works)), so a very large request may stop part way; ask it to continue."
+ },
+ {
+  "id": "docs:getting-started/writing-prompts#steer-while-it-works",
+  "title": "Writing good requests: Steer while it works",
+  "url": "/docs/getting-started/writing-prompts",
+  "tags": [
+   "getting started",
+   "writing",
+   "good",
+   "requests"
+  ],
+  "body": "You can send messages while a task runs. The agent reads them before its next step, so you can correct course early (\"keep the existing colours\", \"skip the admin page for now\")."
+ },
+ {
+  "id": "docs:getting-started/writing-prompts#when-something-s-wrong",
+  "title": "Writing good requests: When something's wrong",
+  "url": "/docs/getting-started/writing-prompts",
+  "tags": [
+   "getting started",
+   "writing",
+   "good",
+   "requests"
+  ],
+  "body": "Be concrete: what you did, what you expected and what happened. \"On mobile, tapping Book does nothing\" is much easier to fix than \"booking is broken\". If the preview shows an error, **Fix with AI** sends the error text to the agent for you."
+ },
+ {
+  "id": "docs:getting-started/writing-prompts#asking-questions",
+  "title": "Writing good requests: Asking questions",
+  "url": "/docs/getting-started/writing-prompts",
+  "tags": [
+   "getting started",
+   "writing",
+   "good",
+   "requests"
+  ],
+  "body": "Questions don't change your project. \"How would you add user accounts?\" gets an explanation; \"add user accounts\" starts building. If Codaq asks you a clarifying question, answer it in the chat and it carries on."
+ },
+ {
+  "id": "docs:account/create-account",
+  "title": "Creating an account",
+  "url": "/docs/account/create-account",
+  "tags": [
+   "account",
+   "creating",
+   "account"
+  ],
+  "body": "You need an email address and a password. Sign-up is free and doesn't ask for a card."
+ },
+ {
+  "id": "docs:account/create-account#sign-up",
+  "title": "Creating an account: Sign up",
+  "url": "/docs/account/create-account",
+  "tags": [
+   "account",
+   "creating",
+   "account"
+  ],
+  "body": "1. Choose **Start building** or **Sign up** on the Codaq site, then **Sign up with email**.\n2. Enter your email and a password. The password needs at least 10 characters, with upper and lower case letters and a number. Symbols are allowed but not required.\n3. Choose **Create account**. We email you a 6-digit code.\n4. Enter the code and choose **Verify and continue**. You're signed in and taken to Home.\n\nIf you reload the page before verifying, you'll be asked to log in after entering the code. The sign-up page remembers your email (never your password) for 24 hours, so you can come back and finish.\n\nButtons for Google, GitHub, X and Apple are shown but aren't working yet; they tell you to use email for now."
+ },
+ {
+  "id": "docs:account/create-account#the-free-credit",
+  "title": "Creating an account: The free credit",
+  "url": "/docs/account/create-account",
+  "tags": [
+   "account",
+   "creating",
+   "account"
+  ],
+  "body": "Each new account gets **$5.00 of AI credit once**, when the email is verified. It doesn't refill. The free credit belongs to the email address, not the account: if you delete an account and sign up again with the same email, the new account starts with $0."
+ },
+ {
+  "id": "docs:account/create-account#one-account-per-email",
+  "title": "Creating an account: One account per email",
+  "url": "/docs/account/create-account",
+  "tags": [
+   "account",
+   "creating",
+   "account"
+  ],
+  "body": "Each email address can have only one Codaq account. Codaq compares emails in a normalised form: letters are lower-cased, anything after a `+` is ignored, and for Gmail addresses the dots are ignored too. So `Jane.Doe+work@gmail.com` and `janedoe@gmail.com` are the same person. Your email is also your sign-in, so it can't be changed later."
+ },
+ {
+  "id": "docs:account/create-account#why-sign-up-might-be-refused",
+  "title": "Creating an account: Why sign-up might be refused",
+  "url": "/docs/account/create-account",
+  "tags": [
+   "account",
+   "creating",
+   "account"
+  ],
+  "body": "| Message | What it means |\n| --- | --- |\n| Please use a permanent email address. | Disposable or temporary email domains aren't accepted. |\n| An account with this email already exists. Try logging in. | That email (or a variation of it, see above) already has an account. |\n| An account with this email is already being set up. | A sign-up started in the last 24 hours. Check your inbox for the code, or log in. |\n| Too many accounts were created from your network. Try again later. | At most 3 accounts can be created from one network per hour. |\n| Sign-ups from your network are temporarily blocked. | Repeated abuse from your network blocked it for 7 days. |\n| Password needs 10+ characters with upper, lower case and a number. | Choose a stronger password. |"
+ },
+ {
+  "id": "docs:account/create-account#if-you-closed-an-account-recently",
+  "title": "Creating an account: If you closed an account recently",
+  "url": "/docs/account/create-account",
+  "tags": [
+   "account",
+   "creating",
+   "account"
+  ],
+  "body": "If the email belonged to an account closed in the last 14 days, sign-up stops and offers three choices:\n\n- **Contact support to restore it**: the old account comes back with everything in it.\n- **Delete the old account and create a new one**: as soon as you verify the new account, the old one and everything in it (projects, published apps, databases and files) is permanently deleted and can't be restored.\n- **Use a different email**.\n\nSee Closing or deleting your account (/docs/account/close-account)."
+ },
+ {
+  "id": "docs:account/create-account#your-customer-id",
+  "title": "Creating an account: Your customer ID",
+  "url": "/docs/account/create-account",
+  "tags": [
+   "account",
+   "creating",
+   "account"
+  ],
+  "body": "Every account gets a customer ID such as `cdq_7Kp4N9xQ2mR8`. It never changes and is never reused. You'll find it in **Settings → Profile**; quote it when you contact support."
+ },
+ {
+  "id": "docs:account/create-account#related",
+  "title": "Creating an account: Related",
+  "url": "/docs/account/create-account",
+  "tags": [
+   "account",
+   "creating",
+   "account"
+  ],
+  "body": "- Signing in and account security (/docs/account/sign-in-and-security)\n- Plans and what they include (/docs/billing/plans)"
+ },
+ {
+  "id": "docs:account/sign-in-and-security#signing-in",
+  "title": "Signing in and account security: Signing in",
+  "url": "/docs/account/sign-in-and-security",
+  "tags": [
+   "account",
+   "signing",
+   "account",
+   "security"
+  ],
+  "body": "Use **Log in** with your email and password. If two-factor authentication is on, you'll then be asked for the 6-digit code from your authenticator app.\n\nSessions renew themselves while you use Codaq. You stay signed in on a device for up to 30 days; after that, or after you sign out, you log in again.\n\nCommon messages:\n\n| Message | What to do |\n| --- | --- |\n| Incorrect email or password. | Check both, or reset your password. For security we don't say which one was wrong. |\n| Please verify your email first. | Finish sign-up with the code we emailed. Signing up again with the same email resends it. |\n| That code isn't right. / That code has expired. | Request a new code and use the newest one. |\n| Too many attempts. Please wait a few minutes. | Wait, then try again. |\n| This account has been suspended. | Contact support@getcodaq.com. |\n| This account has been closed. | Shown in a session that was still open when the account was closed. A closed account can't sign in at all (the log-in page just says \"Incorrect email or password.\"). Support can restore it within 14 days of closing. |"
+ },
+ {
+  "id": "docs:account/sign-in-and-security#resetting-your-password",
+  "title": "Signing in and account security: Resetting your password",
+  "url": "/docs/account/sign-in-and-security",
+  "tags": [
+   "account",
+   "signing",
+   "account",
+   "security"
+  ],
+  "body": "1. On the log-in page choose **Forgot password?**.\n2. Enter your email and choose **Send reset code**.\n3. Enter the 6-digit code from the email and a new password, then **Reset password**. You're signed in.\n\nFor privacy, the page says a code was sent whether or not the email has an account. Codes expire; if yours did, request another. If no email arrives within a few minutes, check spam and promotions folders."
+ },
+ {
+  "id": "docs:account/sign-in-and-security#two-factor-authentication",
+  "title": "Signing in and account security: Two-factor authentication",
+  "url": "/docs/account/sign-in-and-security",
+  "tags": [
+   "account",
+   "signing",
+   "account",
+   "security"
+  ],
+  "body": "Two-factor authentication (2FA) adds a code from an authenticator app (such as Google Authenticator, 1Password or Authy) to your password. Codaq supports authenticator apps only, not SMS.\n\nTo turn it on:\n\n1. Go to **Settings → Security → Two-factor authentication** and choose **Set up authenticator app**.\n2. Scan or open the setup link in your authenticator app, or copy the setup key into it.\n3. Enter the current 6-digit code and choose **Turn on**.\n\nTo turn it off, choose **Turn off** in the same place and confirm. If codes are rejected, make sure your phone sets its clock automatically."
+ },
+ {
+  "id": "docs:account/sign-in-and-security#changing-your-password",
+  "title": "Signing in and account security: Changing your password",
+  "url": "/docs/account/sign-in-and-security",
+  "tags": [
+   "account",
+   "signing",
+   "account",
+   "security"
+  ],
+  "body": "**Settings → Security → Password**: enter your current password and the new one twice, then **Change password**."
+ },
+ {
+  "id": "docs:account/sign-in-and-security#signing-out-everywhere",
+  "title": "Signing in and account security: Signing out everywhere",
+  "url": "/docs/account/sign-in-and-security",
+  "tags": [
+   "account",
+   "signing",
+   "account",
+   "security"
+  ],
+  "body": "**Settings → Security → Sessions → Sign out of all devices** ends every session on every device, including this one. Use it if you think someone else has access."
+ },
+ {
+  "id": "docs:account/sign-in-and-security#paused-or-suspended-accounts",
+  "title": "Signing in and account security: Paused or suspended accounts",
+  "url": "/docs/account/sign-in-and-security",
+  "tags": [
+   "account",
+   "signing",
+   "account",
+   "security"
+  ],
+  "body": "Staff can pause (suspend) or ban an account for abuse or fraud, and Codaq pauses an account automatically if it sends more than 10 messages to the AI in a minute. While paused, AI tasks and runs are refused with \"Your account is paused.\" Contact support if you think it's a mistake."
+ },
+ {
+  "id": "docs:account/sign-in-and-security#related",
+  "title": "Signing in and account security: Related",
+  "url": "/docs/account/sign-in-and-security",
+  "tags": [
+   "account",
+   "signing",
+   "account",
+   "security"
+  ],
+  "body": "- Security and privacy (/docs/security/security-and-privacy)\n- Troubleshooting (/docs/help/troubleshooting)"
+ },
+ {
+  "id": "docs:account/profile-and-settings",
+  "title": "Profile and settings",
+  "url": "/docs/account/profile-and-settings",
+  "tags": [
+   "account",
+   "profile",
+   "settings"
+  ],
+  "body": "Open **Settings** from the account menu at the bottom of the sidebar. Settings has three groups: Account, Workspace and Data."
+ },
+ {
+  "id": "docs:account/profile-and-settings#profile",
+  "title": "Profile and settings: Profile",
+  "url": "/docs/account/profile-and-settings",
+  "tags": [
+   "account",
+   "profile",
+   "settings"
+  ],
+  "body": "**Settings → Profile** shows how you appear in Codaq.\n\n- **First name and last name**: shown on your account and to people you invite. Your display name is your first and last name together.\n- **Username**: your unique handle, shown as `@username` under your name in Settings and in the sidebar. It must be 3 to 30 characters of lower-case letters, numbers, `-` or `_`, starting and ending with a letter or number. The field tells you while you type whether a name is available. When you change it, your old username is released and someone else can take it.\n- **Customer ID**: a permanent ID like `cdq_7Kp4N9xQ2mR8`. Copy it when you contact support. It never changes.\n\nYou choose a first name and username during the welcome flow; you can change them here at any time."
+ },
+ {
+  "id": "docs:account/profile-and-settings#account",
+  "title": "Profile and settings: Account",
+  "url": "/docs/account/profile-and-settings",
+  "tags": [
+   "account",
+   "profile",
+   "settings"
+  ],
+  "body": "Your email (it's your sign-in and can't be changed), your plan with a link to manage it, the date you joined, your account status and your account ID. **Log out** signs you out of this device."
+ },
+ {
+  "id": "docs:account/profile-and-settings#security",
+  "title": "Profile and settings: Security",
+  "url": "/docs/account/profile-and-settings",
+  "tags": [
+   "account",
+   "profile",
+   "settings"
+  ],
+  "body": "Password, two-factor authentication and **Sign out of all devices**. See Signing in and account security (/docs/account/sign-in-and-security)."
+ },
+ {
+  "id": "docs:account/profile-and-settings#appearance",
+  "title": "Profile and settings: Appearance",
+  "url": "/docs/account/profile-and-settings",
+  "tags": [
+   "account",
+   "profile",
+   "settings"
+  ],
+  "body": "Choose **Light**, **Dark** or **System** (follows your device). The choice is saved on this device only and applies inside the app. The public Codaq site (home page, docs, sign-in) always uses its own light design."
+ },
+ {
+  "id": "docs:account/profile-and-settings#ai-agent",
+  "title": "Profile and settings: AI & agent",
+  "url": "/docs/account/profile-and-settings",
+  "tags": [
+   "account",
+   "profile",
+   "settings"
+  ],
+  "body": "- **Default model**: Auto (recommended) or any model your plan includes. Saved on this device.\n- **Autonomous mode**: off means the agent asks before sensitive steps; on means it carries on without asking. See Permissions and autonomous mode (/docs/building/permissions-and-autonomy).\n\nOn Free this tab explains that the agent is on Pay as you go and paid plans."
+ },
+ {
+  "id": "docs:account/profile-and-settings#connected-accounts",
+  "title": "Profile and settings: Connected accounts",
+  "url": "/docs/account/profile-and-settings",
+  "tags": [
+   "account",
+   "profile",
+   "settings"
+  ],
+  "body": "Lists the Git hosts (GitHub, GitLab) and hosting providers (Vercel, Netlify, Railway) you've connected. Tokens are stored encrypted and never shown again. Manage them on the **Integrations** page."
+ },
+ {
+  "id": "docs:account/profile-and-settings#usage-billing",
+  "title": "Profile and settings: Usage & billing",
+  "url": "/docs/account/profile-and-settings",
+  "tags": [
+   "account",
+   "profile",
+   "settings"
+  ],
+  "body": "Your remaining credit, credit used in the last 30 days, your plan and your 50 most recent credit entries. The full billing page is **Plans & credits**."
+ },
+ {
+  "id": "docs:account/profile-and-settings#data-privacy",
+  "title": "Profile and settings: Data & privacy",
+  "url": "/docs/account/profile-and-settings",
+  "tags": [
+   "account",
+   "profile",
+   "settings"
+  ],
+  "body": "- **Export your projects**: downloads the latest version of every project as one ZIP.\n- **Delete account**: see Closing or deleting your account (/docs/account/close-account).\n\nThere are no notification settings yet, and no personal API tokens; see API overview (/docs/developers/api-overview)."
+ },
+ {
+  "id": "docs:account/workspaces-and-collaborators",
+  "title": "Workspaces and collaborators",
+  "url": "/docs/account/workspaces-and-collaborators",
+  "tags": [
+   "account",
+   "workspaces",
+   "collaborators"
+  ],
+  "body": "A **workspace** groups projects. Everyone has a personal workspace. On Pay as you go and the paid plans you can create more, and on Scale and Team you can invite collaborators into them."
+ },
+ {
+  "id": "docs:account/workspaces-and-collaborators#plan-limits",
+  "title": "Workspaces and collaborators: Plan limits",
+  "url": "/docs/account/workspaces-and-collaborators",
+  "tags": [
+   "account",
+   "workspaces",
+   "collaborators"
+  ],
+  "body": "| Limit | Free | Pay as you go | Pro | Scale | Team |\n| --- | --- | --- | --- | --- | --- |\n| Tasks at the same time | 1 | 2 | 2 | 4 | 6 |\n| Extra workspaces | 0 | 5 | 5 | 20 | 100 |\n| Collaborators per workspace | 0 | 0 | 0 | 5 | 25 |\n| Console minutes per day (resets 00:00 UTC) | 15 | 180 | 180 | 600 | 1440 |\n| Projects | 10 | 200 | 200 | 200 | 200 |\n| Published apps | 3 | No limit | No limit | No limit | No limit |\n| Databases | 1 | 10 | 10 | 25 | 50 |\n\n\"Extra workspaces\" is in addition to your personal workspace. \"Collaborators\" counts members other than you plus invitations not yet accepted."
+ },
+ {
+  "id": "docs:account/workspaces-and-collaborators#creating-and-organising",
+  "title": "Workspaces and collaborators: Creating and organising",
+  "url": "/docs/account/workspaces-and-collaborators",
+  "tags": [
+   "account",
+   "workspaces",
+   "collaborators"
+  ],
+  "body": "Create a workspace from **Workspaces**. Names can be 1 to 60 characters. Move a project into a workspace from the project's settings. On Free, creating a workspace is refused with \"New workspaces are available on the Pro plan and higher.\""
+ },
+ {
+  "id": "docs:account/workspaces-and-collaborators#inviting-collaborators",
+  "title": "Workspaces and collaborators: Inviting collaborators",
+  "url": "/docs/account/workspaces-and-collaborators",
+  "tags": [
+   "account",
+   "workspaces",
+   "collaborators"
+  ],
+  "body": "On Scale and Team, open the workspace and invite people by email. They get an email with a link that's valid for **7 days**. If email can't be sent, you get the link to share yourself.\n\nThe invitation only works for the email it was sent to: the person must sign in (or sign up) with that email to accept. You can withdraw an invitation before it's accepted. You can invite up to 10 people a minute."
+ },
+ {
+  "id": "docs:account/workspaces-and-collaborators#what-collaborators-can-do",
+  "title": "Workspaces and collaborators: What collaborators can do",
+  "url": "/docs/account/workspaces-and-collaborators",
+  "tags": [
+   "account",
+   "workspaces",
+   "collaborators"
+  ],
+  "body": "| Action | Owner | Collaborator |\n| --- | --- | --- |\n| Open projects, edit files, run the agent | Yes | Yes |\n| Run backends in the Console | Yes | Yes |\n| Publish, deploy, manage environment variables | Yes | No |\n| Change project settings, delete projects | Yes | No |\n| Invite or remove people | Yes | No |\n\nOwner-only actions are refused with \"Only the project's owner can do this.\""
+ },
+ {
+  "id": "docs:account/workspaces-and-collaborators#who-pays",
+  "title": "Workspaces and collaborators: Who pays",
+  "url": "/docs/account/workspaces-and-collaborators",
+  "tags": [
+   "account",
+   "workspaces",
+   "collaborators"
+  ],
+  "body": "- The **owner's plan** provides the workspaces and collaborator seats.\n- **Agent tasks and Console runs are charged to whoever starts them**, from their own credit. Credit isn't shared between members.\n- Projects always stay stored under the owner's account."
+ },
+ {
+  "id": "docs:account/workspaces-and-collaborators#when-access-ends",
+  "title": "Workspaces and collaborators: When access ends",
+  "url": "/docs/account/workspaces-and-collaborators",
+  "tags": [
+   "account",
+   "workspaces",
+   "collaborators"
+  ],
+  "body": "A collaborator can leave a workspace; the owner can remove anyone. The owner can't leave their own workspace (delete it instead). If the owner moves to a plan without collaborators, or closes their account, collaborators lose access to the workspace's projects straight away. Pending invitations stop working too."
+ },
+ {
+  "id": "docs:account/close-account",
+  "title": "Closing or deleting your account",
+  "url": "/docs/account/close-account",
+  "tags": [
+   "account",
+   "closing",
+   "deleting",
+   "your",
+   "account"
+  ],
+  "body": "You can close your account yourself at any time. Closing is immediate, but nothing is erased for 14 days, so the account can be restored if you change your mind."
+ },
+ {
+  "id": "docs:account/close-account#before-you-close-it",
+  "title": "Closing or deleting your account: Before you close it",
+  "url": "/docs/account/close-account",
+  "tags": [
+   "account",
+   "closing",
+   "deleting",
+   "your",
+   "account"
+  ],
+  "body": "- **Download your projects**: Settings → Data & privacy → Export your projects downloads every project as a ZIP.\n- **Cancel your plan if you have one.** Closing an account does **not** cancel a paid plan by itself. The close dialog shows your renewal date and has a **Cancel my plan's renewal too** box; tick it, or cancel first on Plans & credits. If you don't, the plan keeps renewing on its normal date until you or support cancel it. Codaq never cancels a plan on your behalf."
+ },
+ {
+  "id": "docs:account/close-account#closing-the-account",
+  "title": "Closing or deleting your account: Closing the account",
+  "url": "/docs/account/close-account",
+  "tags": [
+   "account",
+   "closing",
+   "deleting",
+   "your",
+   "account"
+  ],
+  "body": "Go to **Settings → Data & privacy → Delete account**, type your email to confirm and choose **Delete account**. Straight away:\n\n- you're signed out on every device and can't sign in;\n- every published app goes offline;\n- live connections are closed;\n- if you ticked the box, your plan's renewal is cancelled (the plan stays usable until its period ends, but you can't sign in to use it);\n- we email you a confirmation.\n\nYour email is freed at once, so it could be used for a new account (see below).\n\nSuspended or banned accounts can't be closed this way; contact support."
+ },
+ {
+  "id": "docs:account/close-account#the-14-day-restore-window",
+  "title": "Closing or deleting your account: The 14-day restore window",
+  "url": "/docs/account/close-account",
+  "tags": [
+   "account",
+   "closing",
+   "deleting",
+   "your",
+   "account"
+  ],
+  "body": "For 14 days the account is kept intact. Email support@getcodaq.com **from the account's email** and ask for it back. Support can restore it unless someone has created a new account with the same email in the meantime. After a restore, sign in as usual and publish your apps again (they don't come back online by themselves). A subscription that was still renewing carries on. If you ticked **Cancel my plan's renewal too** when closing, it stays cancelled after the restore; choose **Keep my plan** on Plans & credits before the period ends if you want it to renew."
+ },
+ {
+  "id": "docs:account/close-account#permanent-deletion",
+  "title": "Closing or deleting your account: Permanent deletion",
+  "url": "/docs/account/close-account",
+  "tags": [
+   "account",
+   "closing",
+   "deleting",
+   "your",
+   "account"
+  ],
+  "body": "After 14 days, or as soon as you verify a new account with the same email and choose to replace the old one, everything is deleted permanently: projects and their history, published apps, databases, files, workspaces you own (and your memberships in others), your support requests, your saved card (it's removed at Paystack too), your username and the account itself.\n\nWe keep the credit ledger (the record of charges and payments) for accounting, as financial records must be kept. It isn't linked to any usable account."
+ },
+ {
+  "id": "docs:account/close-account#if-a-closed-account-is-still-being-charged",
+  "title": "Closing or deleting your account: If a closed account is still being charged",
+  "url": "/docs/account/close-account",
+  "tags": [
+   "account",
+   "closing",
+   "deleting",
+   "your",
+   "account"
+  ],
+  "body": "If you closed your account without cancelling the plan and want the charges to stop, email support@getcodaq.com from the account's email. Support can cancel the renewal and, where appropriate, refund. See Payments, receipts and refunds (/docs/billing/payments-and-refunds)."
+ },
+ {
+  "id": "docs:building/ai-models",
+  "title": "AI models and Auto",
+  "url": "/docs/building/ai-models",
+  "tags": [
+   "building with ai",
+   "models",
+   "auto"
+  ],
+  "body": "Codaq uses models from Anthropic, Amazon, Meta and OpenAI, all run through Amazon Bedrock. You can leave the choice to **Auto** or pick a model yourself in the model picker next to the prompt box."
+ },
+ {
+  "id": "docs:building/ai-models#models-by-plan",
+  "title": "AI models and Auto: Models by plan",
+  "url": "/docs/building/ai-models",
+  "tags": [
+   "building with ai",
+   "models",
+   "auto"
+  ],
+  "body": "| Model | Provider | Free | Pay as you go | Pro | Scale | Team | Status |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| Claude Opus 4.6 | Anthropic |  |  |  | ✓ | ✓ | Available |\n| Claude Sonnet 4.6 | Anthropic |  | ✓ | ✓ | ✓ | ✓ | Available |\n| Claude Haiku 4.5 | Anthropic |  | ✓ | ✓ | ✓ | ✓ | Available |\n| Llama 4 Maverick | Meta | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| Amazon Nova Pro | Amazon | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| OpenAI gpt-oss-120b | OpenAI | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| Claude Opus 5.5 | Anthropic |  |  |  | ✓ | ✓ | Waiting for AWS to enable it |\n| Claude Sonnet 5.5 | Anthropic |  |  |  |  | ✓ | Waiting for AWS to enable it |\n| Claude Fable 5.1 | Anthropic |  |  |  |  | ✓ | Waiting for AWS to enable it |\n| OpenAI GPT-6.1 Sol | OpenAI |  |  |  |  | ✓ | Waiting for AWS to enable it |\n| OpenAI GPT-6 Astra | OpenAI |  |  |  |  | ✓ | Waiting for AWS to enable it |\n| OpenAI GPT-6 Luna | OpenAI |  |  |  |  | ✓ | Waiting for AWS to enable it |\n\nThis is the standard setup. Codaq staff can add or remove models on a plan; when they do, every customer gets an email about it. The model picker always shows what your account can use right now.\n\nModels marked \"waiting for AWS\" are ones Codaq has ready but Amazon hasn't enabled for Codaq yet. They don't appear in the picker until they work; Codaq checks every hour and switches them on automatically."
+ },
+ {
+  "id": "docs:building/ai-models#auto",
+  "title": "AI models and Auto: Auto",
+  "url": "/docs/building/ai-models",
+  "tags": [
+   "building with ai",
+   "models",
+   "auto"
+  ],
+  "body": "Auto picks a model for each message, so small requests don't pay top rates.\n\n1. A small, fast model (Amazon Nova Micro) reads your message and decides whether it's a question or a build, and how big the job is (light, standard or heavy). If that fails, simple rules decide instead.\n2. Codaq takes the first model from the list below that your plan includes and that is available.\n\n| Kind of request | Light | Standard | Heavy |\n| --- | --- | --- | --- |\n| Questions and planning (chat) | Haiku 4.5, then Nova Pro | Haiku 4.5, then Nova Pro | Sonnet 5.5, Sonnet 4.6, then Nova Pro |\n| Builds and changes (agent) | Haiku 4.5, then Sonnet 4.6 | Sonnet 5.5, then Sonnet 4.6 | Opus 5.5, Opus 4.6, Sonnet 5.5, then Sonnet 4.6 |\n\nA new app is always at least \"standard\". It's \"heavy\" when it asks for something complex (a dashboard, SaaS, CRM, shop, sign-in, payments, a backend or database) or the project is already large (a backend, more than 15 files or about 60,000 characters). Fixing a bug in an app with a backend is heavy.\n\nIf none of those models is on your plan, Auto falls back to the best one you have (Sonnet 4.6, Opus 4.6, Haiku 4.5, Nova Pro, gpt-oss-120b or Llama 4, in that order). On Free that means Nova Pro.\n\nThe router call itself costs a tiny amount of credit and is added to the request it routed."
+ },
+ {
+  "id": "docs:building/ai-models#choosing-a-model-yourself",
+  "title": "AI models and Auto: Choosing a model yourself",
+  "url": "/docs/building/ai-models",
+  "tags": [
+   "building with ai",
+   "models",
+   "auto"
+  ],
+  "body": "Open the picker and choose a model. Your choice is remembered on this device (change the default in **Settings → AI & agent**). Models your plan doesn't include show a lock with the plan that has them; selecting them does nothing. If a saved choice stops being available, the picker goes back to Auto.\n\nIf you pin a model that's been switched off or isn't on your plan, the request is refused with a message such as \"Claude Opus 4.6 needs the Scale plan or higher. Choose Auto or upgrade to use it.\""
+ },
+ {
+  "id": "docs:building/ai-models#which-model-costs-what",
+  "title": "AI models and Auto: Which model costs what",
+  "url": "/docs/building/ai-models",
+  "tags": [
+   "building with ai",
+   "models",
+   "auto"
+  ],
+  "body": "Each model has its own price per token, so the same request costs different amounts on different models. Opus models cost about five times as much as Haiku per token. See the rate table in Credits and how usage is charged (/docs/billing/credits-and-usage#rates-per-model)."
+ },
+ {
+  "id": "docs:building/ai-models#stronger-planning-on-big-builds",
+  "title": "AI models and Auto: Stronger planning on big builds",
+  "url": "/docs/building/ai-models",
+  "tags": [
+   "building with ai",
+   "models",
+   "auto"
+  ],
+  "body": "On Scale and Team, the **Boost** agent gives tasks more steps. Auto can also pick stronger models on these plans, because the plans include them. Extended \"thinking\" on the first planning step exists but is currently switched off."
+ },
+ {
+  "id": "docs:building/chat-and-agent",
+  "title": "Chat and the agent",
+  "url": "/docs/building/chat-and-agent",
+  "tags": [
+   "building with ai",
+   "chat",
+   "agent"
+  ],
+  "body": "Codaq answers in one of two ways, and picks between them for each message."
+ },
+ {
+  "id": "docs:building/chat-and-agent#chat",
+  "title": "Chat and the agent: Chat",
+  "url": "/docs/building/chat-and-agent",
+  "tags": [
+   "building with ai",
+   "chat",
+   "agent"
+  ],
+  "body": "Questions, explanations, plans and small talk get a written reply. Nothing in your project changes and no workspace is started, so chat is cheap. Replies are capped at about 1,500 tokens of output.\n\nExamples: \"what's the best way to add sign-in?\", \"explain what this file does\", \"can you deploy to Vercel?\"."
+ },
+ {
+  "id": "docs:building/chat-and-agent#the-agent",
+  "title": "Chat and the agent: The agent",
+  "url": "/docs/building/chat-and-agent",
+  "tags": [
+   "building with ai",
+   "chat",
+   "agent"
+  ],
+  "body": "Requests to build, change, fix, test or deploy go to the agent, which works on your project files in an isolated workspace. See How the agent works (/docs/building/how-the-agent-works).\n\nExamples: \"build a landing page for my bakery\", \"add a contact form\", \"the cart total is wrong, fix it\"."
+ },
+ {
+  "id": "docs:building/chat-and-agent#how-codaq-decides",
+  "title": "Chat and the agent: How Codaq decides",
+  "url": "/docs/building/chat-and-agent",
+  "tags": [
+   "building with ai",
+   "chat",
+   "agent"
+  ],
+  "body": "A small model classifies each message. It looks at your message, your previous message and the end of Codaq's last reply, so follow-ups work: answering a question Codaq asked, or saying \"yes, do it\" to an offer, starts building. A change request on a project with no files is treated as a new build; a deploy request with no files gets a clarifying question.\n\nMessages that try to override Codaq's instructions are answered in chat and never reach the agent."
+ },
+ {
+  "id": "docs:building/chat-and-agent#free-is-chat-only",
+  "title": "Chat and the agent: Free is chat only",
+  "url": "/docs/building/chat-and-agent",
+  "tags": [
+   "building with ai",
+   "chat",
+   "agent"
+  ],
+  "body": "On the Free plan every message is answered in chat. If you ask for a build, Codaq replies: \"Building and changing apps uses the Codaq agent, which is on Pay as you go and every paid plan. On Free you can chat: ask questions and plan your app. Upgrade to have the agent build it.\" Pay as you go also includes the agent. You can still edit files yourself, preview, publish (up to 3 apps) and import code on Free."
+ },
+ {
+  "id": "docs:building/chat-and-agent#secrets-in-chat",
+  "title": "Chat and the agent: Secrets in chat",
+  "url": "/docs/building/chat-and-agent",
+  "tags": [
+   "building with ai",
+   "chat",
+   "agent"
+  ],
+  "body": "If your message contains something that looks like a password, API key or card number, Codaq removes it before any model sees it and tells you. Use the secure key box or environment variables instead; see API keys and environment variables (/docs/building/secrets-and-env)."
+ },
+ {
+  "id": "docs:building/how-the-agent-works",
+  "title": "How the agent works",
+  "url": "/docs/building/how-the-agent-works",
+  "tags": [
+   "building with ai",
+   "agent",
+   "works"
+  ],
+  "body": "The agent is how Codaq builds and changes apps. It's available on Pay as you go, Pro, Scale and Team."
+ },
+ {
+  "id": "docs:building/how-the-agent-works#what-happens-in-a-task",
+  "title": "How the agent works: What happens in a task",
+  "url": "/docs/building/how-the-agent-works",
+  "tags": [
+   "building with ai",
+   "agent",
+   "works"
+  ],
+  "body": "1. **Budget and start.** Codaq sets aside credit for the task (see below) and picks a model.\n2. **Plan.** The agent reads your project and writes a short plan, shown at the top of the agent panel.\n3. **Work.** It writes and edits files and runs commands in an isolated Linux workspace with Node 22, Python 3 and Go. Each step appears in the panel.\n4. **Check.** When it thinks it's done, Codaq checks the result: it builds the app, opens it in a headless browser on desktop and phone sizes, reviews the design from screenshots and tests the backend if there is one.\n5. **Repair.** If the checks find problems, the agent gets up to two repair rounds (\"Repair round 1 of 2\").\n6. **Save and settle.** The files are saved as a new project version and you're charged for what the task actually used. The rest of the set-aside credit goes back to your balance."
+ },
+ {
+  "id": "docs:building/how-the-agent-works#what-the-agent-can-do",
+  "title": "How the agent works: What the agent can do",
+  "url": "/docs/building/how-the-agent-works",
+  "tags": [
+   "building with ai",
+   "agent",
+   "works"
+  ],
+  "body": "The agent works with tools. You'll see them in the step list:\n\n- read, search, write, edit, rename and delete project files;\n- run shell commands, start a server and send requests to it, and read its logs;\n- build the app and check it in a browser, take screenshots and look at them (up to 4 per task);\n- check readiness to deploy (it never deploys by itself: you choose Deploy);\n- find stock photos, generate images (up to 6 per task) and design a logo;\n- ask you a question with a few options, ask your permission, or ask for an API key;\n- create a database for the project.\n\nSome commands are blocked in the workspace: reaching cloud metadata services, opening listeners for incoming connections, crypto miners, cloud CLIs, container tools and destructive system commands. Output that looks like a secret is shown as `[REDACTED]`.\n\nThe workspace has no access to your Codaq account or to Codaq's systems, and internet access is limited to package registries through a filtering proxy."
+ },
+ {
+  "id": "docs:building/how-the-agent-works#budgets-and-limits-per-task",
+  "title": "How the agent works: Budgets and limits per task",
+  "url": "/docs/building/how-the-agent-works",
+  "tags": [
+   "building with ai",
+   "agent",
+   "works"
+  ],
+  "body": "| | Light | Standard | Heavy |\n| --- | --- | --- | --- |\n| Credit set aside (at most your balance) | $0.75 | $3.00 | $10.00 |\n| No new step after | 4 min | 8 min | 10.5 min |\n| Model calls / tool calls | 40 / 80 (Boost: 60 / 120) | 40 / 80 (Boost: 60 / 120) | 70 / 140 (Boost: 90 / 180) |\n\nA task always stops by about 15 minutes, keeping the last 2.5 minutes for checks and saving. When about a fifth of the steps are left, the agent is told to wrap up. If the same step fails 5 times in a row, the task stops (\"The same step failed 5 times\").\n\nHow a task can end:\n\n| Reason | Message |\n| --- | --- |\n| Finished | A summary of what changed |\n| Budget used | The task used its credit budget. |\n| Time | The task ran out of time. |\n| Step limit | The task reached the maximum number of steps. |\n| Stuck | The same step failed N times: … |\n| You stopped it | Stopped |\n\nIn each case the files written so far are kept, and you pay only for what was used. Ask it to continue if the work isn't finished."
+ },
+ {
+  "id": "docs:building/how-the-agent-works#steering-and-stopping",
+  "title": "How the agent works: Steering and stopping",
+  "url": "/docs/building/how-the-agent-works",
+  "tags": [
+   "building with ai",
+   "agent",
+   "works"
+  ],
+  "body": "- **Steer**: type a message while the task runs. The agent reads it before its next step.\n- **Stop**: ends the task within a couple of seconds. Work done so far is kept and charged; the rest of the budget is returned."
+ },
+ {
+  "id": "docs:building/how-the-agent-works#how-many-tasks-at-once",
+  "title": "How the agent works: How many tasks at once",
+  "url": "/docs/building/how-the-agent-works",
+  "tags": [
+   "building with ai",
+   "agent",
+   "works"
+  ],
+  "body": "Pay as you go and Pro run 2 tasks at the same time, Scale 4 and Team 6 (Free: 1 chat at a time). Starting another shows \"Another generation is still running. Wait for it to finish.\""
+ },
+ {
+  "id": "docs:building/how-the-agent-works#if-something-breaks",
+  "title": "How the agent works: If something breaks",
+  "url": "/docs/building/how-the-agent-works",
+  "tags": [
+   "building with ai",
+   "agent",
+   "works"
+  ],
+  "body": "If the agent crashes, the task is stopped and you see \"The build ran into a problem and was stopped. You were only charged for the work completed; the rest is refunded.\" If the server running it fails outright, you see \"This task was stopped before it finished… Your project wasn't changed.\" In both cases you're charged only for metered work, never the full budget."
+ },
+ {
+  "id": "docs:building/how-the-agent-works#fix-with-ai",
+  "title": "How the agent works: Fix with AI",
+  "url": "/docs/building/how-the-agent-works",
+  "tags": [
+   "building with ai",
+   "agent",
+   "works"
+  ],
+  "body": "When the preview finds errors (or a build or security check fails right after a task), Codaq offers **Fix with AI**, and after a build it tries one automatic fix. The agent gets the error text and is told to fix the root cause without changing unrelated code."
+ },
+ {
+  "id": "docs:building/how-the-agent-works#related",
+  "title": "How the agent works: Related",
+  "url": "/docs/building/how-the-agent-works",
+  "tags": [
+   "building with ai",
+   "agent",
+   "works"
+  ],
+  "body": "- Permissions and autonomous mode (/docs/building/permissions-and-autonomy)\n- Credits and how usage is charged (/docs/billing/credits-and-usage)"
+ },
+ {
+  "id": "docs:building/permissions-and-autonomy",
+  "title": "Permissions and autonomous mode",
+  "url": "/docs/building/permissions-and-autonomy",
+  "tags": [
+   "building with ai",
+   "permissions",
+   "autonomous",
+   "mode"
+  ],
+  "body": "By default the agent asks before it does things that are hard to undo or risky. You can let it carry on without asking with **autonomous mode**."
+ },
+ {
+  "id": "docs:building/permissions-and-autonomy#when-the-agent-asks",
+  "title": "Permissions and autonomous mode: When the agent asks",
+  "url": "/docs/building/permissions-and-autonomy",
+  "tags": [
+   "building with ai",
+   "permissions",
+   "autonomous",
+   "mode"
+  ],
+  "body": "| Situation | What you see |\n| --- | --- |\n| Deleting a file that existed before the task | Delete *path* |\n| Rewriting most of a file you had (60% or more of a file with at least 80 lines) | Rewrite most of *path* |\n| Adding a rarely used or unknown package (fewer than 5,000 weekly downloads on npm or PyPI) | Add an uncommon package: … |\n| Writing code that deletes database data (DROP, TRUNCATE, DELETE FROM) | Write a data-destroying migration in *path* |\n| Commands such as resetting a database, force-pushing or `git reset --hard` | Run a command that may … |\n| A judgement call the agent wants you to make | The agent's own question |\n\nUncommon packages are flagged because little-used or misspelled packages are a common way malicious code gets into projects. Well-known packages and families such as `@types/*`, `@radix-ui/*` and `@tanstack/*` don't ask.\n\nChoose **Allow** or **Don't allow**. If you don't answer within about two minutes (less near the end of a task, or straight away if Codaq isn't open to receive the request), the request counts as denied and the agent works around it."
+ },
+ {
+  "id": "docs:building/permissions-and-autonomy#questions-and-api-keys",
+  "title": "Permissions and autonomous mode: Questions and API keys",
+  "url": "/docs/building/permissions-and-autonomy",
+  "tags": [
+   "building with ai",
+   "permissions",
+   "autonomous",
+   "mode"
+  ],
+  "body": "The agent can also ask you a question with 2 to 4 options, or ask for an API key in a secure box (see API keys and environment variables (/docs/building/secrets-and-env)). An unanswered question lets the agent decide."
+ },
+ {
+  "id": "docs:building/permissions-and-autonomy#autonomous-mode",
+  "title": "Permissions and autonomous mode: Autonomous mode",
+  "url": "/docs/building/permissions-and-autonomy",
+  "tags": [
+   "building with ai",
+   "permissions",
+   "autonomous",
+   "mode"
+  ],
+  "body": "Turn it on in the agent panel (**Autonomous** instead of **Ask first**) or in **Settings → AI & agent**. The setting is saved on this device.\n\nIn autonomous mode:\n\n- permission requests are approved automatically and shown as \"Auto-approved (autonomous mode): …\";\n- questions are decided by the agent and shown as \"Decided without asking (autonomous mode): …\";\n- requests for API keys are skipped (\"Skipped asking for NAME (autonomous mode). Add it under Environment variables.\").\n\nUse it when you trust the direction and want to step away. You can always restore an earlier version afterwards."
+ },
+ {
+  "id": "docs:building/projects-and-editor#projects",
+  "title": "Projects, the editor and versions: Projects",
+  "url": "/docs/building/projects-and-editor",
+  "tags": [
+   "building with ai",
+   "projects",
+   "editor",
+   "versions"
+  ],
+  "body": "A project holds your app's files and their history. Create one by sending a prompt from Home, from **Projects**, by importing code (/docs/publishing/import) or from a template on the Codaq home page.\n\n| Limit | Value |\n| --- | --- |\n| Projects per account | 10 on Free, 200 on any other plan |\n| Files per project | 200 |\n| Size of one file | 200 KB |\n| Size of a project | 2 MB |\n\nSaves that go over a limit are refused with `TOO_MANY_FILES`, `FILE_TOO_LARGE` or `PROJECT_TOO_LARGE`. Large assets such as videos belong on external storage."
+ },
+ {
+  "id": "docs:building/projects-and-editor#the-workspace-screen",
+  "title": "Projects, the editor and versions: The workspace screen",
+  "url": "/docs/building/projects-and-editor",
+  "tags": [
+   "building with ai",
+   "projects",
+   "editor",
+   "versions"
+  ],
+  "body": "- **Agent panel** (left): the conversation, the plan, each step of a running task, the credit used, Stop, and Restore points.\n- **Preview**: the web app, running in your browser in an isolated frame. Switch between desktop, tablet and phone widths, and reload.\n- **Code**: the file tree and an editor. Your edits save automatically (\"Saved\" in the top bar).\n- **Console**: run a backend server; see Running backends in the Console (/docs/building/running-code).\n- **Top bar**: Download as ZIP, Report a problem, and Publish (or Republish), which opens Codaq Cloud: Publishing, Your cloud (deploys and environment variables) and Database.\n\nThe preview builds React apps from `src/main.jsx` or `src/App.jsx` (TypeScript works too) and loads npm packages from a CDN. Plain HTML projects are shown as written, with their local CSS and JavaScript. Files that the app never imports, such as a `server/` folder, aren't part of the preview."
+ },
+ {
+  "id": "docs:building/projects-and-editor#versions-and-restore",
+  "title": "Projects, the editor and versions: Versions and restore",
+  "url": "/docs/building/projects-and-editor",
+  "tags": [
+   "building with ai",
+   "projects",
+   "editor",
+   "versions"
+  ],
+  "body": "Every change by the agent and every restore creates a numbered version. Next to earlier messages in the agent panel, **Restore** puts the project back to that point. Restoring doesn't delete anything: it saves the old files as a new version, so you can restore forward again.\n\nIf two people (or two tabs) edit at once, a save based on an older version is refused with `VERSION_CONFLICT` rather than overwriting the newer one. Reload to get the latest files."
+ },
+ {
+  "id": "docs:building/projects-and-editor#your-code-is-yours",
+  "title": "Projects, the editor and versions: Your code is yours",
+  "url": "/docs/building/projects-and-editor",
+  "tags": [
+   "building with ai",
+   "projects",
+   "editor",
+   "versions"
+  ],
+  "body": "**Download as ZIP** gives you the current files. **Settings → Data & privacy → Export your projects** downloads every project at once. You can host the code anywhere."
+ },
+ {
+  "id": "docs:building/projects-and-editor#deleting-a-project",
+  "title": "Projects, the editor and versions: Deleting a project",
+  "url": "/docs/building/projects-and-editor",
+  "tags": [
+   "building with ai",
+   "projects",
+   "editor",
+   "versions"
+  ],
+  "body": "From the project's settings. Deleting takes its published app offline, deletes its database and environment variables, and removes its files. It can't be undone. Only the owner can delete a project."
+ },
+ {
+  "id": "docs:building/secrets-and-env",
+  "title": "API keys and environment variables",
+  "url": "/docs/building/secrets-and-env",
+  "tags": [
+   "building with ai",
+   "keys",
+   "environment",
+   "variables"
+  ],
+  "body": "Apps often need keys for services such as Stripe, an email provider or an AI API. Codaq keeps those out of your code and out of the chat.\n\n> **Important:** Never paste an API key, password or card number into the chat. Codaq strips anything that looks like one from your message before a model sees it, but the safest key is one that was never typed there."
+ },
+ {
+  "id": "docs:building/secrets-and-env#when-the-agent-needs-a-key",
+  "title": "API keys and environment variables: When the agent needs a key",
+  "url": "/docs/building/secrets-and-env",
+  "tags": [
+   "building with ai",
+   "keys",
+   "environment",
+   "variables"
+  ],
+  "body": "The agent asks with a secure box showing the variable name (for example `STRIPE_SECRET_KEY`), what it's for and, often, where to get it. Paste the value and save. The value:\n\n- is stored encrypted with the project's environment variables;\n- is never sent to the AI model, and is shown as `[REDACTED]` if it appears in command output;\n- is loaded into the workspace so the agent can test with it.\n\nYou can skip the box; the agent then carries on without it. In autonomous mode the box isn't shown and you'll need to add the key yourself."
+ },
+ {
+  "id": "docs:building/secrets-and-env#environment-variables",
+  "title": "API keys and environment variables: Environment variables",
+  "url": "/docs/building/secrets-and-env",
+  "tags": [
+   "building with ai",
+   "keys",
+   "environment",
+   "variables"
+  ],
+  "body": "In a project, open **Publish**, then the **Your cloud** tab, to reach **Environment variables**. There you can add, change or remove variables.\n\n- Names must be `UPPER_SNAKE_CASE`, for example `RESEND_API_KEY`.\n- Up to 100 variables per project, each up to 8,000 characters.\n- Values are encrypted with AWS KMS and tied to your account and project, and are never shown in full again (only a masked hint).\n- Only the project owner can see or change them.\n\nVariables are passed to Console runs, to agent workspaces and to deploys on Vercel, Netlify and Railway. A deploy stops with \"Set these variables before deploying: …\" if the app needs variables you haven't set.\n\nApps published on Codaq hosting are static front-ends: environment variables aren't available to them, and anything a browser app contains is visible to its visitors. Keep secret keys in a backend."
+ },
+ {
+  "id": "docs:building/secrets-and-env#never-commit-a-env-file",
+  "title": "API keys and environment variables: Never commit a .env file",
+  "url": "/docs/building/secrets-and-env",
+  "tags": [
+   "building with ai",
+   "keys",
+   "environment",
+   "variables"
+  ],
+  "body": "The agent won't write a real `.env` file, and Codaq's security check flags any `.env` file with values as a serious problem. If one gets into your project, delete it and change the keys in it."
+ },
+ {
+  "id": "docs:building/running-code",
+  "title": "Running backends in the Console",
+  "url": "/docs/building/running-code",
+  "tags": [
+   "building with ai",
+   "running",
+   "backends",
+   "console"
+  ],
+  "body": "The **Console** tab runs your app's backend server in a private container, so you can try your API while you build. The web preview doesn't need it."
+ },
+ {
+  "id": "docs:building/running-code#what-it-can-run",
+  "title": "Running backends in the Console: What it can run",
+  "url": "/docs/building/running-code",
+  "tags": [
+   "building with ai",
+   "running",
+   "backends",
+   "console"
+  ],
+  "body": "Codaq looks for a backend in `server/`, `backend/`, `api/`, then the project root:\n\n| Language | How it's found | Install | Start |\n| --- | --- | --- | --- |\n| Python | `main.py`, `app.py`, `server.py`, `app/main.py` or `src/main.py` | `pip install -r requirements.txt` | FastAPI with uvicorn, Flask with `flask run`, otherwise `python <file>` |\n| Node.js | A server framework in `package.json` (Express, Fastify, Koa, Hono, NestJS) or a `start` script | `npm install` | `npm start`, or `node` with `index.js`, `server.js`, `src/index.js` or `app.js` |\n| Go | `go.mod` | `go mod download` | `go run .` |\n\nYour server must listen on `0.0.0.0` and the port in the `PORT` environment variable (8080). Your project's environment variables are available to it. If nothing is found you'll see \"No backend to run. Codaq can run Python (FastAPI, Flask), Node (Express, Fastify) and Go servers.\""
+ },
+ {
+  "id": "docs:building/running-code#time-limits",
+  "title": "Running backends in the Console: Time limits",
+  "url": "/docs/building/running-code",
+  "tags": [
+   "building with ai",
+   "running",
+   "backends",
+   "console"
+  ],
+  "body": "- A run stops after **5 minutes** with no preview requests and the editor closed.\n- A single run lasts at most **30 minutes**.\n- One run at a time per account.\n- Daily running time, reset at 00:00 UTC:\n\n| Free | Pay as you go | Pro | Scale | Team |\n| --- | --- | --- | --- | --- |\n| 15 min | 180 min | 180 min | 600 min | 1,440 min |\n\nWhen the daily time is used up: \"You've used today's N minutes of running time.\""
+ },
+ {
+  "id": "docs:building/running-code#what-it-costs",
+  "title": "Running backends in the Console: What it costs",
+  "url": "/docs/building/running-code",
+  "tags": [
+   "building with ai",
+   "running",
+   "backends",
+   "console"
+  ],
+  "body": "Runs are charged per started minute (at least 1 minute) from your credit; see the rates in Credits and how usage is charged (/docs/billing/credits-and-usage#workspace-runs-images-and-databases). Starting a run sets aside credit for its longest possible length; when it ends you're charged for the minutes used and the rest is returned. You need at least $0.10 of credit to start one."
+ },
+ {
+  "id": "docs:building/running-code#opening-the-running-app",
+  "title": "Running backends in the Console: Opening the running app",
+  "url": "/docs/building/running-code",
+  "tags": [
+   "building with ai",
+   "running",
+   "backends",
+   "console"
+  ],
+  "body": "While a run is active, **Open app** opens the running server in a new tab. It works only for you (a cookie set by the link) and only while the run is active."
+ },
+ {
+  "id": "docs:building/databases",
+  "title": "Databases",
+  "url": "/docs/building/databases",
+  "tags": [
+   "building with ai",
+   "databases"
+  ],
+  "body": "When an app needs to store data, the agent can give the project its own managed database: Amazon Aurora DSQL, which is PostgreSQL-compatible and serverless."
+ },
+ {
+  "id": "docs:building/databases#how-it-s-set-up",
+  "title": "Databases: How it's set up",
+  "url": "/docs/building/databases",
+  "tags": [
+   "building with ai",
+   "databases"
+  ],
+  "body": "Ask for something that needs storage (\"save bookings in a database\") and the agent may choose **Setting up your database**. It takes 20 to 60 seconds. The agent then:\n\n- creates the database for this project only;\n- adds a small helper at `server/db.js` and the `pg` package;\n- sets the connection details as environment variables, including a secret, `CODAQ_DB_SECRET`, that only your app holds.\n\nYour app exchanges that secret for a short-lived (15-minute) database password through Codaq, so no long-lived database password exists. The app can only use its own `app` schema."
+ },
+ {
+  "id": "docs:building/databases#limits",
+  "title": "Databases: Limits",
+  "url": "/docs/building/databases",
+  "tags": [
+   "building with ai",
+   "databases"
+  ],
+  "body": "| Free | Pay as you go | Pro | Scale | Team |\n| --- | --- | --- | --- | --- |\n| 1 | 10 | 10 | 25 | 50 |"
+ },
+ {
+  "id": "docs:building/databases#cost",
+  "title": "Databases: Cost",
+  "url": "/docs/building/databases",
+  "tags": [
+   "building with ai",
+   "databases"
+  ],
+  "body": "Databases are charged from your credit once a day, for the previous day's use: compute (measured in DPUs) and storage (per GB-month, prorated). An idle database costs only its storage, which is very little for small apps. See the rate table (/docs/billing/credits-and-usage#workspace-runs-images-and-databases). If your balance can't cover a day's charge, what it can cover is taken and the rest isn't charged."
+ },
+ {
+  "id": "docs:building/databases#deleting",
+  "title": "Databases: Deleting",
+  "url": "/docs/building/databases",
+  "tags": [
+   "building with ai",
+   "databases"
+  ],
+  "body": "Deleting the project deletes its database and its data permanently. Closing your account deletes all your databases when the account is permanently deleted."
+ },
+ {
+  "id": "docs:building/images-and-logos#stock-photos",
+  "title": "Images and logos: Stock photos",
+  "url": "/docs/building/images-and-logos",
+  "tags": [
+   "building with ai",
+   "images",
+   "logos"
+  ],
+  "body": "The agent can search Codaq's curated photo library for heroes, product shots, galleries, team photos, backgrounds and more, and use them in your app. Searching is free."
+ },
+ {
+  "id": "docs:building/images-and-logos#generated-images",
+  "title": "Images and logos: Generated images",
+  "url": "/docs/building/images-and-logos",
+  "tags": [
+   "building with ai",
+   "images",
+   "logos"
+  ],
+  "body": "The agent can create an image from a description (for example a custom illustration), up to **6 per task**. Each image is charged from your credit (see rates (/docs/billing/credits-and-usage#workspace-runs-images-and-databases)) and counts toward the task's budget; when the budget can't cover another you'll see \"Not enough task budget left for another image.\" Images with logos or text in them aren't generated this way, because image models draw text badly."
+ },
+ {
+  "id": "docs:building/images-and-logos#logos",
+  "title": "Images and logos: Logos",
+  "url": "/docs/building/images-and-logos",
+  "tags": [
+   "building with ai",
+   "images",
+   "logos"
+  ],
+  "body": "Ask for a logo (\"design a logo for my bakery\") and the agent's logo kit draws one as SVG, reviews the rendered result and refines it. It writes `src/brand/logo.svg`, a dark version, an app icon and `public/favicon.svg`, and links the icon in `index.html`. It needs at least $0.30 left in the task budget."
+ },
+ {
+  "id": "docs:publishing/publish",
+  "title": "Publishing to Codaq",
+  "url": "/docs/publishing/publish",
+  "tags": [
+   "publishing and deploying",
+   "publishing",
+   "codaq"
+  ],
+  "body": "Publishing puts your web app on a public HTTPS address hosted by Codaq. Anyone with the link can open it."
+ },
+ {
+  "id": "docs:publishing/publish#publish-an-app",
+  "title": "Publishing to Codaq: Publish an app",
+  "url": "/docs/publishing/publish",
+  "tags": [
+   "publishing and deploying",
+   "publishing",
+   "codaq"
+  ],
+  "body": "1. In the project, choose **Publish** in the top bar.\n2. On the **Publishing** tab, choose **Publish**.\n\nCodaq builds the app the same way the preview does, so what you saw is what goes live. Before publishing it:\n\n- checks the build succeeds and that there's a web entry (`src/main.jsx`, `src/App.jsx` or `index.html`);\n- runs the security scan and refuses to publish if it finds a serious problem such as a leaked key;\n- opens the app in a headless browser (when that check is available) and refuses to publish a blank page (\"The app renders a blank page in the browser, so it wasn't published\") or one that throws an error when it loads.\n\nWhen it's done you get the address. It stays the same each time you publish that project: the project's name plus a short code, for example `…/salon-bookings-3f2a1b/`."
+ },
+ {
+  "id": "docs:publishing/publish#update-it",
+  "title": "Publishing to Codaq: Update it",
+  "url": "/docs/publishing/publish",
+  "tags": [
+   "publishing and deploying",
+   "publishing",
+   "codaq"
+  ],
+  "body": "Make changes, then choose **Publish update** (or **Republish**). The new version replaces the old one at the same address."
+ },
+ {
+  "id": "docs:publishing/publish#what-can-be-published",
+  "title": "Publishing to Codaq: What can be published",
+  "url": "/docs/publishing/publish",
+  "tags": [
+   "publishing and deploying",
+   "publishing",
+   "codaq"
+  ],
+  "body": "Codaq hosting serves the front-end only, as a single page. Backends (`server/`, Python, Go and so on) aren't hosted on Codaq; deploy them to Railway or Vercel, see Deploying (/docs/publishing/deploy). Environment variables aren't available to published apps."
+ },
+ {
+  "id": "docs:publishing/publish#limits",
+  "title": "Publishing to Codaq: Limits",
+  "url": "/docs/publishing/publish",
+  "tags": [
+   "publishing and deploying",
+   "publishing",
+   "codaq"
+  ],
+  "body": "- Free accounts can have **3** published apps at once (\"Free accounts can publish up to 3 apps. Upgrade to publish more.\"). Other plans have no limit.\n- Up to 20 publishes per hour per account.\n- The usual project limits (/docs/building/projects-and-editor#projects) apply.\n\nCustom domains for Codaq-hosted apps aren't available yet. Use Vercel or Netlify if you need your own domain."
+ },
+ {
+  "id": "docs:publishing/publish#the-made-with-codaq-badge",
+  "title": "Publishing to Codaq: The \"Made with Codaq\" badge",
+  "url": "/docs/publishing/publish",
+  "tags": [
+   "publishing and deploying",
+   "publishing",
+   "codaq"
+  ],
+  "body": "Apps published or deployed on Free show a small \"Made with Codaq\" badge. On Pay as you go and paid plans you can hide it in the project's settings; publish again for it to disappear. If you move back to Free, the badge returns the next time you publish."
+ },
+ {
+  "id": "docs:publishing/publish#taking-an-app-offline",
+  "title": "Publishing to Codaq: Taking an app offline",
+  "url": "/docs/publishing/publish",
+  "tags": [
+   "publishing and deploying",
+   "publishing",
+   "codaq"
+  ],
+  "body": "Deleting the project takes its app offline. Closing your account takes all your apps offline at once. Published apps are served from a separate domain and storage from the Codaq platform, so they can't reach your account."
+ },
+ {
+  "id": "docs:publishing/deploy",
+  "title": "Deploying to Vercel, Netlify or Railway",
+  "url": "/docs/publishing/deploy",
+  "tags": [
+   "publishing and deploying",
+   "deploying",
+   "vercel",
+   "netlify",
+   "railway"
+  ],
+  "body": "You can deploy a project to your own Vercel, Netlify or Railway account. Codaq creates the project there, sets your environment variables and starts the deploy. You need the provider's API token."
+ },
+ {
+  "id": "docs:publishing/deploy#1-connect-a-provider",
+  "title": "Deploying to Vercel, Netlify or Railway: 1. Connect a provider",
+  "url": "/docs/publishing/deploy",
+  "tags": [
+   "publishing and deploying",
+   "deploying",
+   "vercel",
+   "netlify",
+   "railway"
+  ],
+  "body": "Open **Integrations**, pick the provider and paste a token. Codaq checks the token straight away and stores it encrypted; it's never shown again.\n\n| Provider | Where to create a token | Which token works |\n| --- | --- | --- |\n| Vercel | vercel.com → Account Settings → Tokens → Create | Any scope: your personal account or a team (Codaq deploys into that team). Pick no expiry or a long one. |\n| Netlify | app.netlify.com → User settings → Applications → Personal access tokens → New access token | A personal access token |\n| Railway | railway.com → Account Settings → Tokens → Create | An account token (choose \"No workspace\") or a workspace token. Project tokens don't work. |\n\nIf a token is refused you'll see, for example, \"Vercel rejected the token. Check that it is valid and has access.\" or, on Railway, \"That's a project token. Create an account or workspace token at railway.com/account/tokens.\""
+ },
+ {
+  "id": "docs:publishing/deploy#2-set-environment-variables",
+  "title": "Deploying to Vercel, Netlify or Railway: 2. Set environment variables",
+  "url": "/docs/publishing/deploy",
+  "tags": [
+   "publishing and deploying",
+   "deploying",
+   "vercel",
+   "netlify",
+   "railway"
+  ],
+  "body": "In the project, open **Publish → Your cloud → Environment variables** and add what the app needs. Codaq won't deploy if variables listed in the project's `.env.example` are missing (\"Set these variables before deploying: …\"). Variables that are only used in the code are listed but not checked. See API keys and environment variables (/docs/building/secrets-and-env)."
+ },
+ {
+  "id": "docs:publishing/deploy#3-deploy",
+  "title": "Deploying to Vercel, Netlify or Railway: 3. Deploy",
+  "url": "/docs/publishing/deploy",
+  "tags": [
+   "publishing and deploying",
+   "deploying",
+   "vercel",
+   "netlify",
+   "railway"
+  ],
+  "body": "On **Your cloud**, choose the provider and **Deploy**. Only the project owner can deploy.\n\n| Provider | What Codaq does |\n| --- | --- |\n| Vercel | Uploads the source. If the project has a build script, Vercel builds it (\"Vercel is building your app. It's usually live within a minute.\"); otherwise the ready-built static app is uploaded. Works for React apps, Next.js and Node apps with a build script. |\n| Netlify | Uploads the ready-built static web app. |\n| Railway | Creates the project and service and sets the variables (**Project set up**). Connect your Git repository to the service once in Railway to deploy the code. |\n\nDeploying again updates the same project at the provider."
+ },
+ {
+  "id": "docs:publishing/deploy#limits",
+  "title": "Deploying to Vercel, Netlify or Railway: Limits",
+  "url": "/docs/publishing/deploy",
+  "tags": [
+   "publishing and deploying",
+   "deploying",
+   "vercel",
+   "netlify",
+   "railway"
+  ],
+  "body": "Up to 20 deploys per hour per account. Before it deploys, the agent can check readiness for you (\"check this is ready to deploy\"); it builds the project and looks for missing variables and leaked keys, but it never deploys by itself."
+ },
+ {
+  "id": "docs:publishing/deploy#disconnecting",
+  "title": "Deploying to Vercel, Netlify or Railway: Disconnecting",
+  "url": "/docs/publishing/deploy",
+  "tags": [
+   "publishing and deploying",
+   "deploying",
+   "vercel",
+   "netlify",
+   "railway"
+  ],
+  "body": "Remove a provider on **Integrations**. Codaq forgets the token; projects already created at the provider stay there."
+ },
+ {
+  "id": "docs:publishing/import",
+  "title": "Importing from GitHub, GitLab or a ZIP",
+  "url": "/docs/publishing/import",
+  "tags": [
+   "publishing and deploying",
+   "importing",
+   "from",
+   "github",
+   "gitlab"
+  ],
+  "body": "Bring an existing project into Codaq from GitHub, GitLab or a ZIP file on the **Import** page. Import is available on every plan."
+ },
+ {
+  "id": "docs:publishing/import#from-github-or-gitlab",
+  "title": "Importing from GitHub, GitLab or a ZIP: From GitHub or GitLab",
+  "url": "/docs/publishing/import",
+  "tags": [
+   "publishing and deploying",
+   "importing",
+   "from",
+   "github",
+   "gitlab"
+  ],
+  "body": "1. Public repositories import without connecting anything. For private repositories, or to pick from a list of yours, connect the host on **Integrations** with a token:\n   - GitHub: a fine-grained personal access token with read-only **Contents** and **Metadata** access to the repositories you want.\n   - GitLab: a personal access token with the `read_api` and `read_repository` scopes.\n2. On **Import**, choose the repository (and optionally a branch or tag) and a project name.\n\nBitbucket isn't supported. Pushing changes back to GitHub or GitLab isn't available yet; download a ZIP instead."
+ },
+ {
+  "id": "docs:publishing/import#from-a-zip",
+  "title": "Importing from GitHub, GitLab or a ZIP: From a ZIP",
+  "url": "/docs/publishing/import",
+  "tags": [
+   "publishing and deploying",
+   "importing",
+   "from",
+   "github",
+   "gitlab"
+  ],
+  "body": "Choose a ZIP of your project on the Import page."
+ },
+ {
+  "id": "docs:publishing/import#what-gets-imported",
+  "title": "Importing from GitHub, GitLab or a ZIP: What gets imported",
+  "url": "/docs/publishing/import",
+  "tags": [
+   "publishing and deploying",
+   "importing",
+   "from",
+   "github",
+   "gitlab"
+  ],
+  "body": "Only files that fit Codaq's project limits (/docs/building/projects-and-editor#projects) (200 files, 200 KB per file, 2 MB in total) are imported. Codaq skips dependencies and build output (such as `node_modules`), binary files, and `.env` files with secrets, and tells you what it skipped.\n\n| Limit | Value |\n| --- | --- |\n| Archive size | 30 MB zipped |\n| Entries in the archive (GitHub and GitLab) | 20,000 |\n| GitHub and GitLab imports | 20 per hour |"
+ },
+ {
+  "id": "docs:publishing/import#common-errors",
+  "title": "Importing from GitHub, GitLab or a ZIP: Common errors",
+  "url": "/docs/publishing/import",
+  "tags": [
+   "publishing and deploying",
+   "importing",
+   "from",
+   "github",
+   "gitlab"
+  ],
+  "body": "| Message | What to do |\n| --- | --- |\n| This repository is too large to import (over 30 MB zipped). | Import a smaller part, or remove large files from the repository. |\n| Downloading from GitHub (or GitLab) timed out. | Large repositories may be too big; try again or upload a ZIP. |\n| This GitLab repository is empty. | Push code first. |\n| GitLab refused the download. | Wait a few minutes, or upload a ZIP. (When GitLab blocks the archive, Codaq reads the files through GitLab's API instead, up to 240 files.) |\n| The token was rejected / repository not found | Check the token's access and scopes, and the repository name. |\n\nImported projects count toward your project limit (10 on Free, 200 otherwise)."
+ },
+ {
+  "id": "docs:billing/plans",
+  "title": "Plans and what they include",
+  "url": "/docs/billing/plans",
+  "tags": [
+   "plans and billing",
+   "plans",
+   "what",
+   "they",
+   "include"
+  ],
+  "body": "Codaq has one free plan, a pay-as-you-go option with no subscription, and three monthly plans. Prices are in US dollars.\n\n|  | Free | Pay as you go | Pro | Scale | Team |\n| --- | --- | --- | --- | --- | --- |\n| Price | $0 | No fee, buy credit | $20/month or $216/year | $80/month or $864/year | $250/month or $2700/year |\n| Credit | $5.00 once | What you buy ($5–$500 at a time), never expires | $20 every month | $80 every month | $250 every month |\n| Usage rate | Standard | About a third more than plans | Standard | Standard | Standard |\n| The building agent | No, chat only | Yes | Yes | Yes | Yes |\n| Tasks at the same time | 1 | 2 | 2 | 4 | 6 |\n| Boost agent (bigger step budget on large tasks) | No | No | No | Yes | Yes |\n| Extra workspaces | 0 | 5 | 5 | 20 | 100 |\n| Collaborators per workspace | None | None | None | 5 | 25 |\n| Remove \"Made with Codaq\" badge | No | Yes | Yes | Yes | Yes |\n| Console running time per day | 15 min | 180 min | 180 min | 600 min | 1440 min |\n| Help from a person | No (assistant only) | Billing questions | Billing questions | Everything | Everything |\n\nYearly billing is 10% off: you pay for 12 months at once and get 12 months of credit at once."
+ },
+ {
+  "id": "docs:billing/plans#free",
+  "title": "Plans and what they include: Free",
+  "url": "/docs/billing/plans",
+  "tags": [
+   "plans and billing",
+   "plans",
+   "what",
+   "they",
+   "include"
+  ],
+  "body": "For trying Codaq. You get $5 of credit once and can chat with Codaq to ask questions and plan, edit code yourself, preview, import projects and publish up to 3 apps with the Codaq badge. Building and changing apps with the agent isn't included, and neither are Claude models."
+ },
+ {
+  "id": "docs:billing/plans#pay-as-you-go",
+  "title": "Plans and what they include: Pay as you go",
+  "url": "/docs/billing/plans",
+  "tags": [
+   "plans and billing",
+   "plans",
+   "what",
+   "they",
+   "include"
+  ],
+  "body": "No subscription. Buy credit when you need it (from $5) and it never expires. You get the agent and the Pro models. The same work costs about a third more credit than on a monthly plan, which suits occasional use. See Pay as you go (/docs/billing/pay-as-you-go)."
+ },
+ {
+  "id": "docs:billing/plans#pro-scale-and-team",
+  "title": "Plans and what they include: Pro, Scale and Team",
+  "url": "/docs/billing/plans",
+  "tags": [
+   "plans and billing",
+   "plans",
+   "what",
+   "they",
+   "include"
+  ],
+  "body": "Your monthly fee becomes the same amount of AI credit, renewed each billing period. Higher plans add stronger models, more workspaces, collaborators, more tasks at once and help from a person.\n\n- **Pro**: the agent with Claude Sonnet 4.6 and Haiku 4.5, 5 extra workspaces, 2 tasks at once.\n- **Scale**: adds Claude Opus 4.6 (and Opus 5.5 once AWS enables it), 5 collaborators per workspace, the Boost agent and 4 tasks at once.\n- **Team**: adds every other newer model as AWS enables it, 25 collaborators per workspace and 6 tasks at once."
+ },
+ {
+  "id": "docs:billing/plans#models-on-each-plan",
+  "title": "Plans and what they include: Models on each plan",
+  "url": "/docs/billing/plans",
+  "tags": [
+   "plans and billing",
+   "plans",
+   "what",
+   "they",
+   "include"
+  ],
+  "body": "| Model | Provider | Free | Pay as you go | Pro | Scale | Team | Status |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| Claude Opus 4.6 | Anthropic |  |  |  | ✓ | ✓ | Available |\n| Claude Sonnet 4.6 | Anthropic |  | ✓ | ✓ | ✓ | ✓ | Available |\n| Claude Haiku 4.5 | Anthropic |  | ✓ | ✓ | ✓ | ✓ | Available |\n| Llama 4 Maverick | Meta | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| Amazon Nova Pro | Amazon | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| OpenAI gpt-oss-120b | OpenAI | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| Claude Opus 5.5 | Anthropic |  |  |  | ✓ | ✓ | Waiting for AWS to enable it |\n| Claude Sonnet 5.5 | Anthropic |  |  |  |  | ✓ | Waiting for AWS to enable it |\n| Claude Fable 5.1 | Anthropic |  |  |  |  | ✓ | Waiting for AWS to enable it |\n| OpenAI GPT-6.1 Sol | OpenAI |  |  |  |  | ✓ | Waiting for AWS to enable it |\n| OpenAI GPT-6 Astra | OpenAI |  |  |  |  | ✓ | Waiting for AWS to enable it |\n| OpenAI GPT-6 Luna | OpenAI |  |  |  |  | ✓ | Waiting for AWS to enable it |\n\nStaff can change which models a plan includes; customers are normally emailed when that happens. See AI models and Auto (/docs/building/ai-models)."
+ },
+ {
+  "id": "docs:billing/plans#choosing-or-changing-a-plan",
+  "title": "Plans and what they include: Choosing or changing a plan",
+  "url": "/docs/billing/plans",
+  "tags": [
+   "plans and billing",
+   "plans",
+   "what",
+   "they",
+   "include"
+  ],
+  "body": "Plans are bought and changed on **Plans & credits**. See Subscriptions, renewals and cancelling (/docs/billing/subscriptions).\n\n> **Important:** If Plans & credits says \"Paid plans are launching soon\", card payments aren't switched on for this Codaq service yet, and plans can't be bought. Your free credit keeps working."
+ },
+ {
+  "id": "docs:billing/credits-and-usage",
+  "title": "Credits and how usage is charged",
+  "url": "/docs/billing/credits-and-usage",
+  "tags": [
+   "plans and billing",
+   "credits",
+   "usage",
+   "charged"
+  ],
+  "body": "Everything the AI does is paid from your **credit balance**, shown in dollars. This article explains what uses credit, how each charge is worked out, when credit is added or reset, and what happens when it runs out."
+ },
+ {
+  "id": "docs:billing/credits-and-usage#where-credit-comes-from",
+  "title": "Credits and how usage is charged: Where credit comes from",
+  "url": "/docs/billing/credits-and-usage",
+  "tags": [
+   "plans and billing",
+   "credits",
+   "usage",
+   "charged"
+  ],
+  "body": "| Source | Amount | Expires |\n| --- | --- | --- |\n| Free credit | $5.00 once, when you verify your email (once per email address, ever) | It never refills, and whatever is left is replaced when you start a plan |\n| Plan credit (Pro, Scale, Team) | The plan's monthly amount, at each payment | Replaced at the next renewal; unused plan credit doesn't roll over |\n| Pay-as-you-go credit | What you buy | Never, while the account exists |\n| Credit from Codaq (goodwill, promotions) | Varies | Has an end date; whatever is unspent at that date is removed. Like free credit, it's replaced when a plan starts, renews or ends |\n\nAll of it goes into one balance. How the parts combine when plans renew or end is explained under [Resets and renewals](#resets-and-renewals)."
+ },
+ {
+  "id": "docs:billing/credits-and-usage#what-uses-credit",
+  "title": "Credits and how usage is charged: What uses credit",
+  "url": "/docs/billing/credits-and-usage",
+  "tags": [
+   "plans and billing",
+   "credits",
+   "usage",
+   "charged"
+  ],
+  "body": "| Uses credit | Free of charge |\n| --- | --- |\n| AI model replies (chat and agent), by tokens | The support assistant |\n| The small routing call that picks a model for Auto | Searching stock photos |\n| Agent workspace time while the agent builds and tests | Screening messages for safety |\n| Design review of screenshots during the agent's checks | Publishing, deploying and importing |\n| Generated images and the logo kit | Editing files yourself, preview |\n| Console runs, per minute | Keeping projects and versions |\n| Databases, per day | |"
+ },
+ {
+  "id": "docs:billing/credits-and-usage#how-a-model-charge-is-calculated",
+  "title": "Credits and how usage is charged: How a model charge is calculated",
+  "url": "/docs/billing/credits-and-usage",
+  "tags": [
+   "plans and billing",
+   "credits",
+   "usage",
+   "charged"
+  ],
+  "body": "Models charge per **token** (roughly 4 characters of English or code). Every request has input tokens (your message, the project context and the conversation so far) and output tokens (what the model writes). Codaq uses the exact token counts reported by Amazon Bedrock, multiplies them by the model's rate and rounds the total **up** to the nearest $0.000001.\n\nAgent tasks send the same project context on every step, so Claude models use prompt caching: input the model has already seen in this task costs a tenth of the normal input rate, and the first time it's stored costs 1.25 times the input rate.\n\n### Rates per model\n\nCredit per million tokens:\n\n| Model | Input, per 1M tokens (plans) | Output, per 1M tokens (plans) | Input (Pay as you go) | Output (Pay as you go) |\n| --- | --- | --- | --- | --- |\n| Claude Opus 4.6 | $16.50 | $82.50 | $22.00 | $110.00 |\n| Claude Sonnet 4.6 | $9.90 | $49.50 | $13.20 | $66.00 |\n| Claude Haiku 4.5 | $3.30 | $16.50 | $4.40 | $22.00 |\n| Llama 4 Maverick | $0.72 | $2.91 | $0.96 | $3.88 |\n| Amazon Nova Pro | $2.40 | $9.60 | $3.20 | $12.80 |\n| OpenAI gpt-oss-120b | $0.45 | $1.80 | $0.60 | $2.40 |\n| Claude Opus 5.5 (not yet available) | $13.20 | $66.00 | $17.60 | $88.00 |\n| Claude Sonnet 5.5 (not yet available) | $6.60 | $33.00 | $8.80 | $44.00 |\n| Claude Fable 5.1 (not yet available) | $33.00 | $165.00 | $44.00 | $220.00 |\n| OpenAI GPT-6.1 Sol (not yet available) | $6.60 | $33.00 | $8.80 | $44.00 |\n| OpenAI GPT-6 Astra (not yet available) | $33.00 | $165.00 | $44.00 | $220.00 |\n| OpenAI GPT-6 Luna (not yet available) | $0.33 | $1.65 | $0.44 | $2.20 |\n\nThese are the standard rates; the rate in force when a task starts is used for the whole task, even if it changes while the task runs.\n\n**Example.** A change on Claude Sonnet 4.6 that reads 100,000 input tokens and writes 20,000 output tokens costs 0.1 × $9.90 + 0.02 × $49.50 = **$1.98** on a plan, or **$2.64** on Pay as you go, plus workspace time.\n\n### Workspace, runs, images and databases\n\n| What | Plans | Pay as you go | How it's measured |\n| --- | --- | --- | --- |\n| Agent workspace (while the agent builds and tests) | $0.0020/min | $0.0026/min | Per started minute, at least 1 minute per task that uses it |\n| Console run (your backend) | $0.0007/min | $0.0010/min | Per started minute, at least 1 minute |\n| Generated image | $0.12 | $0.16 | Per image |\n| Database storage | $0.99 per GB-month | $1.32 per GB-month | Charged daily for the previous day |\n| Database compute | $0.000024 per DPU | $0.000032 per DPU | Charged daily for the previous day; an idle database uses none |"
+ },
+ {
+  "id": "docs:billing/credits-and-usage#how-a-task-is-charged",
+  "title": "Credits and how usage is charged: How a task is charged",
+  "url": "/docs/billing/credits-and-usage",
+  "tags": [
+   "plans and billing",
+   "credits",
+   "usage",
+   "charged"
+  ],
+  "body": "1. **Set aside.** Before a task starts, Codaq moves part of your balance into a hold: up to $0.75 for a light task, $3 for standard and $10 for heavy, never more than your balance. You need at least **$0.10** to start any task or run.\n2. **Metered.** As the task runs, Codaq adds up the actual cost. The live counter in the agent panel shows it. The agent can never spend more than the hold: model calls are sized to what's left, and the task stops with \"The task used its credit budget\" when it's gone.\n3. **Settled.** At the end you're charged the actual cost and the rest of the hold returns to your balance. If the actual cost turned out slightly higher than the hold (an estimate was low), the difference is taken from your balance down to zero, and anything beyond that isn't charged.\n\nYour balance can never go below zero.\n\nIf a task crashes or is interrupted, it's settled at the cost metered so far and the rest is returned; you're never charged the full hold for work that didn't happen."
+ },
+ {
+  "id": "docs:billing/credits-and-usage#resets-and-renewals",
+  "title": "Credits and how usage is charged: Resets and renewals",
+  "url": "/docs/billing/credits-and-usage",
+  "tags": [
+   "plans and billing",
+   "credits",
+   "usage",
+   "charged"
+  ],
+  "body": "- **Free credit** doesn't reset. Buying a plan replaces your balance with the plan's credit plus any bought credit, so leftover free credit (and credit from Codaq) isn't kept.\n- **Plan credit** is set to the plan's amount each time the plan is paid for, at the start of each billing period. Monthly periods run from the day you paid to the same day next month (the 31st becomes the last day of shorter months). Unused plan credit from the previous period is replaced, not added.\n- **Yearly plans** get 12 months of credit at the start of the year, and it's replaced at the yearly renewal.\n- **Bought credit is never removed by a renewal.** Plan credit is always used first; at renewal, whatever is left on your balance, up to the amount you've bought and not used, is kept on top of the new plan credit.\n- **Switching plans** starts a new period: the new plan's credit plus this period's unused plan credit, which lasts until the new plan's first renewal. If your last renewal payment failed (past due), the unused credit doesn't come with you.\n- **When a plan ends** (cancelled, or payment failed), everything except bought credit is removed. Bought credit stays, and the account moves to Pay as you go; with no bought credit it moves to Free with a $0 balance.\n\nExample: you're on Pro and bought $25 of credit. Your balance is $45. You use $30: the $20 of plan credit goes first, then $10 of bought credit. At renewal your balance becomes $20 (new plan credit) + $15 (bought credit left) = $35."
+ },
+ {
+  "id": "docs:billing/credits-and-usage#when-credit-runs-out",
+  "title": "Credits and how usage is charged: When credit runs out",
+  "url": "/docs/billing/credits-and-usage",
+  "tags": [
+   "plans and billing",
+   "credits",
+   "usage",
+   "charged"
+  ],
+  "body": "- New tasks are refused with \"You're out of credits. Upgrade your plan to keep building.\" and Console runs with \"You're out of credit. Upgrade your plan to run code.\"\n- A task that's running stops when its hold is used up. Files written so far are kept.\n- A database's daily charge takes what the balance has; the rest isn't charged.\n\nAdd credit with Pay as you go or a plan on **Plans & credits**."
+ },
+ {
+  "id": "docs:billing/credits-and-usage#daily-capacity",
+  "title": "Credits and how usage is charged: Daily capacity",
+  "url": "/docs/billing/credits-and-usage",
+  "tags": [
+   "plans and billing",
+   "credits",
+   "usage",
+   "charged"
+  ],
+  "body": "To protect the service, Codaq has a daily ceiling on total AI spend across all customers, and a lower one for Free accounts. When it's reached you'll see \"Codaq is at capacity right now. Please try again later.\" or \"Free capacity for today is used up. Upgrade for priority access.\" These reset at 00:00 UTC. Nothing is charged for a refused request."
+ },
+ {
+  "id": "docs:billing/credits-and-usage#seeing-your-usage",
+  "title": "Credits and how usage is charged: Seeing your usage",
+  "url": "/docs/billing/credits-and-usage",
+  "tags": [
+   "plans and billing",
+   "credits",
+   "usage",
+   "charged"
+  ],
+  "body": "**Plans & credits → Credit history** and **Settings → Usage & billing** list your last 50 credit entries: the date, the type (free credit, plan credit, pay-as-you-go credit, usage, database usage, adjustments), the model and token counts for usage, and the amount. Balances are shown rounded down to the cent, so you never see more than you have."
+ },
+ {
+  "id": "docs:billing/credits-and-usage#related",
+  "title": "Credits and how usage is charged: Related",
+  "url": "/docs/billing/credits-and-usage",
+  "tags": [
+   "plans and billing",
+   "credits",
+   "usage",
+   "charged"
+  ],
+  "body": "- Plans and what they include (/docs/billing/plans)\n- Pay as you go (/docs/billing/pay-as-you-go)\n- Limits reference (/docs/billing/limits)"
+ },
+ {
+  "id": "docs:billing/subscriptions",
+  "title": "Subscriptions, renewals and cancelling",
+  "url": "/docs/billing/subscriptions",
+  "tags": [
+   "plans and billing",
+   "subscriptions",
+   "renewals",
+   "cancelling"
+  ],
+  "body": "Pro, Scale and Team are subscriptions: you pay with a card, Codaq saves the card with Paystack, and renews the plan with it at the end of each period until you cancel.\n\n> **Important:** Codaq never cancels a plan for you. A plan only stops renewing when you cancel it or remove your card, or when our team cancels it because you asked them to in writing. Closing your account doesn't cancel it. The one exception is a renewal that can't be paid (see [When a payment fails](#when-a-payment-fails))."
+ },
+ {
+  "id": "docs:billing/subscriptions#buying-a-plan",
+  "title": "Subscriptions, renewals and cancelling: Buying a plan",
+  "url": "/docs/billing/subscriptions",
+  "tags": [
+   "plans and billing",
+   "subscriptions",
+   "renewals",
+   "cancelling"
+  ],
+  "body": "1. Open **Plans & credits**, choose **Monthly** or **Yearly** (10% off) and **Get Pro**, **Get Scale** or **Get Team**.\n2. You're taken to Paystack's secure payment page. Pay by card. (Only cards can be charged again for renewals, so subscriptions are card only.)\n3. Paystack sends you back to Codaq, which confirms the payment with Paystack. You'll see \"Payment received. Your credit is ready.\" If Paystack is slow to confirm, the page says so and the plan appears within a few minutes, once Paystack's confirmation reaches Codaq.\n\nYour plan, its credit and a new billing period start at that moment. Codaq never sees or stores your card number: Paystack keeps the card and gives Codaq a reusable token, and the billing page shows only the brand, the last 4 digits and the expiry date."
+ },
+ {
+  "id": "docs:billing/subscriptions#renewals",
+  "title": "Subscriptions, renewals and cancelling: Renewals",
+  "url": "/docs/billing/subscriptions",
+  "tags": [
+   "plans and billing",
+   "subscriptions",
+   "renewals",
+   "cancelling"
+  ],
+  "body": "At the end of each period Codaq charges the saved card for the next period. Renewals are checked every hour, so the charge happens within about an hour of the period ending. Each successful renewal replaces your unused plan credit with a fresh month (or year) of credit; bought pay-as-you-go credit is kept. See Resets and renewals (/docs/billing/credits-and-usage#resets-and-renewals).\n\nSome banks ask for confirmation of a charge. When that happens the renewal waits for the bank and is checked again each hour; your plan stays active meanwhile.\n\nEach charge attempt has its own reference with Paystack, so a renewal can never be charged twice."
+ },
+ {
+  "id": "docs:billing/subscriptions#when-a-payment-fails",
+  "title": "Subscriptions, renewals and cancelling: When a payment fails",
+  "url": "/docs/billing/subscriptions",
+  "tags": [
+   "plans and billing",
+   "subscriptions",
+   "renewals",
+   "cancelling"
+  ],
+  "body": "If the card is declined, your plan becomes **past due** but stays active, and Codaq tries again:\n\n1. 1 day after the previous failed attempt\n2. 3 days after the previous failed attempt\n3. 5 days after the previous failed attempt\n\nThat's up to four attempts over about nine days. The billing page shows \"Your last payment didn't go through\" with the date of the next try. To pay with a different card, choose your plan again on Plans & credits and pay with the new card. That pays for a new period starting that day, and replaces the saved card.\n\nIf every attempt fails, the plan ends: everything on the balance except bought credit is removed and the account moves to Free (or to Pay as you go if you have bought credit left)."
+ },
+ {
+  "id": "docs:billing/subscriptions#cancelling",
+  "title": "Subscriptions, renewals and cancelling: Cancelling",
+  "url": "/docs/billing/subscriptions",
+  "tags": [
+   "plans and billing",
+   "subscriptions",
+   "renewals",
+   "cancelling"
+  ],
+  "body": "On **Plans & credits**, choose **Cancel renewal**. Nothing is charged again. Your plan and its credit stay usable until the end of the period you've paid for, then the plan ends as described above.\n\nChanged your mind before the period ends? Choose **Keep my plan** and it renews as normal.\n\n> **Note:** If you've cancelled and want to stay on the same plan, use **Keep my plan** rather than buying the plan again. Buying again starts a new period straight away and charges you for it."
+ },
+ {
+  "id": "docs:billing/subscriptions#removing-your-card",
+  "title": "Subscriptions, renewals and cancelling: Removing your card",
+  "url": "/docs/billing/subscriptions",
+  "tags": [
+   "plans and billing",
+   "subscriptions",
+   "renewals",
+   "cancelling"
+  ],
+  "body": "**Remove card** deletes the card at Paystack and here. It also cancels renewal: the plan runs to the end of the period, then ends. To renew again later, buy the plan again with a card."
+ },
+ {
+  "id": "docs:billing/subscriptions#switching-plans",
+  "title": "Subscriptions, renewals and cancelling: Switching plans",
+  "url": "/docs/billing/subscriptions",
+  "tags": [
+   "plans and billing",
+   "subscriptions",
+   "renewals",
+   "cancelling"
+  ],
+  "body": "Choose another plan (or switch between monthly and yearly) on Plans & credits. Switching:\n\n- charges the full price of the new plan straight away and starts a new period from today;\n- brings this period's unused plan credit with you, on top of the new plan's credit, until the new plan's first renewal (not if the plan is past due);\n- doesn't refund or credit the unused time on your old plan. This applies to downgrades too.\n\nThere's no proration. If you want to move to a cheaper plan without paying twice in one month, cancel renewal and buy the new plan when the current period ends."
+ },
+ {
+  "id": "docs:billing/subscriptions#closing-your-account-while-subscribed",
+  "title": "Subscriptions, renewals and cancelling: Closing your account while subscribed",
+  "url": "/docs/billing/subscriptions",
+  "tags": [
+   "plans and billing",
+   "subscriptions",
+   "renewals",
+   "cancelling"
+  ],
+  "body": "Closing your account doesn't cancel the plan. The close dialog shows the renewal date and offers **Cancel my plan's renewal too**. If you close the account without ticking it, the plan keeps renewing on its normal dates while the account waits for permanent deletion (14 days), and stops when the account is permanently deleted (the saved card is removed then). To stop it sooner, email support@getcodaq.com from the account's email. See Closing or deleting your account (/docs/account/close-account)."
+ },
+ {
+  "id": "docs:billing/subscriptions#suspended-accounts",
+  "title": "Subscriptions, renewals and cancelling: Suspended accounts",
+  "url": "/docs/billing/subscriptions",
+  "tags": [
+   "plans and billing",
+   "subscriptions",
+   "renewals",
+   "cancelling"
+  ],
+  "body": "If Codaq suspends or bans an account, renewal isn't charged and isn't cancelled: it waits, and is checked again every day. If the account is reactivated it renews then. If the wait was longer than a week, the new period starts on the day it renews, so you don't pay for time you couldn't use."
+ },
+ {
+  "id": "docs:billing/subscriptions#when-our-team-changes-a-subscription",
+  "title": "Subscriptions, renewals and cancelling: When our team changes a subscription",
+  "url": "/docs/billing/subscriptions",
+  "tags": [
+   "plans and billing",
+   "subscriptions",
+   "renewals",
+   "cancelling"
+  ],
+  "body": "Support can cancel renewal, end a plan immediately or refund a payment, but only when you ask in writing (a support request or an email from the account's address). Every staff action is recorded with its reason."
+ },
+ {
+  "id": "docs:billing/pay-as-you-go",
+  "title": "Pay as you go",
+  "url": "/docs/billing/pay-as-you-go",
+  "tags": [
+   "plans and billing"
+  ],
+  "body": "Pay as you go lets you buy credit without a subscription. It suits people who build now and then, or who want the agent without a monthly fee."
+ },
+ {
+  "id": "docs:billing/pay-as-you-go#what-you-get",
+  "title": "Pay as you go: What you get",
+  "url": "/docs/billing/pay-as-you-go",
+  "tags": [
+   "plans and billing"
+  ],
+  "body": "- Credit you buy, from **$5 to $500** per purchase (quick picks of $10, $25, $50 and $100, or any amount in cents). You get the dollar amount as credit.\n- The credit **never expires** while your account exists.\n- The **agent** and the Pro models (Claude Sonnet 4.6 and Haiku 4.5, plus the Free models).\n- The same limits as Pro: 2 tasks at once, 5 extra workspaces, 180 Console minutes a day, and the option to remove the badge. No collaborators.\n- Help from a person for billing questions."
+ },
+ {
+  "id": "docs:billing/pay-as-you-go#what-it-costs",
+  "title": "Pay as you go: What it costs",
+  "url": "/docs/billing/pay-as-you-go",
+  "tags": [
+   "plans and billing"
+  ],
+  "body": "Usage on Pay as you go costs about **a third more** credit than the same usage on a monthly plan. For example, a change that costs $1.98 on Pro costs $2.64 on Pay as you go. The per-model rates are in Credits and how usage is charged (/docs/billing/credits-and-usage#rates-per-model).\n\nIf you use Codaq every month, a plan usually works out cheaper: Pro's $20 buys $20 of credit at plan rates."
+ },
+ {
+  "id": "docs:billing/pay-as-you-go#buying-credit",
+  "title": "Pay as you go: Buying credit",
+  "url": "/docs/billing/pay-as-you-go",
+  "tags": [
+   "plans and billing"
+  ],
+  "body": "1. Open **Plans & credits** and scroll to **Pay as you go**.\n2. Pick an amount or type one, then choose **Buy credit**.\n3. Pay on Paystack's page. Any method Paystack offers you works (card, bank transfer and others, depending on your country), because nothing is charged again later. No card is saved.\n4. Back on Codaq you'll see \"Payment received. Your credit is ready.\"\n\nIf your account is on Free, buying credit moves it to Pay as you go. Your free credit stays in the balance and is used at Pay-as-you-go rates.\n\nIf prices are charged in a currency other than US dollars, the amount in that currency is shown on Paystack's page, at the exchange rate Codaq has set; you still get the dollar amount as credit."
+ },
+ {
+  "id": "docs:billing/pay-as-you-go#pay-as-you-go-with-a-plan",
+  "title": "Pay as you go: Pay as you go with a plan",
+  "url": "/docs/billing/pay-as-you-go",
+  "tags": [
+   "plans and billing"
+  ],
+  "body": "Subscribers can buy credit too, for example to finish a project before the plan renews. You keep your plan and its rates. Bought credit is used after the month's plan credit, and is kept when the plan renews or ends. See Resets and renewals (/docs/billing/credits-and-usage#resets-and-renewals).\n\nIf you later subscribe to a plan while on Pay as you go, your bought credit comes with you, on top of the plan's credit."
+ },
+ {
+  "id": "docs:billing/pay-as-you-go#leaving-pay-as-you-go",
+  "title": "Pay as you go: Leaving Pay as you go",
+  "url": "/docs/billing/pay-as-you-go",
+  "tags": [
+   "plans and billing"
+  ],
+  "body": "There's nothing to cancel. Your credit stays until you use it. If you close your account, unused credit is lost when the account is permanently deleted; contact support before closing if you have a question about it (see refunds (/docs/billing/payments-and-refunds#refunds))."
+ },
+ {
+  "id": "docs:billing/payments-and-refunds#who-processes-payments",
+  "title": "Payments, receipts and refunds: Who processes payments",
+  "url": "/docs/billing/payments-and-refunds",
+  "tags": [
+   "plans and billing",
+   "payments",
+   "receipts",
+   "refunds"
+  ],
+  "body": "All payments go through **Paystack**. You pay on Paystack's own secure page; Codaq never sees your card number. For subscriptions Paystack keeps your card and gives Codaq a token it can charge for renewals.\n\nPrices are set in US dollars. Codaq can charge in another currency Paystack supports (such as NGN, GHS, KES or ZAR) at an exchange rate it sets; the amount and currency are always shown on Paystack's page before you pay. Your credit is always the dollar amount.\n\nCodaq gives Paystack your email and customer ID when you buy a plan or credit, so Paystack's receipts can be matched to your account."
+ },
+ {
+  "id": "docs:billing/payments-and-refunds#receipts-and-invoices",
+  "title": "Payments, receipts and refunds: Receipts and invoices",
+  "url": "/docs/billing/payments-and-refunds",
+  "tags": [
+   "plans and billing",
+   "payments",
+   "receipts",
+   "refunds"
+  ],
+  "body": "After a successful payment Codaq sends a receipt email (\"Your Codaq receipt\") with the plan or credit and the amount, and Paystack may send its own. Codaq's own emails aren't switched on for the live service yet (see Service status (/docs/help/status-and-availability)), so for now use Paystack's receipt and your credit history. Codaq doesn't issue PDF invoices or tax invoices yet; if you need one, contact support with your customer ID.\n\nYour payments and credit appear under **Plans & credits → Credit history**."
+ },
+ {
+  "id": "docs:billing/payments-and-refunds#failed-payments",
+  "title": "Payments, receipts and refunds: Failed payments",
+  "url": "/docs/billing/payments-and-refunds",
+  "tags": [
+   "plans and billing",
+   "payments",
+   "receipts",
+   "refunds"
+  ],
+  "body": "See When a payment fails (/docs/billing/subscriptions#when-a-payment-fails). If a charge was declined but you think it shouldn't have been, ask your bank first: the decline reason comes from them."
+ },
+ {
+  "id": "docs:billing/payments-and-refunds#refunds",
+  "title": "Payments, receipts and refunds: Refunds",
+  "url": "/docs/billing/payments-and-refunds",
+  "tags": [
+   "plans and billing",
+   "payments",
+   "receipts",
+   "refunds"
+  ],
+  "body": "Refunds aren't automatic, and there's no refund button in the app. A person handles them on request:\n\n- Ask the assistant (Help) for a person, open a billing support request, or email support@getcodaq.com from your account's email. Include your customer ID and what you'd like refunded. Billing requests from Pay as you go, Pro, Scale and Team go to a person; on Free, email support.\n- For subscriptions, support can refund the most recent payment in full or in part, or end the plan immediately and refund it.\n- Pay-as-you-go purchases are refunded by support directly in Paystack.\n- Refunds go back to the original payment method through Paystack. How long they take to appear depends on your bank.\n\nIssuing a refund doesn't change your credit balance by itself. Credit that has been used has been spent on AI work and isn't paid back as money.\n\nAgent tasks that fail are already charged only for the work actually done, so a failed task usually doesn't need a refund."
+ },
+ {
+  "id": "docs:billing/payments-and-refunds#chargebacks",
+  "title": "Payments, receipts and refunds: Chargebacks",
+  "url": "/docs/billing/payments-and-refunds",
+  "tags": [
+   "plans and billing",
+   "payments",
+   "receipts",
+   "refunds"
+  ],
+  "body": "If you dispute a charge with your bank instead, the payment is reversed by Paystack. Please contact support first; it's usually faster."
+ },
+ {
+  "id": "docs:billing/limits#by-plan",
+  "title": "Limits reference: By plan",
+  "url": "/docs/billing/limits",
+  "tags": [
+   "plans and billing",
+   "limits",
+   "reference"
+  ],
+  "body": "| Limit | Free | Pay as you go | Pro | Scale | Team |\n| --- | --- | --- | --- | --- | --- |\n| Tasks at the same time | 1 | 2 | 2 | 4 | 6 |\n| Extra workspaces | 0 | 5 | 5 | 20 | 100 |\n| Collaborators per workspace | 0 | 0 | 0 | 5 | 25 |\n| Console minutes per day (resets 00:00 UTC) | 15 | 180 | 180 | 600 | 1440 |\n| Projects | 10 | 200 | 200 | 200 | 200 |\n| Published apps | 3 | No limit | No limit | No limit | No limit |\n| Databases | 1 | 10 | 10 | 25 | 50 |"
+ },
+ {
+  "id": "docs:billing/limits#per-task-agent-",
+  "title": "Limits reference: Per task (agent)",
+  "url": "/docs/billing/limits",
+  "tags": [
+   "plans and billing",
+   "limits",
+   "reference"
+  ],
+  "body": "| Limit | Value |\n| --- | --- |\n| Credit set aside | $0.75 light, $3 standard, $10 heavy (at most your balance) |\n| Minimum balance to start | $0.10 |\n| Time | No new step after 4, 8 or 10.5 minutes; always done by about 15 minutes |\n| Model calls / tool calls | 40 / 80; heavy 70 / 140; Boost 60 / 120 (heavy 90 / 180) |\n| Repair rounds after checks | 2 |\n| Same failing step | Stops after 5 |\n| Screenshots the agent looks at | 4 |\n| Generated images | 6 |\n| Message length | 8,000 characters |\n| Waiting for your permission | About 2 minutes (less near the end of a task), then it counts as denied |"
+ },
+ {
+  "id": "docs:billing/limits#projects-and-files",
+  "title": "Limits reference: Projects and files",
+  "url": "/docs/billing/limits",
+  "tags": [
+   "plans and billing",
+   "limits",
+   "reference"
+  ],
+  "body": "| Limit | Value |\n| --- | --- |\n| Files per project | 200 |\n| One file | 200 KB |\n| One project | 2 MB |\n| Import archive | 30 MB zipped; 20,000 entries for GitHub and GitLab imports |\n| Environment variables | 100 per project, 8,000 characters each |"
+ },
+ {
+  "id": "docs:billing/limits#console-runs",
+  "title": "Limits reference: Console runs",
+  "url": "/docs/billing/limits",
+  "tags": [
+   "plans and billing",
+   "limits",
+   "reference"
+  ],
+  "body": "| Limit | Value |\n| --- | --- |\n| Idle stop | 5 minutes |\n| Longest run | 30 minutes |\n| Runs at once | 1 |"
+ },
+ {
+  "id": "docs:billing/limits#request-rates",
+  "title": "Limits reference: Request rates",
+  "url": "/docs/billing/limits",
+  "tags": [
+   "plans and billing",
+   "limits",
+   "reference"
+  ],
+  "body": "| What | Limit |\n| --- | --- |\n| API requests | 120 per minute per account (60 for integrations and deploys, 30 for import and support) |\n| Messages to the AI | More than 10 a minute pauses the account for review |\n| Publishes | 20 per hour |\n| Deploys | 20 per hour |\n| GitHub and GitLab imports | 20 per hour |\n| Workspace invitations | 10 per minute |\n| Support requests | 10 per day, 100 messages each |\n| Support assistant | 15 messages a minute, 200 a day |\n| Asking for a person | 5 per day |\n| Sign-ups | 3 per network per hour |"
+ },
+ {
+  "id": "docs:billing/limits#billing",
+  "title": "Limits reference: Billing",
+  "url": "/docs/billing/limits",
+  "tags": [
+   "plans and billing",
+   "limits",
+   "reference"
+  ],
+  "body": "| What | Value |\n| --- | --- |\n| Pay-as-you-go purchase | $5 to $500 |\n| Renewal retries | 3 more tries, 1, 3 and 5 days after each failed try (about 9 days in all) |\n| Restore window after closing an account | 14 days |\n| Workspace invitation | Valid 7 days |"
+ },
+ {
+  "id": "docs:security/security-and-privacy",
+  "title": "Security and privacy",
+  "url": "/docs/security/security-and-privacy",
+  "tags": [
+   "security and privacy",
+   "security",
+   "privacy"
+  ],
+  "body": "This page describes the protections that exist in Codaq today and how long data is kept. It doesn't replace a formal privacy policy or terms of service."
+ },
+ {
+  "id": "docs:security/security-and-privacy#your-account",
+  "title": "Security and privacy: Your account",
+  "url": "/docs/security/security-and-privacy",
+  "tags": [
+   "security and privacy",
+   "security",
+   "privacy"
+  ],
+  "body": "- Sign-in uses Amazon Cognito. Passwords are never stored by Codaq; they're checked with the SRP protocol, so the password itself isn't sent to the server.\n- Optional two-factor authentication with an authenticator app. See Signing in and account security (/docs/account/sign-in-and-security).\n- Sessions last up to 30 days. **Sign out of all devices** revokes them all.\n- Sign-up is protected against disposable emails, duplicate accounts and bulk sign-ups from one network. On the live service, AWS WAF blocks known bad IP addresses and limits each address to 300 sign-in requests per 5 minutes.\n- Closed accounts can't sign in or use the API, even with a session that hasn't expired."
+ },
+ {
+  "id": "docs:security/security-and-privacy#your-code-and-the-workspace",
+  "title": "Security and privacy: Your code and the workspace",
+  "url": "/docs/security/security-and-privacy",
+  "tags": [
+   "security and privacy",
+   "security",
+   "privacy"
+  ],
+  "body": "- The agent works in a single-use container that has no access to your Codaq account or to Codaq's AWS resources (it has no cloud credentials, and cloud metadata endpoints are blocked).\n- On the live service the workspace has no open internet access: package registries (npm, PyPI, Go modules) are reached through a filtering proxy, and other outbound connections are blocked.\n- Commands that try to reach metadata services, open listeners or run cloud and container tools are refused.\n- Every file the agent writes is scanned for leaked keys (AWS, GitHub, Slack, Stripe, OpenAI and private keys), hard-coded passwords, SQL and shell injection, `eval`, unsafe HTML, insecure cookies, disabled TLS checks, weak password hashing and more. Serious findings make the agent fix them, and block publishing.\n- Your files are stored in Amazon S3 and your account data in Amazon DynamoDB, with point-in-time recovery."
+ },
+ {
+  "id": "docs:security/security-and-privacy#secrets",
+  "title": "Security and privacy: Secrets",
+  "url": "/docs/security/security-and-privacy",
+  "tags": [
+   "security and privacy",
+   "security",
+   "privacy"
+  ],
+  "body": "- API keys and environment variables are encrypted with AWS KMS. The encryption is tied to your account and project, so a value copied elsewhere can't be decrypted.\n- Values are never shown again in full, are never sent to AI models, and are masked in command output.\n- Hosting and Git tokens you connect are encrypted the same way.\n\nSee API keys and environment variables (/docs/building/secrets-and-env)."
+ },
+ {
+  "id": "docs:security/security-and-privacy#ai-safety",
+  "title": "Security and privacy: AI safety",
+  "url": "/docs/security/security-and-privacy",
+  "tags": [
+   "security and privacy",
+   "security",
+   "privacy"
+  ],
+  "body": "- Messages are screened by an Amazon Bedrock guardrail that blocks prompt attacks aimed at Codaq's instructions or your secrets, blocks abusive content, and masks credentials and card numbers. If the screening service is unavailable, messages are allowed through rather than blocking your work.\n- Messages that try to override Codaq's instructions are answered in chat and never reach the agent.\n- AI models run on Amazon Bedrock. Your prompts and code are sent to the model chosen for each request."
+ },
+ {
+  "id": "docs:security/security-and-privacy#published-apps",
+  "title": "Security and privacy: Published apps",
+  "url": "/docs/security/security-and-privacy",
+  "tags": [
+   "security and privacy",
+   "security",
+   "privacy"
+  ],
+  "body": "Published apps are served from a separate domain and storage from the Codaq platform, so an app can't read your Codaq session. Apps are public to anyone with the link. Don't put secrets in front-end code."
+ },
+ {
+  "id": "docs:security/security-and-privacy#payments",
+  "title": "Security and privacy: Payments",
+  "url": "/docs/security/security-and-privacy",
+  "tags": [
+   "security and privacy",
+   "security",
+   "privacy"
+  ],
+  "body": "Card details are handled by Paystack and never reach Codaq. Codaq keeps only a reusable token, the card brand, the last 4 digits and the expiry date, and removes the card at Paystack when you remove it or your account is permanently deleted."
+ },
+ {
+  "id": "docs:security/security-and-privacy#how-long-data-is-kept",
+  "title": "Security and privacy: How long data is kept",
+  "url": "/docs/security/security-and-privacy",
+  "tags": [
+   "security and privacy",
+   "security",
+   "privacy"
+  ],
+  "body": "| Data | Kept |\n| --- | --- |\n| Your account, projects and versions | Until you delete them or close your account |\n| A closed account | 14 days, then permanently deleted |\n| Support assistant conversations | 30 days |\n| Support requests | 2 years |\n| Unfinished sign-ups | Up to 7 days |\n| The credit ledger (charges and payments) | Kept after account deletion, as a financial record |\n| Audit log of staff and billing actions | 400 days |"
+ },
+ {
+  "id": "docs:security/security-and-privacy#staff-access",
+  "title": "Security and privacy: Staff access",
+  "url": "/docs/security/security-and-privacy",
+  "tags": [
+   "security and privacy",
+   "security",
+   "privacy"
+  ],
+  "body": "Codaq staff use a separate console with its own sign-in that requires two-factor authentication. Each staff role can do only what it needs (support can't change billing, billing can't edit the knowledge base). Credit grants need a second person to approve them. Every staff action on an account is recorded with the person and their reason."
+ },
+ {
+  "id": "docs:security/security-and-privacy#reporting-a-security-problem",
+  "title": "Security and privacy: Reporting a security problem",
+  "url": "/docs/security/security-and-privacy",
+  "tags": [
+   "security and privacy",
+   "security",
+   "privacy"
+  ],
+  "body": "Email security@getcodaq.com. Please don't post details publicly until we've had a chance to fix it."
+ },
+ {
+  "id": "docs:developers/api-overview",
+  "title": "API overview",
+  "url": "/docs/developers/api-overview",
+  "tags": [
+   "developers",
+   "overview"
+  ],
+  "body": "The Codaq web app and mobile app use a JSON HTTP API and a WebSocket API. This reference documents them for developers who want to understand or script against their own account.\n\n> **Important:** There are no personal API keys yet. Requests are authenticated with the same short-lived sign-in token the web app uses, the API can change without notice, and automated use is subject to the [rate limits](#rate-limits) and fair-use checks (for example, more than 10 AI messages a minute pauses the account). There's no public API commitment yet."
+ },
+ {
+  "id": "docs:developers/api-overview#base-urls",
+  "title": "API overview: Base URLs",
+  "url": "/docs/developers/api-overview",
+  "tags": [
+   "developers",
+   "overview"
+  ],
+  "body": "Each Codaq service has its own API addresses. The web app reads them from `/config.json` on the site it's served from:\n\n```\nGET https://<codaq site>/config.json\n```\n\nThe relevant fields are the HTTP API URL (all paths in this reference are relative to it), the WebSocket URL, and the Cognito user pool and client IDs used to sign in."
+ },
+ {
+  "id": "docs:developers/api-overview#authentication",
+  "title": "API overview: Authentication",
+  "url": "/docs/developers/api-overview",
+  "tags": [
+   "developers",
+   "overview"
+  ],
+  "body": "Sign in through Amazon Cognito (SRP) with the user pool and client ID from `config.json`; any Cognito SDK works. Use the **ID token** you receive:\n\n```\nAuthorization: Bearer <id token>\n```\n\nID tokens last one hour. Refresh them with the refresh token (valid 30 days). For the WebSocket, pass the ID token as a query parameter: `wss://…/live?token=<id token>`.\n\nPublic endpoints that need no token: `POST /auth/signup`, `POST /assistant/chat`, `POST /billing/webhook` (Paystack only) and `POST /db/token` (your app's database secret)."
+ },
+ {
+  "id": "docs:developers/api-overview#requests-and-responses",
+  "title": "API overview: Requests and responses",
+  "url": "/docs/developers/api-overview",
+  "tags": [
+   "developers",
+   "overview"
+  ],
+  "body": "Send JSON bodies with `Content-Type: application/json`. Responses are JSON. Amounts of money are integers in **micro-dollars** (`balanceMicro: 4880000` is $4.88) unless the field ends in `Usd`.\n\nErrors from Codaq look like this (requests the gateway refuses itself, such as a missing token or throttling, return only `{ \"message\": ... }`):\n\n```json\n{ \"error\": \"INSUFFICIENT_BALANCE\", \"message\": \"You're out of credit. Upgrade your plan to run code.\", \"details\": {} }\n```\n\n`error` is a stable code, `message` is written for people, and `details` is optional. A body that fails validation returns `400 VALIDATION_ERROR` with the field errors in `details`. See Error codes (/docs/developers/error-codes)."
+ },
+ {
+  "id": "docs:developers/api-overview#rate-limits",
+  "title": "API overview: Rate limits",
+  "url": "/docs/developers/api-overview",
+  "tags": [
+   "developers",
+   "overview"
+  ],
+  "body": "| Scope | Limit |\n| --- | --- |\n| Whole API | 100 requests per second, bursts of 200 |\n| Per account | 120 requests per minute (60 for integrations and deploys, 30 for import and support, 10 workspace invitations) |\n| WebSocket connections | 30 per minute per account |\n| Publish, deploy, import | 20 per hour each |\n| Assistant | 15 per minute and 200 per day per IP |\n\nGoing over usually returns `429 RATE_LIMITED` (sign-ups, support requests and hand-offs use `TOO_MANY_SIGNUPS`, `TOO_MANY_TICKETS` and `TOO_MANY`; gateway throttling and WebSocket connection limits return a plain 429). Wait and retry with backoff."
+ },
+ {
+  "id": "docs:developers/api-overview#example",
+  "title": "API overview: Example",
+  "url": "/docs/developers/api-overview",
+  "tags": [
+   "developers",
+   "overview"
+  ],
+  "body": "```bash\nTOKEN=\"<id token>\"\nAPI=\"https://<http api url>\"\n\n# Your account, plan, balance and the models you can use\ncurl -s \"$API/me\" -H \"Authorization: Bearer $TOKEN\"\n\n# Your projects\ncurl -s \"$API/projects\" -H \"Authorization: Bearer $TOKEN\"\n```"
+ },
+ {
+  "id": "docs:developers/api-overview#reference",
+  "title": "API overview: Reference",
+  "url": "/docs/developers/api-overview",
+  "tags": [
+   "developers",
+   "overview"
+  ],
+  "body": "- HTTP API reference (/docs/developers/http-api)\n- WebSocket API reference (/docs/developers/websocket-api)\n- Error codes (/docs/developers/error-codes)"
+ },
+ {
+  "id": "docs:developers/http-api",
+  "title": "HTTP API reference",
+  "url": "/docs/developers/http-api",
+  "tags": [
+   "developers",
+   "http",
+   "reference"
+  ],
+  "body": "All paths are relative to the HTTP API URL. Every endpoint needs `Authorization: Bearer <id token>` unless it says otherwise. See API overview (/docs/developers/api-overview) for authentication, errors and rate limits."
+ },
+ {
+  "id": "docs:developers/http-api#account",
+  "title": "HTTP API reference: Account",
+  "url": "/docs/developers/http-api",
+  "tags": [
+   "developers",
+   "http",
+   "reference"
+  ],
+  "body": "| Method and path | Body or query | Returns | Notable errors |\n| --- | --- | --- | --- |\n| `POST /auth/signup` (no auth) | `email`, `password` (10–128), optional `name`, `replaceDeleted` | `userConfirmed`, `delivery`, `destination` | `DISPOSABLE_EMAIL`, `EMAIL_EXISTS`, `RECENTLY_DELETED`, `TOO_MANY_SIGNUPS`, `WEAK_PASSWORD` |\n| `GET /me` | | Profile: `sub`, `customerId`, `email`, `name`, `firstName`, `lastName`, `username`, `plan`, `status`, `balanceMicro`, `periodCreditsMicro`, `purchasedMicro`, `currentPeriodEnd`, `models[]`, `limits` | `PROFILE_NOT_FOUND` |\n| `PUT /me` | Any of `name`, `firstName`, `lastName`, `username` | The saved values | `INVALID_USERNAME`, `USERNAME_TAKEN` |\n| `GET /me/username?u=` | | `available`, `reason` | |\n| `PUT /me/onboarding` | `step` and the welcome answers | `ok`, `step` | `USERNAME_TAKEN` |\n| `GET /me/ledger` | | `entries[]`: last 50 credit entries (`kind`, `amountUsd`, `modelId`, tokens, `createdAt`) | |\n| `DELETE /me` | `confirmEmail`, optional `cancelRenewal` (default false) | `purgeAfter` | `CONFIRMATION_MISMATCH`, `ACCOUNT_BLOCKED` |\n\nIn `GET /me`, each entry in `models` has `id`, `label`, `provider`, `tier`, `available` (your plan includes it) and `minPlan` (the cheapest plan that does)."
+ },
+ {
+  "id": "docs:developers/http-api#projects",
+  "title": "HTTP API reference: Projects",
+  "url": "/docs/developers/http-api",
+  "tags": [
+   "developers",
+   "http",
+   "reference"
+  ],
+  "body": "| Method and path | Body or query | Returns | Notable errors |\n| --- | --- | --- | --- |\n| `GET /projects` | | `projects[]` with your `role` | |\n| `POST /projects` | `name`, optional `description`, `workspaceId` | `201` `project` | `PROJECT_LIMIT` |\n| `GET /projects/{projectId}` | | `project`, `files` (path → content) | `PROJECT_NOT_FOUND` |\n| `PUT /projects/{projectId}/files` | `files` (path → content), optional `baseVersion` | `version` | `VERSION_CONFLICT`, `INVALID_PATH`, `FILE_TOO_LARGE`, `TOO_MANY_FILES`, `PROJECT_TOO_LARGE` |\n| `GET /projects/{projectId}/generations` | | `generations[]`: the 30 most recent AI tasks, oldest first (no paging) | |\n| `POST /projects/{projectId}/restore/{version}` | | `version` (the new version) | `INVALID_VERSION` |\n| `PUT /projects/{projectId}/settings` | `hideBadge` or `workspaceId` | Saved values, `republishNeeded` | `PLAN_REQUIRED`, `OWNER_ONLY` |\n| `DELETE /projects/{projectId}` | | `ok`, `database` | `OWNER_ONLY` |\n| `POST /projects/{projectId}/publish` | | `url`, `slug` | `PUBLISH_LIMIT`, `BUILD_FAILED`, `NO_WEB_ENTRY`, `INSECURE`, `DOES_NOT_RENDER`, `RUNTIME_ERROR` |\n| `GET` / `PUT /projects/{projectId}/env` | `PUT`: `vars` (name → value, or `null` to delete) | `GET`: `vars[]` (`key`, `required`, `hint`, `set`, masked `preview`; full values are never returned). `PUT`: `keys` | `INVALID_KEY`, `TOO_MANY_VARS` |"
+ },
+ {
+  "id": "docs:developers/http-api#console-runs",
+  "title": "HTTP API reference: Console runs",
+  "url": "/docs/developers/http-api",
+  "tags": [
+   "developers",
+   "http",
+   "reference"
+  ],
+  "body": "| Method and path | Returns | Notable errors |\n| --- | --- | --- |\n| `GET /projects/{projectId}/runs` | `run` (the active run, or `null`) and `dailyMinutes` | |\n| `POST /projects/{projectId}/runs` | `201` `run` | `RUN_LIMIT`, `NOTHING_TO_RUN`, `INSUFFICIENT_BALANCE`, `TOO_MANY_CONCURRENT`, `RUN_START_FAILED` |\n| `GET /projects/{projectId}/runs/{runId}` | `run` (with its status and, while running, `previewUrl`) and its output | `RUN_NOT_FOUND` |\n| `POST /projects/{projectId}/runs/{runId}/stop` | `run` (stopping a run that already ended just returns it) | `RUN_NOT_FOUND` |"
+ },
+ {
+  "id": "docs:developers/http-api#workspaces",
+  "title": "HTTP API reference: Workspaces",
+  "url": "/docs/developers/http-api",
+  "tags": [
+   "developers",
+   "http",
+   "reference"
+  ],
+  "body": "| Method and path | Body | Returns | Notable errors |\n| --- | --- | --- | --- |\n| `GET /workspaces` | | `workspaces[]` | |\n| `POST /workspaces` | `name` (1–60) | `201` `workspace` | `PLAN_REQUIRED`, `WORKSPACE_LIMIT` |\n| `PUT` / `DELETE /workspaces/{workspaceId}` | `PUT`: `name` | `ok` | `WORKSPACE_NOT_FOUND` |\n| `GET /workspaces/{workspaceId}/members` | | Members and pending invitations | |\n| `POST /workspaces/{workspaceId}/invites` | `email` | `201` `inviteId`, `expiresAt`, `emailed`, `link` if not emailed | `PLAN_REQUIRED`, `SELF_INVITE`, `ALREADY_MEMBER`, `MEMBER_LIMIT` |\n| `DELETE /workspaces/{workspaceId}/invites/{inviteId}` | | `ok` | |\n| `DELETE /workspaces/{workspaceId}/members/{memberSub}` | | `ok` | `OWNER` |\n| `POST /invites/preview` | `token` | The workspace and inviter | `INVITE_NOT_FOUND` |\n| `POST /invites/accept` | `token` | `workspace` | `INVITE_EMAIL_MISMATCH`, `OWN_WORKSPACE`, `INVITE_UNAVAILABLE` |"
+ },
+ {
+  "id": "docs:developers/http-api#integrations-deploys-and-import",
+  "title": "HTTP API reference: Integrations, deploys and import",
+  "url": "/docs/developers/http-api",
+  "tags": [
+   "developers",
+   "http",
+   "reference"
+  ],
+  "body": "| Method and path | Body | Returns | Notable errors |\n| --- | --- | --- | --- |\n| `GET /integrations` | | Connected providers (never the token) | |\n| `PUT /integrations/{provider}` | `token` | `provider`, `account`, `tokenHint` | `UNKNOWN_PROVIDER`, `TOKEN_REJECTED` |\n| `DELETE /integrations/{provider}` | | `ok` | |\n| `POST /projects/{projectId}/deploy/{provider}` | | `url`, `dashboardUrl`, `mode` (`source`, `static` or `setup-only`) | `NOT_CONNECTED`, `MISSING_ENV`, `TOKEN_REJECTED`, `PROVIDER_ERROR` |\n| `GET /import/git/{provider}/repos` | | `repos[]` | `NOT_CONNECTED` |\n| `POST /import/git` | `provider` (`github` or `gitlab`), `repo`, optional `ref`, `name` | `201` `project`, `imported`, `skippedCount`, `skippedSummary`, `source` | `INVALID_REPO`, `REPO_NOT_FOUND`, `TOKEN_REJECTED`, `REPO_TOO_LARGE`, `NOTHING_TO_IMPORT`, `BAD_ARCHIVE`, `GIT_HOST_ERROR` |\n\n`provider` for deploys is `vercel`, `netlify` or `railway`; for integrations it can also be `github` or `gitlab`."
+ },
+ {
+  "id": "docs:developers/http-api#billing",
+  "title": "HTTP API reference: Billing",
+  "url": "/docs/developers/http-api",
+  "tags": [
+   "developers",
+   "http",
+   "reference"
+  ],
+  "body": "| Method and path | Body or query | Returns | Notable errors |\n| --- | --- | --- | --- |\n| `GET /billing` | | `paymentsEnabled`, `subscription` (plan, interval, status, amount, `currentPeriodEnd`, `cancelAtPeriodEnd`, card brand and last 4), `payg` (`minUsd`, `maxUsd`, `presetsUsd`, `purchasedMicro`, `costVsPlan`, `currency`) | |\n| `GET /billing/quote?plan=&interval=` | `plan`: `PRO`, `SCALE`, `TEAM`; `interval`: `month`, `year` | `currency`, `amountMinor`, `usdRate` | |\n| `POST /billing/checkout` | `plan`, `interval` | `url` (Paystack page), `reference` | `ALREADY_SUBSCRIBED`, `PAYMENTS_NOT_CONFIGURED`, `ACCOUNT_BLOCKED` |\n| `POST /billing/topup` | `amountUsd` (5–500, whole cents) | `url`, `reference` | `INVALID_AMOUNT`, `PAYMENTS_NOT_CONFIGURED` |\n| `POST /billing/verify` | `reference` | `status` and the billing view | `NOT_FOUND` |\n| `POST /billing/cancel` | | The billing view | `NO_SUBSCRIPTION` |\n| `POST /billing/resume` | | The billing view | `NO_SUBSCRIPTION`, `NO_CARD` |\n| `POST /billing/card/remove` | | The billing view | `NO_CARD` |\n| `POST /billing/webhook` | Paystack events, signed with `x-paystack-signature` | `received` | `INVALID_SIGNATURE` |\n\n`amountMinor` is in the currency's smallest unit (cents, kobo and so on)."
+ },
+ {
+  "id": "docs:developers/http-api#support",
+  "title": "HTTP API reference: Support",
+  "url": "/docs/developers/http-api",
+  "tags": [
+   "developers",
+   "http",
+   "reference"
+  ],
+  "body": "| Method and path | Body | Returns | Notable errors |\n| --- | --- | --- | --- |\n| `POST /assistant/chat` (auth optional) | `sessionId` (8–64 characters), `turns[]` of `{ role, text }` with role `user` or `assistant` (1–20 turns, 2,000 characters each) | `reply`, `topic`, `needsHuman`, `handoff` (`available`, `reason`) | `RATE_LIMITED` |\n| `POST /assistant/handoff` | `sessionId`, `topic`, `turns` | `201` `ticket` (`id`, `ref`) | `SIGN_IN_REQUIRED`, `PLAN_REQUIRED`, `TOO_MANY` |\n| `GET /support/tickets` | | Your tickets, categories, priorities | |\n| `POST /support/tickets` | `subject` (4–140), `body` (10–8,000), `category`, optional `priority` (`low`, `normal`, `high`), `projectId`, `context` | `201` `ticket` | `TOO_MANY_TICKETS` |\n| `GET /support/tickets/{ticketId}` | | The ticket and messages | `TICKET_NOT_FOUND` |\n| `POST /support/tickets/{ticketId}/messages` | `body` | The ticket | `TICKET_CLOSED`, `TICKET_FULL` |\n| `POST /support/tickets/{ticketId}/status` | `status`: `open` or `closed` | The ticket | `INVALID_STATUS` |"
+ },
+ {
+  "id": "docs:developers/http-api#your-app-s-database",
+  "title": "HTTP API reference: Your app's database",
+  "url": "/docs/developers/http-api",
+  "tags": [
+   "developers",
+   "http",
+   "reference"
+  ],
+  "body": "`POST /db/token` (no sign-in) with `projectId`, `secret` (your app's `CODAQ_DB_SECRET`) and optional `host` returns a database password valid for 15 minutes. Limited to 60 requests a minute per IP and 120 per project. A wrong secret returns `401 INVALID_CREDENTIALS`. The helper the agent writes (`server/db.js`) calls this for you."
+ },
+ {
+  "id": "docs:developers/websocket-api",
+  "title": "WebSocket API reference",
+  "url": "/docs/developers/websocket-api",
+  "tags": [
+   "developers",
+   "websocket",
+   "reference"
+  ],
+  "body": "AI tasks run over a WebSocket so you get progress as it happens. Connect to the WebSocket URL from `config.json` with your ID token:\n\n```\nwss://<websocket url>?token=<id token>\n```\n\nThe connection is refused with 401 (bad token), 403 (account closed) or 429 (more than 30 connection attempts a minute). Connections last up to about 2 hours; reconnect if one drops. A task keeps running if you disconnect; fetch its result with `GET /projects/{projectId}/generations`."
+ },
+ {
+  "id": "docs:developers/websocket-api#messages-you-send",
+  "title": "WebSocket API reference: Messages you send",
+  "url": "/docs/developers/websocket-api",
+  "tags": [
+   "developers",
+   "websocket",
+   "reference"
+  ],
+  "body": "Every message is JSON with an `action`.\n\n### generate\n\nStarts a task (chat or agent, Codaq decides).\n\n```json\n{ \"action\": \"generate\", \"projectId\": \"p_123\", \"prompt\": \"Add a contact form\", \"model\": \"auto\", \"autonomy\": \"ask\" }\n```\n\n| Field | Notes |\n| --- | --- |\n| `projectId` | Required |\n| `prompt` | 1–8,000 characters |\n| `model` | `auto` (default) or a model id from `GET /me` |\n| `autonomy` | `ask` (default) or `auto` for autonomous mode |\n| `fixError` | Optional error text (up to 4,000 characters) when asking for a fix |\n\n### steer\n\nSends a message to a running task. It's read before the agent's next step, and it's also how you answer a `question`.\n\n```json\n{ \"action\": \"steer\", \"generationId\": \"g_456\", \"clientId\": \"m-1\", \"text\": \"Use blue for the buttons\" }\n```\n\n### stop\n\n```json\n{ \"action\": \"stop\", \"generationId\": \"g_456\" }\n```\n\n### permission\n\nAnswers a `permission_request`.\n\n```json\n{ \"action\": \"permission\", \"generationId\": \"g_456\", \"requestId\": \"r_789\", \"decision\": \"approved\" }\n```\n\n`decision` is `approved` or `denied`.\n\n### secret\n\nAnswers a `secret_request`. The value is stored encrypted in the project's environment variables and never sent to the model. Send `null` to skip.\n\n```json\n{ \"action\": \"secret\", \"generationId\": \"g_456\", \"requestId\": \"r_790\", \"value\": \"sk_test_...\" }\n```"
+ },
+ {
+  "id": "docs:developers/websocket-api#events-you-receive",
+  "title": "WebSocket API reference: Events you receive",
+  "url": "/docs/developers/websocket-api",
+  "tags": [
+   "developers",
+   "websocket",
+   "reference"
+  ],
+  "body": "Each event has a `type` and usually a `generationId`.\n\n| Type | Meaning |\n| --- | --- |\n| `status` | Progress: the model chosen, the plan, a step starting or finishing |\n| `delta` | A piece of streamed text or file content |\n| `balance` | Your new balance after charges |\n| `permission_request` / `permission_resolved` | The agent asks to do something, and the answer |\n| `question` / `question_resolved` | The agent asks a question with `options`; answer with `steer` |\n| `secret_request` / `secret_resolved` | The agent asks for an API key (`name`, `description`, `link`, `expiresAt`), and whether it was saved |\n| `steer_ack` | Your steer message was received |\n| `notice` | Information, such as an expired request |\n| `done` | The task finished: `chargedMicro`, `balanceMicro`, `files` (the files that changed), `mode` (`chat` or `agent`), `message` (the reply or summary), `security` (scan findings), `checks` and `intent` |\n| `error` | The task couldn't start or stopped: `code` and `message` |\n\nError codes sent over the WebSocket include `INSUFFICIENT_BALANCE`, `AGENT_NOT_IN_PLAN`, `MODEL_NOT_IN_PLAN`, `INVALID_MODEL`, `TOO_MANY_CONCURRENT`, `RATE_LIMITED`, `ACCOUNT_BLOCKED`, `ACCOUNT_FLAGGED`, `LOOP_DETECTED`, `CAPACITY`, `FREE_CAPACITY`, `CONTENT_BLOCKED`, `FEATURE_DISABLED`, `AGENT_ERROR` and `TASK_INTERRUPTED`. See Error codes (/docs/developers/error-codes)."
+ },
+ {
+  "id": "docs:developers/error-codes",
+  "title": "Error codes",
+  "url": "/docs/developers/error-codes",
+  "tags": [
+   "developers",
+   "error",
+   "codes"
+  ],
+  "body": "Every error has a stable `error` code and a `message` written for people. This list covers the codes customers can see, grouped by HTTP status."
+ },
+ {
+  "id": "docs:developers/error-codes#400-bad-request",
+  "title": "Error codes: 400 Bad request",
+  "url": "/docs/developers/error-codes",
+  "tags": [
+   "developers",
+   "error",
+   "codes"
+  ],
+  "body": "| Code | Meaning | What to do |\n| --- | --- | --- |\n| `VALIDATION_ERROR` | The request body or query is missing fields or has wrong values | Check `details` for the fields |\n| `INVALID_JSON` | The body isn't valid JSON | Send JSON |\n| `WEAK_PASSWORD` | Password doesn't meet the rules | 10+ characters, upper and lower case, a number |\n| `DISPOSABLE_EMAIL` | Temporary email domain | Use a permanent address |\n| `CONFIRMATION_MISMATCH` | The email typed to close the account doesn't match | Type it exactly |\n| `INVALID_USERNAME` | Username doesn't meet the rules | 3–30 lower-case letters, numbers, `-` or `_` |\n| `INVALID_PATH`, `FILE_TOO_LARGE`, `TOO_MANY_FILES`, `PROJECT_TOO_LARGE` | A save breaks the project limits (/docs/billing/limits#projects-and-files) | Remove or shrink files |\n| `INVALID_KEY`, `TOO_MANY_VARS` | Environment variable name isn't UPPER_SNAKE_CASE, or more than 100 | Rename, or remove unused ones |\n| `MISSING_ENV` | A deploy needs variables you haven't set | Set them under Your cloud → Environment variables |\n| `NOT_CONNECTED` | No token for that provider | Connect it on Integrations |\n| `TOKEN_REJECTED` | The provider refused the token | Create a new token of the right type |\n| `INVALID_REPO`, `NOTHING_TO_IMPORT`, `GIT_HOST_ERROR` | Import problems (`GIT_HOST_ERROR` can also be 502 when GitHub or GitLab fails) | See Importing (/docs/publishing/import) |\n| `BUILD_FAILED`, `NO_WEB_ENTRY`, `INSECURE`, `DOES_NOT_RENDER`, `RUNTIME_ERROR` | Publishing stopped | Fix the build, the security finding or the error shown, then publish again |\n| `INVALID_AMOUNT` | Pay-as-you-go amount below $5 or not in whole cents (over $500 returns `VALIDATION_ERROR`) | Choose another amount |\n| `NO_SUBSCRIPTION`, `NO_CARD` | Nothing to cancel, resume or remove | |\n| `NOTHING_TO_RUN` | The Console found no backend | See Running backends (/docs/building/running-code) |\n| `INVALID_VERSION` | Bad version number | |\n| `SELF_INVITE`, `OWNER`, `OWN_WORKSPACE` | Workspace actions that don't apply to you | |"
+ },
+ {
+  "id": "docs:developers/error-codes#401-unauthorized",
+  "title": "Error codes: 401 Unauthorized",
+  "url": "/docs/developers/error-codes",
+  "tags": [
+   "developers",
+   "error",
+   "codes"
+  ],
+  "body": "| Code | Meaning |\n| --- | --- |\n| `UNAUTHORIZED` | The token has no user. A missing or expired token is usually refused before it reaches Codaq, with `401 { \"message\": \"Unauthorized\" }` and no `error` code. Sign in again or refresh the token. |\n| `INVALID_SIGNATURE` | The webhook signature check failed (Paystack only). |\n| `SIGN_IN_REQUIRED` | This action needs you to be signed in. |\n| `INVALID_CREDENTIALS` | Your app's database secret is wrong. |"
+ },
+ {
+  "id": "docs:developers/error-codes#402-payment-required",
+  "title": "Error codes: 402 Payment required",
+  "url": "/docs/developers/error-codes",
+  "tags": [
+   "developers",
+   "error",
+   "codes"
+  ],
+  "body": "| Code | Meaning |\n| --- | --- |\n| `INSUFFICIENT_BALANCE` | Not enough credit (at least $0.10 is needed to start). Add credit on Plans & credits. |"
+ },
+ {
+  "id": "docs:developers/error-codes#403-forbidden",
+  "title": "Error codes: 403 Forbidden",
+  "url": "/docs/developers/error-codes",
+  "tags": [
+   "developers",
+   "error",
+   "codes"
+  ],
+  "body": "| Code | Meaning |\n| --- | --- |\n| `ACCOUNT_CLOSED` | The account is closed. Support can restore it within 14 days. |\n| `ACCOUNT_BLOCKED` | The account is paused or banned. Contact support. |\n| `PLAN_REQUIRED` | Your plan doesn't include this; `details.requiredPlan` says which does. |\n| `AGENT_NOT_IN_PLAN` | Building uses the agent, which needs Pay as you go or a paid plan. |\n| `MODEL_NOT_IN_PLAN` | The model you chose isn't on your plan. Choose Auto or upgrade. |\n| `WORKSPACE_LIMIT`, `MEMBER_LIMIT`, `PROJECT_LIMIT`, `PUBLISH_LIMIT`, `RUN_LIMIT` | A plan limit is reached. |\n| `OWNER_ONLY` | Only the project's owner can do this. |\n| `INVITE_EMAIL_MISMATCH`, `INVITE_UNAVAILABLE` | The invitation is for another email, or the owner's plan no longer allows members. |\n| `SIGNUP_BLOCKED` | Sign-ups from your network are blocked for a while. |"
+ },
+ {
+  "id": "docs:developers/error-codes#404-not-found",
+  "title": "Error codes: 404 Not found",
+  "url": "/docs/developers/error-codes",
+  "tags": [
+   "developers",
+   "error",
+   "codes"
+  ],
+  "body": "`PROFILE_NOT_FOUND` (the account is still being set up; refresh in a moment), `PROJECT_NOT_FOUND`, `WORKSPACE_NOT_FOUND`, `INVITE_NOT_FOUND` (expired or withdrawn), `REPO_NOT_FOUND`, `TICKET_NOT_FOUND`, `RUN_NOT_FOUND`, `UNKNOWN_PROVIDER`, `NOT_FOUND`."
+ },
+ {
+  "id": "docs:developers/error-codes#409-conflict",
+  "title": "Error codes: 409 Conflict",
+  "url": "/docs/developers/error-codes",
+  "tags": [
+   "developers",
+   "error",
+   "codes"
+  ],
+  "body": "| Code | Meaning |\n| --- | --- |\n| `EMAIL_EXISTS` | That email already has an account, or a sign-up is in progress. |\n| `RECENTLY_DELETED` | The email belonged to an account closed in the last 14 days. |\n| `USERNAME_TAKEN` | Someone else has that username. |\n| `VERSION_CONFLICT` | The project changed since you loaded it. Reload. |\n| `ALREADY_SUBSCRIBED` | You're already on that plan and interval. |\n| `ALREADY_MEMBER` | That person is already in the workspace. |\n| `TOO_MANY_CONCURRENT` | Too many tasks or runs at once for your plan. Wait for one to finish. |\n| `TICKET_CLOSED`, `TICKET_FULL`, `INVALID_STATUS` | Support request state. |"
+ },
+ {
+  "id": "docs:developers/error-codes#413-429-5xx",
+  "title": "Error codes: 413, 429, 5xx",
+  "url": "/docs/developers/error-codes",
+  "tags": [
+   "developers",
+   "error",
+   "codes"
+  ],
+  "body": "| Code | Status | Meaning |\n| --- | --- | --- |\n| `PAYLOAD_TOO_LARGE` | 413 | The request is too big. |\n| `REPO_TOO_LARGE` | 413 | The repository is too big, or has too many files, to import. |\n| `RATE_LIMITED` | 429 | Too many requests. Wait and try again. |\n| `TOO_MANY_SIGNUPS`, `TOO_MANY_TICKETS`, `TOO_MANY` | 429 | Daily or hourly limits for sign-ups, support requests or hand-offs. |\n| `INTERNAL` | 500 | Something went wrong on our side. Try again; contact support if it continues. |\n| `PROVIDER_ERROR`, `BAD_ARCHIVE`, `RUN_START_FAILED` | 502 | A provider or container failed. Try again. |\n| `FEATURE_DISABLED` | 503 | That part of Codaq is switched off for maintenance; the message says which. |\n| `PAYMENTS_NOT_CONFIGURED` | 503 | Payments aren't available yet on this service. |"
+ },
+ {
+  "id": "docs:developers/error-codes#task-errors-websocket-",
+  "title": "Error codes: Task errors (WebSocket)",
+  "url": "/docs/developers/error-codes",
+  "tags": [
+   "developers",
+   "error",
+   "codes"
+  ],
+  "body": "| Code | Message |\n| --- | --- |\n| `CAPACITY` | Codaq is at capacity right now. Please try again later. |\n| `FREE_CAPACITY` | Free capacity for today is used up. |\n| `CONTENT_BLOCKED` | The request was blocked by the safety screen. |\n| `INVALID_MODEL` | That model isn't available right now. Choose another model or Auto. |\n| `ACCOUNT_FLAGGED` | More than 10 messages to the AI in a minute; the account is paused for review. |\n| `LOOP_DETECTED` | The same error keeps coming back; Codaq stopped trying to fix it. |\n| `AGENT_ERROR` | The build ran into a problem and was stopped. You were only charged for the work completed. |\n| `TASK_INTERRUPTED` | The task was stopped before it finished. You were only charged for the work completed. |"
+ },
+ {
+  "id": "docs:help/troubleshooting#signing-in",
+  "title": "Troubleshooting: Signing in",
+  "url": "/docs/help/troubleshooting",
+  "tags": [
+   "help",
+   "troubleshooting"
+  ],
+  "body": "**The verification or reset code doesn't arrive.** Wait a minute, check spam and promotions folders, then use **Resend code**. Use the newest code; older ones stop working.\n\n**\"Incorrect email or password.\"** Reset your password from **Forgot password?**. The message doesn't say which part was wrong, for security.\n\n**Two-factor codes are rejected.** Set your phone's clock to update automatically and use the current code. If you've lost the authenticator, contact support from your account's email.\n\n**\"This account has been closed.\"** It was closed from Settings or by support. Email support@getcodaq.com within 14 days of closing to restore it."
+ },
+ {
+  "id": "docs:help/troubleshooting#building",
+  "title": "Troubleshooting: Building",
+  "url": "/docs/help/troubleshooting",
+  "tags": [
+   "help",
+   "troubleshooting"
+  ],
+  "body": "**Codaq answers but doesn't build.** On Free, Codaq only chats. Buy pay-as-you-go credit or choose a plan to use the agent. On other plans, say plainly what to build or change (\"add a contact form to the home page\").\n\n**\"You're out of credits.\"** Your balance is below $0.10. See Credits (/docs/billing/credits-and-usage#when-credit-runs-out).\n\n**\"Codaq is at capacity right now.\"** The service's daily AI limit was reached. It resets at 00:00 UTC; nothing was charged.\n\n**\"Another generation is still running.\"** Your plan's limit of tasks at once is reached. Wait or press Stop on the other task.\n\n**The task stopped before finishing.** It hit its credit budget, time or step limit. The files written so far are saved; send \"continue\" or a smaller next step.\n\n**\"The same step failed 5 times.\"** The agent was stuck on one error. Describe the problem in more detail, or try a stronger model.\n\n**A model I want is locked.** The lock shows the plan that includes it. Choose Auto, or upgrade."
+ },
+ {
+  "id": "docs:help/troubleshooting#preview",
+  "title": "Troubleshooting: Preview",
+  "url": "/docs/help/troubleshooting",
+  "tags": [
+   "help",
+   "troubleshooting"
+  ],
+  "body": "**The preview is blank.** Open the Code tab and check `src/main.jsx` or `src/App.jsx` exists and that the app renders something. Choose **Fix with AI** if errors are listed.\n\n**A package doesn't load in the preview.** The preview loads packages from a CDN for React 18. Packages that need Node.js or a build step won't run there; ask the agent to use a browser-friendly alternative.\n\n**Backend code isn't in the preview.** That's expected: the preview runs the front-end. Run backends in the **Console**."
+ },
+ {
+  "id": "docs:help/troubleshooting#console",
+  "title": "Troubleshooting: Console",
+  "url": "/docs/help/troubleshooting",
+  "tags": [
+   "help",
+   "troubleshooting"
+  ],
+  "body": "**\"No backend to run.\"** Codaq looks in `server/`, `backend/`, `api/` and the root for a Python, Node or Go server. See Running backends (/docs/building/running-code).\n\n**The run stopped.** Runs stop after 5 minutes idle or 30 minutes in total, or when the day's minutes are used."
+ },
+ {
+  "id": "docs:help/troubleshooting#publishing-and-deploying",
+  "title": "Troubleshooting: Publishing and deploying",
+  "url": "/docs/help/troubleshooting",
+  "tags": [
+   "help",
+   "troubleshooting"
+  ],
+  "body": "**\"The app renders a blank page… so it wasn't published.\"** Fix it in the preview first.\n\n**\"Free accounts can publish up to 3 apps.\"** Delete a published project or upgrade.\n\n**Vercel says \"User not found\" or the token is rejected.** Create a new token at vercel.com/account/settings/tokens and connect it again. Team-scoped tokens work.\n\n**Railway rejects the token.** Use an account token (choose \"No workspace\") or a workspace token, not a project token.\n\n**Railway says \"Project set up\" but nothing is live.** Connect the service to your Git repository in Railway to deploy."
+ },
+ {
+  "id": "docs:help/troubleshooting#billing",
+  "title": "Troubleshooting: Billing",
+  "url": "/docs/help/troubleshooting",
+  "tags": [
+   "help",
+   "troubleshooting"
+  ],
+  "body": "**I paid but my plan didn't change.** Wait a few minutes and reload Plans & credits; Paystack's confirmation can be delayed. If it still hasn't changed, contact support with the payment reference from Paystack's email.\n\n**My renewal failed.** See When a payment fails (/docs/billing/subscriptions#when-a-payment-fails).\n\n**I closed my account and was charged.** Closing doesn't cancel a plan. Email support from the account's email; see Closing your account (/docs/account/close-account).\n\n**\"Paid plans are launching soon.\"** Payments aren't switched on for this Codaq service yet."
+ },
+ {
+  "id": "docs:help/faq#do-i-own-the-code-",
+  "title": "Frequently asked questions: Do I own the code?",
+  "url": "/docs/help/faq",
+  "tags": [
+   "help",
+   "frequently",
+   "asked",
+   "questions"
+  ],
+  "body": "Yes. Download it any time as a ZIP and host it anywhere."
+ },
+ {
+  "id": "docs:help/faq#is-there-a-free-plan-",
+  "title": "Frequently asked questions: Is there a free plan?",
+  "url": "/docs/help/faq",
+  "tags": [
+   "help",
+   "frequently",
+   "asked",
+   "questions"
+  ],
+  "body": "Yes. Free includes $5 of credit once, AI chat, the editor, preview, import and up to 3 published apps. Building with the agent needs Pay as you go or a paid plan."
+ },
+ {
+  "id": "docs:help/faq#does-unused-credit-roll-over-",
+  "title": "Frequently asked questions: Does unused credit roll over?",
+  "url": "/docs/help/faq",
+  "tags": [
+   "help",
+   "frequently",
+   "asked",
+   "questions"
+  ],
+  "body": "Plan credit doesn't: each renewal replaces it. Pay-as-you-go credit never expires and is kept across renewals. See Resets and renewals (/docs/billing/credits-and-usage#resets-and-renewals)."
+ },
+ {
+  "id": "docs:help/faq#how-much-does-a-change-cost-",
+  "title": "Frequently asked questions: How much does a change cost?",
+  "url": "/docs/help/faq",
+  "tags": [
+   "help",
+   "frequently",
+   "asked",
+   "questions"
+  ],
+  "body": "It depends on the model, the size of your project and how much work the change needs, so there's no fixed price. Two things keep it predictable: the agent panel shows the cost live while a task runs, and a task can never spend more than its budget ($0.75, $3 or $10 depending on its size, and never more than your balance). Smaller, specific requests on Auto cost least. Per-model rates are in Credits and how usage is charged (/docs/billing/credits-and-usage#rates-per-model)."
+ },
+ {
+  "id": "docs:help/faq#why-am-i-charged-for-workspace-time-",
+  "title": "Frequently asked questions: Why am I charged for workspace time?",
+  "url": "/docs/help/faq",
+  "tags": [
+   "help",
+   "frequently",
+   "asked",
+   "questions"
+  ],
+  "body": "The agent runs your app in a real container to test it. That container costs money while it runs, so it's charged per minute while a task uses it."
+ },
+ {
+  "id": "docs:help/faq#can-i-cancel-any-time-",
+  "title": "Frequently asked questions: Can I cancel any time?",
+  "url": "/docs/help/faq",
+  "tags": [
+   "help",
+   "frequently",
+   "asked",
+   "questions"
+  ],
+  "body": "Yes. Cancel renewal on Plans & credits; you keep the plan until the end of the period. Codaq never cancels a plan for you, and closing your account doesn't cancel it either."
+ },
+ {
+  "id": "docs:help/faq#do-you-offer-refunds-",
+  "title": "Frequently asked questions: Do you offer refunds?",
+  "url": "/docs/help/faq",
+  "tags": [
+   "help",
+   "frequently",
+   "asked",
+   "questions"
+  ],
+  "body": "Refunds are handled by our team on request. See Payments, receipts and refunds (/docs/billing/payments-and-refunds#refunds)."
+ },
+ {
+  "id": "docs:help/faq#can-i-use-my-own-openai-or-anthropic-key-",
+  "title": "Frequently asked questions: Can I use my own OpenAI or Anthropic key?",
+  "url": "/docs/help/faq",
+  "tags": [
+   "help",
+   "frequently",
+   "asked",
+   "questions"
+  ],
+  "body": "Not for Codaq's own AI. Your apps can use any provider; give the agent the key through the secure key box."
+ },
+ {
+  "id": "docs:help/faq#can-my-app-have-a-database-and-sign-in-",
+  "title": "Frequently asked questions: Can my app have a database and sign-in?",
+  "url": "/docs/help/faq",
+  "tags": [
+   "help",
+   "frequently",
+   "asked",
+   "questions"
+  ],
+  "body": "Yes. The agent can give the project a managed PostgreSQL-compatible database, and build sign-in into your app. Sign-in for your own app's users is code the agent writes, not a Codaq service."
+ },
+ {
+  "id": "docs:help/faq#can-i-use-my-own-domain-",
+  "title": "Frequently asked questions: Can I use my own domain?",
+  "url": "/docs/help/faq",
+  "tags": [
+   "help",
+   "frequently",
+   "asked",
+   "questions"
+  ],
+  "body": "Not for apps hosted on Codaq yet. Deploy to Vercel or Netlify and add the domain there."
+ },
+ {
+  "id": "docs:help/faq#can-i-push-to-github-",
+  "title": "Frequently asked questions: Can I push to GitHub?",
+  "url": "/docs/help/faq",
+  "tags": [
+   "help",
+   "frequently",
+   "asked",
+   "questions"
+  ],
+  "body": "Not yet. You can import from GitHub and GitLab, and download your code."
+ },
+ {
+  "id": "docs:help/faq#is-there-an-api-",
+  "title": "Frequently asked questions: Is there an API?",
+  "url": "/docs/help/faq",
+  "tags": [
+   "help",
+   "frequently",
+   "asked",
+   "questions"
+  ],
+  "body": "The web app's API is documented in API overview (/docs/developers/api-overview), but there are no personal API keys yet."
+ },
+ {
+  "id": "docs:help/faq#is-there-a-mobile-app-",
+  "title": "Frequently asked questions: Is there a mobile app?",
+  "url": "/docs/help/faq",
+  "tags": [
+   "help",
+   "frequently",
+   "asked",
+   "questions"
+  ],
+  "body": "Yes, a companion app for iOS and Android with the core loop: chat with the agent, preview and publish. Billing, the code editor, workspaces and integrations are on the web."
+ },
+ {
+  "id": "docs:help/faq#which-countries-can-pay-",
+  "title": "Frequently asked questions: Which countries can pay?",
+  "url": "/docs/help/faq",
+  "tags": [
+   "help",
+   "frequently",
+   "asked",
+   "questions"
+  ],
+  "body": "Payments go through Paystack, so what you can pay with depends on Paystack's support for your country and card."
+ },
+ {
+  "id": "docs:help/support#the-support-assistant",
+  "title": "Getting help: The support assistant",
+  "url": "/docs/help/support",
+  "tags": [
+   "help",
+   "getting",
+   "help"
+  ],
+  "body": "Choose **Help** at the bottom right of any page to ask Codaq's support assistant. It answers from Codaq's documentation and, when you're signed in inside the app, can see your plan, balance, customer ID and subscription to answer questions about your account. On the public site and docs it never uses your account.\n\nThe assistant can't change anything on your account; it tells you where to do it. Conversations are kept for 30 days so the team can improve answers."
+ },
+ {
+  "id": "docs:help/support#talking-to-a-person",
+  "title": "Getting help: Talking to a person",
+  "url": "/docs/help/support",
+  "tags": [
+   "help",
+   "getting",
+   "help"
+  ],
+  "body": "When a question needs a person, the assistant offers to pass it on. Whether a person is included depends on your plan:\n\n| Plan | Help from a person |\n| --- | --- |\n| Free | No. The assistant and the docs are your support. |\n| Pay as you go, Pro | Billing questions |\n| Scale, Team | Anything |\n\nPassing a conversation to a person creates a support request with the conversation attached, and you get a reference like **#K7Q2M9**. You can do this up to 5 times a day. Replies appear on the **Support** page (email notifications aren't switched on yet). There's no guaranteed response time."
+ },
+ {
+  "id": "docs:help/support#support-requests",
+  "title": "Getting help: Support requests",
+  "url": "/docs/help/support",
+  "tags": [
+   "help",
+   "getting",
+   "help"
+  ],
+  "body": "On the **Support** page you can open a request directly, choose a category (Bug report, A build or the AI agent, Billing & credits, Account & sign-in, Feature request, Something else) and a priority (low, normal, high), and follow the conversation. Up to 10 requests a day.\n\nWhen our team replies, the request waits for you; your reply reopens it. You can close a request, and reopen it later."
+ },
+ {
+  "id": "docs:help/support#reporting-a-bug",
+  "title": "Getting help: Reporting a bug",
+  "url": "/docs/help/support",
+  "tags": [
+   "help",
+   "getting",
+   "help"
+  ],
+  "body": "Use **Report a problem** in a project, or **Report a bug** on the Support page. Bug reports go straight to the team. They include the project and some technical context to help us reproduce the problem."
+ },
+ {
+  "id": "docs:help/support#email",
+  "title": "Getting help: Email",
+  "url": "/docs/help/support",
+  "tags": [
+   "help",
+   "getting",
+   "help"
+  ],
+  "body": "support@getcodaq.com. Write from your account's email and include your customer ID (Settings → Profile). Security issues: security@getcodaq.com."
+ },
+ {
+  "id": "docs:help/status-and-availability#capacity-limits",
+  "title": "Service status and availability: Capacity limits",
+  "url": "/docs/help/status-and-availability",
+  "tags": [
+   "help",
+   "service",
+   "status",
+   "availability"
+  ],
+  "body": "Codaq caps total AI spend per day, with a lower cap for Free accounts, so a sudden surge can't take the service down. When a cap is reached, new requests get \"Codaq is at capacity right now. Please try again later.\" or \"Free capacity for today is used up.\" Caps reset at 00:00 UTC. Nothing is charged for a refused request."
+ },
+ {
+  "id": "docs:help/status-and-availability#maintenance-switches",
+  "title": "Service status and availability: Maintenance switches",
+  "url": "/docs/help/status-and-availability",
+  "tags": [
+   "help",
+   "service",
+   "status",
+   "availability"
+  ],
+  "body": "Codaq can switch off parts of the service for maintenance: sign-ups, AI generation, the code runner (Console tab), publishing to Codaq hosting, and deploys to Vercel, Netlify and Railway. While one is off you'll see its name with a maintenance message, for example \"Publishing to Codaq hosting: This feature is temporarily unavailable. Please try again soon.\" Everything else keeps working."
+ },
+ {
+  "id": "docs:help/status-and-availability#what-s-live-and-what-isn-t-yet",
+  "title": "Service status and availability: What's live and what isn't yet",
+  "url": "/docs/help/status-and-availability",
+  "tags": [
+   "help",
+   "service",
+   "status",
+   "availability"
+  ],
+  "body": "As of October 2026:\n\n| Area | Status |\n| --- | --- |\n| Building, chat, preview, Console, publishing, deploys, import | Live |\n| Managed databases, image generation, logo kit, safety screening | Live |\n| Card payments for plans and Pay-as-you-go credit (Paystack) | Built; switched on once Codaq's Paystack account is connected. Until then the billing page says paid plans are launching soon. |\n| Codaq's own emails (receipts, failed-payment and plan notices, invitations, support replies) | Built; not yet switched on. Verification and password reset codes are delivered. |\n| Newer models (Claude 5.5 family, Claude Fable, GPT-6 family) | Waiting for AWS to enable them; they appear automatically when it does |\n| Sign-in with Google, GitHub, X and Apple | Not available yet |\n| Custom domains for Codaq-hosted apps | Not available yet |\n| Pushing to GitHub or GitLab | Not available yet |\n| Running automated test suites | Not available yet |\n| PDF invoices | Not available yet |\n| Personal API keys | Not available yet |\n\nThere's no public status page yet. If something seems down, ask the assistant or email support@getcodaq.com."
+ },
+ {
+  "id": "docs:help/changelog#october-2026",
+  "title": "Changelog: October 2026",
+  "url": "/docs/help/changelog",
+  "tags": [
+   "help",
+   "changelog"
+  ],
+  "body": "- **Pay as you go.** Buy credit from $5 with no subscription; it never expires. Usage costs about a third more than on a monthly plan. Subscribers can buy credit too, and bought credit is kept when a plan renews or ends.\n- **No automatic cancellation.** Closing an account no longer cancels its plan; the close dialog lets you cancel renewal. Suspended accounts' renewals wait instead of being cancelled.\n- **Usernames** can be changed in Settings → Profile and show as @username in the app. Usernames now really need 3 to 30 characters.\n- **Documentation**: these docs, with search.\n- The public site (home, docs, sign-in) always uses the light design; your theme applies inside the app.\n- The support assistant gives shorter answers that stick to the question.\n- **Paystack billing** with saved-card renewals, retries after failed payments and staff tools for refunds.\n- **Customer IDs** (`cdq_…`) on every account.\n- **Support assistant** on every page, with hand-off to a person on Pay as you go, Pro (billing), Scale and Team.\n- **Secure key box**: the agent asks for API keys in a box the AI never sees.\n- **Plans**: Free is chat only; Pro gets Claude Sonnet 4.6 and Haiku 4.5; Scale adds Opus 4.6; newer models go to Scale and Team as AWS enables them. OpenAI gpt-oss-120b added.\n- **Managed databases**, image generation and the logo kit for the agent.\n- Workspaces isolated from the internet except package registries.\n- Mobile companion app for iOS and Android.\n- Fixed: Vercel team tokens and Railway workspace tokens."
+ }
+]
