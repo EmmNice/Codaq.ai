@@ -102,6 +102,7 @@ export class PlatformApi extends Construct {
     props.projectsBucket.grantReadWrite(app);
     const appInt = new integrations.HttpLambdaIntegration("AppInt", app);
     route("/me", apigw.HttpMethod.GET, appInt);
+    route("/me", apigw.HttpMethod.PUT, appInt);
     route("/me/ledger", apigw.HttpMethod.GET, appInt);
     route("/projects", apigw.HttpMethod.GET, appInt);
     route("/projects", apigw.HttpMethod.POST, appInt);
@@ -138,6 +139,15 @@ export class PlatformApi extends Construct {
     route("/projects/{projectId}/env", apigw.HttpMethod.GET, deployInt);
     route("/projects/{projectId}/env", apigw.HttpMethod.PUT, deployInt);
     route("/projects/{projectId}/deploy/{provider}", apigw.HttpMethod.POST, deployInt);
+
+    // Import from GitHub / GitLab (public repos, or private ones with a connected token).
+    const importFn = fn("Import", "http/import.ts", "main", { timeout: Duration.seconds(29), memorySize: 1536 })
+      .addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName, SECRETS_KEY_ID: props.userSecretsKey.keyArn });
+    props.projectsBucket.grantReadWrite(importFn);
+    props.userSecretsKey.grantDecrypt(importFn);
+    const importInt = new integrations.HttpLambdaIntegration("ImportInt", importFn);
+    route("/import/git", apigw.HttpMethod.POST, importInt);
+    route("/import/git/{provider}/repos", apigw.HttpMethod.GET, importInt);
 
     // Billing (Stripe). Disabled automatically until Stripe keys are in the app secret.
     const billingEnv = { APP_SECRET_ARN: props.appSecret.secretArn, ALLOWED_ORIGINS: props.allowedOrigins.join(",") };
