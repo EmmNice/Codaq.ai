@@ -305,7 +305,7 @@ function Row({
   );
 }
 
-const USERNAME = /^[a-z0-9](?:[a-z0-9_-]{1,28}[a-z0-9])?$/;
+const USERNAME = /^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$/;
 
 function ProfileSection() {
   const { me, refresh } = useSession();

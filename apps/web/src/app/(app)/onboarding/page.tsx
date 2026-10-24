@@ -220,7 +220,7 @@ function ProfileStep({ d, set, busy, onContinue }: { d: Draft; set: (p: Partial<
     return () => clearTimeout(t);
   }, [d.username]);
   const status = check && check.u === d.username ? check : null;
-  const ok = d.firstName.trim().length > 0 && /^[a-z0-9](?:[a-z0-9_-]{1,28}[a-z0-9])?$/.test(d.username) && status?.available === true;
+  const ok = d.firstName.trim().length > 0 && /^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$/.test(d.username) && status?.available === true;
   return (
     <Screen title="Let's set up your account" cta={{ label: "Continue", onClick: onContinue, busy, disabled: !ok }}>
       <div className="space-y-4">

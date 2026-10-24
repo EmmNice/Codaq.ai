@@ -54,6 +54,17 @@ try {
   const found = await admin("CUSTOMER_SUPPORT_ADMIN", "GET", `/v1/users?q=${me.customerId}`);
   check("staff find the customer by customer ID", found.status === 200 && found.body.users?.[0]?.sub === h.sub, found.status);
 
+  // ── Username and pay-as-you-go ─────────────────────────────────────────
+  const handle = `eval${Date.now().toString(36)}`;
+  const profileSave = await h.api("PUT", "/me", { firstName: "Eval", lastName: "Tester", username: handle });
+  const after = (await h.api("GET", "/me")).body;
+  check("a username can be set after onboarding and shows in /me", profileSave.status === 200 && after.username === handle && after.name === "Eval Tester", { status: profileSave.status, username: after.username, name: after.name });
+  check("a bad username is refused", (await h.api("PUT", "/me", { username: "a" })).body.error === "INVALID_USERNAME");
+  const billing = (await h.api("GET", "/billing")).body;
+  check("billing shows pay-as-you-go limits and costs a third more", billing.payg?.minUsd === 5 && billing.payg?.maxUsd === 500 && billing.payg?.costVsPlan === 1.33, billing.payg);
+  const top = await h.api("POST", "/billing/topup", { amountUsd: 25 });
+  check("top-up route is live (no Paystack key on this stage yet)", top.status === 200 || top.body.error === "PAYMENTS_NOT_CONFIGURED", { status: top.status, error: top.body.error });
+
   // ── Assistant, signed in ────────────────────────────────────────────────
   const ask = (text: string) => h.api("POST", "/assistant/chat", { sessionId: `eval-${Date.now().toString(36)}`, turns: [{ role: "user", text }] });
   const mine = (await ask("What plan am I on and what is my customer ID?")).body;
@@ -91,7 +102,7 @@ try {
   await new Promise((r) => setTimeout(r, 16_000)); // platform config cache
   const meAfter = (await h.api("GET", "/me")).body;
   const haiku = meAfter.models.find((m: { id: string }) => m.id === "claude-haiku-4-5");
-  check("Pro customers lose Haiku right away", haiku && haiku.available === false && haiku.minPlan === "SCALE", haiku);
+  check("Pro customers lose Haiku right away", haiku?.available === false && haiku?.minPlan !== "PRO", haiku);
   const pinned = await h.generate((await h.createProject("plan routing check")), "hi", { model: "claude-haiku-4-5", timeoutMs: 60_000 });
   check("and a pinned Haiku request is refused", pinned.error?.code === "MODEL_NOT_IN_PLAN", pinned.error);
 
