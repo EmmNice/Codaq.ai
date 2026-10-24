@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
-import { MIN_BALANCE_TO_GENERATE } from "@codaq/core";
+import { MIN_BALANCE_TO_GENERATE, WORKER_TIMEOUT_SECONDS } from "@codaq/core";
 import type { FileMap } from "@codaq/core/preview";
-import { projectsApi, type Generation, type Project } from "./api";
+import { accountApi, projectsApi, type Generation, type Project } from "./api";
 import { liveParse } from "./live-parse";
 import { useSession } from "./session";
+import { taskOutcome, type TaskSnapshot } from "./task-status";
 import { CodaqSocket, type ServerMessage } from "./ws";
 
 /**
  * The build loop for one project, ported from apps/web/src/app/(app)/workspace/page.tsx:
  * send a prompt over the WebSocket, stream the agent's plan/files/summary, then reload the
  * saved project. Also handles permission requests, questions (answered as a steer message),
- * one automatic fix when the build or the preview reports problems, and recovery when the OS
- * drops the socket mid-task (the worker posts to the old connection, so we poll for the result).
+ * one automatic fix when the build or the preview reports problems.
+ *
+ * Losing the stream: the worker posts events to the connection that started the task, so after
+ * the OS drops it (backgrounding, network change) or it goes half-open, no new connection gets
+ * them. A watchdog notices (socket closed, or no event for SILENCE_MS) and checks the saved state
+ * instead — see task-status.ts — until the task's result lands or the task is known to be over.
  */
 export interface StreamState {
   generationId: string | null;
@@ -47,12 +52,16 @@ export interface SentMessage {
 }
 
 const UPGRADE_CODES = new Set(["INSUFFICIENT_BALANCE", "FREE_CAPACITY", "AGENT_NOT_IN_PLAN", "MODEL_NOT_IN_PLAN"]);
-const POLL_MS = 4_000;
-const POLL_FOR_MS = 15 * 60_000;
+const WATCH_MS = 5_000;
+/** No event for this long: check the saved state (agents can legitimately go quiet on tool calls). */
+const SILENCE_MS = 45_000;
+const CHECK_EVERY_MS = 10_000;
+/** The worker is killed at its Lambda timeout; allow for queueing and the failure handler. */
+const MAX_TASK_MS = (WORKER_TIMEOUT_SECONDS + 90) * 1000;
 const newId = () => `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 export function useAgent(projectId: string, model: string) {
-  const { me, setBalance, refreshProjects } = useSession();
+  const { me, setBalance, refreshProjects, setMe } = useSession();
   const [project, setProject] = useState<Project | null>(null);
   const [files, setFiles] = useState<FileMap>({});
   const [generations, setGenerations] = useState<Generation[]>([]);
@@ -68,10 +77,14 @@ export function useAgent(projectId: string, model: string) {
   const steersRef = useRef<SentMessage[]>([]);
   const streamText = useRef("");
   const baseFiles = useRef<FileMap>({});
-  const generationCount = useRef(0);
+  const latestCreatedAt = useRef<string | null>(null);
+  const task = useRef<TaskSnapshot | null>(null);
+  const lastEventAt = useRef(0);
+  const lastCheckAt = useRef(0);
+  const idleChecks = useRef(0);
+  const checking = useRef(false);
   const autoFixUsed = useRef(false);
   const awaitingCheck = useRef(false);
-  const polling = useRef<ReturnType<typeof setInterval> | null>(null);
   const modelRef = useRef(model);
   const sendRef = useRef<(prompt: string, opts?: { fixError?: string; auto?: boolean }) => Promise<void>>(async () => undefined);
   useEffect(() => {
@@ -93,45 +106,65 @@ export function useAgent(projectId: string, model: string) {
     setFiles(p.files);
     baseFiles.current = p.files;
     setGenerations(g.generations);
-    generationCount.current = g.generations.length;
+    latestCreatedAt.current = g.generations[g.generations.length - 1]?.createdAt ?? null;
     return p;
   }, [projectId]);
 
-  const stopPolling = useCallback(() => {
-    if (polling.current) clearInterval(polling.current);
-    polling.current = null;
-  }, []);
-
   const finish = useCallback(() => {
-    stopPolling();
+    task.current = null;
     setStream(null);
     setPermission(null);
     setQuestion(null);
     streamText.current = "";
-  }, [setStream, stopPolling]);
+  }, [setStream]);
 
-  /** The socket dropped mid-task: the server keeps working, so wait for the saved result. */
-  const recover = useCallback(() => {
-    const cur = streamRef.current;
-    if (!cur || polling.current) return;
-    setStream({ ...cur, stage: "reconnecting" });
-    const startedWith = generationCount.current;
-    const until = Date.now() + POLL_FOR_MS;
-    polling.current = setInterval(async () => {
-      try {
-        const { generations: list } = await projectsApi.generations(projectId);
-        if (list.length > startedWith || Date.now() > until) {
-          finish();
-          setSteers([]);
-          await load();
-          void refreshProjects();
-          if (list.length <= startedWith) setNotice({ kind: "info", text: "Lost the connection to this task. Check back in a moment or send your request again." });
-        }
-      } catch {
-        /* offline: keep polling until the deadline */
+  /** The live stream is gone or silent: read the saved state to see whether the task is over. */
+  const checkSaved = useCallback(async () => {
+    const t = task.current;
+    if (!t || checking.current) return;
+    checking.current = true;
+    lastCheckAt.current = Date.now();
+    try {
+      const [{ generations: list }, profile] = await Promise.all([projectsApi.generations(projectId), accountApi.me()]);
+      if (task.current !== t) return; // finished meanwhile through the stream
+      const outcome = taskOutcome(
+        { ...t, generationId: streamRef.current?.generationId ?? t.generationId },
+        { generations: list, activeGenerations: profile.activeGenerations, now: Date.now(), idleChecks: idleChecks.current },
+        MAX_TASK_MS,
+      );
+      if (outcome.kind === "running") {
+        idleChecks.current = profile.activeGenerations === 0 ? idleChecks.current + 1 : 0;
+        return;
       }
-    }, POLL_MS);
-  }, [finish, load, projectId, refreshProjects, setSteers, setStream]);
+      finish();
+      setSteers([]);
+      setMe(profile);
+      await load().catch(() => undefined);
+      void refreshProjects();
+      if (outcome.kind === "ended-without-result") setNotice({ kind: "info", text: "This task ended without saving changes (it may have been stopped or interrupted). Your project is unchanged; send your request again to retry." });
+      if (outcome.kind === "gave-up") setNotice({ kind: "info", text: "Lost track of this task. Pull to refresh later, or send your request again." });
+    } catch {
+      /* offline: the watchdog tries again */
+    } finally {
+      checking.current = false;
+    }
+  }, [finish, load, projectId, refreshProjects, setMe, setSteers]);
+
+  /** Runs every WATCH_MS during a task, and immediately when the app returns to the foreground. */
+  const watch = useCallback(() => {
+    const cur = streamRef.current;
+    const s = socket.current;
+    if (!cur || !task.current || !s) return;
+    const lost = !s.connected && cur.stage !== "connecting";
+    if (lost && cur.stage !== "reconnecting") {
+      setStream({ ...cur, stage: "reconnecting" });
+      // A fresh connection can't receive this task's events, but steering and permission
+      // answers are keyed by generation id, so they still reach the task through it.
+      void s.reconnect();
+    }
+    const quiet = Date.now() - lastEventAt.current > SILENCE_MS;
+    if ((lost || quiet) && Date.now() - lastCheckAt.current >= CHECK_EVERY_MS) void checkSaved();
+  }, [checkSaved, setStream]);
 
   const autoFix = useCallback((problems: string[]) => {
     if (autoFixUsed.current || streamRef.current || !problems.length) return;
@@ -146,9 +179,23 @@ export function useAgent(projectId: string, model: string) {
 
   const onMessage = useCallback(
     async (m: ServerMessage) => {
-      const cur = streamRef.current;
+      let cur = streamRef.current;
       if (!cur) return;
-      if (cur.generationId && m.type !== "error" && m.generationId !== cur.generationId) return;
+      if (m.type === "error") {
+        // Errors for another task, or without an id (they answer a bad steer/permission message
+        // or arrive before the task has one), must not end a task that is already running.
+        if (m.generationId ? cur.generationId !== null && m.generationId !== cur.generationId : cur.generationId !== null) {
+          setNotice({ kind: "error", text: m.message });
+          return;
+        }
+      } else if (cur.generationId && m.generationId !== cur.generationId) return;
+      lastEventAt.current = Date.now();
+      idleChecks.current = 0;
+      if (cur.stage === "reconnecting") {
+        // Events are arriving again: the old connection survived (e.g. a short background).
+        cur = { ...cur, stage: "generating" };
+        setStream(cur);
+      }
       switch (m.type) {
         case "notice":
           setNotice({ kind: "info", text: m.message });
@@ -211,7 +258,7 @@ export function useAgent(projectId: string, model: string) {
           finish();
           const unapplied = m.stopped === "user" ? [] : steersRef.current.filter((s) => s.status !== "applied");
           setSteers([]);
-          if (m.stopped === "balance") setNotice({ kind: "upgrade", text: "Generation paused: your balance ran out. Upgrade your plan to resume." });
+          if (m.stopped === "balance") setNotice({ kind: "upgrade", text: "Generation paused: your balance ran out." });
           else if (m.stopped === "limit") setNotice({ kind: "info", text: "The response hit its length limit. Ask Codaq to continue to finish the remaining files." });
           await load().catch(() => undefined);
           void refreshProjects();
@@ -241,29 +288,32 @@ export function useAgent(projectId: string, model: string) {
 
   // Handlers change identity (e.g. when the balance updates); the socket must not, or a running
   // task would lose its connection. It lives as long as this project screen.
-  const handlers = useRef({ onMessage, recover });
+  const handlers = useRef({ onMessage, watch });
   useEffect(() => {
-    handlers.current = { onMessage, recover };
-  }, [onMessage, recover]);
+    handlers.current = { onMessage, watch };
+  }, [onMessage, watch]);
 
   useEffect(() => {
-    const s = new CodaqSocket(() => {
-      if (streamRef.current) handlers.current.recover();
-    });
+    const s = new CodaqSocket(() => handlers.current.watch());
     socket.current = s;
     const off = s.onMessage((m) => void handlers.current.onMessage(m));
+    const timer = setInterval(() => handlers.current.watch(), WATCH_MS);
     const sub = AppState.addEventListener("change", (state) => {
       if (state !== "active") return;
-      if (streamRef.current && !s.connected) handlers.current.recover();
-      else void s.reconnect();
+      // iOS suspends the app in the background and Android may kill the socket: don't wait for
+      // the next tick, and treat the silence while suspended as reason to check the saved state.
+      if (streamRef.current) {
+        lastCheckAt.current = 0;
+        handlers.current.watch();
+      } else void s.reconnect();
     });
     return () => {
       off();
+      clearInterval(timer);
       sub.remove();
       s.close();
-      stopPolling();
     };
-  }, [projectId, stopPolling]);
+  }, [projectId]);
 
   const send = useCallback(
     async (prompt: string, opts: { fixError?: string; auto?: boolean } = {}) => {
@@ -273,17 +323,23 @@ export function useAgent(projectId: string, model: string) {
         setNotice(null);
       }
       if ((me?.balanceMicro ?? 0) < MIN_BALANCE_TO_GENERATE) {
-        setNotice({ kind: "upgrade", text: "You're out of credits. Upgrade your plan to keep building." });
+        setNotice({ kind: "upgrade", text: "You're out of credits." });
         return;
       }
       streamText.current = "";
       setSteers([]);
       setPermission(null);
       setQuestion(null);
+      const now = Date.now();
+      task.current = { generationId: null, baselineCreatedAt: latestCreatedAt.current, startedAt: now };
+      lastEventAt.current = now;
+      lastCheckAt.current = now;
+      idleChecks.current = 0;
       setStream({ generationId: null, stage: "connecting", prompt, plan: [], message: "", writing: null, filesWritten: [], summarizing: false, costMicro: 0 });
       try {
         await socket.current!.send({ action: "generate", projectId, prompt, model: modelRef.current, fixError: opts.fixError, autonomy: "ask" });
       } catch (e) {
+        task.current = null;
         setStream(null);
         setNotice({ kind: "error", text: (e as Error).message });
       }
@@ -345,5 +401,7 @@ export function useAgent(projectId: string, model: string) {
     stop,
     decide,
     onPreviewProblems,
+    /** Diagnostics builds: drop the socket like the OS does, to exercise recovery. */
+    simulateDrop: () => socket.current?.simulateDrop(),
   };
 }

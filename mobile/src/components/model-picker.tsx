@@ -5,6 +5,8 @@ import { useSession } from "@/lib/session";
 import { radius, useTheme } from "@/lib/theme";
 import { Text } from "./ui";
 
+const planLabel = (p?: string) => (p ? `${p.charAt(0)}${p.slice(1).toLowerCase()}+` : "Higher plan");
+
 /** "auto" (Codaq routes each request) or one of the models the account's plan allows. */
 export function ModelPicker({ value, onChange, disabled }: { value: string; onChange: (m: string) => void; disabled?: boolean }) {
   const t = useTheme();
@@ -44,7 +46,7 @@ export function ModelPicker({ value, onChange, disabled }: { value: string; onCh
               >
                 <Text style={{ fontWeight: "600" }}>
                   {m.label}
-                  {!m.available ? ` · ${m.minPlan.charAt(0)}${m.minPlan.slice(1).toLowerCase()}+` : ""}
+                  {!m.available ? ` · ${planLabel(m.minPlan)}` : ""}
                 </Text>
                 <Text tone="muted" style={{ fontSize: 13 }} numberOfLines={2}>{m.description}</Text>
               </Pressable>

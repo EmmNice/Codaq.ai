@@ -12,6 +12,16 @@ export interface MobileConfig {
   wsUrl: string;
   /** Customer web site: billing, docs and anything else the app doesn't do natively. */
   siteUrl: string;
+  /**
+   * Show links/buttons to buy plans or credits on the web. Off by default: Apple 3.1.1/3.1.3 and
+   * Google Play's Payments policy require in-app purchase for digital goods, and outside the US
+   * storefronts don't allow steering to other payment methods (US: allowed on the App Store;
+   * Google Play requires enrolling in its US external links / alternative billing programs).
+   * Enable only for builds and storefronts where that is permitted. See mobile/README.md.
+   */
+  purchaseLinks: boolean;
+  /** Test builds: enables /diagnostics and the "simulate connection loss" control. */
+  diagnostics: boolean;
 }
 
 const env = {
@@ -39,4 +49,6 @@ export const config: MobileConfig = {
   httpApiUrl: (env.httpApiUrl ?? "").replace(/\/$/, ""),
   wsUrl: env.wsUrl ?? "",
   siteUrl: (env.siteUrl ?? "https://codaq.ai").replace(/\/$/, ""),
+  purchaseLinks: process.env.EXPO_PUBLIC_PURCHASE_LINKS === "1",
+  diagnostics: process.env.EXPO_PUBLIC_DIAGNOSTICS === "1",
 };

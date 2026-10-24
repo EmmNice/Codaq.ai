@@ -10,5 +10,5 @@
     }
   },
   "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"],
-  "exclude": ["node_modules", ".verify", "dist"]
+  "exclude": ["node_modules", ".verify", "dist", "devicefarm", "android", "ios", "src/**/*.test.ts"]
 }

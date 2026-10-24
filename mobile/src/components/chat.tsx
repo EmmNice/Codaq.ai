@@ -8,6 +8,16 @@ import type { Notice, PendingPermission, PendingQuestion, SentMessage, StreamSta
 import { ModelPicker } from "./model-picker";
 import { Button, Text } from "./ui";
 
+/** Drops "Upgrade your plan…" style sentences from plan-limit messages. */
+export function neutralUpgradeText(text: string): string {
+  const kept = text
+    .split(/(?<=[.!?])\s+/)
+    .filter((s) => !/\b(upgrade|choose a plan|subscribe|buy|purchase)\b/i.test(s))
+    .join(" ")
+    .trim();
+  return kept || "This isn't included in your current plan.";
+}
+
 function UserBubble({ text }: { text: string }) {
   const t = useTheme();
   return (
@@ -44,11 +54,11 @@ function Reply({ children }: { children: React.ReactNode }) {
 function PastTurn({ g }: { g: Generation }) {
   const failed = g.checks?.build.status === "failed";
   return (
-    <View style={styles.turn}>
+    <View style={styles.turn} testID={`turn-${g.generationId}`}>
       <UserBubble text={g.prompt} />
       <Reply>
         <Text tone="body">{g.message || (g.stopped ? "Stopped." : "Done.")}</Text>
-        {g.mode !== "chat" ? <FileList files={g.files} /> : null}
+        {g.mode !== "chat" ? <FileList files={g.files ?? []} /> : null}
         <Text tone="muted" style={{ fontSize: 12, marginTop: 8 }}>
           {failed ? "Build failed · " : ""}
           {formatUsd(g.chargedMicro, { precision: 3 })}
@@ -59,6 +69,7 @@ function PastTurn({ g }: { g: Generation }) {
 }
 
 function LiveTurn({ s, steers }: { s: StreamState; steers: SentMessage[] }) {
+  const t = useTheme();
   const status =
     s.stage === "connecting"
       ? "Connecting…"
@@ -78,7 +89,8 @@ function LiveTurn({ s, steers }: { s: StreamState; steers: SentMessage[] }) {
     <View style={styles.turn}>
       <UserBubble text={s.prompt} />
       <Reply>
-        {status ? <Text tone="pink" style={{ fontSize: 14, fontWeight: "600" }}>{status}</Text> : null}
+        {status ? <Text testID="task-status" tone="pink" style={{ fontSize: 14, fontWeight: "600" }}>{status}</Text> : null}
+        <View testID={`task-stage-${s.stage}`} accessible accessibilityLabel={`task-stage-${s.stage}`} style={{ width: 1, height: 1, backgroundColor: t.card }} />
         {s.modelLabel ? <Text tone="muted" style={{ fontSize: 12 }}>{s.modelLabel}</Text> : null}
         {s.plan.map((step, i) => (
           <Text key={i} tone={i < done ? "muted" : "body"} style={{ fontSize: 14, marginTop: 4 }}>
@@ -203,8 +215,12 @@ export function Chat({
               notice.kind === "upgrade" && { borderColor: t.pink, backgroundColor: t.pinkTint },
             ]}
           >
-            <Text tone={notice.kind === "error" ? "danger" : "body"}>{notice.text}</Text>
-            {notice.kind === "upgrade" ? (
+            {/* Server texts for plan limits say "Upgrade…"; without purchase links that would be a
+                call to action the stores don't allow, so show a neutral line instead. */}
+            <Text tone={notice.kind === "error" ? "danger" : "body"}>
+              {notice.kind === "upgrade" && !config.purchaseLinks ? neutralUpgradeText(notice.text) : notice.text}
+            </Text>
+            {notice.kind === "upgrade" && config.purchaseLinks ? (
               <Button title="See plans" style={{ marginTop: 12, minHeight: 40 }} onPress={() => void Linking.openURL(`${config.siteUrl}/billing`)} />
             ) : null}
           </View>

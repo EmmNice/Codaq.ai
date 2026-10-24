@@ -15,6 +15,7 @@ interface SessionValue {
   refresh: () => Promise<void>;
   refreshProjects: () => Promise<void>;
   setBalance: (micro: number) => void;
+  setMe: (me: Me) => void;
 }
 
 const Ctx = createContext<SessionValue | null>(null);
@@ -56,7 +57,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => setMe(await loadMe()), []);
   const refreshProjects = useCallback(async () => {
     const list = (await projectsApi.list()).projects;
-    setProjects([...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+    setProjects([...list].sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "")));
   }, []);
 
   const load = useCallback(async () => {
@@ -105,6 +106,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       },
       refreshProjects,
       setBalance: (balanceMicro) => setMe((m) => (m ? { ...m, balanceMicro } : m)),
+      setMe,
     }),
     [status, me, projects, error, load, signOut, refresh, refreshProjects],
   );

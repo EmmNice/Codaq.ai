@@ -11,6 +11,16 @@ import type { BuildOutput } from "./build.js";
  */
 export function previewDocument(build: BuildOutput, opts: { reportErrors: boolean; quietErrors?: boolean }): string {
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
+  const runtime = `<script>${RUNTIME.replace("__REPORT__", String(opts.reportErrors)).replace("__QUIET__", String(Boolean(opts.quietErrors)))}</script>`;
+
+  if (!build.entry && build.html.document) {
+    // Plain HTML app: its own page, with the error runtime first so its scripts are covered.
+    const ready = `<script>window.addEventListener("load", function () { window.__codaq && window.__codaq.post("ready", ""); });</script>`;
+    const doc = build.html.document;
+    return /<head\b[^>]*>/i.test(doc)
+      ? doc.replace(/<head\b[^>]*>/i, (h) => `${h}\n${runtime}${ready}`)
+      : `<!doctype html>\n<html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />${runtime}${ready}</head><body>${doc}</body></html>`;
+  }
 
   return `<!doctype html>
 <html lang="en">

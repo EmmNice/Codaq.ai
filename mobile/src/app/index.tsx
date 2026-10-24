@@ -108,7 +108,7 @@ export default function Home() {
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <Title>{firstName ? `Hi ${firstName.charAt(0).toUpperCase()}${firstName.slice(1)}` : "Hi there"}</Title>
               <Pressable accessibilityRole="button" accessibilityLabel="Account" onPress={() => router.push("/account")} style={[styles.balance, { borderColor: t.line }]}>
-                <Text style={{ fontSize: 13, fontWeight: "600" }}>{formatUsd(me.balanceMicro)}</Text>
+                <Text testID="home-balance" style={{ fontSize: 13, fontWeight: "600" }}>{formatUsd(me.balanceMicro)}</Text>
               </Pressable>
             </View>
             {error ? <Alert>{error}</Alert> : null}
@@ -124,11 +124,12 @@ export default function Home() {
                 selectionColor={t.pink}
                 style={{ color: t.text, fontSize: 17, minHeight: 72, textAlignVertical: "top" }}
                 accessibilityLabel="Describe your app"
+                testID="home-prompt"
               />
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <ModelPicker value={model} onChange={setModel} />
                 <View style={{ flex: 1 }} />
-                <Button title="Build" busy={busy} disabled={!canSend} onPress={start} style={{ minHeight: 40 }} />
+                <Button testID="home-build" title="Build" busy={busy} disabled={!canSend} onPress={start} style={{ minHeight: 40 }} />
               </View>
             </View>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>

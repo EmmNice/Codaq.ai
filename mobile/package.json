@@ -30,12 +30,14 @@
   "scripts": {
     "core:build": "npm --prefix .. run build -w @codaq/core",
     "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "verify:core": "node scripts/verify-core.mjs",
-    "export": "expo export --platform android --platform ios"
+    "export": "expo export --platform android --platform ios",
+    "test": "node --test --experimental-strip-types src/lib/*.test.ts",
+    "eas-build-post-install": "cd .. && npm ci --ignore-scripts --no-audit --no-fund && npm run build -w @codaq/core"
   },
   "private": true
 }

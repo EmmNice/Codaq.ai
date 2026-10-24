@@ -50,9 +50,10 @@ export default function SignIn() {
   return (
     <AuthScreen title="Welcome back" subtitle="Sign in to keep building with Codaq." brand>
       {error ? <Alert>{error}</Alert> : null}
-      <Input label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="emailAddress" />
-      <Input label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" textContentType="password" />
+      <Input testID="signin-email" label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="emailAddress" />
+      <Input testID="signin-password" label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" textContentType="password" />
       <Button
+        testID="signin-submit"
         title="Sign in"
         busy={busy}
         disabled={!email.trim() || !password}

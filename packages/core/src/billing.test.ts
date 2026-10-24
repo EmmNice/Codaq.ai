@@ -34,6 +34,24 @@ describe("money", () => {
     expect(formatUsd(usd(1000))).toBe("$1,000.00");
     expect(formatUsd(123, { precision: 4 })).toBe("$0.0001");
   });
+
+  it("shows whole-cent amounts exactly (no floating-point floor drift)", () => {
+    expect(formatUsd(4_850_000)).toBe("$4.85");
+    expect(formatUsd(1_150_000)).toBe("$1.15");
+    expect(formatUsd(100_000)).toBe("$0.10");
+    for (let cents = 0; cents < 200_000; cents += 7) {
+      expect(formatUsd(cents * 10_000)).toBe(`$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })}`);
+    }
+  });
+
+  it("formats the same without Intl (Hermes builds without it), including grouping and negatives", () => {
+    expect(formatUsd(usd(1_234_567.891))).toBe("$1,234,567.89");
+    expect(formatUsd(0)).toBe("$0.00");
+    expect(formatUsd(-1_500_000)).toBe("$-1.50");
+    expect(formatUsd(-1)).toBe("$-0.01");
+    expect(formatUsd(usd(12.5), { precision: 0 })).toBe("$12");
+    expect(formatUsd(usd(1), { precision: 6 })).toBe("$1.000000");
+  });
 });
 
 describe("billing: RawCost x 3", () => {

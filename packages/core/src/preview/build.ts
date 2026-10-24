@@ -25,7 +25,8 @@ export interface BuildOutput {
   /** Import map entries for bare specifiers that stay bare (React). */
   imports: Record<string, string>;
   entry: string | null;
-  html: { title: string; head: string };
+  /** `document`: a plain HTML project's own page (no JS entry), shown as written. */
+  html: { title: string; head: string; document?: string };
   errors: BuildIssue[];
   /** Non-fatal issues, e.g. a missing image that was replaced by a placeholder. */
   warnings: BuildIssue[];
@@ -377,15 +378,42 @@ export function buildApp(files: FileMap, target: BuildTarget = "preview", option
   const title = indexHtml.match(/<title>([^<]*)<\/title>/i)?.[1]?.trim() || "App";
   // Keep fonts/meta from the project's index.html; its scripts are replaced by ours.
   const head = (indexHtml.match(/<(link|meta)\b[^>]*>/gi) ?? []).filter((t) => !/charset|viewport/i.test(t)).join("\n");
+  const finalEntry = entry ? `@app/${entry}` : autoMount ? "@app/__mount__.js" : null;
 
   return {
     modules,
     imports,
-    entry: entry ? `@app/${entry}` : autoMount ? "@app/__mount__.js" : null,
-    html: { title, head },
+    entry: finalEntry,
+    html: { title, head, document: finalEntry ? undefined : staticDocument(indexHtml, files) },
     errors,
     warnings,
   };
+}
+
+/**
+ * A plain HTML/CSS/JS project (no JS entry, an index.html with content) is shown as written,
+ * with its local stylesheets and scripts inlined, because a srcdoc page can't fetch sibling
+ * files. Without this the preview and Publish showed "Nothing to preview yet" for such apps.
+ */
+export function staticDocument(indexHtml: string, files: FileMap): string | undefined {
+  const body = indexHtml.match(/<body\b[^>]*>([\s\S]*)<\/body>/i)?.[1] ?? indexHtml.replace(/<head\b[\s\S]*?<\/head>/i, "");
+  if (!body.replace(/<script\b[\s\S]*?<\/script>|<!--[\s\S]*?-->|<[^>]+>/gi, "").trim() && !/<(canvas|svg|img|video|iframe)\b/i.test(body)) return undefined;
+  const local = (href: string) => {
+    if (/^(?:[a-z]+:)?\/\//i.test(href) || href.startsWith("data:")) return null;
+    const p = normalize(href.replace(/[?#].*$/, ""));
+    return p in files ? files[p]! : `public/${p}` in files ? files[`public/${p}`]! : null;
+  };
+  const safe = (code: string, tag: string) => code.replace(new RegExp(`</${tag}`, "gi"), `<\\/${tag}`);
+  return indexHtml
+    .replace(/<link\b[^>]*rel=["']?stylesheet["']?[^>]*>/gi, (tag) => {
+      const href = tag.match(/href=["']([^"']+)["']/i)?.[1];
+      const css = href ? local(href) : null;
+      return css === null ? tag : `<style>${safe(css, "style")}</style>`;
+    })
+    .replace(/<script\b([^>]*)\bsrc=["']([^"']+)["']([^>]*)>\s*<\/script>/gi, (tag, before: string, src: string, after: string) => {
+      const js = local(src);
+      return js === null ? tag : `<script${before}${after}>${safe(js, "script")}</script>`;
+    });
 }
 
 export { previewDocument } from "./html.js";

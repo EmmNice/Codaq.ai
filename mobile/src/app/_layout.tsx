@@ -1,7 +1,7 @@
-import { Stack } from "expo-router";
+import { Stack, type ErrorBoundaryProps } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { Center, Spinner } from "@/components/ui";
+import { Button, Center, Spinner, Text } from "@/components/ui";
 import { SessionProvider, useSession } from "@/lib/session";
 import { useIsDark, useTheme } from "@/lib/theme";
 
@@ -30,12 +30,29 @@ function RootStack() {
         <Stack.Screen name="project/[id]" options={{ title: "" }} />
         <Stack.Screen name="account" options={{ title: "Account", presentation: "modal" }} />
       </Stack.Protected>
+      <Stack.Screen name="diagnostics" options={{ title: "Diagnostics" }} />
       <Stack.Protected guard={!signedIn}>
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
         <Stack.Screen name="sign-up" options={{ title: "Create account" }} />
         <Stack.Screen name="forgot-password" options={{ title: "Reset password" }} />
       </Stack.Protected>
     </Stack>
+  );
+}
+
+/**
+ * Any render error lands here instead of closing the app (release builds have no red screen;
+ * a missing field from an older API deploy crashed the whole app on device, 2026-10-24).
+ */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  return (
+    <Center>
+      <Text style={{ fontSize: 17, fontWeight: "600" }}>Something went wrong</Text>
+      <Text tone="muted" style={{ textAlign: "center" }} testID="error-boundary">
+        {error.message}
+      </Text>
+      <Button title="Try again" variant="outline" onPress={() => void retry()} />
+    </Center>
   );
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildApp, packageUrl, resolveLocal } from "./build.js";
+import { buildApp, packageUrl, previewDocument, resolveLocal } from "./build.js";
 
 const counter = {
   "package.json": JSON.stringify({ dependencies: { react: "^18.3.1", "lucide-react": "^0.460.0" } }),
@@ -121,5 +121,35 @@ describe("preview builder", () => {
     expect(resolveLocal("src/x/y.jsx", "../b", files)).toBe("src/b.ts");
     expect(resolveLocal("src/x/y.jsx", "@/b", files)).toBe("src/b.ts");
     expect(resolveLocal("src/x/y.jsx", "/logo.svg", files)).toBe("public/logo.svg");
+  });
+});
+
+describe("plain HTML apps (no JS entry)", () => {
+  const files = {
+    "index.html": '<!doctype html><html><head><title>Counter</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="https://fonts.example/x.css"></head><body><h1>Hello from Android</h1><button id="b">0</button><script src="./app.js"></script></body></html>',
+    "style.css": "h1 { color: hotpink }",
+    "app.js": 'let n = 0; document.getElementById("b").onclick = (e) => (e.target.textContent = ++n); // "</script>" in a comment',
+  };
+
+  it("is shown as written instead of 'Nothing to preview yet' (preview and publish)", () => {
+    for (const target of ["preview", "publish"] as const) {
+      const build = buildApp(files, target);
+      expect(build.entry).toBeNull();
+      const html = previewDocument(build, { reportErrors: target === "preview" });
+      expect(html).toContain("<h1>Hello from Android</h1>");
+      expect(html).not.toContain("Nothing to preview yet");
+      expect(html).toContain("<style>h1 { color: hotpink }</style>");
+      expect(html).toContain('href="https://fonts.example/x.css"'); // remote stylesheet left alone
+      expect(html).toContain("document.getElementById(\"b\").onclick");
+      expect(html).toContain('"<\\/script>"'); // inlined code can't close its own tag
+      expect(html.indexOf("codaq-preview")).toBeLessThan(html.indexOf("Hello from Android")); // runtime first
+    }
+  });
+
+  it("a React project still uses its entry; an empty page still shows the placeholder", () => {
+    expect(buildApp({ ...files, "src/main.jsx": "export {}" }).html.document).toBeUndefined();
+    const empty = buildApp({ "index.html": '<html><body><div id="root"></div></body></html>' });
+    expect(empty.html.document).toBeUndefined();
+    expect(previewDocument(empty, { reportErrors: false })).toContain("Nothing to preview yet");
   });
 });

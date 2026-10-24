@@ -8,6 +8,7 @@ import { Chat } from "@/components/chat";
 import { Preview } from "@/components/preview";
 import { Button, Center, Spinner, Text } from "@/components/ui";
 import { projectsApi } from "@/lib/api";
+import { config } from "@/lib/config";
 import { useModelChoice } from "@/lib/model-choice";
 import { useMe, useSession } from "@/lib/session";
 import { useTheme } from "@/lib/theme";
@@ -68,7 +69,7 @@ export default function ProjectScreen() {
   const lastGeneration = agent.generations[agent.generations.length - 1];
   useEffect(() => {
     const isBusy = Boolean(agent.stream);
-    if (wasBusy.current && !isBusy && lastGeneration?.mode === "agent" && lastGeneration.files.length) setPane("preview");
+    if (wasBusy.current && !isBusy && lastGeneration?.mode === "agent" && lastGeneration.files?.length) setPane("preview");
     wasBusy.current = isBusy;
   }, [agent.stream, lastGeneration]);
 
@@ -115,6 +116,18 @@ export default function ProjectScreen() {
             ) : null,
         }}
       />
+      {/* Markers for the device tests in mobile/devicefarm (invisible). */}
+      <View
+        testID={busy ? "task-busy" : "task-idle"}
+        accessible
+        accessibilityLabel={`${busy ? "task-busy" : "task-idle"} turns-${agent.generations.length}`}
+        style={{ height: 1 }}
+      />
+      {config.diagnostics ? (
+        <Pressable testID="diag-drop" accessibilityLabel="diag-drop" onPress={agent.simulateDrop} style={{ alignSelf: "flex-end", paddingHorizontal: 12 }}>
+          <Text tone="muted" style={{ fontSize: 12 }}>Simulate connection loss</Text>
+        </Pressable>
+      ) : null}
       <View style={[styles.tabs, { backgroundColor: t.card, borderColor: t.line }]} accessibilityRole="tablist">
         {(["chat", "preview"] as const).map((p) => (
           <Pressable
@@ -138,7 +151,7 @@ export default function ProjectScreen() {
           notice={agent.notice}
           permission={agent.permission}
           question={agent.question}
-          canBuild={me.limits.agent}
+          canBuild={me.limits?.agent ?? me.plan !== "FREE"}
           disabled={me.status !== "ACTIVE"}
           model={model}
           onModelChange={setModel}
