@@ -351,8 +351,12 @@ export interface Settings {
   features: Record<string, string>;
   /** minPlan is null when the model is on no plan. */
   selectableModels: { id: string; label: string; provider: string; minPlan: Plan | null; awaitingAccess: boolean }[];
-  hardCaps: { globalDailyRawCapMicro: number; freeDailyRawCapMicro: number };
+  /** Deployed defaults, used when no console value is set. */
+  capDefaults: { globalDailyRawCapMicro: number; freeDailyRawCapMicro: number };
+  /** The most the console may raise each cap to. */
+  capCeilings: { globalDailyRawCapMicro: number; freeDailyRawCapMicro: number };
   effectiveCaps: { globalDailyRawCapMicro: number; freeDailyRawCapMicro: number };
+  capsToday: { rawCostMicro: number; freeRawCostMicro: number } | null;
   markupBounds: { min: number; max: number };
   integrations: { name: string; status: string; detail: unknown }[];
   alarms: Alarm[];
@@ -444,7 +448,9 @@ export const adminApi = {
   audit: (p: { day?: string; actor?: string; cursor?: string | null } = {}) =>
     call<{ day: string | null; actor: string | null; entries: AuditEntry[]; cursor: Cursor }>(`/v1/audit${qs(p)}`),
   settings: () => call<Settings>("/v1/settings"),
-  saveSettings: (body: Omit<PlatformConfig, "updatedAt" | "updatedBy" | "planModels"> & { reason: string }) => call<{ config: PlatformConfig }>("/v1/settings", { method: "PUT", body }),
+  saveCaps: (body: { globalDailyRawCapUsd: number | null; freeDailyRawCapUsd: number | null; reason: string }) =>
+    call<{ config: PlatformConfig; effectiveCaps: Settings["effectiveCaps"] }>("/v1/settings/caps", { method: "PUT", body }),
+  saveSettings: (body: Omit<PlatformConfig, "updatedAt" | "updatedBy" | "planModels" | "globalDailyRawCapUsd" | "freeDailyRawCapUsd"> & { reason: string }) => call<{ config: PlatformConfig }>("/v1/settings", { method: "PUT", body }),
 
   creditRequests: (p: { status?: CreditRequestStatus; cursor?: string | null } = {}) =>
     call<{ requests: CreditRequest[]; cursor: Cursor }>(`/v1/credit-requests${qs(p)}`),
@@ -720,6 +726,8 @@ export const can = {
   settings: (role: Role) => can.has(role, "settings:read"),
   creditAlloc: (role: Role) => can.has(role, ["credit:request", "credit:approve"]),
   manageStaff: (role: Role) => can.has(role, "staff:manage"),
+  lowerCaps: (roles: string[]) => hasPermission(permissionsForRoles(roles), ["caps:lower", "caps:raise"]),
+  raiseCaps: (roles: string[]) => hasPermission(permissionsForRoles(roles), "caps:raise"),
   readSupport: (role: Role) => can.has(role, "support:read"),
   writeSupport: (role: Role) => can.has(role, "support:write"),
   writeBilling: (role: Role) => can.has(role, "billing:write"),
