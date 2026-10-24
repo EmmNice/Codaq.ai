@@ -44,6 +44,8 @@ export interface BrowserReport {
   text: string;
   /** Only the text visible in the viewport after actions (closed drawers/modals excluded). */
   visibleText?: string;
+  /** Text shown as images or icons: <img alt>, aria-label and SVG <title> (e.g. a logo carrying the brand name). */
+  altText?: string;
   /** Route after actions, e.g. "/#/collection" — confirms navigation happened. */
   route?: string;
   actionErrors: string[];
@@ -210,6 +212,12 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
         rendered: Boolean(root && root.children.length > 0 && (root.textContent ?? "").trim().length + root.querySelectorAll("img,svg,canvas,input,button").length > 0),
         text: (document.body.innerText ?? "").slice(0, 3000),
         visibleText: seen.join(" ").slice(0, 3000),
+        altText: Array.from(document.querySelectorAll("img[alt], [role=img][aria-label], svg[aria-label], svg title"))
+          .map((el) => (el.tagName.toLowerCase() === "title" ? el.textContent : el.getAttribute("alt") ?? el.getAttribute("aria-label")) ?? "")
+          .map((t) => t.trim())
+          .filter(Boolean)
+          .join(" ")
+          .slice(0, 1500),
         url: location.href,
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         imageCount: imgs.length,
@@ -227,7 +235,7 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
     const screenshot = req.screenshot ? ((await page.screenshot({ type: "png", encoding: "base64", fullPage: false }).catch(() => undefined)) as string | undefined) : undefined;
     const ok = pageErrors.length === 0 && consoleErrors.length === 0 && state.rendered && actionErrors.length === 0;
     return {
-      ok, buildErrors, pageErrors, consoleErrors, failedRequests, rendered: state.rendered, text: state.text, visibleText: state.visibleText,
+      ok, buildErrors, pageErrors, consoleErrors, failedRequests, rendered: state.rendered, text: state.text, visibleText: state.visibleText, altText: state.altText,
       route: state.url.replace(PREVIEW_ORIGIN, "") || "/",
       actionErrors, horizontalOverflowPx: Math.max(0, state.overflow), imageCount: state.imageCount, brokenImages: state.brokenImages, screenshot, pageHeight, durationMs: Date.now() - started,
     };

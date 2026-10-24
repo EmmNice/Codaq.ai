@@ -16,6 +16,11 @@ import { computeChargeDetailed, MIN_TURN_OUTPUT_TOKENS, outputTokensForTime, PLA
 import { runTool, toolSpecs, type ToolContext } from "./tools.js";
 
 export const MAX_REPAIR_ROUNDS = 2;
+
+/** Sent once when the step budget is nearly used up. */
+export function wrapUpText(stepsLeft: number): string {
+  return `Step budget: about ${stepsLeft} steps left for this task. Stop starting new features. Use the remaining steps to make what exists work end to end: connect the screens to the API, make sure the main screen the user asked for exists and renders, run check_build (and the backend check if there is one), fix what fails, then finish with your <summary> listing anything not done. Batch independent file writes into one turn.`;
+}
 const MAX_MODEL_CALLS = 40;
 const MAX_TOOL_CALLS = 80;
 const MAX_RESULT_CHARS = 16_000;
@@ -209,6 +214,10 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
   const hard = deps.hardDeadline ?? Number.POSITIVE_INFINITY;
   const maxModelCalls = deps.maxModelCalls ?? MAX_MODEL_CALLS;
   const maxToolCalls = deps.maxToolCalls ?? MAX_TOOL_CALLS;
+  // Warn once before the step budget runs out, so the agent finishes a working app instead of
+  // stopping mid-build with half-wired code (full-stack builds hit the cap in the quality eval).
+  const wrapUpAt = Math.max(6, Math.round(maxModelCalls * 0.2));
+  let warned = false;
   for (let turn = 0; turn < maxModelCalls; turn++) {
     if (await deps.isCancelled()) return done("user");
     if (Date.now() > Math.min(deps.deadline, hard)) return done("time", "The task ran out of time.");
@@ -220,6 +229,14 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       else messages.push({ role: "user", content: [block] });
       steered.push(...incoming.map((m) => m.id));
       await deps.onEvent({ kind: "steer", text: incoming.map((m) => m.id).join(",") });
+    }
+    const stepsLeft = maxModelCalls - turn;
+    if (!warned && turn > 0 && (stepsLeft <= wrapUpAt || toolCalls >= maxToolCalls - wrapUpAt * 2)) {
+      warned = true;
+      const block = { text: wrapUpText(Math.min(stepsLeft, Math.max(1, Math.floor((maxToolCalls - toolCalls) / 2)))) } as ContentBlock;
+      const last = messages.at(-1);
+      if (last?.role === "user") last.content = [...(last.content ?? []), block];
+      else messages.push({ role: "user", content: [block] });
     }
     compact(messages);
 

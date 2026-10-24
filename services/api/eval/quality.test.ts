@@ -129,7 +129,8 @@ describe(`build quality (${STACK}, ${selected.length} cases)`, () => {
         if (s.screenshot) writeFileSync(`${SHOTS}/${c.id}-${name}.png`, Buffer.from(s.screenshot, "base64"));
       }
 
-      const visible = desktop.text.toLowerCase();
+      // A brand shown only as a logo image (<img alt="Ledgerly">) is still visible to people.
+      const visible = `${desktop.text} ${desktop.altText ?? ""}`.toLowerCase();
       const missing = c.mustShow.filter((group) => !group.some((w) => visible.includes(w)));
       const judged = desktop.screenshot && mid.screenshot && mobile.screenshot ? await judge(c.prompt, [desktop.screenshot, mid.screenshot, mobile.screenshot]) : null;
       const backend = c.backendPath ? await h.runBackend(pid, c.backendPath) : null;
