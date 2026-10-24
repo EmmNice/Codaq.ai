@@ -28,12 +28,12 @@ Effort is in engineer-days for one person who knows the codebase. Running costs 
 
 ## C1: Network restrictions for untrusted code
 
-**Status: partial — two of three layers done, egress allowlisting staged.**
+**Status: resolved on dev — all three layers deployed and live-verified. Prod pending.**
 - **Browser-check SSRF hardening** (metadata/credential/loopback protection + web security on): **done, deployed, live-verified** on dev.
 - **VPC flow logs**: **done, deployed, active** on the runner VPC (`ACTIVE / ALL / s3`; the audit found none). This is the detection layer.
-- **Egress allowlisting** (private subnets + proxy + endpoints): **not deployed.** It must ship on a **separate branch in a coordinated window**, because (a) this branch is auto-deployed to CodaqDev ~every 23 min, so committing a half-working VPC migration here would break every build within the hour; (b) a wrong allowlist breaks all dependency installs; (c) it adds ~$33/mo/stage. Runbook below.
+- **Egress allowlisting** (isolated subnets + allowlisting proxy + VPC endpoints + ECR pull-through cache): **deployed to dev and live-verified** (`eval/egress.ts`, all checks pass). Shipped additively behind the `egressLockdown` stage flag (dev `true`, prod/lab `false`), so the flag is the one-switch rollback. The isolated-subnet migration applied cleanly to CodaqDev through the 23-min reconciler without breaking builds. **Not yet enabled on prod** (`egressLockdown` prod `false` until verified there).
 
-Evidence: [evidence/c1-browser-check.md](evidence/c1-browser-check.md).
+Evidence: [evidence/c1-browser-check.md](evidence/c1-browser-check.md), [evidence/c1-egress-verification.md](evidence/c1-egress-verification.md).
 
 **Design.** The current design trusts a regex blocklist. This replaces it with default-deny enforced by AWS.
 - **Isolated subnets.** Agent workspaces and Console runs move to new `PRIVATE_ISOLATED` subnets: no internet route and no public IP. They are added alongside the existing public subnets, so the CIDRs of the existing subnets don't change.
@@ -80,7 +80,7 @@ That comes to **≈ $33/mo per stage, ≈ $66/mo for dev + prod**. Workspaces an
 8. **Rollback**: the migration is additive except the task `networkConfiguration` + SG egress. If installs break, revert those two (back to public subnets + `allowAllOutbound`) and redeploy — image pulls and installs recover immediately; the endpoints/proxy/firewall can stay. Keep the old public subnets until the isolated path is proven.
 9. **Merge** to `feat/platform-foundation` only after the verification in step 7 passes, so the reconciler then keeps it applied.
 
-**Acceptance (dev, then prod):**
+**Acceptance (dev ✅ met via `eval/egress.ts`; prod pending):** The egress-proxy path shipped behind the `egressLockdown` flag rather than a throwaway branch, so the runbook above is the historical design; the live runbook is "flip `egressLockdown` on, deploy, run `eval/egress.ts`, flip off to roll back." Dev results: all network blocks (example.com, metadata, ECS creds, raw IP) enforced and npm/pip/go installs work through the proxy.
 1. From a workspace **and** from a Console run, each of these fails:
    - `fetch("https://example.com")`, both directly and through the proxy;
    - `curl` to `169.254.169.254` and to `169.254.170.2/v2/credentials`;
