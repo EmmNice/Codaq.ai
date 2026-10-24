@@ -292,6 +292,17 @@ export default function SettingsPage() {
                     />
                     <span className="mt-1 block text-[11px] text-slate">Bug reports land in the support inbox and are also emailed here.</span>
                   </label>
+                  <label className="block">
+                    <span className="text-xs font-medium text-slate-2">Contact form email</span>
+                    <input
+                      type="email"
+                      value={draft.contactEmail ?? ""}
+                      onChange={(e) => setDraft({ ...draft, contactEmail: e.target.value.trim() })}
+                      placeholder="support@yourcompany.com"
+                      className={cn(inputClass, "mt-1.5")}
+                    />
+                    <span className="mt-1 block text-[11px] text-slate">Messages from the website&apos;s contact form land in the support inbox and are also emailed here.</span>
+                  </label>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="block">
                       <span className="text-xs font-medium text-slate-2">Support assistant model</span>

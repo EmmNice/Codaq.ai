@@ -336,6 +336,7 @@ export interface PlatformConfig {
   /** Set from Plans & models; the settings save leaves it alone (the server merges over the stored config). */
   planModels: Record<Plan, string[]> | null;
   bugReportEmail: string;
+  contactEmail: string;
   billingCurrency: BillingCurrency;
   /** Units of billingCurrency per US dollar. */
   usdExchangeRate: number;
