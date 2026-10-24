@@ -139,6 +139,14 @@ describe("live steering", () => {
 });
 
 describe("look_at_page", () => {
+  it("is limited to 4 looks per task", async () => {
+    const files = { "index.html": '<div id="root"></div>', "src/main.jsx": 'import App from "./App.jsx";', "src/App.jsx": "export default () => <h1>Hi</h1>;" };
+    const c = ctx(files);
+    const oks = [];
+    for (let i = 0; i < 6; i++) oks.push((await runTool("look_at_page", {}, c)).ok);
+    expect(oks).toEqual([true, true, true, true, false, false]);
+  });
+
   it("returns the screenshot to the model as an image block", async () => {
     const files = { "index.html": '<div id="root"></div>', "src/main.jsx": 'import App from "./App.jsx";', "src/App.jsx": "export default () => <h1>Hi</h1>;" };
     let n = 0;
