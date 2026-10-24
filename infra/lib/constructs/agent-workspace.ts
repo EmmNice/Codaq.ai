@@ -17,6 +17,7 @@ import {
 import { Construct } from "constructs";
 import type { StageConfig } from "../../config/stages.js";
 import { REPO_ROOT, RETENTION, resourceName, ServiceFunction } from "../shared.js";
+import type { Egress } from "./egress.js";
 
 export interface AgentWorkspaceProps {
   config: StageConfig;
@@ -24,6 +25,10 @@ export interface AgentWorkspaceProps {
   projectsBucket: s3.IBucket;
   vpc: ec2.Vpc;
   cluster: ecs.Cluster;
+  /** Egress control shared with the code runner (null when lockdown is off). */
+  egress: Egress | null;
+  /** Isolated subnets for workspaces under lockdown. */
+  isolatedSubnets: string[];
 }
 
 const DAEMON_KEY = "_codaq/daemon.mjs";
@@ -49,7 +54,7 @@ export class AgentWorkspace extends Construct {
 
   constructor(scope: Construct, id: string, props: AgentWorkspaceProps) {
     super(scope, id);
-    const { config, vpc, cluster } = props;
+    const { config, vpc, cluster, egress } = props;
     this.cluster = cluster;
 
     // The daemon (a single zero-dependency file) is stored in the projects bucket; the worker
@@ -66,6 +71,8 @@ export class AgentWorkspace extends Construct {
     const workspaceSg = new ec2.SecurityGroup(this, "WorkspaceSg", { vpc, description: "Codaq agent workspaces", allowAllOutbound: true });
     const relaySg = new ec2.SecurityGroup(this, "RelaySg", { vpc, description: "Codaq agent relay", allowAllOutbound: true });
     workspaceSg.addIngressRule(relaySg, ec2.Port.tcp(7070), "Agent relay only");
+    // Under lockdown, workspaces run on the shared egress SG in an isolated subnet; the relay still reaches them.
+    if (egress) egress.taskSg.addIngressRule(relaySg, ec2.Port.tcp(7070), "agent relay");
 
     const logGroup = new logs.LogGroup(this, "Logs", { logGroupName: `/codaq/${config.stage}/agent`, retention: logs.RetentionDays.ONE_WEEK, removalPolicy: RemovalPolicy.DESTROY });
 
@@ -78,7 +85,7 @@ export class AgentWorkspace extends Construct {
     this.agentExecRole = task.obtainExecutionRole() as iam.Role;
     task.addContainer("workspace", {
       containerName: "workspace",
-      image: ecs.ContainerImage.fromRegistry("public.ecr.aws/docker/library/node:22-slim"),
+      image: ecs.ContainerImage.fromRegistry(egress ? egress.image("public.ecr.aws/docker/library/node:22-slim") : "public.ecr.aws/docker/library/node:22-slim"),
       // Download the daemon from the presigned URL the worker passes, then run it. node 22 has fetch.
       command: [
         "sh",
@@ -92,6 +99,7 @@ export class AgentWorkspace extends Construct {
       environment: { WORKSPACE_DIR: "/workspace", DAEMON_PORT: "7070", IDLE_EXIT_SEC: "600", MAX_LIFETIME_SEC: "1500" },
     });
     this.taskDefinitionArn = task.taskDefinitionArn;
+    if (egress) egress.grantPullThrough(this.agentExecRole);
 
     // Same hardening as the code runner: no task identity, no capabilities.
     const cfn = task.node.defaultChild as ecs.CfnTaskDefinition;
@@ -141,12 +149,15 @@ export class AgentWorkspace extends Construct {
 
     this.workerEnvironment = {
       AGENT_TASK_DEFINITIONS: Stack.of(this).toJsonString({ node: task.taskDefinitionArn, python: task.taskDefinitionArn, go: task.taskDefinitionArn }),
-      AGENT_SECURITY_GROUP: workspaceSg.securityGroupId,
+      AGENT_SECURITY_GROUP: (egress ? egress.taskSg : workspaceSg).securityGroupId,
       AGENT_RELAY_FUNCTION: this.relay.functionName,
       BROWSER_CHECK_FUNCTION: this.browserCheck.functionName,
       AGENT_DAEMON_KEY: DAEMON_KEY,
       RUNNER_CLUSTER: cluster.clusterName,
-      RUNNER_SUBNETS: vpc.publicSubnets.map((s) => s.subnetId).join(","),
+      RUNNER_SUBNETS: (egress ? props.isolatedSubnets : vpc.publicSubnets.map((s) => s.subnetId)).join(","),
+      RUNNER_ASSIGN_PUBLIC_IP: egress ? "DISABLED" : "ENABLED",
+      RUNNER_EGRESS_PROXY: egress ? egress.proxyUrl : "",
+      RUNNER_EGRESS_NO_PROXY: egress ? egress.noProxy : "",
     };
   }
 

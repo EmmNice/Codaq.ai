@@ -71,9 +71,9 @@ export class Workspace {
         launchType: "FARGATE",
         count: 1,
         networkConfiguration: {
-          awsvpcConfiguration: { subnets: env.runnerSubnets, securityGroups: [env.required("AGENT_SECURITY_GROUP")], assignPublicIp: "ENABLED" },
+          awsvpcConfiguration: { subnets: env.runnerSubnets, securityGroups: [env.required("AGENT_SECURITY_GROUP")], assignPublicIp: env.runnerAssignPublicIp },
         },
-        overrides: { containerOverrides: [{ name: "workspace", environment: [{ name: "SANDBOX_TOKEN", value: token }, { name: "CODAQ_DAEMON_URL", value: daemonUrl }] }] },
+        overrides: { containerOverrides: [{ name: "workspace", environment: [{ name: "SANDBOX_TOKEN", value: token }, { name: "CODAQ_DAEMON_URL", value: daemonUrl }, ...env.egressProxyEnv()] }] },
         tags: [{ key: "codaq:agent", value: opts.tag.slice(0, 200) }, ...(opts.generationId ? [{ key: "codaq:generation", value: opts.generationId }] : [])],
       }),
     );

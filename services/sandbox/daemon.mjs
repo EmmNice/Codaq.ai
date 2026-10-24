@@ -71,6 +71,13 @@ function commandEnv() {
     HOST: "0.0.0.0",
     BROWSER: "none",
     FORCE_COLOR: "0",
+    // Under egress lockdown the workspace has no direct internet; npm/pip/go/apt must use the
+    // allowlisting proxy. Forward the proxy vars (set on the container) into every command.
+    ...Object.fromEntries(
+      ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "NO_PROXY", "no_proxy"]
+        .filter((k) => process.env[k])
+        .map((k) => [k, process.env[k]]),
+    ),
   };
 }
 

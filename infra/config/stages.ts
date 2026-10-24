@@ -43,6 +43,12 @@ export interface StageConfig {
    * (docs/COORDINATION.md). Read by the services from the CODAQ_CAPABILITIES variable.
    */
   capabilities: Capabilities;
+  /**
+   * Infrastructure-enforced egress lockdown for untrusted tasks (C1): isolated subnets + an
+   * allowlisting proxy + VPC endpoints. Off until verified on a stage, because it's a VPC
+   * migration that breaks dependency installs if misconfigured. Enable with -c egressLockdown=true.
+   */
+  egressLockdown: boolean;
 }
 
 export interface Capabilities {
@@ -81,6 +87,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     emailDomain: "dev.getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
     capabilities: OFF,
+    egressLockdown: false,
   },
   prod: {
     stage: "prod",
@@ -98,6 +105,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     emailDomain: "getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
     capabilities: OFF,
+    egressLockdown: false,
   },
   // Isolated stage for agent-quality/feature work and live evals, so that work never redeploys
   // CodaqDev under another session. Every resource is named codaq-lab-*; nothing is shared with
@@ -118,6 +126,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     emailDomain: "lab.getcodaq.com",
     emailEnabled: false,
     capabilities: ALL,
+    egressLockdown: false,
   },
 };
 
@@ -140,5 +149,6 @@ export function resolveStage(stage: StageConfig["stage"], context: (key: string)
     emailEnabled: context("emailEnabled") === "true" || context("emailEnabled") === true || base.emailEnabled,
     // Enable verified capabilities on a stage, e.g. -c capabilities=imageGeneration,logoKit
     capabilities: list(context("capabilities")) ? { ...base.capabilities, ...Object.fromEntries(list(context("capabilities"))!.map((k) => [k, true])) } : base.capabilities,
+    egressLockdown: context("egressLockdown") === "true" || context("egressLockdown") === true || base.egressLockdown,
   };
 }

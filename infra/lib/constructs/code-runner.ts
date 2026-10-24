@@ -19,6 +19,7 @@ import {
 import { Construct } from "constructs";
 import type { StageConfig } from "../../config/stages.js";
 import { resourceName, ServiceFunction } from "../shared.js";
+import { Egress } from "./egress.js";
 
 /** Base images from the AWS-hosted mirror of Docker Official Images (no Docker Hub rate limits). */
 const IMAGES = {
@@ -52,6 +53,10 @@ export class CodeRunner extends Construct {
   readonly logGroup: logs.LogGroup;
   /** Exposed so the agent workspace can reuse the same isolated VPC. */
   readonly vpc: ec2.Vpc;
+  /** Isolated (no-internet) subnets for untrusted tasks under egress lockdown. */
+  readonly isolatedSubnets: string[];
+  /** Egress control (proxy + endpoints), or null when lockdown is off. Reused by the agent workspace. */
+  readonly egress: Egress | null;
   /** For alarms. */
   readonly functions: { api: ServiceFunction; reaper: ServiceFunction; proxy: ServiceFunction };
 
@@ -63,9 +68,20 @@ export class CodeRunner extends Construct {
       vpcName: resourceName(config, "runner"),
       maxAzs: 2,
       natGateways: 0,
-      subnetConfiguration: [{ name: "public", subnetType: ec2.SubnetType.PUBLIC, cidrMask: 22 }],
-      gatewayEndpoints: { dynamodb: { service: ec2.GatewayVpcEndpointAwsService.DYNAMODB } },
+      // "public": the egress proxy (trusted) and, until lockdown, the untrusted tasks.
+      // "isolated": no internet route at all — where untrusted tasks run once lockdown is on; the
+      // only way out is the egress proxy, and AWS is reached via the interface/gateway endpoints.
+      subnetConfiguration: [
+        { name: "public", subnetType: ec2.SubnetType.PUBLIC, cidrMask: 22 },
+        { name: "isolated", subnetType: ec2.SubnetType.PRIVATE_ISOLATED, cidrMask: 22 },
+      ],
+      gatewayEndpoints: {
+        dynamodb: { service: ec2.GatewayVpcEndpointAwsService.DYNAMODB },
+        // Lets isolated tasks reach S3 (daemon/project downloads, ECR image layers) without internet.
+        s3: { service: ec2.GatewayVpcEndpointAwsService.S3 },
+      },
     }));
+    this.isolatedSubnets = vpc.selectSubnets({ subnetType: ec2.SubnetType.PRIVATE_ISOLATED }).subnetIds;
 
     // Flow logs: a record of everything untrusted code (agent workspaces and Console runs) connects
     // to. The audit found none; they're the detection layer under the egress controls still to come.
@@ -90,6 +106,12 @@ export class CodeRunner extends Construct {
       removalPolicy: RemovalPolicy.DESTROY,
     }));
 
+    // Egress lockdown (C1): when on, untrusted tasks run in isolated subnets and reach the outside
+    // world only through the allowlisting proxy. Off → tasks keep their public-subnet behaviour.
+    const egress = (this.egress = config.egressLockdown ? new Egress(this, "Egress", { config, vpc, cluster, logGroup }) : null);
+    if (egress) egress.taskSg.addIngressRule(proxySg, ec2.Port.tcp(8080), "preview proxy");
+    const runnerImage = (ref: string) => (egress ? egress.image(ref) : ref);
+
     const taskDefinitions = Object.fromEntries(
       (Object.keys(IMAGES) as (keyof typeof IMAGES)[]).map((language) => {
         const def = new ecs.FargateTaskDefinition(this, `Task-${language}`, {
@@ -101,7 +123,7 @@ export class CodeRunner extends Construct {
         });
         def.addContainer("app", {
           containerName: "app",
-          image: ecs.ContainerImage.fromRegistry(IMAGES[language]),
+          image: ecs.ContainerImage.fromRegistry(runnerImage(IMAGES[language])),
           portMappings: [{ containerPort: 8080 }],
           logging: ecs.LogDrivers.awsLogs({ streamPrefix: language, logGroup }),
           linuxParameters: new ecs.LinuxParameters(this, `Linux-${language}`, { initProcessEnabled: true }),
@@ -140,13 +162,19 @@ export class CodeRunner extends Construct {
     const runnerEnv = {
       RUNNER_CLUSTER: cluster.clusterName,
       RUNNER_TASK_DEFINITIONS: Stack.of(this).toJsonString(Object.fromEntries(Object.entries(taskDefinitions).map(([k, d]) => [k, d.taskDefinitionArn]))),
-      RUNNER_SUBNETS: vpc.publicSubnets.map((s) => s.subnetId).join(","),
-      RUNNER_SECURITY_GROUP: taskSg.securityGroupId,
+      // Under lockdown, runs go in the isolated subnets with the restricted SG and no public IP.
+      RUNNER_SUBNETS: (egress ? this.isolatedSubnets : vpc.publicSubnets.map((s) => s.subnetId)).join(","),
+      RUNNER_SECURITY_GROUP: (egress ? egress.taskSg : taskSg).securityGroupId,
+      RUNNER_ASSIGN_PUBLIC_IP: egress ? "DISABLED" : "ENABLED",
+      RUNNER_EGRESS_PROXY: egress ? egress.proxyUrl : "",
+      RUNNER_EGRESS_NO_PROXY: egress ? egress.noProxy : "",
       RUNNER_LOG_GROUP: logGroup.logGroupName,
       RUNNER_PROXY_URL: this.proxyUrl,
       BUCKET_NAME: props.projectsBucket.bucketName,
       SECRETS_KEY_ID: props.userSecretsKey.keyArn,
     };
+    // Isolated tasks pull base images through the ECR pull-through cache, so grant the execution roles.
+    if (egress) for (const def of Object.values(taskDefinitions)) egress.grantPullThrough(def.obtainExecutionRole());
     for (const f of [apiFn, reaper]) f.addEnvironments(runnerEnv);
     // The proxy only needs the table (already set). Giving it its own URL would be circular.
 

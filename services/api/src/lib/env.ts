@@ -91,6 +91,27 @@ export const env = {
   get runnerProxyUrl() {
     return required("RUNNER_PROXY_URL").replace(/\/$/, "");
   },
+  /** "DISABLED" under egress lockdown (isolated subnets), "ENABLED" otherwise. */
+  get runnerAssignPublicIp() {
+    return (process.env.RUNNER_ASSIGN_PUBLIC_IP as "ENABLED" | "DISABLED") || "ENABLED";
+  },
+  /**
+   * HTTP(S)_PROXY / NO_PROXY container env for untrusted tasks under egress lockdown (empty
+   * otherwise). Set in both cases so npm / pip / go / apt reach registries only through the proxy.
+   */
+  egressProxyEnv(): { name: string; value: string }[] {
+    const url = process.env.RUNNER_EGRESS_PROXY;
+    if (!url) return [];
+    const no = process.env.RUNNER_EGRESS_NO_PROXY ?? "";
+    return [
+      { name: "HTTP_PROXY", value: url },
+      { name: "HTTPS_PROXY", value: url },
+      { name: "http_proxy", value: url },
+      { name: "https_proxy", value: url },
+      { name: "NO_PROXY", value: no },
+      { name: "no_proxy", value: no },
+    ];
+  },
   get wafIpSet() {
     const id = process.env.WAF_IPSET_ID;
     const name = process.env.WAF_IPSET_NAME;
