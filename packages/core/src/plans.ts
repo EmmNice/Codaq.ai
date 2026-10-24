@@ -34,7 +34,6 @@ export const PLANS: Record<PlanId, Plan> = {
     features: [
       "$5.00 one-time AI credit",
       "AI chat: ask questions and plan your app",
-      "Amazon Nova, Llama and OpenAI gpt-oss models",
       "Live preview & code editor",
       "Import from GitHub, GitLab or a zip",
       "Publish with a \"Made with Codaq\" badge",
@@ -51,7 +50,6 @@ export const PLANS: Record<PlanId, Plan> = {
     features: [
       "Buy credit from $5, it doesn't expire",
       "The Codaq agent builds and fixes your apps",
-      "Claude Sonnet 4.6 and Haiku 4.5",
       "Remove the \"Made with Codaq\" badge",
     ],
   },
@@ -67,7 +65,6 @@ export const PLANS: Record<PlanId, Plan> = {
     features: [
       "$20.00 AI credits every month",
       "The Codaq agent builds and fixes your apps",
-      "Claude Sonnet 4.6 and Haiku 4.5",
       "Remove the \"Made with Codaq\" badge",
       "Up to 5 extra workspaces",
       "2 tasks running at once",
@@ -83,7 +80,7 @@ export const PLANS: Record<PlanId, Plan> = {
     tagline: "For heavy builders and growing products.",
     features: [
       "$80.00 AI credits every month",
-      "Claude Opus 4.6, plus Opus 5.5 when released",
+      "Our most capable AI models",
       "Invite up to 5 collaborators per workspace",
       "Boost agent: 4 tasks at once, bigger builds",
       "Up to 20 extra workspaces",
@@ -99,7 +96,7 @@ export const PLANS: Record<PlanId, Plan> = {
     tagline: "For teams and agencies building together.",
     features: [
       "$250.00 AI credits every month",
-      "Everything in Scale, plus every newer model",
+      "Everything in Scale",
       "Up to 25 collaborators per workspace",
       "6 tasks running at once",
       "Up to 100 extra workspaces",
