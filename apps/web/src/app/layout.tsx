@@ -40,7 +40,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <head>
         {/* Enables scroll-reveal only when JS is running, so content is never hidden without it. */}
         <script dangerouslySetInnerHTML={{ __html: "document.documentElement.classList.add('js')" }} />
-        {/* Light / dark / system theme for the signed-in app, applied before first paint. Public pages stay dark. */}
+        {/* Light / dark / system theme for the signed-in app, applied before first paint. Public pages are always light. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
       </head>
       <body>

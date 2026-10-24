@@ -47,7 +47,7 @@ export function CodaqChat() {
   return (
     <article
       data-reveal
-      className="relative isolate overflow-hidden rounded-[28px] bg-[linear-gradient(135deg,#1a0b22_0%,#2a0b2e_45%,#120a1e_100%)] text-white"
+      className="keep-dark relative isolate overflow-hidden rounded-[28px] bg-[linear-gradient(135deg,#1a0b22_0%,#2a0b2e_45%,#120a1e_100%)] text-white"
     >
       {/* Photo is an enhancement over the gradient base — if it fails to load, the gradient shows. */}
       <Image src="/images/chat-collaboration.jpg" alt="" aria-hidden fill sizes="(min-width: 1152px) 1152px, 100vw" className="-z-10 object-cover opacity-45" />

@@ -73,7 +73,7 @@ Paid plans are paid by card through Paystack. The first payment happens on Payst
     a("payg", "Pay as you go credit", ["payg", "pay as you go", "top up", "top-up", "buy credit", "credit pack", "no subscription"], `
 Pay as you go has no subscription: buy credit on Plans & credits (from $${PAYG_TOPUP.minUsd} to $${PAYG_TOPUP.maxUsd} per purchase, presets $${PAYG_TOPUP.presetsUsd.join(", $")}). You get the dollar amount as credit and it never expires.
 - Buying credit on Free moves the account to Pay as you go, which includes the agent and the Pro models (Claude Sonnet 4.6 and Haiku 4.5).
-- On Pay as you go the same work costs more than on a monthly plan: usage is charged at ${DEFAULT_PAYG_MARKUP_X}x the AI provider's cost instead of ${DEFAULT_MARKUP_X}x, about ${Math.round((DEFAULT_PAYG_MARKUP_X / DEFAULT_MARKUP_X - 1) * 100)}% more.
+- On Pay as you go the same work costs about ${Math.round((DEFAULT_PAYG_MARKUP_X / DEFAULT_MARKUP_X - 1) * 100)}% more credit than on a monthly plan. (Don't quote internal markups or AWS costs.)
 - Subscribers can buy credit too. They keep their plan and plan pricing; bought credit is used after the monthly plan credit and is kept when the plan renews or ends.
 - If a plan ends and bought credit is left, the account moves to Pay as you go with that credit.
 - Payment is one-off on Paystack (card, bank or other methods); nothing renews and no card is saved.`),

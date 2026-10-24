@@ -7,13 +7,13 @@ function OrbitDiagram() {
       <svg viewBox="0 0 400 400" className="absolute inset-0 size-full">
         <circle cx="200" cy="200" r="150" fill="none" stroke="#ff13f0" strokeWidth="2" strokeDasharray="4 7" className="animate-[spin_40s_linear_infinite] origin-center" />
       </svg>
-      <div className="absolute top-[14%] left-[16%] rounded-xl border border-white/30 bg-[#0b0b0e] px-5 py-3 text-sm text-white shadow-lg">
+      <div className="keep-dark absolute top-[14%] left-[16%] rounded-xl border border-white/30 bg-[#0b0b0e] px-5 py-3 text-sm text-white shadow-lg">
         Make my idea real
       </div>
       <div className="absolute top-1/2 right-[2%] flex -translate-y-1/2 items-center gap-2 rounded-xl bg-pink px-5 py-3 text-sm font-medium text-white shadow-lg">
         <Globe className="size-4" /> Publish
       </div>
-      <div className="absolute bottom-[14%] left-[8%] flex items-center gap-2 rounded-xl border border-white/30 bg-[#0b0b0e] px-5 py-3 text-sm text-white shadow-lg">
+      <div className="keep-dark absolute bottom-[14%] left-[8%] flex items-center gap-2 rounded-xl border border-white/30 bg-[#0b0b0e] px-5 py-3 text-sm text-white shadow-lg">
         <User className="size-4" /> Agent
       </div>
     </div>
@@ -58,7 +58,7 @@ export function Platform() {
         </article>
 
         <div className="mt-5 grid gap-5 lg:grid-cols-2">
-          <article data-reveal className="overflow-hidden rounded-[28px] bg-[#16161d] ring-1 ring-white/10">
+          <article data-reveal className="keep-dark overflow-hidden rounded-[28px] bg-[#16161d] ring-1 ring-white/10">
             <div className="relative h-56 bg-[linear-gradient(135deg,#231526,#16161d)]">
               <Image src="/images/team-building.jpg" alt="Developers working at their desks" fill sizes="(min-width: 1024px) 560px, 100vw" className="object-cover" />
             </div>
@@ -77,7 +77,7 @@ export function Platform() {
             </div>
           </article>
 
-          <article id="security" data-reveal className="scroll-mt-20 overflow-hidden rounded-[28px] bg-[#16161d] ring-1 ring-white/10">
+          <article id="security" data-reveal className="keep-dark scroll-mt-20 overflow-hidden rounded-[28px] bg-[#16161d] ring-1 ring-white/10">
             <div className="relative h-56 bg-[linear-gradient(135deg,#1a1430,#16161d)]">
               <Image src="/images/enterprise-infrastructure.jpg" alt="Engineers reviewing systems in a data center" fill sizes="(min-width: 1024px) 560px, 100vw" className="object-cover object-[50%_30%]" />
             </div>

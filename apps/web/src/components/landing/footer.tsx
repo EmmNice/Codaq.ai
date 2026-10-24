@@ -6,7 +6,7 @@ import { Logo } from "@codaq/ui";
 export function FinalCta() {
   return (
     <section className="px-5 pb-24 sm:pb-32">
-      <div data-reveal className="relative mx-auto max-w-6xl overflow-hidden rounded-[28px] bg-[linear-gradient(120deg,#1a0b22,#2a0b2e_55%,#120a1e)]">
+      <div data-reveal className="keep-dark relative mx-auto max-w-6xl overflow-hidden rounded-[28px] bg-[linear-gradient(120deg,#1a0b22,#2a0b2e_55%,#120a1e)]">
         <Image src="/images/cta-laptop-glow.jpg" alt="A laptop glowing in a dark room" fill sizes="(min-width: 1152px) 1152px, 100vw" className="object-cover object-[70%_50%]" />
         <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/55 to-transparent max-sm:bg-black/60" />
         <div className="relative max-w-xl px-7 py-16 sm:px-12 sm:py-24">

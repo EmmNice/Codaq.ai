@@ -31,7 +31,7 @@ function FeatureCard({
     <article
       data-reveal
       className={cn(
-        "relative overflow-hidden rounded-[28px] p-7 sm:p-10",
+        "keep-dark relative overflow-hidden rounded-[28px] p-7 sm:p-10",
         stacked ? "flex flex-col gap-8" : "grid items-center gap-8 lg:grid-cols-[0.8fr_1.2fr]",
         className,
       )}

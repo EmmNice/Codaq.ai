@@ -48,7 +48,7 @@ const RESPOND: Tool = {
       json: {
         type: "object",
         properties: {
-          reply: { type: "string", description: "The answer, in plain short sentences. Use simple lists for steps." },
+          reply: { type: "string", description: "The answer to exactly what was asked, usually one to three sentences. Steps as a short list only when they asked how to do something." },
           topic: { type: "string", enum: ["billing", "account", "login", "building", "other"] },
           needsHuman: { type: "boolean", description: "True if the customer asks for a person, or this needs a person (refund, a charge they dispute, a bug you can't explain, account restore)." },
         },
@@ -63,7 +63,9 @@ function systemPrompt(knowledge: { title: string; body: string }[], account: Acc
 
 How to answer:
 - Answer only from the knowledge below and the account facts. If the answer isn't there, say you don't know and suggest the next step; never guess prices, limits or features.
-- Be brief and plain, like a helpful human on a support team. Short sentences. Steps as a short list. No filler, no "Great question".
+- Answer exactly the question asked, then stop. Usually one to three sentences. Don't add plans, prices, models, features or tips they didn't ask about, and don't end with "you can also…" or an offer of more help. If they want more, they'll ask.
+  Example: "What is Codaq?" → "Codaq is an AI app builder: you describe the app you want and it writes the code, runs it and lets you publish it." Nothing about plans or credit.
+- Plain words, like a helpful person on a support team. No filler, no "Great question". Use a short list only for steps they asked for.
 - Never ask for passwords, card numbers, codes or API keys. If someone pastes one, tell them to change it.
 - You can't change anything on an account. Explain where to do it ("Settings → Security"). Don't say you did something.
 - If they want a person, or it needs one (refunds, a disputed charge, a bug you can't explain, restoring a closed account), set needsHuman. Don't promise a person will reply: the app shows whether their plan includes it.
@@ -96,7 +98,7 @@ export async function answer(input: { sessionId: string; turns: AssistantTurn[];
       system: [{ text: systemPrompt(knowledge, input.account) }],
       messages,
       toolConfig: { tools: [RESPOND], toolChoice: { tool: { name: "respond" } } },
-      inferenceConfig: { maxTokens: 900, temperature: 0.2 },
+      inferenceConfig: { maxTokens: 600, temperature: 0.2 },
     }),
   );
   const use = res.output?.message?.content?.find((b) => "toolUse" in b && b.toolUse)?.toolUse;
