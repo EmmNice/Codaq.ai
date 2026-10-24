@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Sparkles } from "lucide-react";
+import { Check, ChevronDown, Lock, Sparkles } from "lucide-react";
+import Link from "next/link";
 import { SELECTABLE_MODELS } from "@codaq/core";
 import { cn } from "@codaq/ui";
 
@@ -17,15 +18,23 @@ export function ModelPicker({
   onChange,
   align = "left",
   direction = "down",
+  access,
 }: {
   value: ModelChoice;
   onChange: (v: ModelChoice) => void;
   align?: "left" | "right";
   direction?: "up" | "down";
+  /** What the account's plan includes (from /me). Locked models show the plan they need. */
+  access?: { id: string; available: boolean; minPlan: string }[];
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const current = OPTIONS.find((o) => o.id === value) ?? OPTIONS[0]!;
+  const lockFor = (id: string) => {
+    const a = access?.find((m) => m.id === id);
+    return a && !a.available ? a.minPlan : null;
+  };
+  // A saved choice the plan no longer includes falls back to Auto.
+  const current = (!lockFor(value) && OPTIONS.find((o) => o.id === value)) || OPTIONS[0]!;
 
   useEffect(() => {
     if (!open) return;
@@ -68,19 +77,24 @@ export function ModelPicker({
             direction === "up" ? "bottom-full mb-2" : "top-full mt-2",
           )}
         >
-          {OPTIONS.map((o) => (
+          {OPTIONS.map((o) => {
+            const lock = lockFor(o.id);
+            return (
             <li key={o.id}>
               <button
                 type="button"
                 role="option"
-                aria-selected={o.id === value}
+                aria-selected={o.id === current.id}
+                aria-disabled={Boolean(lock)}
                 onClick={() => {
+                  if (lock) return;
                   onChange(o.id);
                   setOpen(false);
                 }}
                 className={cn(
-                  "flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left transition hover:bg-white/5",
-                  o.id === value && "bg-pink/10",
+                  "flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left transition",
+                  lock ? "cursor-not-allowed opacity-60" : "hover:bg-white/5",
+                  o.id === current.id && "bg-pink/10",
                 )}
               >
                 {o.id === "auto" ? (
@@ -92,10 +106,25 @@ export function ModelPicker({
                   <span className="block text-sm font-medium text-white">{o.label}</span>
                   <span className="block text-xs text-slate">{o.hint}</span>
                 </span>
-                {o.id === value && <Check className="mt-0.5 size-4 text-pink" />}
+                {lock ? (
+                  <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-pink/15 px-2 py-0.5 text-[10px] font-semibold text-pink">
+                    <Lock className="size-3" /> {lock}
+                  </span>
+                ) : (
+                  o.id === current.id && <Check className="mt-0.5 size-4 text-pink" />
+                )}
               </button>
             </li>
-          ))}
+            );
+          })}
+          {access?.some((m) => !m.available) && (
+            <li className="border-t border-line-soft px-3 pt-2 pb-1.5 text-xs text-slate">
+              <Link href="/billing" className="text-pink hover:underline" onClick={() => setOpen(false)}>
+                Upgrade
+              </Link>{" "}
+              to use locked models.
+            </li>
+          )}
         </ul>
       )}
     </div>

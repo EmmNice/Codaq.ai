@@ -1,5 +1,6 @@
 "use client";
 
+import { useSession } from "@/components/app/session";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -105,6 +106,7 @@ export function AgentPanel({
   autonomy?: Autonomy;
   onAutonomyChange?: (a: Autonomy) => void;
 }) {
+  const access = useSession().me.models;
   const [prompt, setPrompt] = useState("");
   // Remembered across refreshes, so a chosen model doesn't snap back to Auto.
   const [model, setModel] = useModelChoice();
@@ -286,7 +288,7 @@ export function AgentPanel({
           />
           <div className="mt-1.5 flex items-center justify-between">
             <div className="flex items-center gap-1.5">
-              <ModelPicker value={model} onChange={setModel} direction="up" />
+              <ModelPicker value={model} onChange={setModel} direction="up" access={access} />
               {onAutonomyChange && (
                 <button
                   type="button"

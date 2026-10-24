@@ -12,6 +12,9 @@ import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import {
   AGENT_DEADLINE_MS,
+  limitsFor,
+  planAllowsModel,
+  type PlanId,
   hardDeadline,
   WORKER_TIMEOUT_SECONDS,
   getModel,
@@ -84,6 +87,8 @@ const BUDGET_MICRO = { light: usd(0.75), standard: usd(3), heavy: usd(10) } as c
 
 export interface AgentJob {
   sub: string;
+  /** Project owner when a workspace collaborator runs the task. */
+  ownerSub?: string;
   connectionId: string;
   generationId: string;
   projectId: string;
@@ -108,7 +113,7 @@ async function browserCheck(req: BrowserRequest): Promise<BrowserReport> {
   return JSON.parse(Buffer.from(res.Payload ?? []).toString()) as BrowserReport;
 }
 
-export async function runToolAgent(job: AgentJob, route: RouteDecision, model: ModelSpec, history: Message[], config: { disabledModels: string[]; rate: MarkupRate }): Promise<void> {
+export async function runToolAgent(job: AgentJob, route: RouteDecision, model: ModelSpec, history: Message[], config: { disabledModels: string[]; rate: MarkupRate; plan: PlanId }): Promise<void> {
   const rate = config.rate;
   const startedAt = Date.now();
   // Without a Lambda deadline (local runs), assume a full worker timeout from now.
@@ -121,7 +126,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
   }
 
   try {
-    await reserve({ sub: job.sub, amountMicro: reservedMicro, minBalanceMicro: MIN_BALANCE_TO_GENERATE, generationId: job.generationId, projectId: job.projectId, modelId: model.id, rate });
+    await reserve({ sub: job.sub, maxActive: limitsFor(config.plan).parallelTasks, amountMicro: reservedMicro, minBalanceMicro: MIN_BALANCE_TO_GENERATE, generationId: job.generationId, projectId: job.projectId, modelId: model.id, rate });
   } catch (e) {
     if (e instanceof InsufficientBalanceError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "INSUFFICIENT_BALANCE", message: "You're out of credits.", balanceMicro: e.balanceMicro }));
     if (e instanceof TooManyConcurrentError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "TOO_MANY_CONCURRENT", message: "Another generation is still running. Wait for it to finish." }));
@@ -132,19 +137,23 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
   // Tell the editor a build has started (so it shows the agent view) before any slow work.
   await send(job.connectionId, { type: "status", generationId: job.generationId, stage: "generating", model: model.id, modelLabel: model.label, mode: "agent" });
 
-  const project = await getProject(job.sub, job.projectId);
-  const files: FileMap = { ...(await import("../lib/projects.js").then((m) => m.getFiles(job.sub, job.projectId))) };
+  // Storage belongs to the project owner (a collaborator runs tasks on the owner's project).
+  const owner = job.ownerSub ?? job.sub;
+  const project = await getProject(owner, job.projectId);
+  const files: FileMap = { ...(await import("../lib/projects.js").then((m) => m.getFiles(owner, job.projectId))) };
   const startFiles = { ...files };
 
   // Models for the loop: the routed model, then cheaper enabled fallbacks (Auto resilience).
   const cheaper = (m: ModelSpec) => m.pricing.output <= model.pricing.output;
-  const models = [model, ...FALLBACK_MODELS.filter((m: string) => !config.disabledModels.includes(m) && m !== model.id).map(getModel).filter(cheaper)];
+  const planOk = (m: string) => planAllowsModel(config.plan, m);
+  const models = [model, ...FALLBACK_MODELS.filter((m: string) => !config.disabledModels.includes(m) && m !== model.id && planOk(m)).map(getModel).filter(cheaper)];
+  const boost = limitsFor(config.plan).boost;
 
   // Lazily start one workspace container; stopped in the finally below.
   // Managed database (capability "appDatabases"): existing variables are loaded up front so the
   // workspace can use the database even when this task doesn't call provision_database.
   clearSecrets();
-  let dbEnv: Record<string, string> | null = capability("appDatabases") ? await appDatabaseEnv(job.sub, job.projectId).catch(() => null) : null;
+  let dbEnv: Record<string, string> | null = capability("appDatabases") ? await appDatabaseEnv(owner, job.projectId).catch(() => null) : null;
   if (dbEnv?.CODAQ_DB_SECRET) registerSecret(dbEnv.CODAQ_DB_SECRET);
 
   let workspace: Workspace | null = null as Workspace | null;
@@ -188,12 +197,13 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
   const dbTools = capability("appDatabases")
     ? {
         provisionDatabase: async () => {
-          const owner = await getProfile(job.sub);
+          // A project's database belongs to (and counts against) the project owner.
+          const ownerProfile = await getProfile(owner);
           const r = await provisionAppDatabase({
-            sub: job.sub,
+            sub: owner,
             projectId: job.projectId,
-            plan: owner?.plan ?? "FREE",
-            countForOwner: () => countAppDatabases(job.sub),
+            plan: ownerProfile?.plan ?? "FREE",
+            countForOwner: () => countAppDatabases(owner),
             deadline: Math.min(hard - 60_000, Date.now() + 120_000),
           });
           registerSecret(r.vars.CODAQ_DB_SECRET!);
@@ -204,7 +214,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
       }
     : {};
   const logoTools =
-    capability("logoKit")
+    capability("logoKit") && planOk(LOGO_MODEL)
       ? {
           createLogo: async (brief: LogoBrief) => {
             if (logos.count >= 3) throw new Error("Logo limit for this task reached (3). Refine the existing one in code.");
@@ -348,7 +358,8 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
   // Design review (vision model on real screenshots): cost tracked separately and added at settle.
   const review = { chargeMicro: 0, rawMicro: 0, inputTokens: 0, outputTokens: 0, runs: 0, last: null as DesignReview | null };
   // Only new UIs and visual changes get a design review; small edits and backend tasks don't.
-  const wantsDesignReview = route.intent === "build" || (route.intent === "change" && route.complexity !== "light");
+  // The design reviewer is a Claude model: only on plans that include it.
+  const wantsDesignReview = planOk(REVIEW_MODEL) && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
 
   // Independent verification: build + real browser for web apps, security scan always.
   const verify = async (): Promise<Verification> => {
@@ -419,7 +430,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
   try {
    try {
     result = await runAgentLoop(
-      { system: TOOL_AGENT_SYSTEM_PROMPT, history, userText: withStatus(await deploymentStatusBlock(job.sub, job.projectId, project, files), job.prompt) },
+      { system: TOOL_AGENT_SYSTEM_PROMPT, history, userText: withStatus(await deploymentStatusBlock(owner, job.projectId, project, files), job.prompt) },
       {
         converse: async (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => {
           // E6: Stop also aborts the in-flight model call (a call can run for a minute), not just the next turn.
@@ -449,7 +460,8 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
         hardDeadline: hard,
         // Heavy (full-stack/commerce/dashboard) builds were hitting the 40-step cap mid-build in the
         // quality eval. Budget, deadline and hard deadline still bound cost and time.
-        ...(complexity === "heavy" ? { maxModelCalls: 70, maxToolCalls: 140 } : {}),
+        // Boost (Scale and up): a larger step budget, so big tasks finish in one go.
+        ...(complexity === "heavy" ? { maxModelCalls: boost ? 90 : 70, maxToolCalls: boost ? 180 : 140 } : boost ? { maxModelCalls: 60, maxToolCalls: 120 } : {}),
         // Extended thinking for the planning turn of new heavy builds (capability flag; lab first).
         thinkingBudget: capability("extendedThinking") && complexity === "heavy" && route.intent === "build" ? 4000 : 0,
       },
@@ -548,11 +560,11 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     let toSave: FileMap = ctx.files;
     for (let attempt = 0; ; attempt++) {
       try {
-        version = await saveVersion(job.sub, job.projectId, toSave, { model: result.modelsUsed[0] ?? model.id, expectedVersion: expected });
+        version = await saveVersion(owner, job.projectId, toSave, { model: result.modelsUsed[0] ?? model.id, expectedVersion: expected });
         break;
       } catch (e) {
         if (!(e instanceof VersionConflictError) || attempt >= 3) throw e;
-        const [latest, theirs] = await Promise.all([getProject(job.sub, job.projectId), getFiles(job.sub, job.projectId)]);
+        const [latest, theirs] = await Promise.all([getProject(owner, job.projectId), getFiles(owner, job.projectId)]);
         const merged = mergeTaskChanges(startFiles, ctx.files, theirs);
         expected = latest.version;
         toSave = merged.files;
@@ -562,7 +574,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     if (toSave !== ctx.files) Object.assign(ctx, { files: toSave });
     if (project.name === "Untitled project" && Object.keys(startFiles).length === 0) {
       const { projectNameFromPrompt } = await import("@codaq/core");
-      await renameProject(job.sub, job.projectId, projectNameFromPrompt(job.prompt));
+      await renameProject(owner, job.projectId, projectNameFromPrompt(job.prompt));
     }
   }
 

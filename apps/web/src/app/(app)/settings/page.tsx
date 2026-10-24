@@ -17,6 +17,10 @@ import {
   Link2,
   Loader2,
   LogOut,
+  Monitor,
+  Moon,
+  Palette,
+  Sun,
   ShieldCheck,
   User,
   UserCog,
@@ -31,9 +35,10 @@ import { account, api, type Project } from "@/lib/api";
 import { changePassword, disableTotp, signOut, startTotpSetup, totpEnabled } from "@/lib/auth";
 import { GIT_INFO, integrationsApi, PROVIDER_INFO, type Connected } from "@/lib/integrations";
 import { timeAgo } from "@/lib/time";
+import { useTheme, type ThemeChoice } from "@/lib/theme";
 import type { ModelChoice } from "@/components/prompt/model-picker";
 
-type Tab = "profile" | "account" | "security" | "agent" | "connections" | "usage" | "data";
+type Tab = "profile" | "account" | "security" | "appearance" | "agent" | "connections" | "usage" | "data";
 
 const GROUPS: { title: string; items: { id: Tab; label: string; icon: typeof User; description: string }[] }[] = [
   {
@@ -47,6 +52,7 @@ const GROUPS: { title: string; items: { id: Tab; label: string; icon: typeof Use
   {
     title: "Workspace",
     items: [
+      { id: "appearance", label: "Appearance", icon: Palette, description: "Light, dark or match your device" },
       { id: "agent", label: "AI & agent", icon: Bot, description: "Default model and autonomy" },
       { id: "connections", label: "Connected accounts", icon: Link2, description: "GitHub, GitLab and hosting" },
       { id: "usage", label: "Usage & billing", icon: CreditCard, description: "Credits, plan and recent usage" },
@@ -122,6 +128,7 @@ export default function SettingsPage() {
             {current.id === "profile" && <ProfileSection />}
             {current.id === "account" && <AccountSection />}
             {current.id === "security" && <SecuritySection />}
+            {current.id === "appearance" && <AppearanceSection />}
             {current.id === "agent" && <AgentSection />}
             {current.id === "connections" && <ConnectionsSection />}
             {current.id === "usage" && <UsageSection />}
@@ -491,6 +498,35 @@ function SessionsPanel() {
   );
 }
 
+function AppearanceSection() {
+  const [theme, setTheme] = useTheme();
+  const choices: { id: ThemeChoice; label: string; icon: typeof Sun; hint: string }[] = [
+    { id: "light", label: "Light", icon: Sun, hint: "Bright background" },
+    { id: "dark", label: "Dark", icon: Moon, hint: "Easy on the eyes" },
+    { id: "system", label: "System", icon: Monitor, hint: "Match your device" },
+  ];
+  return (
+    <Panel title="Theme" description="Applies on this device.">
+      <div role="radiogroup" aria-label="Theme" className="grid gap-3 sm:grid-cols-3">
+        {choices.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            role="radio"
+            aria-checked={theme === c.id}
+            onClick={() => setTheme(c.id)}
+            className={cn("rounded-xl border p-4 text-left transition", theme === c.id ? "border-pink bg-pink/[0.06]" : "border-line hover:border-slate/50")}
+          >
+            <c.icon className={cn("size-5", theme === c.id ? "text-pink" : "text-slate")} />
+            <p className="mt-2 text-sm font-medium text-white">{c.label}</p>
+            <p className="text-xs text-slate">{c.hint}</p>
+          </button>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
 function AgentSection() {
   const { me } = useSession();
   const [model, setModel] = useModelChoice();
@@ -498,7 +534,7 @@ function AgentSection() {
   const options = [
     { value: "auto" as ModelChoice, label: "Auto (recommended)", description: "Codaq picks the best model for each task" },
     // Only models the platform currently allows (staff can switch models off).
-    ...me.models.map((m) => ({ value: m.id as ModelChoice, label: m.label, description: m.description })),
+    ...me.models.filter((m) => m.available).map((m) => ({ value: m.id as ModelChoice, label: m.label, description: m.description })),
   ];
   return (
     <>

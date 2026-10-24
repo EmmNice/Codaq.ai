@@ -19,3 +19,4 @@ export * from "./images.js";
 export * from "./limits.js";
 export * from "./import.js";
 export * from "./db-pricing.js";
+export * from "./entitlements.js";

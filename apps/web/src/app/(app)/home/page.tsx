@@ -44,7 +44,7 @@ function JumpBackIn({ project }: { project: Project }) {
 }
 
 export default function HomePage() {
-  const { me, projects, refreshProjects } = useSession();
+  const { me, projects, refreshProjects, workspace, workspaceId } = useSession();
   const router = useRouter();
   const [prompt, setPrompt] = useState("");
   // Remembered across refreshes (and shared with the editor).
@@ -76,7 +76,7 @@ export default function HomePage() {
     setBusy(true);
     setError(null);
     try {
-      const p = await createProject(nameFromPrompt(prompt), prompt.slice(0, 500));
+      const p = await createProject(nameFromPrompt(prompt), prompt.slice(0, 500), workspace?.role === "owner" ? workspaceId : undefined);
       queueAutostart(p.projectId, { prompt: prompt.trim(), model });
       await refreshProjects();
       router.push(`/workspace?p=${p.projectId}`);
@@ -173,7 +173,7 @@ export default function HomePage() {
                 <Plus className="size-5" />
               </button>
               <div className="flex items-center gap-2">
-                <ModelPicker value={model} onChange={setModel} align="right" direction="up" />
+                <ModelPicker value={model} onChange={setModel} align="right" direction="up" access={me.models} />
                 <button
                   type="submit"
                   disabled={!canSend}

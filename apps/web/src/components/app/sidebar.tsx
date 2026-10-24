@@ -13,6 +13,9 @@ import {
   LifeBuoy,
   Library,
   LogOut,
+  Monitor,
+  Moon,
+  Sun,
   Menu,
   PanelLeftClose,
   Pin,
@@ -28,8 +31,10 @@ import { formatUsd } from "@codaq/core";
 import { cn, LogoMark } from "@codaq/ui";
 import { useSession } from "@/components/app/session";
 import { useNavTracker } from "@/lib/nav";
+import { useTheme } from "@/lib/theme";
 import { timeAgo } from "@/lib/time";
 import { NewProjectDialog } from "./new-project";
+import { WorkspaceSwitcher } from "./workspace-switcher";
 
 /** Each destination appears exactly once, so only one item is ever highlighted. */
 const PRIMARY = [
@@ -120,6 +125,7 @@ function AccountMenu({ onNavigate }: { onNavigate: () => void }) {
                 <m.icon className="size-4 text-slate" /> {m.label}
               </Link>
             ))}
+            <ThemeRow />
             <button type="button" role="menuitem" className={item} onClick={() => void logout()}>
               <LogOut className="size-4 text-slate" /> Log out
             </button>
@@ -140,6 +146,27 @@ function AccountMenu({ onNavigate }: { onNavigate: () => void }) {
         </span>
         <ChevronDown className={cn("size-4 text-slate transition", open ? "" : "rotate-180")} />
       </button>
+    </div>
+  );
+}
+
+function ThemeRow() {
+  const [theme, setTheme] = useTheme();
+  const opts = [
+    { id: "light" as const, icon: Sun, label: "Light" },
+    { id: "dark" as const, icon: Moon, label: "Dark" },
+    { id: "system" as const, icon: Monitor, label: "System" },
+  ];
+  return (
+    <div className="flex items-center justify-between gap-2 px-3 py-2 text-sm text-slate-2">
+      Theme
+      <div role="radiogroup" aria-label="Theme" className="inline-flex rounded-lg border border-line p-0.5">
+        {opts.map((o) => (
+          <button key={o.id} type="button" role="radio" aria-checked={theme === o.id} aria-label={o.label} title={o.label} onClick={() => setTheme(o.id)} className={cn("rounded-md p-1.5 transition", theme === o.id ? "bg-white/[0.1] text-white" : "text-slate hover:text-white")}>
+            <o.icon className="size-3.5" />
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -177,6 +204,7 @@ function SidebarContent({ onClose, onCollapse, onNew }: { onClose: () => void; o
       </div>
 
       <div className="space-y-2 px-3">
+        <WorkspaceSwitcher />
         <button
           type="button"
           onClick={onNew}
@@ -298,6 +326,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
   useNavTracker();
+  useTheme(); // keeps "system" in sync with the device
 
   // Close the phone menu once the NEW page is on screen, not on tap; closing on tap briefly
   // revealed the old page underneath (the "flash" of another section).
@@ -319,7 +348,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }, [mobileOpen]);
 
   // The editor is full-screen and has its own header.
-  if (pathname === "/workspace") return <>{children}</>;
+  if (pathname === "/workspace" || pathname === "/onboarding") return <>{children}</>;
 
   const content = <SidebarContent onClose={() => setMobileOpen(false)} onCollapse={() => setCollapsed(true)} onNew={() => setNewOpen(true)} />;
   return (

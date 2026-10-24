@@ -60,7 +60,7 @@
 
 @layer base {
   html {
-    color-scheme: dark;
+    color-scheme: dark; /* light: see html[data-theme="light"] */
     background: var(--color-obsidian);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -114,3 +114,36 @@
   background-clip: text;
   color: transparent;
 }
+
+/* ───────────────────────── Light theme ─────────────────────────
+ * The design tokens are CSS variables, so light mode remaps them. `white` is the "primary
+ * text / inverse surface" token in this design (text-white, bg-white buttons), so it flips to
+ * ink and `obsidian` flips to the page colour. Set by data-theme on <html> (see lib/theme.ts). */
+html[data-theme="light"] {
+  color-scheme: light;
+  --color-obsidian: #f6f6f8;
+  --color-charcoal: #ffffff;
+  --color-charcoal-2: #f0f0f4;
+  --color-line: #dedee5;
+  --color-line-soft: #eaeaf0;
+  --color-slate: #6b6b76;
+  --color-slate-2: #3d3d47;
+  --color-white: #121217;
+  --color-pink-300: #c0089f;
+  --color-success: #0f9f6e;
+  --color-warning: #b45309;
+  --color-danger: #d61f45;
+  --shadow-glow: 0 0 0 1px rgb(255 19 240 / 0.35), 0 6px 18px -6px rgb(255 19 240 / 0.45);
+  --shadow-glow-lg: 0 0 0 1px rgb(255 19 240 / 0.4), 0 10px 30px -10px rgb(255 19 240 / 0.5);
+}
+html[data-theme="light"] body { background: var(--color-obsidian); }
+/* Text on brand/danger fills stays white in both themes. */
+html[data-theme="light"] :is(.btn-primary, .bg-pink, .bg-danger, .bg-pink-600),
+html[data-theme="light"] :is(.bg-pink, .bg-danger) :is(.text-white, svg) { color: #fff; }
+/* Fixed tints written for dark backgrounds, readable on light ones. */
+html[data-theme="light"] .text-\[\#ffb3c1\] { color: #b4123a; }
+html[data-theme="light"] .text-\[\#a8f5d8\] { color: #046c4e; }
+html[data-theme="light"] .text-\[\#cfe3ff\] { color: #1e3a8a; }
+html[data-theme="light"] .bg-\[\#0f2740\] { background-color: #e8f1ff; }
+html[data-theme="light"] .border-\[\#1d3b5c\] { border-color: #c7dcfb; }
+html[data-theme="light"] ::selection { color: #121217; }

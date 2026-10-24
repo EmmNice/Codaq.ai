@@ -25,7 +25,7 @@ import { isValidEnvKey, requiredEnvVars } from "../deploy/env-vars.js";
 import { isProviderId, PROVIDERS, ProviderError, type ProviderId } from "../deploy/providers.js";
 import { requireFeature } from "../lib/platform-config.js";
 import { GIT_HOST_LABEL, GitHostError, isGitHost, verifyGitToken, type GitHost } from "../git/hosts.js";
-import { buildPublishArtifact, PublishValidationError } from "./publish-build.js";
+import { buildPublishArtifact, PublishValidationError, showsBadge, withBadge } from "./publish-build.js";
 
 const MAX_VARS = 100;
 const integrationKey = (sub: string, provider: ProviderId | GitHost) => ({ PK: `USER#${sub}`, SK: `INTEGRATION#${provider}` });
@@ -143,11 +143,14 @@ export const main = handler(async (event: AuthedEvent) => {
       if (!integration) throw new HttpError(400, "NOT_CONNECTED", `Connect your ${p.label} account first.`);
       const token = await decryptSecret(String(integration.token), { sub: me.sub, provider: p.id });
 
-      const [files, vars] = await Promise.all([getFiles(me.sub, projectId), loadEnv(me.sub, projectId)]);
+      const [rawFiles, vars] = await Promise.all([getFiles(me.sub, projectId), loadEnv(me.sub, projectId)]);
+      // The badge goes with the app wherever it is hosted (also into source builds on Vercel).
+      const badgeOn = showsBadge(profile.plan, project as { hideBadge?: boolean });
+      const files = badgeOn && rawFiles["index.html"] ? { ...rawFiles, "index.html": withBadge(rawFiles["index.html"]) } : rawFiles;
       // Build the static artifact on the server from saved files — never trust client HTML.
       let html: string;
       try {
-        html = buildPublishArtifact(files).html;
+        html = buildPublishArtifact(files, { badge: badgeOn }).html;
       } catch (e) {
         if (e instanceof PublishValidationError) throw new HttpError(400, e.code, `${e.message}${e.details.length ? ` (${e.details.slice(0, 3).join("; ")})` : ""}`);
         throw e;

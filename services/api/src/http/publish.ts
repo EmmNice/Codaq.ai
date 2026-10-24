@@ -11,7 +11,7 @@ import { getFiles, getProject } from "../lib/projects.js";
 import { hit, HOUR } from "../lib/rate.js";
 import { slugify } from "../deploy/slug.js";
 import { requireFeature } from "../lib/platform-config.js";
-import { buildPublishArtifact, PublishValidationError } from "./publish-build.js";
+import { buildPublishArtifact, PublishValidationError, showsBadge, withBadge } from "./publish-build.js";
 import type { BrowserReport } from "../agent/browser-check.js";
 
 const s3 = new S3Client({});
@@ -71,7 +71,7 @@ export const main = handler(async (event: AuthedEvent) => {
   const files = await getFiles(me.sub, projectId);
   const { html } = (() => {
     try {
-      return buildPublishArtifact(files);
+      return buildPublishArtifact(files, { badge: showsBadge(profile.plan, project as { hideBadge?: boolean }) });
     } catch (e) {
       return validationError(e);
     }

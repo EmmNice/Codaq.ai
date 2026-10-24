@@ -2,6 +2,7 @@
 
 import Editor, { type Monaco } from "@monaco-editor/react";
 import { Spinner } from "@codaq/ui";
+import { useTheme } from "@/lib/theme";
 
 function language(path: string | null) {
   if (!path) return "plaintext";
@@ -37,6 +38,18 @@ function defineTheme(monaco: Monaco) {
       "editorWidget.border": "#2A2A36",
     },
   });
+  monaco.editor.defineTheme("codaq-light", {
+    base: "vs",
+    inherit: true,
+    rules: [
+      { token: "keyword", foreground: "B00092" },
+      { token: "string", foreground: "067A52" },
+      { token: "number", foreground: "A04B00" },
+      { token: "comment", foreground: "8A8A93", fontStyle: "italic" },
+      { token: "type", foreground: "0369A1" },
+    ],
+    colors: { "editor.background": "#FFFFFF", "editor.lineHighlightBackground": "#F4F4F7", "editor.selectionBackground": "#FF13F026", "editorCursor.foreground": "#D10FC4" },
+  });
   // The generated apps are JSX; tell Monaco so it doesn't flag JSX as errors.
   const ts = monaco.languages.typescript;
   for (const d of [ts.javascriptDefaults, ts.typescriptDefaults]) {
@@ -51,12 +64,13 @@ export function CodeEditor({ path, value, onChange, readOnly }: {
   onChange: (v: string) => void;
   readOnly?: boolean;
 }) {
+  const [, , resolved] = useTheme();
   return (
     <Editor
       path={path ?? "untitled"}
       language={language(path)}
       value={value}
-      theme="codaq"
+      theme={resolved === "light" ? "codaq-light" : "codaq"}
       beforeMount={defineTheme}
       onChange={(v) => onChange(v ?? "")}
       loading={<Spinner />}

@@ -181,6 +181,8 @@ export async function reserve(input: {
   generationId: string;
   projectId: string;
   modelId: string;
+  /** Tasks this account may run at once (by plan). */
+  maxActive?: number;
   /**
    * The exact markup rate this task was priced at. Stamped on the reservation so the sweeper
    * back-derives raw cost at the same rate the task reserved, even if staff changed the platform
@@ -208,7 +210,7 @@ export async function reserve(input: {
                 ":amt": amountMicro,
                 ":min": input.minBalanceMicro,
                 ":one": 1,
-                ":maxc": MAX_CONCURRENT_GENERATIONS,
+                ":maxc": input.maxActive ?? MAX_CONCURRENT_GENERATIONS,
                 ":active": "ACTIVE",
                 ":now": nowIso(),
               },
@@ -244,7 +246,7 @@ export async function reserve(input: {
     const p = await getProfile(sub);
     if (!p) throw new AccountBlockedError("MISSING");
     if (p.status !== "ACTIVE") throw new AccountBlockedError(p.status);
-    if ((p as unknown as { activeGenerations: number }).activeGenerations >= MAX_CONCURRENT_GENERATIONS) {
+    if ((p as unknown as { activeGenerations: number }).activeGenerations >= (input.maxActive ?? MAX_CONCURRENT_GENERATIONS)) {
       throw new TooManyConcurrentError();
     }
     throw new InsufficientBalanceError(p.balanceMicro);
