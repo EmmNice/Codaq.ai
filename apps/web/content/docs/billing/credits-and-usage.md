@@ -6,7 +6,7 @@ Everything the AI does is paid from your **credit balance**, shown in dollars. T
 | --- | --- | --- |
 | Free credit | $5.00 once, when you verify your email (once per email address, ever) | It never refills, and whatever is left is replaced when you start a plan |
 | Plan credit (Pro, Scale, Team) | The plan's monthly amount, at each payment | Replaced at the next renewal; unused plan credit doesn't roll over |
-| Pay-as-you-go credit | What you buy | Never, while the account exists |
+| Pay-as-you-go credit (for accounts that have, or have had, a paid plan) | What you buy, $5 to $500 at a time | Never, while the account exists |
 | Credit from Codaq (goodwill, promotions) | Varies | Has an end date; whatever is unspent at that date is removed. Like free credit, it's replaced when a plan starts, renews or ends |
 
 All of it goes into one balance. How the parts combine when plans renew or end is explained under [Resets and renewals](#resets-and-renewals).
@@ -25,7 +25,7 @@ All of it goes into one balance. How the parts combine when plans renew or end i
 
 ## How a model charge is calculated
 
-Models charge per **token** (roughly 4 characters of English or code). Every request has input tokens (your message, the project context and the conversation so far) and output tokens (what the model writes). Codaq uses the exact token counts reported by Amazon Bedrock, multiplies them by the model's rate and rounds the total **up** to the nearest $0.000001.
+Models charge per **token** (roughly 4 characters of English or code). Every request has input tokens (your message, the project context and the conversation so far) and output tokens (what the model writes). Codaq uses the exact token counts reported for each request, multiplies them by the model's rate and rounds the total **up** to the nearest $0.000001.
 
 Agent tasks send the same project context on every step, so Claude models use prompt caching: input the model has already seen in this task costs a tenth of the normal input rate, and the first time it's stored costs 1.25 times the input rate.
 
@@ -35,9 +35,9 @@ Credit per million tokens:
 
 <!-- facts:model-rates -->
 
-These are the standard rates; the rate in force when a task starts is used for the whole task, even if it changes while the task runs.
+The rate in force when a task starts is used for the whole task, even if it changes while the task runs.
 
-**Example.** A change on Claude Sonnet 4.6 that reads 100,000 input tokens and writes 20,000 output tokens costs 0.1 × $9.90 + 0.02 × $49.50 = **$1.98** on a plan, or **$2.64** on Pay as you go, plus workspace time.
+**Example.** A change on Claude Sonnet 4.6 that reads 100,000 input tokens and writes 20,000 output tokens costs 0.1 × $9.90 + 0.02 × $49.50 = **$1.98**, plus workspace time.
 
 ### Workspace, runs, images and databases
 
@@ -60,7 +60,7 @@ If a task crashes or is interrupted, it's settled at the cost metered so far and
 - **Yearly plans** get 12 months of credit at the start of the year, and it's replaced at the yearly renewal.
 - **Bought credit is never removed by a renewal.** Plan credit is always used first; at renewal, whatever is left on your balance, up to the amount you've bought and not used, is kept on top of the new plan credit.
 - **Switching plans** starts a new period: the new plan's credit plus this period's unused plan credit, which lasts until the new plan's first renewal. If your last renewal payment failed (past due), the unused credit doesn't come with you.
-- **When a plan ends** (cancelled, or payment failed), everything except bought credit is removed. Bought credit stays, and the account moves to Pay as you go; with no bought credit it moves to Free with a $0 balance.
+- **When a plan ends** (cancelled, or payment failed), everything except bought credit is removed. Bought credit stays, and the account moves to Pay as you go, keeping the agent and the Pro models; with no bought credit it moves to Free with a $0 balance. You can buy more credit at any time after that.
 
 Example: you're on Pro and bought $25 of credit. Your balance is $45. You use $30: the $20 of plan credit goes first, then $10 of bought credit. At renewal your balance becomes $20 (new plan credit) + $15 (bought credit left) = $35.
 
@@ -70,11 +70,11 @@ Example: you're on Pro and bought $25 of credit. Your balance is $45. You use $3
 - A task that's running stops when its hold is used up. Files written so far are kept.
 - A database's daily charge takes what the balance has; the rest isn't charged.
 
-Add credit with Pay as you go or a plan on **Plans & credits**.
+Add credit on **Plans & credits**: choose a plan, or, if you have or have had a paid plan, top up with [Pay as you go](/docs/billing/pay-as-you-go). You can't pay for the same plan twice in one billing period, so when a plan's credit runs out before renewal, Pay as you go (or a bigger plan) is the way to continue.
 
-## Daily capacity
+## Busy times
 
-To protect the service, Codaq has a daily ceiling on total AI spend across all customers, and a lower one for Free accounts. When it's reached you'll see "Codaq is at capacity right now. Please try again later." or "Free capacity for today is used up. Upgrade for priority access." These reset at 00:00 UTC. Nothing is charged for a refused request.
+At very busy times Codaq may briefly turn away new AI requests, Free accounts first. You'll see "Codaq is at capacity right now. Please try again later." or "Free capacity for today is used up. Upgrade for priority access." Try again later. Nothing is charged for a refused request.
 
 ## Seeing your usage
 

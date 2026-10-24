@@ -1,4 +1,4 @@
-A **workspace** groups projects. Everyone has a personal workspace. On Pay as you go and the paid plans you can create more, and on Scale and Team you can invite collaborators into them.
+A **workspace** groups projects. Everyone has a personal workspace. On the paid plans (and on Pay as you go after a paid plan) you can create more, and on Scale and Team you can invite collaborators into them.
 
 ## Plan limits
 

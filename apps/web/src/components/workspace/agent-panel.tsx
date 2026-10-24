@@ -160,7 +160,7 @@ export function AgentPanel({
             <p className="mt-1 text-sm text-slate">
               {canBuild
                 ? "Describe the app or the change you want. You'll see the plan, each file as it's written, and the app running on the right."
-                : "On the Free plan you can chat with Codaq: ask questions and plan your app. The Codaq agent, which writes and fixes the code, is on Pay as you go and every paid plan."}
+                : "On the Free plan you can chat with Codaq: ask questions and plan your app. The Codaq agent, which writes and fixes the code, is on the paid plans."}
             </p>
             {!canBuild && (
               <a href="/billing" className="btn-primary mt-3 inline-flex px-3 py-1.5 text-xs">

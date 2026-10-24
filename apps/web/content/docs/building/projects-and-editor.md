@@ -19,7 +19,7 @@ Saves that go over a limit are refused with `TOO_MANY_FILES`, `FILE_TOO_LARGE` o
 - **Console**: run a backend server; see [Running backends in the Console](/docs/building/running-code).
 - **Top bar**: Download as ZIP, Report a problem, and Publish (or Republish), which opens Codaq Cloud: Publishing, Your cloud (deploys and environment variables) and Database.
 
-The preview builds React apps from `src/main.jsx` or `src/App.jsx` (TypeScript works too) and loads npm packages from a CDN. Plain HTML projects are shown as written, with their local CSS and JavaScript. Files that the app never imports, such as a `server/` folder, aren't part of the preview.
+The preview builds React apps from `src/main.jsx` or `src/App.jsx` (TypeScript works too) and loads npm packages in the browser. Plain HTML projects are shown as written, with their local CSS and JavaScript. Files that the app never imports, such as a `server/` folder, aren't part of the preview.
 
 ## Versions and restore
 

@@ -146,9 +146,14 @@ export async function startCheckout(sub: string, plan: PaidPlanId, interval: Bil
   if (!profile) throw new HttpError(404, "PROFILE_NOT_FOUND");
   if (profile.status !== "ACTIVE") throw new HttpError(403, "ACCOUNT_BLOCKED", "Your account can't start a subscription right now.");
   const current = await getSubscription(sub);
-  // Past due may buy the same plan again: that's how a customer pays with a different card.
-  if (current && current.status === "active" && current.plan === plan && current.interval === interval && !current.cancelAtPeriodEnd) {
-    throw new HttpError(409, "ALREADY_SUBSCRIBED", `You're already on ${PLANS[plan].name}.`);
+  // A plan is paid once per period: when its credit runs out, Pay as you go tops it up. Only a
+  // past-due plan may be bought again (that's how a customer pays with another card).
+  if (current && current.status === "active" && current.plan === plan && current.interval === interval) {
+    throw new HttpError(
+      409,
+      "ALREADY_SUBSCRIBED",
+      current.cancelAtPeriodEnd ? `You're already on ${PLANS[plan].name}. Choose Keep my plan to carry on.` : `You're already on ${PLANS[plan].name}. To get more credit before it renews, buy Pay as you go credit.`,
+    );
   }
   const { currency, amountMinor, usdRate } = await quote(plan, interval);
   const ref = reference("sub", sub, Date.now().toString(36));
@@ -174,10 +179,20 @@ export async function startCheckout(sub: string, plan: PaidPlanId, interval: Bil
  * charged in the billing currency at the console's rate. Any Paystack channel works because
  * nothing is charged again later.
  */
+/**
+ * Pay as you go is for customers who have (or had) a paid plan: extra credit when the month's
+ * credit runs out, or to carry on after the plan ends. It isn't a way to skip the plans.
+ */
+export async function paygAvailable(sub: string, plan?: string): Promise<boolean> {
+  if (plan && plan !== "FREE") return true;
+  return Boolean(await getSubscription(sub));
+}
+
 export async function startTopUp(sub: string, amountUsd: number, returnUrl: string, client?: Paystack): Promise<{ url: string; reference: string }> {
   if (!validTopUpUsd(amountUsd)) throw new HttpError(400, "INVALID_AMOUNT", "Choose an amount between $5 and $500.");
   const profile = await getProfile(sub);
   if (!profile) throw new HttpError(404, "PROFILE_NOT_FOUND");
+  if (!(await paygAvailable(sub, profile.plan))) throw new HttpError(403, "PAYG_NOT_AVAILABLE", "Pay as you go is available once you've had a paid plan.");
   if (profile.status !== "ACTIVE") throw new HttpError(403, "ACCOUNT_BLOCKED", "Your account can't buy credit right now.");
   const cfg = await platformConfig();
   const usdRate = cfg.billingCurrency === "USD" ? 1 : cfg.usdExchangeRate;

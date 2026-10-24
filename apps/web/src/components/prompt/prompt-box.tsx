@@ -103,10 +103,7 @@ export function PromptBox({
   const canSubmit = prompt.trim().length >= 3 && !busy;
 
   const submit = () => {
-    if (!canSubmit) {
-      ref.current?.focus();
-      return;
-    }
+    if (!canSubmit) return;
     void onSubmit({ prompt: prompt.trim(), model, category });
   };
 
@@ -174,8 +171,8 @@ export function PromptBox({
               <Paperclip className="size-4" />
             </button>
           </div>
-          {/* Stays clickable when empty (it focuses the box): a faded button reads as broken. */}
-          <button type="submit" disabled={busy} className="btn-primary shrink-0 rounded-xl px-4 py-2">
+          {/* Faded until there's something to build, then solid pink. */}
+          <button type="submit" disabled={!canSubmit} className="btn-primary shrink-0 rounded-xl px-4 py-2">
             {busy ? <Loader2 className="size-4 animate-spin" /> : null}
             {submitLabel}
             {!busy && <ArrowRight className="size-4" />}

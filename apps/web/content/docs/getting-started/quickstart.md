@@ -1,4 +1,4 @@
-This walk-through takes you from a new account to a published app. It assumes you'll use the agent, which is included on Pay as you go and the paid plans. On Free you can follow the same steps and Codaq will answer in chat instead of building.
+This walk-through takes you from a new account to a published app. It assumes you'll use the agent, which is included on the paid plans. On Free you can follow the same steps and Codaq will answer in chat instead of building.
 
 ## 1. Create an account
 
@@ -6,14 +6,13 @@ Go to the Codaq home page and choose **Start building**. Enter your email and a 
 
 A short welcome flow asks for your name, a username, how you heard about Codaq and what describes you best. You can skip ahead and change all of it later in **Settings → Profile**.
 
-## 2. Choose how you'll pay for building
+## 2. Choose a plan
 
-On **Plans & credits** (the billing page, also linked from the account menu at the bottom of the sidebar) you can:
+On **Plans & credits** (the billing page, also linked from the account menu at the bottom of the sidebar), choose Pro, Scale or Team. Each plan gives you monthly credit, the agent and more features, and you pay on a secure checkout page. See [Plans and what they include](/docs/billing/plans).
 
-- buy pay-as-you-go credit from $5, with no subscription, or
-- choose Pro, Scale or Team for monthly credit and more features.
+Once you're on a plan, Plans & credits also offers [Pay as you go](/docs/billing/pay-as-you-go): extra credit you can buy if the month's credit runs out before your plan renews.
 
-> **Important:** Card payments are processed by Paystack. If the billing page says paid plans are launching soon, payments aren't switched on for this Codaq service yet; you can keep using your free credit.
+> **Important:** If the billing page says paid plans are launching soon, plans can't be bought yet; you can keep using your free credit.
 
 ## 3. Describe your app
 

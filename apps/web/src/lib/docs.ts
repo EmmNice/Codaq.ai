@@ -76,7 +76,7 @@ export const DOC_CATEGORIES: DocCategory[] = [
       d("billing/credits-and-usage", "Credits and how usage is charged", "What uses credit, how a charge is calculated, rates per model and running out."),
       d("billing/subscriptions", "Subscriptions, renewals and cancelling", "Paying for a plan, renewals, failed payments, switching plans and cancelling."),
       d("billing/pay-as-you-go", "Pay as you go", "Buying credit without a subscription, what it costs and how it combines with plans."),
-      d("billing/payments-and-refunds", "Payments, receipts and refunds", "Paystack, currencies, receipts and how refunds work."),
+      d("billing/payments-and-refunds", "Payments, receipts and refunds", "How payments work, receipts and how refunds work."),
       d("billing/limits", "Limits reference", "Every limit in one place: projects, files, tasks, minutes, rates and more."),
     ],
   },

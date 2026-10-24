@@ -28,7 +28,7 @@ Every error has a stable `error` code and a `message` written for people. This l
 | Code | Meaning |
 | --- | --- |
 | `UNAUTHORIZED` | The token has no user. A missing or expired token is usually refused before it reaches Codaq, with `401 { "message": "Unauthorized" }` and no `error` code. Sign in again or refresh the token. |
-| `INVALID_SIGNATURE` | The webhook signature check failed (Paystack only). |
+| `INVALID_SIGNATURE` | The webhook signature check failed (payment provider only). |
 | `SIGN_IN_REQUIRED` | This action needs you to be signed in. |
 | `INVALID_CREDENTIALS` | Your app's database secret is wrong. |
 
@@ -45,7 +45,8 @@ Every error has a stable `error` code and a `message` written for people. This l
 | `ACCOUNT_CLOSED` | The account is closed. Support can restore it within 14 days. |
 | `ACCOUNT_BLOCKED` | The account is paused or banned. Contact support. |
 | `PLAN_REQUIRED` | Your plan doesn't include this; `details.requiredPlan` says which does. |
-| `AGENT_NOT_IN_PLAN` | Building uses the agent, which needs Pay as you go or a paid plan. |
+| `AGENT_NOT_IN_PLAN` | Building uses the agent, which needs a paid plan. |
+| `PAYG_NOT_AVAILABLE` | Pay as you go is available once you've had a paid plan. Choose a plan first. |
 | `MODEL_NOT_IN_PLAN` | The model you chose isn't on your plan. Choose Auto or upgrade. |
 | `WORKSPACE_LIMIT`, `MEMBER_LIMIT`, `PROJECT_LIMIT`, `PUBLISH_LIMIT`, `RUN_LIMIT` | A plan limit is reached. |
 | `OWNER_ONLY` | Only the project's owner can do this. |
@@ -64,7 +65,7 @@ Every error has a stable `error` code and a `message` written for people. This l
 | `RECENTLY_DELETED` | The email belonged to an account closed in the last 14 days. |
 | `USERNAME_TAKEN` | Someone else has that username. |
 | `VERSION_CONFLICT` | The project changed since you loaded it. Reload. |
-| `ALREADY_SUBSCRIBED` | You're already on that plan and interval. |
+| `ALREADY_SUBSCRIBED` | You're already on that plan and interval, and it's active (even if renewal is cancelled). Use Keep my plan instead. A past-due plan can be bought again. |
 | `ALREADY_MEMBER` | That person is already in the workspace. |
 | `TOO_MANY_CONCURRENT` | Too many tasks or runs at once for your plan. Wait for one to finish. |
 | `TICKET_CLOSED`, `TICKET_FULL`, `INVALID_STATUS` | Support request state. |
@@ -79,7 +80,7 @@ Every error has a stable `error` code and a `message` written for people. This l
 | `TOO_MANY_SIGNUPS`, `TOO_MANY_TICKETS`, `TOO_MANY` | 429 | Daily or hourly limits for sign-ups, support requests or hand-offs. |
 | `INTERNAL` | 500 | Something went wrong on our side. Try again; contact support if it continues. |
 | `PROVIDER_ERROR`, `BAD_ARCHIVE`, `RUN_START_FAILED` | 502 | A provider or container failed. Try again. |
-| `FEATURE_DISABLED` | 503 | That part of Codaq is switched off for maintenance; the message says which. |
+| `FEATURE_DISABLED` | 503 | That part of Codaq is briefly unavailable for maintenance; the message says which. |
 | `PAYMENTS_NOT_CONFIGURED` | 503 | Payments aren't available yet on this service. |
 
 ## Task errors (WebSocket)

@@ -1,12 +1,12 @@
-Codaq uses models from Anthropic, Amazon, Meta and OpenAI, all run through Amazon Bedrock. You can leave the choice to **Auto** or pick a model yourself in the model picker next to the prompt box.
+Codaq offers models from Anthropic, Amazon, Meta and OpenAI. You can leave the choice to **Auto** or pick a model yourself in the model picker next to the prompt box.
 
 ## Models by plan
 
 <!-- facts:plan-models -->
 
-This is the standard setup. Codaq staff can add or remove models on a plan; when they do, every customer gets an email about it. The model picker always shows what your account can use right now.
+The models on a plan can change over time; when they do, every customer gets an email about it. The model picker always shows what your account can use right now.
 
-Models marked "waiting for AWS" are ones Codaq has ready but Amazon hasn't enabled for Codaq yet. They don't appear in the picker until they work; Codaq checks every hour and switches them on automatically.
+Some newer models in the table aren't available yet. They don't appear in the picker until they are, and then they're added automatically.
 
 ## Auto
 
@@ -30,7 +30,7 @@ The router call itself costs a tiny amount of credit and is added to the request
 
 Open the picker and choose a model. Your choice is remembered on this device (change the default in **Settings → AI & agent**). Models your plan doesn't include show a lock with the plan that has them; selecting them does nothing. If a saved choice stops being available, the picker goes back to Auto.
 
-If you pin a model that's been switched off or isn't on your plan, the request is refused with a message such as "Claude Opus 4.6 needs the Scale plan or higher. Choose Auto or upgrade to use it."
+If you pin a model that's no longer available or isn't on your plan, the request is refused with a message such as "Claude Opus 4.6 needs the Scale plan or higher. Choose Auto or upgrade to use it."
 
 ## Which model costs what
 
@@ -38,4 +38,4 @@ Each model has its own price per token, so the same request costs different amou
 
 ## Stronger planning on big builds
 
-On Scale and Team, the **Boost** agent gives tasks more steps. Auto can also pick stronger models on these plans, because the plans include them. Extended "thinking" on the first planning step exists but is currently switched off.
+On Scale and Team, the **Boost** agent gives tasks more steps. Auto can also pick stronger models on these plans, because the plans include them.

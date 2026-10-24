@@ -194,7 +194,7 @@ export class PlanModelError extends Error {
     public readonly requiredPlan: PlanId | null,
   ) {
     const label = MODELS[model as ModelId]?.label ?? model;
-    super(requiredPlan === "PAYG" ? `${label} needs Pay as you go or a paid plan.` : requiredPlan ? `${label} needs the ${PLANS[requiredPlan].name} plan or higher.` : `${label} isn't offered on any plan right now.`);
+    super(requiredPlan === "PAYG" || requiredPlan === "PRO" ? `${label} needs a paid plan.` : requiredPlan ? `${label} needs the ${PLANS[requiredPlan].name} plan or higher.` : `${label} isn't offered on any plan right now.`);
   }
 }
 

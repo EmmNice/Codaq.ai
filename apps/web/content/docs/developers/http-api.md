@@ -69,17 +69,21 @@ In `GET /me`, each entry in `models` has `id`, `label`, `provider`, `tier`, `ava
 
 | Method and path | Body or query | Returns | Notable errors |
 | --- | --- | --- | --- |
-| `GET /billing` | | `paymentsEnabled`, `subscription` (plan, interval, status, amount, `currentPeriodEnd`, `cancelAtPeriodEnd`, card brand and last 4), `payg` (`minUsd`, `maxUsd`, `presetsUsd`, `purchasedMicro`, `costVsPlan`, `currency`) | |
+| `GET /billing` | | `paymentsEnabled`, `subscription` (plan, interval, status, amount, `currentPeriodEnd`, `cancelAtPeriodEnd`, card brand and last 4), `payg` (`available`, `minUsd`, `maxUsd`, `presetsUsd`, `purchasedMicro`, `currency`) | |
 | `GET /billing/quote?plan=&interval=` | `plan`: `PRO`, `SCALE`, `TEAM`; `interval`: `month`, `year` | `currency`, `amountMinor`, `usdRate` | |
-| `POST /billing/checkout` | `plan`, `interval` | `url` (Paystack page), `reference` | `ALREADY_SUBSCRIBED`, `PAYMENTS_NOT_CONFIGURED`, `ACCOUNT_BLOCKED` |
-| `POST /billing/topup` | `amountUsd` (5–500, whole cents) | `url`, `reference` | `INVALID_AMOUNT`, `PAYMENTS_NOT_CONFIGURED` |
+| `POST /billing/checkout` | `plan`, `interval` | `url` (secure checkout page), `reference` | `ALREADY_SUBSCRIBED`, `PAYMENTS_NOT_CONFIGURED`, `ACCOUNT_BLOCKED` |
+| `POST /billing/topup` | `amountUsd` (5–500, whole cents) | `url`, `reference` | `INVALID_AMOUNT`, `PAYG_NOT_AVAILABLE`, `PAYMENTS_NOT_CONFIGURED` |
 | `POST /billing/verify` | `reference` | `status` and the billing view | `NOT_FOUND` |
 | `POST /billing/cancel` | | The billing view | `NO_SUBSCRIPTION` |
 | `POST /billing/resume` | | The billing view | `NO_SUBSCRIPTION`, `NO_CARD` |
 | `POST /billing/card/remove` | | The billing view | `NO_CARD` |
-| `POST /billing/webhook` | Paystack events, signed with `x-paystack-signature` | `received` | `INVALID_SIGNATURE` |
+| `POST /billing/webhook` | Payment provider events, signed by the provider | `received` | `INVALID_SIGNATURE` |
 
 `amountMinor` is in the currency's smallest unit (cents, kobo and so on).
+
+`payg.available` is `true` once the account has, or has had, a paid plan. For other accounts `POST /billing/topup` returns `403 PAYG_NOT_AVAILABLE` ("Pay as you go is available once you've had a paid plan.").
+
+`POST /billing/checkout` for the plan you already have, while it's active (even if renewal is cancelled), returns `409 ALREADY_SUBSCRIBED`; use `POST /billing/resume` to keep a cancelled plan. A past-due plan can be bought again, to pay with another card.
 
 ## Support
 

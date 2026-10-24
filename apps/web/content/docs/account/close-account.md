@@ -25,7 +25,7 @@ For 14 days the account is kept intact. Email support@getcodaq.com **from the ac
 
 ## Permanent deletion
 
-After 14 days, or as soon as you verify a new account with the same email and choose to replace the old one, everything is deleted permanently: projects and their history, published apps, databases, files, workspaces you own (and your memberships in others), your support requests, your saved card (it's removed at Paystack too), your username and the account itself.
+After 14 days, or as soon as you verify a new account with the same email and choose to replace the old one, everything is deleted permanently: projects and their history, published apps, databases, files, workspaces you own (and your memberships in others), your support requests, your saved card (it's removed from our payment provider too), your username and the account itself.
 
 We keep the credit ledger (the record of charges and payments) for accounting, as financial records must be kept. It isn't linked to any usable account.
 

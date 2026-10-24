@@ -280,14 +280,14 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     throw e;
   }
   const chat = route.mode === "chat";
-  // Free is chat only: the building agent (files, commands, checks) is on Pay as you go and the paid plans. Nothing
+  // Free is chat only: the building agent (files, commands, checks) is on paid plans (and Pay as you go after one). Nothing
   // is reserved or charged for the refused request.
   if (!chat && !limitsFor(profile.plan).agent) {
     await addStats({ agent_refused_free: 1 }).catch(() => undefined);
     return void (await fail(
       job,
       "AGENT_NOT_IN_PLAN",
-      "Building and changing apps uses the Codaq agent, which is on Pay as you go and every paid plan. On Free you can chat: ask questions and plan your app. Upgrade to have the agent build it.",
+      "Building and changing apps uses the Codaq agent, which is on the paid plans. On Free you can chat: ask questions and plan your app. Upgrade to have the agent build it.",
     ));
   }
   let model: ModelSpec = getModel(route.model);

@@ -34,17 +34,16 @@ interface Subscription {
 interface BillingView {
   paymentsEnabled: boolean;
   subscription: Subscription | null;
-  payg?: { minUsd: number; maxUsd: number; presetsUsd: number[]; purchasedMicro: number; costVsPlan: number; currency: string };
+  payg?: { available: boolean; minUsd: number; maxUsd: number; presetsUsd: number[]; purchasedMicro: number; currency: string };
   status?: string;
 }
 
 function PayAsYouGo({ view, busy, enabled, onBuy, subscribed }: { view: BillingView; busy: string | null; enabled: boolean; onBuy: (usd: number) => void; subscribed: boolean }) {
   const p = view.payg;
   const [amount, setAmount] = useState<string>(String(p?.presetsUsd[1] ?? 25));
-  if (!p) return null;
+  if (!p?.available) return null;
   const value = Number(amount);
   const valid = Number.isFinite(value) && value >= p.minUsd && value <= p.maxUsd && Math.round(value * 100) === value * 100;
-  const extra = Math.round((p.costVsPlan - 1) * 100);
   return (
     <section className="card mt-8 p-6" id="payg">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -52,8 +51,8 @@ function PayAsYouGo({ view, busy, enabled, onBuy, subscribed }: { view: BillingV
           <h2 className="font-semibold text-white">Pay as you go</h2>
           <p className="mt-1 text-sm text-slate-2">
             {subscribed
-              ? "Need more credit before your plan renews? Buy some here. Bought credit is used after your plan's monthly credit and never expires."
-              : `No subscription: buy credit when you need it. It never expires, and it unlocks the agent and the Pro models. The same work costs about ${extra}% more than on a monthly plan.`}
+              ? "Used up this month's credit? Top up here instead of waiting for your plan to renew. Bought credit is used after your plan's credit and never expires."
+              : "Keep building after your plan has ended. Bought credit never expires, and you can choose a plan again at any time."}
           </p>
           {p.purchasedMicro > 0 && <p className="mt-2 text-sm text-white">Bought credit left: <span className="font-mono text-pink">{formatUsd(p.purchasedMicro)}</span></p>}
         </div>
@@ -73,7 +72,7 @@ function PayAsYouGo({ view, busy, enabled, onBuy, subscribed }: { view: BillingV
         </button>
       </div>
       <p className="mt-3 text-xs text-slate">
-        From ${p.minUsd} to ${p.maxUsd} per purchase. You get the dollar amount as credit{p.currency !== "USD" ? `, charged in ${p.currency} at today's rate` : ""}. Paid once on Paystack by card, bank or other methods; nothing renews.
+        From ${p.minUsd} to ${p.maxUsd} per purchase. You get the dollar amount as credit. Paid once by card, bank transfer or another method; nothing renews.
       </p>
     </section>
   );
@@ -253,7 +252,7 @@ function BillingInner() {
       <div className="mt-4 grid gap-4 md:grid-cols-3">
         {PAID_PLANS.map((id) => {
           const plan = PLANS[id];
-          const current = live && s.plan === id && s.interval === (yearly ? "year" : "month") && !s.cancelAtPeriodEnd && s.status === "active";
+          const current = live && s.plan === id && s.interval === (yearly ? "year" : "month") && s.status === "active";
           return (
             <div key={id} className={cn("card flex flex-col p-6", plan.highlighted && "border-pink/60 shadow-[0_0_60px_-20px_rgb(255_19_240/0.7)]")}>
               <div className="flex items-center justify-between">
@@ -286,7 +285,7 @@ function BillingInner() {
         })}
       </div>
       <p className="mt-4 text-xs text-slate">
-        Payments are processed by Paystack. Your card is saved securely by Paystack and charged automatically each {yearly ? "year" : "month"} until you cancel; we never cancel a plan for you. Each renewal replaces unused plan credit. Switching plans starts a new period and brings this period&apos;s unused credit with it. Bought pay-as-you-go credit is always kept.
+        Payments are secure and your card details never reach Codaq. Your plan renews automatically each {yearly ? "year" : "month"} until you cancel; we never cancel a plan for you. Each renewal replaces unused plan credit. Switching plans starts a new period and brings this period&apos;s unused credit with it. Need more credit before your plan renews? Use Pay as you go below.
       </p>
 
       {view && <PayAsYouGo view={view} busy={busy} enabled={enabled} subscribed={Boolean(live)} onBuy={(usd) => void buyCredit(usd)} />}

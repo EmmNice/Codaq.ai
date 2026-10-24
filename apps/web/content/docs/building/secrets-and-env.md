@@ -18,7 +18,7 @@ In a project, open **Publish**, then the **Your cloud** tab, to reach **Environm
 
 - Names must be `UPPER_SNAKE_CASE`, for example `RESEND_API_KEY`.
 - Up to 100 variables per project, each up to 8,000 characters.
-- Values are encrypted with AWS KMS and tied to your account and project, and are never shown in full again (only a masked hint).
+- Values are encrypted, tied to your account and project, and are never shown in full again (only a masked hint).
 - Only the project owner can see or change them.
 
 Variables are passed to Console runs, to agent workspaces and to deploys on Vercel, Netlify and Railway. A deploy stops with "Set these variables before deploying: …" if the app needs variables you haven't set.

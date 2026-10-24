@@ -49,6 +49,11 @@ const fake = new FakePaystack();
 
 await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...profileKey, type: "USER", sub, email: "success+subtest@simulator.amazonses.com", plan: "FREE", status: "ACTIVE", balanceMicro: 1_000_000, periodCreditsMicro: 0, reservedMicro: 0, activeGenerations: 0 } }));
 try {
+  // ── Pay as you go needs a plan first ──────────────────────────────────
+  let freeRefused = false;
+  await startTopUp(sub, 25, "https://example.com/billing", fake).catch((e: { code?: string }) => (freeRefused = e.code === "PAYG_NOT_AVAILABLE"));
+  check("a Free account that never had a plan can't buy Pay as you go", freeRefused);
+
   // ── First payment ──────────────────────────────────────────────────────
   const co = await startCheckout(sub, "PRO", "month", "https://example.com/billing", fake);
   check("checkout returns Paystack's payment page", co.url.includes(co.reference));
@@ -60,6 +65,14 @@ try {
   check("the card is saved for renewals", s.card?.authorizationCode === "AUTH_test123" && s.card.last4 === "4081");
   check("the next charge is due at the period end", s.status === "active" && s.nextAttemptAt === s.currentPeriodEnd, { end: s.currentPeriodEnd });
   check("a second notice for the same payment changes nothing", (await settlePayment(tx)).reason === "already applied" && (await profile()).balanceMicro === 20_000_000);
+  let twice = "";
+  await startCheckout(sub, "PRO", "month", "https://example.com/billing", fake).catch((e: { code?: string }) => (twice = e.code ?? ""));
+  check("the same plan can't be paid twice in a period", twice === "ALREADY_SUBSCRIBED");
+  await setCancelAtPeriodEnd(sub, true, sub);
+  twice = "";
+  await startCheckout(sub, "PRO", "month", "https://example.com/billing", fake).catch((e: { code?: string }) => (twice = e.code ?? ""));
+  check("not even after cancelling renewal (Keep my plan instead)", twice === "ALREADY_SUBSCRIBED");
+  await setCancelAtPeriodEnd(sub, false, sub);
   check("an underpaid payment is refused", (await settlePayment({ ...tx, reference: `${tx.reference}-x`, amount: 100 })).applied === false);
 
   // ── Not due yet ────────────────────────────────────────────────────────

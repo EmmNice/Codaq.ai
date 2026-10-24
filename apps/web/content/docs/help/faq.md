@@ -4,11 +4,11 @@ Yes. Download it any time as a ZIP and host it anywhere.
 
 ## Is there a free plan?
 
-Yes. Free includes $5 of credit once, AI chat, the editor, preview, import and up to 3 published apps. Building with the agent needs Pay as you go or a paid plan.
+Yes. Free includes $5 of credit once, AI chat, the editor, preview, import and up to 3 published apps. Building with the agent needs a paid plan.
 
 ## Does unused credit roll over?
 
-Plan credit doesn't: each renewal replaces it. Pay-as-you-go credit never expires and is kept across renewals. See [Resets and renewals](/docs/billing/credits-and-usage#resets-and-renewals).
+Plan credit doesn't: each renewal replaces it. If you're on a plan and run out before renewal, you can buy extra Pay-as-you-go credit, which never expires and is kept across renewals. See [Resets and renewals](/docs/billing/credits-and-usage#resets-and-renewals).
 
 ## How much does a change cost?
 
@@ -52,4 +52,4 @@ Yes, a companion app for iOS and Android with the core loop: chat with the agent
 
 ## Which countries can pay?
 
-Payments go through Paystack, so what you can pay with depends on Paystack's support for your country and card.
+Payments go through our payment provider, and the checkout page shows the payment methods available in your country. Plans are paid by card.

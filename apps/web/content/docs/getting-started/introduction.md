@@ -27,9 +27,9 @@ Not available yet: pushing changes back to GitHub or GitLab, custom domains for 
 
 ## What it costs
 
-Every account starts with **$5 of free AI credit**, no card needed. AI work is paid from credit: each request is charged by the tokens it uses, plus workspace time when the agent builds. Paid plans add monthly credit and unlock the agent, stronger models and team features. You can also buy credit with no subscription on **Pay as you go**. See [Plans and what they include](/docs/billing/plans) and [Credits and how usage is charged](/docs/billing/credits-and-usage).
+Every account starts with **$5 of free AI credit**, no card needed. AI work is paid from credit: each request is charged by the tokens it uses, plus workspace time when the agent builds. Paid plans add monthly credit and unlock the agent, stronger models and team features. Subscribers can top up with extra credit if a month's credit runs out. See [Plans and what they include](/docs/billing/plans) and [Credits and how usage is charged](/docs/billing/credits-and-usage).
 
-> **Note:** On the Free plan you can chat with Codaq to ask questions and plan your app, but building and changing apps uses the agent, which needs Pay as you go or a paid plan.
+> **Note:** On the Free plan you can chat with Codaq to ask questions and plan your app, but building and changing apps uses the agent, which needs a paid plan.
 
 ## Next steps
 

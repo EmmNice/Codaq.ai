@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Check } from "lucide-react";
-import { DEFAULT_MARKUP_X, DEFAULT_PAYG_MARKUP_X, PAYG_TOPUP, PLANS, toUsd, type Plan } from "@codaq/core";
+import { PLANS, toUsd, type Plan } from "@codaq/core";
 import { cn } from "@codaq/ui";
 
 const money = (micro: number) =>
@@ -63,20 +63,6 @@ export function Pricing() {
           <PlanCard plan={PLANS.PRO} cta="Get Pro" href="/signup?plan=PRO" />
           <PlanCard plan={PLANS.SCALE} cta="Get Scale" href="/signup?plan=SCALE" />
           <PlanCard plan={PLANS.TEAM} cta="Get Team" href="/signup?plan=TEAM" />
-        </div>
-
-        <div data-reveal className="card mt-5 flex flex-col gap-4 p-7 md:flex-row md:items-center md:justify-between">
-          <div className="max-w-2xl">
-            <h3 className="text-lg font-semibold text-white">{PLANS.PAYG.name}</h3>
-            <p className="mt-1 text-sm text-slate">
-              No subscription. Buy credit from ${PAYG_TOPUP.minUsd} when you need it; it never expires. You get the agent and the
-              Pro models, and the same work costs about {Math.round((DEFAULT_PAYG_MARKUP_X / DEFAULT_MARKUP_X - 1) * 100)}% more
-              than on a monthly plan.
-            </p>
-          </div>
-          <Link href="/signup?plan=PAYG" className="btn-outline shrink-0">
-            Pay as you go
-          </Link>
         </div>
 
         <p className="mt-8 text-center text-xs text-slate">
