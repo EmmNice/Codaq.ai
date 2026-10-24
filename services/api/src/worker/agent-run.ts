@@ -57,6 +57,7 @@ import { redact, syncBack, syncWorkspace, type ToolContext } from "../agent/tool
 import { Workspace } from "../agent/sandbox.js";
 import { emailLinks, sendEmail } from "../lib/email.js";
 import { REVIEW_MODEL, reviewDesign, type DesignReview } from "../agent/design-review.js";
+import { createLogoKit, LOGO_MODEL, type LogoBrief } from "../agent/logo-kit.js";
 import { IMAGE_MODEL, MAX_IMAGES_PER_TASK, generateImage, imageChargeMicro, imageGenerationConfigured, type AspectRatio } from "../lib/image-gen.js";
 
 /** Cheaper models Auto steps down to if the routed model is unavailable. */
@@ -142,6 +143,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
 
   // Paid media (generated images): metered like design reviews and added to the bill at settle.
   const media = { chargeMicro: 0, rawMicro: 0, images: 0 };
+  const logos = { count: 0, calls: 0, inputTokens: 0, outputTokens: 0, rawMicro: 0, chargeMicro: 0 };
   let lastModelCharge = 0; // latest cumulative model charge reported by the loop (onCharge)
   const spentSoFar = () =>
     lastModelCharge + review.chargeMicro + media.chargeMicro + (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0);
@@ -161,8 +163,32 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
         }
       : undefined;
 
+  const logoTools =
+    capability("logoKit")
+      ? {
+          createLogo: async (brief: LogoBrief) => {
+            if (logos.count >= 3) throw new Error("Logo limit for this task reached (3). Refine the existing one in code.");
+            if (spentSoFar() + 300_000 > reservedMicro) throw new Error("Not enough task budget left to design a logo.");
+            logos.count++;
+            const kit = await createLogoKit(brief, {
+              rate,
+              render: async (app) => (await browserCheck({ files: { "src/App.jsx": app }, viewport: { width: 1100, height: 760 }, screenshot: true, waitMs: 800 })).screenshot,
+            });
+            media.chargeMicro += kit.usage.chargeMicro;
+            media.rawMicro += kit.usage.rawMicro;
+            logos.rawMicro += kit.usage.rawMicro;
+            logos.chargeMicro += kit.usage.chargeMicro;
+            logos.inputTokens += kit.usage.inputTokens;
+            logos.outputTokens += kit.usage.outputTokens;
+            logos.calls += kit.usage.calls;
+            return kit;
+          },
+        }
+      : {};
+  const mediaTools = imageTools || capability("logoKit") ? { ...(imageTools ?? {}), ...logoTools } : undefined;
+
   const ctx: ToolContext = {
-    media: imageTools,
+    media: mediaTools,
     files,
     workspace: getWorkspace,
     browser: browserCheck,
@@ -183,7 +209,7 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
     list_files: "Looking at the project", read_file: "Reading", search_files: "Searching the code", write_file: "Writing", edit_file: "Editing", delete_file: "Deleting",
     run_command: "Running", start_server: "Starting the server", http_request: "Testing an endpoint", server_logs: "Reading server logs",
     check_build: "Checking the build", check_in_browser: "Opening it in a browser", prepare_deployment: "Checking deployment readiness", git_status: "Reviewing changes",
-    find_images: "Choosing images", generate_image: "Creating an image",
+    find_images: "Choosing images", generate_image: "Creating an image", create_logo: "Designing your logo",
   };
   const onEvent = async (e: LoopEvent) => {
     if (e.kind === "text" && e.text && !planStreamed) {
@@ -371,7 +397,9 @@ export async function runToolAgent(job: AgentJob, route: RouteDecision, model: M
   };
   for (const c of result.calls) addCost(`build:${c.model}`, { inputTokens: c.inputTokens + c.cacheReadTokens + c.cacheWriteTokens, outputTokens: c.outputTokens, rawMicro: c.rawMicro, chargeMicro: c.chargeMicro });
   if (review.runs) addCost(`review:${REVIEW_MODEL}`, { inputTokens: review.inputTokens, outputTokens: review.outputTokens, rawMicro: review.rawMicro, chargeMicro: review.chargeMicro }, review.runs);
-  if (media.images) addCost(`image:${IMAGE_MODEL}`, { inputTokens: 0, outputTokens: 0, rawMicro: media.rawMicro, chargeMicro: media.chargeMicro }, media.images);
+  const imageRaw = media.rawMicro - logos.rawMicro;
+  if (media.images) addCost(`image:${IMAGE_MODEL}`, { inputTokens: 0, outputTokens: 0, rawMicro: imageRaw, chargeMicro: media.chargeMicro - logos.chargeMicro }, media.images);
+  if (logos.count) addCost(`logo:${LOGO_MODEL}`, { inputTokens: logos.inputTokens, outputTokens: logos.outputTokens, rawMicro: logos.rawMicro, chargeMicro: logos.chargeMicro }, logos.calls);
   if (wsCharge.rawMicro) addCost("workspace:fargate", { inputTokens: 0, outputTokens: 0, rawMicro: wsCharge.rawMicro, chargeMicro: wsCharge.chargeMicro }, 1);
 
   const settled = await settle({

@@ -56,3 +56,31 @@ describe("generate_image tool", () => {
     expect(String(r.result.error)).toContain("declined");
   });
 });
+
+describe("create_logo tool", () => {
+  const kit = {
+    logo: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 40"><text x="0" y="30">Acme</text></svg>',
+    logoDark: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 40"><text x="0" y="30" fill="#fff">Acme</text></svg>',
+    icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30"/></svg>',
+    palette: [{ name: "Primary", hex: "#112233" }],
+    fontSuggestion: "Inter",
+    rationale: "Simple.",
+    review: { score: 9, problems: [], rounds: 1 },
+  };
+
+  it("is hidden without the capability", () => {
+    expect(names(ctx())).not.toContain("create_logo");
+  });
+
+  it("writes the kit files and links the favicon", async () => {
+    const c = ctx({ createLogo: vi.fn().mockResolvedValue(kit) });
+    c.files["index.html"] = "<html><head><title>x</title></head><body></body></html>";
+    expect(names(c)).toContain("create_logo");
+    const r = await runTool("create_logo", { brand: "Acme", description: "Anvils for coyotes" }, c);
+    expect(r.ok).toBe(true);
+    expect(c.files["src/brand/logo.svg"]).toBe(kit.logo);
+    expect(c.files["public/favicon.svg"]).toBe(kit.icon);
+    expect(c.files["index.html"]).toContain('rel="icon"');
+    expect(c.changed.has("src/brand/icon.svg")).toBe(true);
+  });
+});
