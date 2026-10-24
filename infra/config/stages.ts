@@ -87,7 +87,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     emailDomain: "dev.getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
     capabilities: OFF,
-    egressLockdown: false,
+    egressLockdown: true, // C1: untrusted code runs with no direct internet (verified on dev)
   },
   prod: {
     stage: "prod",
