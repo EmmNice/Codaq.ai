@@ -43,6 +43,7 @@ Check especially (these are the common failures):
 - Do photos fit the brand's positioning (luxury vs streetwear vs corporate)?
 - Is another company's logo visible on a product/photo (Nike swoosh, Gucci, Ray-Ban…)? That breaks the customer's brand.
 - Is the page generic (centered hero + 3 cards + footer) where the business needs something specific?
+- Is the logo / brand name in the header and footer clearly legible against what is behind it (e.g. a dark logo over a dark hero photo is a failure)?
 Only list problems that a developer can fix and that matter to a real customer (max 6, each one sentence,
 concrete: say WHERE and WHAT). Do not nitpick taste. If it is genuinely good, return no problems.
 Reply with ONLY this JSON:

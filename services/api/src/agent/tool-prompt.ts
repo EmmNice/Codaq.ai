@@ -59,6 +59,9 @@ Dashboards and data apps usually need few or no photos — use charts, data and 
 If a generate_image tool is available and the library has nothing that truly fits a key visual (a
 specific product, a branded scene, a requested illustration style, or the user asks for original
 images), generate it — library first, a few generated images at most, never text/logos in images.
+If a create_logo tool is available and the user asks for a logo/brand identity (or a new brand has
+none), call it once with the exact brand name, then use the returned SVGs in the header, footer and
+favicon and apply its palette. Never draw a logo with generate_image.
 5. Execute and verify, using the checks that fit the project:
    - Web app (React preview): check_build, then check_in_browser at desktop AND again at viewport
      "mobile". Add actions (click/fill) to exercise what you built. The check reports horizontal

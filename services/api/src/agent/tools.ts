@@ -93,6 +93,10 @@ export interface MediaTools {
   generateImage?: (req: { prompt: string; negativePrompt?: string; aspectRatio: string }) => Promise<{ url: string }>;
   /** Images still allowed in this task. */
   imagesLeft?: () => number;
+  /** Designs, renders and reviews an SVG logo kit (capability "logoKit"). */
+  createLogo?: (brief: { brand: string; description: string; style?: string; colors?: string; tagline?: string }) => Promise<{
+    logo: string; logoDark: string; icon: string; palette: { name: string; hex: string }[]; fontSuggestion: string; rationale: string; review: { score: number; problems: string[]; rounds: number };
+  }>;
 }
 
 export interface ToolEvent {
@@ -552,6 +556,52 @@ export const TOOLS = [
       } catch (e) {
         return { ok: false, error: `${(e as Error).message} Rephrase the prompt, or use find_images / a designed block instead.` };
       }
+    },
+  }),
+
+  define({
+    name: "create_logo",
+    description:
+      "Design a professional logo kit for the user's brand: horizontal logo (light and dark versions) plus a square icon/favicon, as clean SVG. The platform renders it in a real browser and a designer reviews it (spelling, stray shapes, small-size legibility) before it is returned. Use when the user asks for a logo/brand/identity, or when a new brand has no logo. Writes src/brand/logo.svg, src/brand/logo-dark.svg, src/brand/icon.svg and public/favicon.svg. Costs a few cents of credit; call it once per brand (pass feedback in 'style' to redo).",
+    schema: z.object({
+      brand: z.string().min(1).max(60),
+      description: z.string().min(5).max(500),
+      style: z.string().max(300).optional(),
+      colors: z.string().max(200).optional(),
+      tagline: z.string().max(80).optional(),
+    }),
+    jsonSchema: {
+      type: "object",
+      properties: {
+        brand: { type: "string", description: "Exact brand name as it must be spelled" },
+        description: { type: "string", description: "What the business does and for whom" },
+        style: { type: "string", description: "Desired feel, e.g. 'luxury, minimal serif' or 'playful, rounded'; include the user's feedback when redoing" },
+        colors: { type: "string", description: "Brand colours if known, e.g. '#0F3D2E forest green and cream'" },
+        tagline: { type: "string" },
+      },
+      required: ["brand", "description"],
+    },
+    summary: (i) => `create logo: ${i.brand}`,
+    available: (ctx) => Boolean(ctx.media?.createLogo),
+    handler: async (input, ctx) => {
+      if (!ctx.media?.createLogo) return { ok: false, error: "Logo design isn't available here. Build a simple typographic logo in code instead." };
+      const kit = await ctx.media.createLogo(input);
+      putFile(ctx, "src/brand/logo.svg", kit.logo);
+      putFile(ctx, "src/brand/logo-dark.svg", kit.logoDark);
+      putFile(ctx, "src/brand/icon.svg", kit.icon);
+      putFile(ctx, "public/favicon.svg", kit.icon);
+      const html = ctx.files["index.html"];
+      if (html && !/rel=["']icon["']/.test(html)) putFile(ctx, "index.html", html.replace(/<\/head>/i, '  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />\n  </head>'));
+      return {
+        ok: true,
+        files: ["src/brand/logo.svg", "src/brand/logo-dark.svg", "src/brand/icon.svg", "public/favicon.svg"],
+        palette: kit.palette,
+        fontSuggestion: kit.fontSuggestion,
+        rationale: kit.rationale,
+        review: kit.review,
+        usage:
+          'Import the files, e.g. import logo from "./brand/logo.svg" then <img src={logo} alt="' + input.brand + '" className="h-8 w-auto" /> (match the variant to what is BEHIND it: logo.svg has dark lettering for light backgrounds; logo-dark.svg has light lettering for dark backgrounds, transparent headers over a dark/photo hero, and dark footers; if the header changes colour on scroll, switch the variant too. icon.svg for compact spots). Apply the palette to the site theme. Tell the user it is an original design but that trademark clearance is their responsibility before registering it.',
+      };
     },
   }),
 

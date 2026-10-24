@@ -113,4 +113,11 @@ export const QUALITY_CASES: QualityCase[] = [
     mustShow: [["ember"], ["€", "$"], ["book", "reserv"]],
     flow: { actions: [{ type: "clickText", text: "(book|reserve) (a )?table|book now|reserv" }], expect: "date|guests|time|party" },
   },
+  {
+    // Needs the "logoKit" capability (CodaqLab).
+    id: "brand-logo",
+    category: "saas",
+    prompt: "Build my company logo standard and a landing page that uses it. The company is Tidewell, a water-usage monitoring platform for farms. Calm, trustworthy, modern. Include features, pricing and a contact form.",
+    mustShow: [["tidewell"], ["pricing", "plan"], ["contact", "message"]],
+  },
 ];
