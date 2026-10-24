@@ -139,7 +139,10 @@ describe(`build quality (${STACK}, ${selected.length} cases)`, () => {
       let flow: { ok: boolean; actionErrors: string[]; matched: boolean } | null = null;
       if (c.flow) {
         const res = await lambda.send(new InvokeCommand({ FunctionName: BROWSER_FN, Payload: Buffer.from(JSON.stringify({ files, viewport: { width: 1280, height: 800 }, waitMs: 2500, actions: c.flow.actions, screenshot: true })) }));
-        const fr = JSON.parse(Buffer.from(res.Payload ?? []).toString()) as { actionErrors: string[]; text: string; visibleText?: string; route?: string; pageErrors: string[]; screenshot?: string };
+        const raw = JSON.parse(Buffer.from(res.Payload ?? []).toString()) as Record<string, unknown>;
+        if (res.FunctionError || !Array.isArray(raw.actionErrors)) console.log("FLOW CHECK ERROR", c.id, res.FunctionError, JSON.stringify(raw).slice(0, 600));
+        const fr = { actionErrors: [], pageErrors: [], text: "", ...raw } as { actionErrors: string[]; text: string; visibleText?: string; route?: string; pageErrors: string[]; screenshot?: string };
+        if (res.FunctionError) fr.actionErrors = [`browser check failed: ${String(raw.errorMessage ?? res.FunctionError)}`];
         const matched = new RegExp(c.flow.expect, "i").test((fr.visibleText ?? fr.text)) && !(c.flow.reject && new RegExp(c.flow.reject, "i").test(fr.visibleText ?? fr.text));
         flow = { ok: fr.actionErrors.length === 0 && fr.pageErrors.length === 0 && matched, actionErrors: fr.actionErrors.slice(0, 3), matched, route: fr.route } as never;
         if (fr.screenshot) writeFileSync(`${SHOTS}/${c.id}-flow.png`, Buffer.from(fr.screenshot, "base64"));
