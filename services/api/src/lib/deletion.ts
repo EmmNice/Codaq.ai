@@ -251,9 +251,11 @@ export async function purgeAccount(sub: string, actor = "system"): Promise<{ pro
   const databases = await deleteOwnerDatabases(sub);
   if (projectsBucket()) await deletePrefix(projectsBucket()!, `projects/${sub}/`);
 
-  // Support conversations of this account.
-  for (const t of all.filter((i) => String(i.SK).startsWith("TICKET#"))) {
-    await deleteItems(await queryAll({ TableName: env.tableName, KeyConditionExpression: "PK = :pk", ExpressionAttributeValues: { ":pk": String(t.SK) } }));
+  // Support conversations of this account (indexed on GSI1 under the account).
+  const tickets = await queryAll({ TableName: env.tableName, IndexName: "GSI1", KeyConditionExpression: "GSI1PK = :u AND begins_with(GSI1SK, :t)", ExpressionAttributeValues: { ":u": `USER#${sub}`, ":t": "TICKET#" } });
+  for (const t of tickets) {
+    if (t.sub !== sub) continue; // only this account's own tickets, never anyone else's
+    await deleteItems(await queryAll({ TableName: env.tableName, KeyConditionExpression: "PK = :pk", ExpressionAttributeValues: { ":pk": String(t.PK) } }));
   }
   await dropConnections(sub);
   if (profile?.stripeCustomerId) {
