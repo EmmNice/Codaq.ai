@@ -98,6 +98,27 @@ try {
     return text;
   });
 
+  if (cfg.otaUpdateId) {
+    await test("ota-update", async () => {
+      // expo-updates downloads a newer update on launch and runs it from the next cold start.
+      const deadline = Date.now() + 150_000;
+      for (;;) {
+        await driver.terminateApp(PKG);
+        await driver.activateApp(PKG);
+        await driver.pause(12_000);
+        await driver.execute("mobile: deepLink", { url: "codaq://diagnostics", package: PKG });
+        const row = await waitFor(byId("diag-ota (info)"), 30_000);
+        const text = await row.getText();
+        log("  ", text);
+        if (text.includes(cfg.otaUpdateId)) {
+          await shot("ota-applied");
+          return text;
+        }
+        if (Date.now() > deadline) throw new Error(`update ${cfg.otaUpdateId} not applied; diagnostics says: ${text}`);
+      }
+    });
+  }
+
   // DEVICEFARM_DEVICE_NAME is the serial; match the model ("Pixel 8") instead.
   const info = await driver.execute("mobile: deviceInfo").catch(() => ({}));
   const device = `${info.manufacturer ?? ""} ${info.model ?? ""}`.trim();

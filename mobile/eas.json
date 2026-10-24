@@ -14,7 +14,9 @@
       "extends": "base",
       "distribution": "internal",
       "channel": "preview",
-      "android": { "buildType": "apk" },
+      "android": {
+        "buildType": "apk"
+      },
       "env": {
         "EXPO_PUBLIC_STAGE": "dev",
         "EXPO_PUBLIC_REGION": "us-east-1",
@@ -25,11 +27,39 @@
         "EXPO_PUBLIC_SITE_URL": "https://d2yvy815ljuq3n.cloudfront.net"
       }
     },
+    "lab": {
+      "extends": "base",
+      "distribution": "internal",
+      "channel": "lab",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_STAGE": "lab",
+        "EXPO_PUBLIC_REGION": "us-east-1",
+        "EXPO_PUBLIC_USER_POOL_ID": "us-east-1_CAOgq70mO",
+        "EXPO_PUBLIC_USER_POOL_CLIENT_ID": "1i6nlbo1gh4tp0ohct8f5n0nup",
+        "EXPO_PUBLIC_HTTP_API_URL": "https://sn25o8fkvh.execute-api.us-east-1.amazonaws.com",
+        "EXPO_PUBLIC_WS_URL": "wss://1n5eh5ewzf.execute-api.us-east-1.amazonaws.com/live",
+        "EXPO_PUBLIC_SITE_URL": "https://d2qrkdo9nxyvup.cloudfront.net",
+        "EXPO_PUBLIC_DIAGNOSTICS": "1"
+      }
+    },
     "production": {
       "extends": "base",
+      "channel": "production",
       "autoIncrement": true,
+      "android": {
+        "buildType": "app-bundle"
+      },
       "env": {
-        "EXPO_PUBLIC_STAGE": "prod"
+        "EXPO_PUBLIC_STAGE": "prod",
+        "EXPO_PUBLIC_REGION": "us-east-1",
+        "EXPO_PUBLIC_USER_POOL_ID": "us-east-1_v88YYCQ2R",
+        "EXPO_PUBLIC_USER_POOL_CLIENT_ID": "7e4sar7c8qs2oqdivoio7onbmm",
+        "EXPO_PUBLIC_HTTP_API_URL": "https://6jfg83o9db.execute-api.us-east-1.amazonaws.com",
+        "EXPO_PUBLIC_WS_URL": "wss://8toznmx923.execute-api.us-east-1.amazonaws.com/live",
+        "EXPO_PUBLIC_SITE_URL": "https://dgb2ffq79othi.cloudfront.net"
       }
     }
   },

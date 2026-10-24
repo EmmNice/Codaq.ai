@@ -219,7 +219,7 @@ export function Chat({
             <Text tone="muted">
               {canBuild
                 ? "Describe your app and Codaq will plan it, write the code and show a live preview."
-                : "On the Free plan you can chat with Codaq to plan your app. The agent that writes the code is on Pro and above."}
+                : "On the Free plan you can chat with Codaq to plan your app. The agent that writes the code is on Pay as you go and paid plans."}
             </Text>
           </View>
         ) : null}
