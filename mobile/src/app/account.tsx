@@ -47,8 +47,11 @@ export default function Account() {
         <Row label="Balance" value={formatUsd(me.balanceMicro)} />
         {me.currentPeriodEnd ? <Row label="Renews" value={new Date(me.currentPeriodEnd).toLocaleDateString()} /> : null}
         <Text tone="muted" style={{ fontSize: 13, marginTop: 6 }}>{plan.tagline}</Text>
-        {/* Plans are sold on the web (Stripe); the app links out rather than taking payment. */}
-        <Button title={me.plan === "FREE" ? "Upgrade on codaq.ai" : "Manage plan on codaq.ai"} variant="outline" style={{ marginTop: 12 }} onPress={() => void WebBrowser.openBrowserAsync(`${config.siteUrl}/billing`)} />
+        {/* Plans are sold on the web (Stripe). A link to it is a store-policy decision: see
+            config.purchaseLinks. Without it the app only shows the plan, with no call to action. */}
+        {config.purchaseLinks ? (
+          <Button title={me.plan === "FREE" ? "See plans" : "Manage plan"} variant="outline" style={{ marginTop: 12 }} onPress={() => void WebBrowser.openBrowserAsync(`${config.siteUrl}/billing`)} />
+        ) : null}
       </Card>
       <Button
         title="Sign out"

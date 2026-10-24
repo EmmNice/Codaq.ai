@@ -38,16 +38,21 @@ export function nanoToMicroCeil(nano: NanoUsd): MicroUsd {
   return Math.ceil(nano / NANO_PER_MICRO);
 }
 
+/**
+ * "$1,234.56" (en-US grouping). Floors for display so a user is never shown more balance than
+ * they have. Integer math on micro-USD: flooring `usd * 100` in floating point showed $4.85 as
+ * $4.84, and it doesn't use Intl, so the output is identical in every JS engine (Hermes builds
+ * without Intl printed "$20" for $20.00).
+ */
 export function formatUsd(micro: MicroUsd, opts: { precision?: number } = {}): string {
-  const precision = opts.precision ?? 2;
-  const value = toUsd(micro);
-  // Floor for display so a user is never shown more balance than they have.
-  const factor = 10 ** precision;
-  const floored = Math.floor(value * factor) / factor;
-  return `$${floored.toLocaleString("en-US", {
-    minimumFractionDigits: precision,
-    maximumFractionDigits: precision,
-  })}`;
+  const precision = Math.min(6, Math.max(0, Math.trunc(opts.precision ?? 2)));
+  const step = 10 ** (6 - precision);
+  const units = Math.floor(Math.round(micro) / step); // in 10^-precision dollars
+  const negative = units < 0;
+  const digits = String(Math.abs(units)).padStart(precision + 1, "0");
+  const whole = digits.slice(0, digits.length - precision).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const fraction = precision ? `.${digits.slice(digits.length - precision)}` : "";
+  return `$${negative ? "-" : ""}${whole}${fraction}`;
 }
 
 export function assertSafeMicro(value: number, label = "amount"): asserts value is MicroUsd {

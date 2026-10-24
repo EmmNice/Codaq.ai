@@ -107,6 +107,11 @@ export class CodaqSocket {
     await this.open().catch(() => undefined);
   }
 
+  /** Diagnostics builds only: drops the connection the way the OS does (not a user close). */
+  simulateDrop() {
+    this.ws?.close();
+  }
+
   close() {
     this.closedByUser = true;
     this.ws?.close();

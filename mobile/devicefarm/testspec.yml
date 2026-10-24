@@ -1,0 +1,44 @@
+version: 0.1
+# AWS Device Farm custom environment (Amazon Linux 2 host) for mobile/devicefarm/run.mjs.
+android_test_host: amazon_linux_2
+
+phases:
+  install:
+    commands:
+      - devicefarm-cli use node 20
+      - devicefarm-cli use appium 2
+      - cd $DEVICEFARM_TEST_PACKAGE_PATH
+      - ls -la
+      - mkdir -p suite && tar xzf $(ls *.tgz | head -1) -C suite
+      - cd suite/package && npm install --omit=dev --no-audit --no-fund
+
+  pre_test:
+    commands:
+      - >-
+        appium --base-path=/wd/hub --log-timestamp --log-no-colors --relaxed-security
+        --default-capabilities "{\"appium:deviceName\": \"$DEVICEFARM_DEVICE_NAME\",
+        \"platformName\": \"$DEVICEFARM_DEVICE_PLATFORM_NAME\",
+        \"appium:app\": \"$DEVICEFARM_APP_PATH\",
+        \"appium:udid\": \"$DEVICEFARM_DEVICE_UDID\",
+        \"appium:platformVersion\": \"$DEVICEFARM_DEVICE_OS_VERSION\",
+        \"appium:automationName\": \"UiAutomator2\"}"
+        >> $DEVICEFARM_LOG_DIR/appium.log 2>&1 &
+      - |-
+        t=0; until curl --silent --fail "http://0.0.0.0:4723/wd/hub/status"; do
+          if [ $t -gt 60 ]; then echo "Appium did not start"; exit 1; fi
+          sleep 2; t=$((t+2));
+        done
+
+  test:
+    commands:
+      - cd $DEVICEFARM_TEST_PACKAGE_PATH/suite/package
+      # Not piped through tee: the run must fail when run.mjs exits non-zero.
+      - node run.mjs > $DEVICEFARM_LOG_DIR/codaq-results.log 2>&1; status=$?; cat $DEVICEFARM_LOG_DIR/codaq-results.log; exit $status
+
+  post_test:
+    commands:
+      - echo done
+
+artifacts:
+  - $DEVICEFARM_LOG_DIR
+  - $DEVICEFARM_SCREENSHOT_PATH

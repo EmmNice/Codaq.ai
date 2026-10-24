@@ -10,7 +10,7 @@ The app covers the core build-with-AI loop and nothing else:
 | Sign in / Create account / Reset password | Cognito SRP sign-in with optional TOTP. Sign-up goes through `POST /auth/signup` (FraudShield) and is confirmed with the 6-digit email code. |
 | Home (`src/app/index.tsx`) | Prompt box, model picker and your projects. **Build** creates the project and starts the agent. Pull to refresh; long-press a project to delete it. |
 | Project (`src/app/project/[id].tsx`) | **Chat**: history, the live plan and files being written, stop, steering messages, permission requests and questions. **Preview**: the app running in a WebView. **Publish / Update / Open**. |
-| Account | Plan and balance, a link to billing on the web, sign out, delete account. |
+| Account | Plan and balance, sign out, delete account. A link to web billing appears only in builds with `EXPO_PUBLIC_PURCHASE_LINKS=1` (see below). |
 
 These stay on the web: the code editor, billing checkout, workspaces and teams, support,
 integrations, deploy targets, import and onboarding.
@@ -43,6 +43,39 @@ npx expo start                           # Expo Go or a dev build
 
 Every native module the app uses ships in Expo Go. For store builds use EAS
 (`npx eas-cli@latest build`). The bundle ids are `ai.codaq.app`.
+
+## Build flags (EXPO_PUBLIC_*)
+
+| Flag | Default | Effect |
+|---|---|---|
+| `EXPO_PUBLIC_PURCHASE_LINKS=1` | off | Shows "See plans / Manage plan" links to web billing. Keep it off for store builds unless the storefront allows it: Apple 3.1.1/3.1.3 allow external purchase links on the **US** storefront only, and elsewhere digital credits need In-App Purchase. Google Play requires Play Billing for digital goods unless you enroll in its US external-links or alternative-billing programs, which carry reporting duties and fees. While the flag is off, plan-limit messages have their "Upgrade…" sentences removed. |
+| `EXPO_PUBLIC_DIAGNOSTICS=1` | off | Test builds only: adds `codaq://diagnostics` (on-device checks) and a "Simulate connection loss" control. |
+
+`eas.json`: the `preview` profile builds an internal APK against **CodaqDev**. `production` has no
+stage config yet; add it (and store credentials) before the first store build.
+
+## Task status after backgrounding or network loss
+
+The worker posts events only to the WebSocket connection that started the task. A watchdog
+(`use-agent.ts`) notices when that connection closes or goes quiet for 45s, then checks the saved
+state: the task's generation record, and `activeGenerations` on `GET /me` (added for this). It
+ends the task when the result lands, reports "ended without saving changes" when the account has
+no running task, and stops at the worker timeout. `task-status.ts` holds that decision and has unit
+tests (`npm test`).
+
+## Real-device tests (AWS Device Farm)
+
+```bash
+cd android && ./gradlew assembleRelease     # with a .env that sets EXPO_PUBLIC_DIAGNOSTICS=1 and the CodaqLab values
+cd ../../services/api
+DF_DEVICES=<device ARNs> DF_LIVE_DEVICES="Pixel 8" npx tsx ../../mobile/devicefarm/orchestrate.ts <apk>
+```
+
+This takes the shared test-account lock and creates a throwaway CodaqLab account with $5 of test
+credit. Each device then runs the diagnostics, signs in, starts a build, drops the socket, sends
+the app to the background, and requires the result to appear. A second request is backgrounded
+for 60s. The account is deleted at the end. Screenshots, video and logs are saved in
+`.verify/devicefarm/`.
 
 ## Checks
 

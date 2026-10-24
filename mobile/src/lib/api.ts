@@ -49,7 +49,8 @@ export interface ModelOption {
   description: string;
   tier: string;
   available: boolean;
-  minPlan: PlanId;
+  /** Optional: API deploys older than the client don't send it (crashed the picker on device). */
+  minPlan?: PlanId;
 }
 
 export interface Me {
@@ -62,8 +63,10 @@ export interface Me {
   periodCreditsMicro: number;
   currentPeriodEnd?: string;
   promptCount: number;
+  /** Tasks running on the account (reserved, not yet settled). Missing on older API deploys. */
+  activeGenerations?: number;
   models: ModelOption[];
-  limits: { agent: boolean; extraWorkspaces: number; membersPerWorkspace: number; removeBadge: boolean; parallelTasks: number; boost: boolean };
+  limits?: { agent: boolean; extraWorkspaces: number; membersPerWorkspace: number; removeBadge: boolean; parallelTasks: number; boost: boolean };
   firstName?: string;
 }
 

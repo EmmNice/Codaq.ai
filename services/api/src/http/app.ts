@@ -123,6 +123,9 @@ export const main = handler(async (event: AuthedEvent) => {
         purchasedMicro: purchasedCreditKept(p.purchasedMicro, p.balanceMicro),
         currentPeriodEnd: p.currentPeriodEnd,
         promptCount: p.promptCount,
+        // Tasks reserved and not yet settled. Clients that lost the live stream (mobile after
+        // backgrounding) poll this to tell "still working" from "finished without a result".
+        activeGenerations: (p as { activeGenerations?: number }).activeGenerations ?? 0,
         createdAt: p.createdAt,
         purgeAfter: (p as { purgeAfter?: string }).purgeAfter,
         // Models AWS hasn't enabled yet are left out entirely until the access check confirms them.

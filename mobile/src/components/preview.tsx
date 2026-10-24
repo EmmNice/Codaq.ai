@@ -12,7 +12,7 @@ import { Button, Text } from "./ui";
  * window, so an injected listener forwards those events to React Native. The WebView never
  * receives Codaq tokens, and links that leave the page open in the system browser.
  */
-const BRIDGE = `
+export const BRIDGE = `
 window.addEventListener("message", function (e) {
   var d = e.data;
   if (d && d.source === "codaq-preview" && window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(d));
