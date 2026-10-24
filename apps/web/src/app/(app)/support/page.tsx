@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Bug, CheckCircle2, LifeBuoy, MessageSquare, Plus, Send } from "lucide-react";
 import { cn, Select } from "@codaq/ui";
+import { TICKET_CATEGORIES } from "@codaq/core";
 import { useSession } from "@/components/app/session";
 import { ApiError, support, type SupportMessage, type SupportTicket, type TicketStatus } from "@/lib/api";
 import { useBack } from "@/lib/nav";
@@ -28,7 +29,8 @@ function diagnostics(): string {
 export default function SupportPage() {
   const { projects } = useSession();
   const [tickets, setTickets] = useState<SupportTicket[] | null>(null);
-  const [categories, setCategories] = useState<Record<string, string>>({});
+  // Built-in list first, so the form never shows an empty dropdown while the server list loads.
+  const [categories, setCategories] = useState<Record<string, string>>({ ...TICKET_CATEGORIES });
   // The open view lives in the URL (?new=… or ?t=<ticket>), so the phone/browser Back button
   // returns to the list instead of leaving Support.
   const router = useRouter();
@@ -124,7 +126,7 @@ export default function SupportPage() {
 }
 
 function NewTicket({ categories, projects, initialCategory, initialProject, onCancel, onCreated }: { categories: Record<string, string>; projects: { id: string; name: string }[]; initialCategory: string; initialProject: string; onCancel: () => void; onCreated: (id: string) => void }) {
-  const [category, setCategory] = useState(initialCategory in categories || !Object.keys(categories).length ? initialCategory : "bug");
+  const [category, setCategory] = useState(initialCategory in categories ? initialCategory : "bug");
   const [projectId, setProjectId] = useState(initialProject);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");

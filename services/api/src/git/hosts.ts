@@ -64,6 +64,8 @@ async function getJson(host: GitHost, url: string, token?: string): Promise<any>
 
 async function toError(host: GitHost, res: Response, authed: boolean): Promise<GitHostError> {
   const label = GIT_HOST_LABEL[host];
+  const body = await res.text().catch(() => "");
+  console.warn("git host error", { host, status: res.status, url: res.url.replace(/[?#].*$/, ""), authed, body: body.slice(0, 300) });
   if (res.status === 401) return new GitHostError(host, `${label} rejected the token. Reconnect ${label} with a new token.`, 401);
   if (res.status === 404 || (res.status === 403 && !authed && host === "gitlab")) {
     return new GitHostError(
@@ -116,13 +118,22 @@ export async function downloadArchive(host: GitHost, path: string, ref: string, 
     host === "github"
       ? `${GITHUB}/repos/${path}/zipball/${encodeURIComponent(ref)}`
       : `${GITLAB}/projects/${encodeURIComponent(path)}/repository/archive.zip?sha=${encodeURIComponent(ref)}`;
-  let res: Response;
-  try {
-    // GitHub answers with a redirect to codeload.github.com; fetch follows it and drops the
-    // Authorization header on the cross-origin hop (the redirect URL carries its own token).
-    res = await fetch(url, { headers: headers(host, token), redirect: "follow", signal: AbortSignal.timeout(TIMEOUT_MS) });
-  } catch {
-    throw new GitHostError(host, `Downloading from ${GIT_HOST_LABEL[host]} timed out. Large repositories may be too big to import.`, 504);
+  const get = async (u: string) => {
+    try {
+      // GitHub answers with a redirect to codeload.github.com; fetch follows it and drops the
+      // Authorization header on the cross-origin hop (the redirect URL carries its own token).
+      return await fetch(u, { headers: { ...headers(host, token), accept: "application/zip, */*" }, redirect: "follow", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    } catch {
+      throw new GitHostError(host, `Downloading from ${GIT_HOST_LABEL[host]} timed out. Large repositories may be too big to import.`, 504);
+    }
+  };
+  let res = await get(url);
+  // GitLab.com's archive API answers 406 to some cloud IPs (seen from AWS Lambda); its web
+  // archive URL serves the same zip.
+  if (host === "gitlab" && res.status === 406) {
+    await res.body?.cancel();
+    const name = path.split("/").pop()!;
+    res = await get(`https://gitlab.com/${path.split("/").map(encodeURIComponent).join("/")}/-/archive/${encodeURIComponent(ref)}/${encodeURIComponent(`${name}-${ref.replace(/\//g, "-")}`)}.zip`);
   }
   if (!res.ok) throw await toError(host, res, Boolean(token));
   const declared = Number(res.headers.get("content-length") ?? 0);
