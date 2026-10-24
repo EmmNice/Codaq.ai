@@ -224,7 +224,7 @@ export default function ProjectScreen() {
         />
       </View>
       {/* Mounted only when visible: a WebView per rebuild is expensive while hidden. */}
-      {pane === "preview" ? <Preview files={agent.files} streaming={busy} onProblems={agent.onPreviewProblems} onFix={fix} /> : null}
+      {pane === "preview" ? <Preview files={agent.files} streaming={busy} onProblems={agent.onPreviewProblems} onFix={fix} badge={!(me.limits?.removeBadge && project.hideBadge === true)} /> : null}
       {pane === "code" ? <CodePane files={agent.files} active={openFile} onOpen={setOpenFile} /> : null}
 
       {/* Phone tab bar (web: grid-cols-4 nav; Console stays on the web) */}
