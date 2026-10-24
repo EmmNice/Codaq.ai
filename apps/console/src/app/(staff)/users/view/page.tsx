@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Ban, ExternalLink, Loader2, PauseCircle, PlayCircle } from "lucide-react";
 import { formatUsd } from "@codaq/core";
@@ -11,6 +11,7 @@ import { useStaff } from "@/components/staff-session";
 import { adminApi, can, type Plan, type UserAction, type UserDetail } from "@/lib/admin-api";
 
 function UserView() {
+  const router = useRouter();
   const sub = useSearchParams().get("sub") ?? "";
   const { staff } = useStaff();
   const [data, setData] = useState<UserDetail | null>(null);
@@ -36,6 +37,22 @@ function UserView() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
+
+  async function deleteAccount() {
+    if (!user) return;
+    const typed = prompt(`Permanently delete ${user.email}? Projects, apps, databases, files and sign-in are removed; the ledger is kept. Type the email to confirm.`);
+    if (!typed) return;
+    setBusy("delete");
+    setError(null);
+    try {
+      await adminApi.act(sub, { action: "DELETE_ACCOUNT", reason, confirmEmail: typed.trim() });
+      setNotice("Account deleted. The deletion is recorded in the audit log.");
+      router.replace("/users");
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(null);
+    }
+  }
 
   async function run(key: string, action: UserAction, confirmText: string) {
     if (!confirm(confirmText)) return;
@@ -232,6 +249,11 @@ function UserView() {
                         {busy === "ban" ? <Loader2 className="size-3.5 animate-spin" /> : <Ban className="size-3.5 text-danger" />} Ban
                       </button>
                     </div>
+                    {can.ban(staff.role) && (
+                      <button type="button" disabled={!reasonOk || busy !== null} onClick={() => void deleteAccount()} className="mt-2 inline-flex items-center gap-1.5 text-xs text-danger hover:underline disabled:opacity-50">
+                        {busy === "delete" && <Loader2 className="size-3.5 animate-spin" />} Delete account permanently (customer request)
+                      </button>
+                    )}
                   </div>
 
                   <div>

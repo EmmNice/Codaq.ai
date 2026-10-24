@@ -42,6 +42,7 @@ export interface AdminApiProps {
  * Permissions are scoped to this stage's resources only.
  */
 export class AdminApi extends Construct {
+  readonly handler: ServiceFunction;
   readonly url: string;
 
   constructor(scope: Construct, id: string, props: AdminApiProps) {
@@ -60,7 +61,7 @@ export class AdminApi extends Construct {
     });
     (api.defaultStage!.node.defaultChild as apigw.CfnStage).defaultRouteSettings = { throttlingRateLimit: 20, throttlingBurstLimit: 40 };
 
-    const handler = new ServiceFunction(this, "AdminApi", {
+    const handler = (this.handler = new ServiceFunction(this, "AdminApi", {
       config,
       table: props.table,
       entry: "admin/handler.ts",
@@ -78,7 +79,7 @@ export class AdminApi extends Construct {
         ALERT_TOPIC_ARN: props.alertTopic.topicArn,
         ...props.wafEnvironment,
       },
-    });
+    }));
     const allow = (actions: string[], resources: string[], conditions?: Record<string, unknown>) =>
       handler.addToRolePolicy(new iam.PolicyStatement({ actions, resources, conditions }));
 

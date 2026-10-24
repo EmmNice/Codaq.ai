@@ -337,7 +337,8 @@ export interface Settings {
 export type UserAction =
   | { action: "SET_STATUS"; status: "ACTIVE" | "SUSPENDED" | "BANNED"; reason: string }
   | { action: "ADJUST_CREDITS"; amountUsd: number; reason: string }
-  | { action: "SET_PLAN"; plan: Plan; reason: string };
+  | { action: "SET_PLAN"; plan: Plan; reason: string }
+  | { action: "DELETE_ACCOUNT"; reason: string; confirmEmail: string };
 
 export class AdminApiError extends Error {
   constructor(

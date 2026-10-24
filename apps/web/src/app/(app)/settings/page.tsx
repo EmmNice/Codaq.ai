@@ -694,16 +694,69 @@ function DataSection() {
       >
         {error ? <Alert>{error}</Alert> : null}
       </Panel>
-      <Panel
-        danger
-        title="Delete account"
-        description="Permanently delete your Codaq account, projects, published apps and stored tokens. Our team confirms the request with you by email before anything is deleted, and it can't be undone."
-        footer={
-          <Link href="/support?new=account" className="btn inline-flex border border-danger/50 px-4 py-2 text-[#ffb3c1] hover:bg-danger/10">
-            Request account deletion
-          </Link>
-        }
-      />
+      <DeleteAccountPanel />
     </>
+  );
+}
+
+function DeleteAccountPanel() {
+  const { me } = useSession();
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const matches = typed.trim().toLowerCase() === me.email.toLowerCase();
+  return (
+    <Panel
+      danger
+      title="Delete account"
+      description="Permanently deletes your account, projects, published apps, databases, connected accounts and stored keys. This can't be undone, so download your projects first if you want to keep them."
+      footer={
+        !open ? (
+          <button type="button" onClick={() => setOpen(true)} className="btn border border-danger/50 px-4 py-2 text-[#ffb3c1] hover:bg-danger/10">
+            Delete account
+          </button>
+        ) : undefined
+      }
+    >
+      {open && (
+        <form
+          className="max-w-md space-y-4"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!matches) return;
+            setBusy(true);
+            setError(null);
+            try {
+              await account.deleteAccount(typed.trim());
+              await signOut().catch(() => undefined);
+              router.replace("/");
+            } catch (err) {
+              setError((err as Error).message);
+              setBusy(false);
+            }
+          }}
+        >
+          {error && <Alert>{error}</Alert>}
+          <Input label={`Type ${me.email} to confirm`} autoComplete="off" autoCapitalize="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
+          <div className="flex gap-2">
+            <button type="submit" disabled={!matches || busy} className="btn bg-danger px-4 py-2 text-white hover:bg-danger/90 disabled:opacity-50">
+              {busy && <Loader2 className="size-4 animate-spin" />} Delete my account
+            </button>
+            <button
+              type="button"
+              className="btn-ghost px-4 py-2"
+              onClick={() => {
+                setOpen(false);
+                setTyped("");
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+    </Panel>
   );
 }

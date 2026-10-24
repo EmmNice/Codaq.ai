@@ -1,6 +1,6 @@
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Duration, RemovalPolicy, aws_dynamodb as dynamodb, aws_lambda as lambda, aws_lambda_nodejs as nodejs, aws_logs as logs, custom_resources as cr } from "aws-cdk-lib";
+import { Aws, Duration, RemovalPolicy, aws_cognito as cognito, aws_iam as iam, aws_kms as kms, aws_s3 as s3, aws_dynamodb as dynamodb, aws_lambda as lambda, aws_lambda_nodejs as nodejs, aws_logs as logs, custom_resources as cr } from "aws-cdk-lib";
 import { Construct } from "constructs";
 import type { StageConfig } from "../config/stages.js";
 
@@ -103,4 +103,34 @@ export class ServiceFunction extends nodejs.NodejsFunction {
     for (const [k, v] of Object.entries(vars)) this.addEnvironment(k, v);
     return this;
   }
+}
+
+/**
+ * What a function needs to delete projects and accounts (services/api/src/lib/deletion.ts):
+ * take published apps offline, delete files and app databases (only this stage's, by tag),
+ * rewrite the project's encrypted env, and remove the sign-in.
+ */
+export function grantDeletion(
+  fn: lambda.Function,
+  props: { config: StageConfig; projectsBucket: s3.IBucket; appsBucket: s3.IBucket; appsDistributionId: string; userSecretsKey: kms.IKey; userPool: cognito.IUserPool },
+) {
+  props.projectsBucket.grantReadWrite(fn);
+  props.projectsBucket.grantDelete(fn);
+  props.appsBucket.grantRead(fn);
+  props.appsBucket.grantDelete(fn);
+  props.userSecretsKey.grantEncryptDecrypt(fn);
+  fn.addEnvironment("BUCKET_NAME", props.projectsBucket.bucketName);
+  fn.addEnvironment("APPS_BUCKET_NAME", props.appsBucket.bucketName);
+  fn.addEnvironment("APPS_DISTRIBUTION_ID", props.appsDistributionId);
+  fn.addEnvironment("SECRETS_KEY_ID", props.userSecretsKey.keyArn);
+  fn.addEnvironment("USER_POOL_ID", props.userPool.userPoolId);
+  fn.addToRolePolicy(new iam.PolicyStatement({ actions: ["cloudfront:CreateInvalidation"], resources: [`arn:aws:cloudfront::${Aws.ACCOUNT_ID}:distribution/${props.appsDistributionId}`] }));
+  fn.addToRolePolicy(new iam.PolicyStatement({ actions: ["cognito-idp:AdminDeleteUser"], resources: [props.userPool.userPoolArn] }));
+  fn.addToRolePolicy(
+    new iam.PolicyStatement({
+      actions: ["dsql:DeleteCluster", "dsql:GetCluster"],
+      resources: [`arn:aws:dsql:${Aws.REGION}:${Aws.ACCOUNT_ID}:cluster/*`],
+      conditions: { StringEquals: { "aws:ResourceTag/codaq-stage": props.config.stage } },
+    }),
+  );
 }
