@@ -32,6 +32,9 @@ export interface EgressProps {
  *   proxyUrl HTTP(S)_PROXY value for those tasks
  *   image()  rewrites a public.ecr.aws image to the pull-through cache (reachable without internet)
  */
+/** Aurora DSQL connection endpoint services (see services/api/src/lib/app-db.ts). */
+export const DSQL_CONNECTION_SERVICES = ["dsql-fnh4"];
+
 export class Egress extends Construct {
   readonly taskSg: ec2.SecurityGroup;
   readonly proxyUrl: string;
@@ -72,6 +75,24 @@ export class Egress extends Construct {
       ["Logs", ec2.InterfaceVpcEndpointAwsService.CLOUDWATCH_LOGS],
     ] as const) {
       vpc.addInterfaceEndpoint(id, { service: svc, subnets: oneAz, securityGroups: [endpointSg], privateDnsEnabled: true });
+    }
+
+    // ── App databases (capability "appDatabases") ─────────────────────────────
+    // Aurora DSQL clusters are reached over PrivateLink: the cluster connection endpoint
+    // (*.<service-id>.<region>.on.aws, Postgres on 5432) resolves privately inside the VPC, so
+    // untrusted code can talk to its own database without any internet route. The service id is
+    // per cluster family; provisioning checks the cluster's id is one of these.
+    if (config.capabilities?.appDatabases) {
+      for (const svc of DSQL_CONNECTION_SERVICES) {
+        vpc.addInterfaceEndpoint(`Dsql-${svc}`, {
+          service: new ec2.InterfaceVpcEndpointService(`com.amazonaws.${this.region}.${svc}`, 5432),
+          subnets: oneAz,
+          securityGroups: [endpointSg],
+          privateDnsEnabled: true,
+        });
+      }
+      taskSg.addEgressRule(endpointSg, ec2.Port.tcp(5432), "app databases (Aurora DSQL over PrivateLink)");
+      endpointSg.addIngressRule(taskSg, ec2.Port.tcp(5432), "untrusted tasks to their app database");
     }
 
     // ── ECR pull-through cache of public.ecr.aws ──────────────────────────────
@@ -116,7 +137,10 @@ export class Egress extends Construct {
     this.proxyUrl = `http://egress-proxy.codaq-${config.stage}.internal:3128`;
     // AWS endpoints and the metadata/loopback ranges bypass the proxy (they go direct to the
     // endpoints / are blocked at the SG); everything else is proxied.
-    this.noProxy = `localhost,127.0.0.1,169.254.169.254,169.254.170.2,.amazonaws.com,.internal,${vpc.vpcCidrBlock}`;
+    // Only S3 (gateway endpoint: daemon and project downloads) and app databases (PrivateLink) go
+    // direct. Everything else, including Codaq's own API (the database token broker), goes through
+    // the proxy: there is no other route out of the isolated subnets.
+    this.noProxy = `localhost,127.0.0.1,169.254.169.254,169.254.170.2,.s3.amazonaws.com,.s3.${this.region}.amazonaws.com,s3.${this.region}.amazonaws.com,.on.aws,.internal,${vpc.vpcCidrBlock}`;
     void stack;
   }
 

@@ -10,15 +10,15 @@ import { issueDbToken } from "../lib/app-db.js";
 import { clientIp, handler, HttpError, json, parseBody } from "../lib/http.js";
 import { hit, MINUTE } from "../lib/rate.js";
 
-const Body = z.object({ projectId: z.string().regex(/^[\w-]{1,64}$/), secret: z.string().min(20).max(200) });
+const Body = z.object({ projectId: z.string().regex(/^[\w-]{1,64}$/), secret: z.string().min(20).max(200), host: z.string().max(200).optional() });
 
 export const main = handler(async (event: APIGatewayProxyEventV2) => {
   const ip = clientIp(event);
   // Healthy pools ask about every 14 minutes per connection; this only stops guessing and abuse.
   if ((await hit("DBTOKEN_IP", ip, MINUTE)) > 60) throw new HttpError(429, "RATE_LIMITED");
-  const { projectId, secret } = parseBody(event, Body);
+  const { projectId, secret, host } = parseBody(event, Body);
   if ((await hit("DBTOKEN_PROJECT", projectId, MINUTE)) > 120) throw new HttpError(429, "RATE_LIMITED");
-  const token = await issueDbToken(projectId, secret);
+  const token = await issueDbToken(projectId, secret, host);
   if (!token) {
     await hit("DBTOKEN_FAIL", ip, MINUTE);
     throw new HttpError(401, "INVALID_CREDENTIALS");

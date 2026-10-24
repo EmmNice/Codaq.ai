@@ -9,7 +9,9 @@ import { capability } from "../lib/env.js";
 const DATABASE_RULE = capability("appDatabases")
   ? `   - Databases: when the app must persist data on a backend, call provision_database (once per project) and
      use the helper it writes (import { query } from "./db.js"). Follow its DSQL rules (uuid keys, CREATE INDEX
-     ASYNC, schema app). Test against the real database in the workspace. Never print environment variables.`
+     ASYNC, schema app). Test against the real database in the workspace. Never print environment variables.
+     Do NOT use SQLite (including node:sqlite), JSON files or in-memory arrays for data that must be kept:
+     Codaq containers and hosting platforms are ephemeral, so that data is lost on every restart or deploy.`
   : `   - Databases: Codaq has no managed database. Use SQLite (Python's sqlite3, or better-sqlite3 for Node) to
      test, and read a DATABASE_URL environment variable for production.`;
 

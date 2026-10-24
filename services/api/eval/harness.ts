@@ -255,7 +255,20 @@ export class Harness {
   }
 
   /** Starts the project's backend in the Console runner and returns the response body of `path`. */
-  async runBackend(projectId: string, path: string): Promise<{ ok: boolean; body: string; logs: string[]; error?: string }> {
+  /** A project's decrypted environment variables (test-only; reads the table directly). */
+  async projectEnv(projectId: string): Promise<Record<string, string>> {
+    const { GetCommand } = await import("@aws-sdk/lib-dynamodb");
+    const item = (await ddb.send(new GetCommand({ TableName: this.out.TableName, Key: { PK: `PROJECT#${projectId}`, SK: "ENV" } }))).Item;
+    if (!item?.data) return {};
+    const { decryptSecret } = await import("../src/lib/crypto.js");
+    return JSON.parse(await decryptSecret(String(item.data), { sub: this.sub, projectId })) as Record<string, string>;
+  }
+
+  async runBackend(
+    projectId: string,
+    path: string,
+    opts: { method?: "GET" | "POST"; body?: unknown; thenGet?: string } = {},
+  ): Promise<{ ok: boolean; body: string; logs: string[]; error?: string }> {
     const started = await this.api("POST", `/projects/${projectId}/runs`);
     if (started.status !== 201) return { ok: false, body: "", logs: [], error: JSON.stringify(started.body) };
     const runId = started.body.run.runId as string;
@@ -278,9 +291,18 @@ export class Harness {
       let ok = false;
       // Dependencies may still be installing: retry for up to ~3 minutes.
       for (let i = 0; i < 45 && !ok; i++) {
-        const res = await fetch(`${base}${path}`, { headers: { cookie } }).catch(() => null);
+        const res = await fetch(`${base}${path}`, {
+          method: opts.method ?? "GET",
+          headers: { cookie, ...(opts.body ? { "content-type": "application/json" } : {}) },
+          body: opts.body ? JSON.stringify(opts.body) : undefined,
+        }).catch(() => null);
         body = res ? await res.text() : "";
-        ok = Boolean(res && res.status === 200);
+        ok = Boolean(res && res.status >= 200 && res.status < 300);
+        if (ok && opts.thenGet) {
+          const g = await fetch(`${base}${opts.thenGet}`, { headers: { cookie } }).catch(() => null);
+          body = g ? await g.text() : "";
+          ok = Boolean(g && g.status === 200);
+        }
         if (!ok) {
           await new Promise((r) => setTimeout(r, 4000));
           const r = await this.api("GET", `/projects/${projectId}/runs/${runId}${token ? `?logToken=${encodeURIComponent(token)}` : ""}`);
@@ -289,7 +311,7 @@ export class Harness {
           if (r.body.run?.status && !["RUNNING", "STARTING"].includes(r.body.run.status)) break;
         }
       }
-      return { ok, body: body.slice(0, 500), logs };
+      return { ok, body: body.slice(0, 2000), logs };
     } finally {
       await this.api("POST", `/projects/${projectId}/runs/${runId}/stop`);
     }

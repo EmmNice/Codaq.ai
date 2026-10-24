@@ -13,9 +13,9 @@
  * DSQL is serverless: an idle database costs only its storage.
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { CreateClusterCommand, DeleteClusterCommand, DSQLClient, GetClusterCommand } from "@aws-sdk/client-dsql";
+import { CreateClusterCommand, DeleteClusterCommand, DSQLClient, GetClusterCommand, GetVpcEndpointServiceNameCommand } from "@aws-sdk/client-dsql";
 import { DsqlSigner } from "@aws-sdk/dsql-signer";
-import { DeleteCommand, GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
+import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import pg from "pg";
 import { decryptSecret, encryptSecret } from "./crypto.js";
 import { ddb, nowIso } from "./db.js";
@@ -31,6 +31,8 @@ export interface AppDatabase {
   sub: string;
   clusterId: string;
   host: string;
+  /** PrivateLink hostname, used from Codaq sandboxes under egress lockdown. */
+  privateHost?: string;
   secretHash: string;
   createdAt: string;
 }
@@ -51,6 +53,39 @@ export async function listAppDatabases(tableName = env.tableName): Promise<AppDa
   return out;
 }
 const hostOf = (clusterId: string) => `${clusterId}.dsql.${REGION}.on.aws`;
+
+/**
+ * DSQL connection endpoint services the stage's VPC has a PrivateLink endpoint for. Keep in sync
+ * with DSQL_CONNECTION_SERVICES in infra/lib/constructs/egress.ts.
+ */
+export const DSQL_CONNECTION_SERVICES = ["dsql-fnh4"];
+
+/** The cluster's PrivateLink hostname (cluster-id.service-id.region.on.aws), if the VPC has that endpoint. */
+async function privateHostFor(clusterId: string): Promise<string | undefined> {
+  const r = await client().send(new GetVpcEndpointServiceNameCommand({ identifier: clusterId }));
+  const svc = String(r.serviceName ?? "").split(".").pop() ?? "";
+  if (!DSQL_CONNECTION_SERVICES.includes(svc)) {
+    console.error("APPDB PRIVATE ENDPOINT MISSING", { clusterId, serviceName: r.serviceName });
+    return undefined;
+  }
+  return `${clusterId}.${svc}.${REGION}.on.aws`;
+}
+
+/** Sandboxes run without internet (egress lockdown): they reach the database over PrivateLink. */
+export async function sandboxDbVars(vars: Record<string, string>, projectId: string): Promise<Record<string, string>> {
+  if (!vars.CODAQ_DB_HOST || !env.egressProxyEnv().length) return vars;
+  const db = await getAppDatabase(projectId);
+  if (!db) return vars;
+  let privateHost = db.privateHost;
+  if (!privateHost) {
+    privateHost = await privateHostFor(db.clusterId).catch((e) => {
+      console.warn("could not look up the database's private endpoint", e);
+      return undefined;
+    });
+    if (privateHost) await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: dbKey(projectId), UpdateExpression: "SET privateHost = :h", ConditionExpression: "attribute_exists(PK)", ExpressionAttributeValues: { ":h": privateHost } })).catch(() => undefined);
+  }
+  return privateHost ? { ...vars, CODAQ_DB_HOST: privateHost } : vars;
+}
 export const hashSecret = (secret: string) => createHash("sha256").update(secret).digest("hex");
 
 let dsql: DSQLClient | null = null;
@@ -224,7 +259,7 @@ export async function appDatabaseEnv(sub: string, projectId: string): Promise<Re
 }
 
 /** Broker: exchanges a project's DB secret for a short-lived IAM auth token. */
-export async function issueDbToken(projectId: string, secret: string): Promise<{ host: string; user: string; database: string; token: string; expiresAt: string } | null> {
+export async function issueDbToken(projectId: string, secret: string, requestedHost?: string): Promise<{ host: string; user: string; database: string; token: string; expiresAt: string } | null> {
   const db = await getAppDatabase(projectId);
   if (!db) return null;
   const a = Buffer.from(hashSecret(secret), "hex");
@@ -233,9 +268,11 @@ export async function issueDbToken(projectId: string, secret: string): Promise<{
   // A closed or banned account's apps lose database access at once.
   const owner = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `USER#${db.sub}`, SK: "PROFILE" }, ProjectionExpression: "#s", ExpressionAttributeNames: { "#s": "status" } }))).Item;
   if (!owner || owner.status === "PENDING_DELETION" || owner.status === "BANNED") return null;
-  const signer = new DsqlSigner({ hostname: db.host, region: REGION, expiresIn: TOKEN_TTL_SEC });
+  // Tokens are signed for the hostname the app connects to: public, or the PrivateLink name in a sandbox.
+  const host = requestedHost && requestedHost === db.privateHost ? db.privateHost : db.host;
+  const signer = new DsqlSigner({ hostname: host, region: REGION, expiresIn: TOKEN_TTL_SEC });
   const token = await signer.getDbConnectAuthToken();
-  return { host: db.host, user: "app", database: "postgres", token, expiresAt: new Date(Date.now() + TOKEN_TTL_SEC * 1000).toISOString() };
+  return { host, user: "app", database: "postgres", token, expiresAt: new Date(Date.now() + TOKEN_TTL_SEC * 1000).toISOString() };
 }
 
 /** The connection helper written into the user's project (Node, `pg`). */
@@ -251,7 +288,7 @@ async function authToken() {
   const res = await fetch(process.env.CODAQ_DB_TOKEN_URL, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ projectId: process.env.CODAQ_DB_PROJECT, secret: process.env.CODAQ_DB_SECRET }),
+    body: JSON.stringify({ projectId: process.env.CODAQ_DB_PROJECT, secret: process.env.CODAQ_DB_SECRET, host: process.env.CODAQ_DB_HOST }),
   });
   if (!res.ok) throw new Error("database auth failed (" + res.status + ")");
   cached = await res.json();
