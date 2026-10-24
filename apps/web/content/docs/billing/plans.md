@@ -24,7 +24,7 @@ Your monthly fee becomes the same amount of AI credit, renewed each billing peri
 
 <!-- facts:plan-models -->
 
-Staff can change which models a plan includes; every customer is emailed when that happens. See [AI models and Auto](/docs/building/ai-models).
+Staff can change which models a plan includes; customers are normally emailed when that happens. See [AI models and Auto](/docs/building/ai-models).
 
 ## Choosing or changing a plan
 

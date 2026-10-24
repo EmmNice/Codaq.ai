@@ -183,7 +183,7 @@ export const main = handler(async (event: AuthedEvent) => {
       if (body.hideBadge === undefined) return json(200, { workspaceId: body.workspaceId });
       if (body.hideBadge === true) {
         const p = await getProfile(me.sub);
-        if (!limitsFor(p?.plan).removeBadge) throw new HttpError(403, "PLAN_REQUIRED", "Removing the \"Made with Codaq\" badge needs the Pro plan or higher.", { requiredPlan: "PRO" });
+        if (!limitsFor(p?.plan).removeBadge) throw new HttpError(403, "PLAN_REQUIRED", "Removing the \"Made with Codaq\" badge needs Pay as you go or a paid plan.", { requiredPlan: "PAYG" });
       }
       await ddb.send(
         new UpdateCommand({

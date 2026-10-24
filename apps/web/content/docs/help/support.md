@@ -14,7 +14,7 @@ When a question needs a person, the assistant offers to pass it on. Whether a pe
 | Pay as you go, Pro | Billing questions |
 | Scale, Team | Anything |
 
-Passing a conversation to a person creates a support request with the conversation attached, and you get a reference like **#K7Q2M9**. You can do this up to 5 times a day. Replies arrive by email and on the **Support** page. There's no guaranteed response time.
+Passing a conversation to a person creates a support request with the conversation attached, and you get a reference like **#K7Q2M9**. You can do this up to 5 times a day. Replies appear on the **Support** page (email notifications aren't switched on yet). There's no guaranteed response time.
 
 ## Support requests
 

@@ -21,7 +21,7 @@ Suspended or banned accounts can't be closed this way; contact support.
 
 ## The 14-day restore window
 
-For 14 days the account is kept intact. Email support@getcodaq.com **from the account's email** and ask for it back. Support can restore it unless someone has created a new account with the same email in the meantime. After a restore, sign in as usual and publish your apps again (they don't come back online by themselves). A subscription that was renewing carries on.
+For 14 days the account is kept intact. Email support@getcodaq.com **from the account's email** and ask for it back. Support can restore it unless someone has created a new account with the same email in the meantime. After a restore, sign in as usual and publish your apps again (they don't come back online by themselves). A subscription that was still renewing carries on. If you ticked **Cancel my plan's renewal too** when closing, it stays cancelled after the restore; choose **Keep my plan** on Plans & credits before the period ends if you want it to renew.
 
 ## Permanent deletion
 

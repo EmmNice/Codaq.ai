@@ -20,7 +20,7 @@ Messages that try to override Codaq's instructions are answered in chat and neve
 
 ## Free is chat only
 
-On the Free plan every message is answered in chat. If you ask for a build, Codaq replies: "Building and changing apps uses the Codaq agent, which is on Pro and above. On Free you can chat: ask questions and plan your app." Pay as you go also includes the agent. You can still edit files yourself, preview, publish (up to 3 apps) and import code on Free.
+On the Free plan every message is answered in chat. If you ask for a build, Codaq replies: "Building and changing apps uses the Codaq agent, which is on Pay as you go and every paid plan. On Free you can chat: ask questions and plan your app. Upgrade to have the agent build it." Pay as you go also includes the agent. You can still edit files yourself, preview, publish (up to 3 apps) and import code on Free.
 
 ## Secrets in chat
 

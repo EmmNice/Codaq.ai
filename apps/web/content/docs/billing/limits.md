@@ -17,7 +17,7 @@ All of Codaq's limits in one place.
 | Screenshots the agent looks at | 4 |
 | Generated images | 6 |
 | Message length | 8,000 characters |
-| Waiting for your permission | About 2 minutes, then it counts as denied |
+| Waiting for your permission | About 2 minutes (less near the end of a task), then it counts as denied |
 
 ## Projects and files
 
@@ -26,7 +26,7 @@ All of Codaq's limits in one place.
 | Files per project | 200 |
 | One file | 200 KB |
 | One project | 2 MB |
-| Import archive | 30 MB zipped, 20,000 entries |
+| Import archive | 30 MB zipped; 20,000 entries for GitHub and GitLab imports |
 | Environment variables | 100 per project, 8,000 characters each |
 
 ## Console runs
@@ -41,11 +41,11 @@ All of Codaq's limits in one place.
 
 | What | Limit |
 | --- | --- |
-| API requests | 120 per minute per account |
+| API requests | 120 per minute per account (60 for integrations and deploys, 30 for import and support) |
 | Messages to the AI | More than 10 a minute pauses the account for review |
 | Publishes | 20 per hour |
 | Deploys | 20 per hour |
-| Imports | 20 per hour |
+| GitHub and GitLab imports | 20 per hour |
 | Workspace invitations | 10 per minute |
 | Support requests | 10 per day, 100 messages each |
 | Support assistant | 15 messages a minute, 200 a day |
@@ -57,6 +57,6 @@ All of Codaq's limits in one place.
 | What | Value |
 | --- | --- |
 | Pay-as-you-go purchase | $5 to $500 |
-| Renewal retries | 3 more tries, after 1, 3 and 5 days |
+| Renewal retries | 3 more tries, 1, 3 and 5 days after each failed try (about 9 days in all) |
 | Restore window after closing an account | 14 days |
 | Workspace invitation | Valid 7 days |

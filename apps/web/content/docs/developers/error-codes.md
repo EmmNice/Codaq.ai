@@ -15,19 +15,20 @@ Every error has a stable `error` code and a `message` written for people. This l
 | `MISSING_ENV` | A deploy needs variables you haven't set | Set them under Your cloud → Environment variables |
 | `NOT_CONNECTED` | No token for that provider | Connect it on Integrations |
 | `TOKEN_REJECTED` | The provider refused the token | Create a new token of the right type |
-| `INVALID_REPO`, `NOTHING_TO_IMPORT`, `REPO_TOO_LARGE` | Import problems | See [Importing](/docs/publishing/import) |
+| `INVALID_REPO`, `NOTHING_TO_IMPORT`, `GIT_HOST_ERROR` | Import problems (`GIT_HOST_ERROR` can also be 502 when GitHub or GitLab fails) | See [Importing](/docs/publishing/import) |
 | `BUILD_FAILED`, `NO_WEB_ENTRY`, `INSECURE`, `DOES_NOT_RENDER`, `RUNTIME_ERROR` | Publishing stopped | Fix the build, the security finding or the error shown, then publish again |
-| `INVALID_AMOUNT` | Pay-as-you-go amount outside $5–$500 | Choose another amount |
+| `INVALID_AMOUNT` | Pay-as-you-go amount below $5 or not in whole cents (over $500 returns `VALIDATION_ERROR`) | Choose another amount |
 | `NO_SUBSCRIPTION`, `NO_CARD` | Nothing to cancel, resume or remove | |
 | `NOTHING_TO_RUN` | The Console found no backend | See [Running backends](/docs/building/running-code) |
-| `INVALID_VERSION`, `INVALID_CURSOR` | Bad version number or page cursor | |
+| `INVALID_VERSION` | Bad version number | |
 | `SELF_INVITE`, `OWNER`, `OWN_WORKSPACE` | Workspace actions that don't apply to you | |
 
 ## 401 Unauthorized
 
 | Code | Meaning |
 | --- | --- |
-| `UNAUTHORIZED` | Missing or expired token. Sign in again or refresh the token. |
+| `UNAUTHORIZED` | The token has no user. A missing or expired token is usually refused before it reaches Codaq, with `401 { "message": "Unauthorized" }` and no `error` code. Sign in again or refresh the token. |
+| `INVALID_SIGNATURE` | The webhook signature check failed (Paystack only). |
 | `SIGN_IN_REQUIRED` | This action needs you to be signed in. |
 | `INVALID_CREDENTIALS` | Your app's database secret is wrong. |
 
@@ -53,7 +54,7 @@ Every error has a stable `error` code and a `message` written for people. This l
 
 ## 404 Not found
 
-`PROFILE_NOT_FOUND` (the account is still being set up; refresh in a moment), `PROJECT_NOT_FOUND`, `WORKSPACE_NOT_FOUND`, `INVITE_NOT_FOUND` (expired or withdrawn), `TICKET_NOT_FOUND`, `RUN_NOT_FOUND`, `UNKNOWN_PROVIDER`, `NOT_FOUND`.
+`PROFILE_NOT_FOUND` (the account is still being set up; refresh in a moment), `PROJECT_NOT_FOUND`, `WORKSPACE_NOT_FOUND`, `INVITE_NOT_FOUND` (expired or withdrawn), `REPO_NOT_FOUND`, `TICKET_NOT_FOUND`, `RUN_NOT_FOUND`, `UNKNOWN_PROVIDER`, `NOT_FOUND`.
 
 ## 409 Conflict
 
@@ -67,13 +68,13 @@ Every error has a stable `error` code and a `message` written for people. This l
 | `ALREADY_MEMBER` | That person is already in the workspace. |
 | `TOO_MANY_CONCURRENT` | Too many tasks or runs at once for your plan. Wait for one to finish. |
 | `TICKET_CLOSED`, `TICKET_FULL`, `INVALID_STATUS` | Support request state. |
-| `RUN_NOT_ACTIVE` | The run already stopped. |
 
 ## 413, 429, 5xx
 
 | Code | Status | Meaning |
 | --- | --- | --- |
 | `PAYLOAD_TOO_LARGE` | 413 | The request is too big. |
+| `REPO_TOO_LARGE` | 413 | The repository is too big, or has too many files, to import. |
 | `RATE_LIMITED` | 429 | Too many requests. Wait and try again. |
 | `TOO_MANY_SIGNUPS`, `TOO_MANY_TICKETS`, `TOO_MANY` | 429 | Daily or hourly limits for sign-ups, support requests or hand-offs. |
 | `INTERNAL` | 500 | Something went wrong on our side. Try again; contact support if it continues. |
@@ -89,7 +90,7 @@ Every error has a stable `error` code and a `message` written for people. This l
 | `FREE_CAPACITY` | Free capacity for today is used up. |
 | `CONTENT_BLOCKED` | The request was blocked by the safety screen. |
 | `INVALID_MODEL` | That model isn't available right now. Choose another model or Auto. |
-| `ACCOUNT_FLAGGED` | Too many requests in a minute; the account is paused for review. |
+| `ACCOUNT_FLAGGED` | More than 10 messages to the AI in a minute; the account is paused for review. |
 | `LOOP_DETECTED` | The same error keeps coming back; Codaq stopped trying to fix it. |
 | `AGENT_ERROR` | The build ran into a problem and was stopped. You were only charged for the work completed. |
 | `TASK_INTERRUPTED` | The task was stopped before it finished. You were only charged for the work completed. |

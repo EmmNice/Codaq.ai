@@ -65,7 +65,7 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
       if (!humanSupportAllowed(p.plan as PlanId, billing ? "billing" : "other")) {
         throw new HttpError(403, "PLAN_REQUIRED", p.plan === "PRO" ? "On Pro, our team handles billing questions. For everything else the assistant can help, or upgrade to Scale." : "Human support is included on Scale and Team (and for billing on Pro).");
       }
-      if ((await hit("ASSIST_HANDOFF", sub, DAY)) > 5) throw new HttpError(429, "TOO_MANY", "You've already contacted the team several times today. We'll reply by email.");
+      if ((await hit("ASSIST_HANDOFF", sub, DAY)) > 5) throw new HttpError(429, "TOO_MANY", "You've already contacted the team several times today. We'll reply on the Support page.");
       const transcript = body.turns.map((t) => `${t.role === "user" ? "Customer" : "Assistant"}: ${t.text}`).join("\n\n");
       const firstQuestion = body.turns.find((t) => t.role === "user")?.text ?? "Help request";
       const ticket = await createTicket({

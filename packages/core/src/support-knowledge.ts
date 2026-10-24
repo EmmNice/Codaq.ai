@@ -108,7 +108,7 @@ Connect a provider under Integrations with an API token:
 - Railway: Account Settings → Tokens. Use an account token ("No workspace") or a workspace token. Project tokens don't work.
 Then use Deploy in the project. Codaq creates the project, sets the environment variables and deploys (Railway: you connect the Git repo once).`),
     a("workspaces", "Workspaces and collaborators", ["workspace", "team", "invite", "collaborator", "share"], `
-Pro and above can create extra workspaces to group projects. On Scale and Team you can invite collaborators by email: they can open, edit and build the workspace's projects using their own credit. Only the owner can publish, deploy, change settings, delete or invite. Invitations only work for the email they were sent to.`),
+Pay as you go and every paid plan can create extra workspaces to group projects. On Scale and Team you can invite collaborators by email: they can open, edit and build the workspace's projects using their own credit. Only the owner can publish, deploy, change settings, delete or invite. Invitations only work for the email they were sent to.`),
     a("import", "Importing code", ["import", "github", "gitlab", "zip"], `
 Import a project from GitHub, GitLab or a ZIP from the Import page. Dependencies and secrets (.env) are skipped. Pushing changes back to GitHub/GitLab isn't available yet; download a ZIP instead.`),
     a("support", "Getting help from a person", ["support", "human", "contact", "ticket", "bug"], `

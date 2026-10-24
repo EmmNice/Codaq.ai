@@ -38,4 +38,4 @@ Each model has its own price per token, so the same request costs different amou
 
 ## Stronger planning on big builds
 
-On Scale and Team, the **Boost** agent gives large tasks more steps and a stronger choice in Auto. Extended "thinking" on the first planning step exists but is currently switched off.
+On Scale and Team, the **Boost** agent gives tasks more steps. Auto can also pick stronger models on these plans, because the plans include them. Extended "thinking" on the first planning step exists but is currently switched off.
