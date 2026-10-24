@@ -19,8 +19,9 @@ export function Hero() {
 
         <div className="mx-auto mt-10 max-w-3xl">
           <PromptBox
-            onSubmit={({ prompt, model, category }) => {
-              savePendingPrompt({ prompt, model, category });
+            showModelPicker={false}
+            onSubmit={({ prompt, category }) => {
+              savePendingPrompt({ prompt, model: "auto", category });
               router.push("/signup?intent=build");
             }}
           />
