@@ -1,5 +1,5 @@
 import { GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { keys, PAID_PLANS, PLANS, type PaidPlanId } from "@codaq/core";
+import { keys, PAID_PLANS, PLANS, yearlyPriceMicro, type PaidPlanId } from "@codaq/core";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { z } from "zod";
 import { audit } from "../lib/audit.js";
@@ -10,7 +10,7 @@ import { addStats, getProfile, grantPlanCredits } from "../lib/ledger.js";
 import { appSecret } from "../lib/secrets.js";
 import { Stripe, verifyStripeSignature } from "../lib/stripe.js";
 
-const Checkout = z.object({ plan: z.enum(PAID_PLANS as [PaidPlanId, ...PaidPlanId[]]) });
+const Checkout = z.object({ plan: z.enum(PAID_PLANS as [PaidPlanId, ...PaidPlanId[]]), interval: z.enum(["month", "year"]).optional() });
 
 async function stripe(): Promise<{ client: Stripe; webhookSecret?: string }> {
   const s = await appSecret();
@@ -35,7 +35,10 @@ export const main = handler(async (event: AuthedEvent) => {
       if (!profile) throw new HttpError(404, "PROFILE_NOT_FOUND");
       if (profile.status !== "ACTIVE") throw new HttpError(403, "ACCOUNT_BLOCKED");
       const { client } = await stripe();
-      const metadata = { sub: me.sub, plan: plan.id, priceMicro: String(plan.priceMicro) };
+      const interval = body.interval ?? "month";
+      const yearly = interval === "year";
+      const priceMicro = yearly ? yearlyPriceMicro(plan.priceMicro) : plan.priceMicro;
+      const metadata = { sub: me.sub, plan: plan.id, priceMicro: String(priceMicro), interval };
       const params: Record<string, string> = {
         mode: "subscription",
         success_url: `${origin}/billing?status=success`,
@@ -43,9 +46,9 @@ export const main = handler(async (event: AuthedEvent) => {
         client_reference_id: me.sub,
         "line_items[0][quantity]": "1",
         "line_items[0][price_data][currency]": "usd",
-        "line_items[0][price_data][unit_amount]": String(Math.round(plan.priceMicro / 10_000)),
-        "line_items[0][price_data][recurring][interval]": "month",
-        "line_items[0][price_data][product_data][name]": `Codaq ${plan.name}`,
+        "line_items[0][price_data][unit_amount]": String(Math.round(priceMicro / 10_000)),
+        "line_items[0][price_data][recurring][interval]": interval,
+        "line_items[0][price_data][product_data][name]": `Codaq ${plan.name}${yearly ? " (yearly)" : ""}`,
         allow_promotion_codes: "true",
         ...Object.fromEntries(Object.entries(metadata).flatMap(([k, v]) => [[`metadata[${k}]`, v], [`subscription_data[metadata][${k}]`, v]])),
       };
@@ -113,13 +116,15 @@ async function processEvent(client: Stripe, evt: { id: string; type: string; dat
     const subscriptionId = (obj.subscription ?? obj.parent?.subscription_details?.subscription) as string | undefined;
     if (!subscriptionId) return;
     const subscription = await client.request("GET", `/subscriptions/${subscriptionId}`);
-    const md = subscription.metadata as { sub?: string; plan?: string; priceMicro?: string };
+    const md = subscription.metadata as { sub?: string; plan?: string; priceMicro?: string; interval?: string };
     if (!md?.sub || !md.plan) throw new Error(`Subscription ${subscriptionId} missing metadata`);
     const plan = (PAID_PLANS as string[]).includes(md.plan) ? PLANS[md.plan as PaidPlanId] : null;
     if (!plan) throw new Error(`Unknown plan ${md.plan}`);
     // Never grant more credit than was actually paid (protects against coupons/tampering).
     const paidMicro = Number(obj.amount_paid ?? 0) * 10_000;
-    const creditsMicro = Math.min(plan.creditsMicro, Math.max(paidMicro, 0));
+    // A yearly plan is paid once a year and gets the year's 12 months of credit at once.
+    const fullCredits = md.interval === "year" ? plan.creditsMicro * 12 : plan.creditsMicro;
+    const creditsMicro = Math.min(fullCredits, Math.max(paidMicro, 0) * (md.interval === "year" ? 12 / 10.8 : 1));
     if (creditsMicro <= 0) return;
     const periodEnd = obj.lines?.data?.[0]?.period?.end ? new Date(obj.lines.data[0].period.end * 1000).toISOString() : undefined;
     await grantPlanCredits({

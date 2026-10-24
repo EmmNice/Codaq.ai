@@ -1,0 +1,146 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { Copy, Loader2, Lock, Mail, Trash2, UserMinus } from "lucide-react";
+import { Alert, Input, Spinner } from "@codaq/ui";
+import { useSession } from "@/components/app/session";
+import { workspacesApi } from "@/lib/api";
+import { timeAgo } from "@/lib/time";
+
+type Data = Awaited<ReturnType<typeof workspacesApi.members>>;
+
+export default function WorkspacePage() {
+  const id = useSearchParams().get("id") ?? "";
+  const router = useRouter();
+  const { me, refreshWorkspaces, setWorkspaceId } = useSession();
+  const [data, setData] = useState<Data | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; link?: string } | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const d = await workspacesApi.members(id);
+      setData(d);
+      setName(d.workspace.name);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [id]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load]);
+
+  const act = async (key: string, fn: () => Promise<unknown>) => {
+    setBusy(key);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (error && !data) return <Page><Alert>{error}</Alert></Page>;
+  if (!data) return <Page><Spinner /></Page>;
+  const owner = data.workspace.role === "owner";
+  const canInvite = me.limits.membersPerWorkspace > 0;
+  const seatsUsed = data.members.filter((m) => m.role !== "owner").length + data.invites.length;
+
+  return (
+    <Page>
+      <h1 className="text-2xl font-bold text-white">{data.workspace.name}</h1>
+      <p className="mt-1 text-sm text-slate">{owner ? "Your workspace." : "Shared with you. You can open, edit and build its projects."}</p>
+      {error && <div className="mt-4"><Alert>{error}</Alert></div>}
+
+      {owner && (
+        <section className="card mt-6 p-5">
+          <h2 className="font-semibold text-white">Name</h2>
+          <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); void act("rename", async () => { await workspacesApi.rename(id, name.trim()); await refreshWorkspaces(); await load(); }); }}>
+            <input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} aria-label="Workspace name" className="min-w-0 flex-1 rounded-xl border border-line bg-obsidian px-3.5 py-2.5 text-base text-white outline-none focus:border-pink/60 sm:text-sm" />
+            <button type="submit" disabled={busy !== null || !name.trim() || name.trim() === data.workspace.name} className="btn-outline px-4 py-2">{busy === "rename" && <Loader2 className="size-4 animate-spin" />} Save</button>
+          </form>
+        </section>
+      )}
+
+      <section className="card mt-4 p-5">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-semibold text-white">Members</h2>
+          {owner && canInvite && <span className="text-xs text-slate">{seatsUsed} of {me.limits.membersPerWorkspace} collaborators</span>}
+        </div>
+        <ul className="mt-3 divide-y divide-line-soft">
+          {data.members.map((m) => (
+            <li key={m.sub} className="flex items-center gap-3 py-3">
+              <span className="flex size-8 items-center justify-center rounded-full bg-white/[0.06] text-sm font-semibold text-white">{m.email.charAt(0).toUpperCase()}</span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm text-white">{m.email}{m.sub === me.sub ? " (you)" : ""}</p>
+                <p className="text-xs text-slate">{m.role === "owner" ? "Owner" : "Editor"} · joined {timeAgo(m.joinedAt)}</p>
+              </div>
+              {m.role !== "owner" && (owner || m.sub === me.sub) && (
+                <button type="button" disabled={busy !== null} onClick={() => { if (confirm(m.sub === me.sub ? "Leave this workspace?" : `Remove ${m.email}?`)) void act(m.sub, async () => { await workspacesApi.removeMember(id, m.sub); if (m.sub === me.sub) { await refreshWorkspaces(); setWorkspaceId("personal"); router.replace("/home"); } else await load(); }); }} className="btn-ghost px-2.5 py-1.5 text-xs">
+                  <UserMinus className="size-3.5" /> {m.sub === me.sub ? "Leave" : "Remove"}
+                </button>
+              )}
+            </li>
+          ))}
+          {data.invites.map((i) => (
+            <li key={i.inviteId} className="flex items-center gap-3 py-3">
+              <span className="flex size-8 items-center justify-center rounded-full border border-dashed border-line text-slate"><Mail className="size-4" /></span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm text-slate-2">{i.email}</p>
+                <p className="text-xs text-slate">Invited · expires {new Date(i.expiresAt).toLocaleDateString()}</p>
+              </div>
+              <button type="button" disabled={busy !== null} onClick={() => void act(i.inviteId, async () => { await workspacesApi.revokeInvite(id, i.inviteId); await load(); })} className="btn-ghost px-2.5 py-1.5 text-xs">Withdraw</button>
+            </li>
+          ))}
+        </ul>
+
+        {owner &&
+          (canInvite ? (
+            <form className="mt-4 space-y-3 border-t border-line-soft pt-4" onSubmit={(e) => { e.preventDefault(); void act("invite", async () => { const r = await workspacesApi.invite(id, email.trim()); setNotice(r.emailed ? { text: `Invitation sent to ${email.trim()}.` } : { text: `Invitation created. Email isn't set up yet, so send ${email.trim()} this link:`, link: r.link }); setEmail(""); await load(); }); }}>
+              <Input label="Invite by email" type="email" required placeholder="teammate@company.com" value={email} onChange={(e) => setEmail(e.target.value)} hint="They join as an editor: they can open, edit and build projects in this workspace, on their own credit. Publishing, deploying, secrets and deleting stay with you." />
+              <button type="submit" disabled={busy !== null || !email.trim()} className="btn-primary px-4 py-2">{busy === "invite" && <Loader2 className="size-4 animate-spin" />} Send invitation</button>
+              {notice && (
+                <div className="rounded-xl border border-line bg-obsidian/60 p-3 text-sm text-slate-2">
+                  {notice.text}
+                  {notice.link && (
+                    <div className="mt-2 flex items-center gap-2">
+                      <code className="min-w-0 flex-1 truncate rounded bg-charcoal-2 px-2 py-1 text-xs">{notice.link}</code>
+                      <button type="button" className="btn-ghost p-1.5" aria-label="Copy link" onClick={() => void navigator.clipboard.writeText(notice.link!)}><Copy className="size-4" /></button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </form>
+          ) : (
+            <div className="mt-4 flex items-center gap-3 rounded-xl border border-dashed border-line p-4 text-sm text-slate-2">
+              <Lock className="size-4 text-slate" />
+              <span className="flex-1">Inviting collaborators is part of the Scale plan ($80/month) and higher.</span>
+              <Link href="/billing" className="btn-outline px-3 py-1.5 text-xs">Upgrade</Link>
+            </div>
+          ))}
+      </section>
+
+      {owner && (
+        <section className="mt-4 rounded-2xl border border-danger/40 p-5">
+          <h2 className="font-semibold text-[#ffb3c1]">Delete workspace</h2>
+          <p className="mt-1 text-sm text-slate">Its projects move back to your personal workspace. Collaborators lose access.</p>
+          <button type="button" disabled={busy !== null} onClick={() => { if (confirm(`Delete ${data.workspace.name}?`)) void act("delete", async () => { await workspacesApi.remove(id); await refreshWorkspaces(); setWorkspaceId("personal"); router.replace("/projects"); }); }} className="btn mt-3 border border-danger/50 px-4 py-2 text-[#ffb3c1] hover:bg-danger/10">
+            <Trash2 className="size-4" /> Delete workspace
+          </button>
+        </section>
+      )}
+    </Page>
+  );
+}
+
+function Page({ children }: { children: React.ReactNode }) {
+  return <div className="mx-auto max-w-3xl px-5 pt-8 pb-16 lg:pt-12">{children}</div>;
+}

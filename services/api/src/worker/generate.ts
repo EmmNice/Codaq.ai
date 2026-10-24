@@ -11,6 +11,9 @@ import {
   WORKER_TIMEOUT_SECONDS,
   computeCharge,
   configuredRate,
+  PlanModelError,
+  limitsFor,
+  planAllowsModel,
   decideRoute,
   estimateTokens,
   getModel,
@@ -77,7 +80,10 @@ const FLUSH_MS = 80;
 const CANCEL_CHECK_MS = 1500;
 
 export interface GenerateJob {
+  /** Who runs the task: pays for it and receives its messages. */
   sub: string;
+  /** Who owns the project (differs from sub for a workspace collaborator). Storage uses this. */
+  ownerSub?: string;
   connectionId: string;
   generationId: string;
   projectId: string;
@@ -234,8 +240,8 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   }
 
   const [project, files, history] = await Promise.all([
-    getProject(job.sub, job.projectId),
-    getFiles(job.sub, job.projectId),
+    getProject(job.ownerSub ?? job.sub, job.projectId),
+    getFiles(job.ownerSub ?? job.sub, job.projectId),
     recentTurns(job.projectId).catch((e) => {
       console.warn("history unavailable", e);
       return [] as PreviousTurn[];
@@ -252,7 +258,10 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   const c = job.fix ? { text: "change standard", charge: null } : await classify(job.prompt, fileCount > 0, previous, rate);
   const routerCharge: ChargeBreakdown | null = c.charge;
   const paths = Object.keys(files);
-  const route = decideRoute({
+  let route: ReturnType<typeof decideRoute>;
+  try {
+    route = decideRoute({
+    plan: profile.plan,
     requestedModel: job.model,
     classifierOutput: c.text,
     prompt: job.prompt,
@@ -263,11 +272,15 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
       totalChars: Object.values(files).reduce((s, f) => s + f.length, 0),
     },
   });
+  } catch (e) {
+    if (e instanceof PlanModelError) return void (await fail(job, "MODEL_NOT_IN_PLAN", `${e.message} Choose Auto or upgrade to use it.`));
+    throw e;
+  }
   const chat = route.mode === "chat";
   let model: ModelSpec = getModel(route.model);
   // Auto never routes to a model staff switched off; it steps down to the next enabled one.
   if (job.model === "auto" && config.disabledModels.includes(model.id)) {
-    const alt = FALLBACK_MODELS.find((m) => !config.disabledModels.includes(m));
+    const alt = FALLBACK_MODELS.find((m) => !config.disabledModels.includes(m) && planAllowsModel(profile.plan, m));
     if (!alt) return void (await fail(job, "MODEL_UNAVAILABLE", "No AI model is available right now. Please try again soon."));
     model = getModel(alt);
   }
@@ -278,18 +291,18 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   if (!chat) {
     await addStats({ router_micro: routerCharge?.userChargeMicro ?? 0 }).catch(() => undefined);
     return runToolAgent(
-      { sub: job.sub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", balanceMicro: profile.balanceMicro, hardDeadline: deadline, autonomy: job.autonomy ?? "ask" },
+      { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", balanceMicro: profile.balanceMicro, hardDeadline: deadline, autonomy: job.autonomy ?? "ask" },
       route,
       model,
       priorMessages,
-      { disabledModels: config.disabledModels, rate },
+      { disabledModels: config.disabledModels, rate, plan: profile.plan },
     );
   }
 
   // 2) Size the call to what the user can afford, then reserve the worst case atomically.
   const systemPrompt = chat ? CHAT_SYSTEM_PROMPT : AGENT_SYSTEM_PROMPT;
   const context = chat ? projectContext(files, route.intent === "question" ? CHAT_CONTEXT_CHARS : 0) : projectContext(files);
-  const status = await deploymentStatusBlock(job.sub, job.projectId, project, files);
+  const status = await deploymentStatusBlock(job.ownerSub ?? job.sub, job.projectId, project, files);
   const userText = `${context}${status ? `\n\n${status}` : ""}\n\n---\nLatest message from the user:\n${job.prompt}`;
   const historyText = history.map((t) => t.user + t.assistant).join("");
   const inputEstimate = Math.ceil((estimateTokens(systemPrompt) + estimateTokens(userText) + estimateTokens(historyText)) * 1.15) + 50;
@@ -310,6 +323,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
 
   try {
     await reserve({
+      maxActive: limitsFor(profile.plan).parallelTasks,
       sub: job.sub,
       amountMicro: Math.min(reservedMicro, profile.balanceMicro),
       minBalanceMicro: MIN_BALANCE_TO_GENERATE,
@@ -323,7 +337,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
       return void (await fail(job, "INSUFFICIENT_BALANCE", "You're out of credits. Upgrade your plan to keep building.", e.balanceMicro));
     }
     if (e instanceof TooManyConcurrentError) {
-      return void (await fail(job, "TOO_MANY_CONCURRENT", "Another generation is still running. Wait for it to finish."));
+      return void (await fail(job, "TOO_MANY_CONCURRENT", "Your plan's limit of tasks running at once is reached. Wait for one to finish (Scale runs up to 4 at once)."));
     }
     if (e instanceof AccountBlockedError) return void (await fail(job, "ACCOUNT_BLOCKED", "Your account is paused."));
     throw e;
@@ -384,7 +398,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     let res;
     // Model unavailable (no access / regional outage) before any tokens: on Auto, step down
     // through cheaper models. Only cheaper ones, so the reservation for the first model covers it.
-    const fallbacks = FALLBACK_MODELS.filter((m) => !config.disabledModels.includes(m)).map(getModel).filter(
+    const fallbacks = FALLBACK_MODELS.filter((m) => !config.disabledModels.includes(m) && planAllowsModel(profile.plan, m)).map(getModel).filter(
       (f) => f.id !== model.id && f.pricing.input <= model.pricing.input && f.pricing.output <= model.pricing.output,
     );
     for (;;) {
@@ -508,10 +522,10 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     Object.assign(next, security.patched);
     // 7) Build check: the same builder the preview uses, so "passed" here means it will render.
     checks = { ...buildCheck(next), ...(skipped.length ? { skippedPaths: skipped } : {}) };
-    version = await saveVersion(job.sub, project.projectId, next, { model: model.id });
+    version = await saveVersion(job.ownerSub ?? job.sub, project.projectId, next, { model: model.id });
     // A project started with small talk ("Hello") gets its real name from the first build.
     if (project.name === UNTITLED_PROJECT && fileCount === 0) {
-      await renameProject(job.sub, project.projectId, projectNameFromPrompt(job.prompt));
+      await renameProject(job.ownerSub ?? job.sub, project.projectId, projectNameFromPrompt(job.prompt));
     }
   }
 

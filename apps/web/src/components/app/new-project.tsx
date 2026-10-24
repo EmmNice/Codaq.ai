@@ -6,8 +6,9 @@ import { Alert, Input, SubmitButton } from "@codaq/ui";
 import { api, type Project } from "@/lib/api";
 import { useSession } from "./session";
 
-export async function createProject(name: string, description?: string) {
-  const { project } = await api<{ project: Project }>("/projects", { body: { name: name.slice(0, 80), description } });
+export async function createProject(name: string, description?: string, workspaceId?: string) {
+  const ws = workspaceId && workspaceId !== "personal" ? { workspaceId } : {};
+  const { project } = await api<{ project: Project }>("/projects", { body: { name: name.slice(0, 80), description, ...ws } });
   return project;
 }
 
@@ -25,7 +26,8 @@ export function NewProjectDialog({
   onCreated: (id: string) => void;
   onImport?: () => void;
 }) {
-  const { refreshProjects } = useSession();
+  const { refreshProjects, workspace, workspaceId } = useSession();
+  const shared = workspace?.role === "editor";
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +43,7 @@ export function NewProjectDialog({
           setBusy(true);
           setError(null);
           try {
-            const p = await createProject(name.trim());
+            const p = await createProject(name.trim(), undefined, shared ? undefined : workspaceId);
             await refreshProjects();
             setName("");
             onCreated(p.projectId);
@@ -56,7 +58,9 @@ export function NewProjectDialog({
           <X className="size-4" />
         </button>
         <h2 className="text-lg font-semibold text-white">New project</h2>
-        <p className="mt-1 text-sm text-slate">Start empty, then describe what to build in the workspace.</p>
+        <p className="mt-1 text-sm text-slate">
+          {shared ? `New projects in ${workspace?.name} are created by its owner. This one goes to your personal workspace.` : workspace ? `In ${workspace.name}. Start empty, then describe what to build.` : "Start empty, then describe what to build in the workspace."}
+        </p>
         <div className="mt-5 space-y-4">
           {error && <Alert>{error}</Alert>}
           <Input label="Project name" required autoFocus maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />

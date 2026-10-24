@@ -1,5 +1,5 @@
-import { QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { isPaidPlan, keys, SELECTABLE_MODELS, toUsd } from "@codaq/core";
+import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { isPaidPlan, keys, limitsFor, minPlanForModel, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
 import { z } from "zod";
 import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
@@ -19,14 +19,50 @@ import {
 import { hit, MINUTE } from "../lib/rate.js";
 import { platformConfig } from "../lib/platform-config.js";
 import { deleteProject, requestAccountDeletion } from "../lib/deletion.js";
+import {
+  acceptInvite,
+  createWorkspace,
+  deleteWorkspace,
+  inviteMember,
+  listMembers,
+  listWorkspaces,
+  moveProject,
+  ownedWorkspace,
+  PERSONAL,
+  previewInvite,
+  projectAccess,
+  removeMember,
+  renameWorkspace,
+  requireOwner,
+  revokeInvite,
+  sharedProjects,
+} from "../lib/workspaces.js";
+import { emailLinks, sendEmail } from "../lib/email.js";
+import { workspaceInvite } from "@codaq/core";
 
 const CreateProject = z.object({
   name: z.string().trim().min(1).max(80),
   description: z.string().trim().max(500).optional(),
+  /** Create the project in one of the caller's own workspaces. */
+  workspaceId: z.string().min(1).max(40).optional(),
 });
 const UpdateMe = z.object({
   name: z.string().trim().min(1).max(80),
 });
+const ProjectSettings = z.object({ hideBadge: z.boolean().optional(), workspaceId: z.string().min(1).max(40).optional() });
+const USERNAME = /^[a-z0-9](?:[a-z0-9_-]{1,28}[a-z0-9])?$/;
+const Onboarding = z.object({
+  /** Which screen the person reached; saved after every step so they can resume. */
+  step: z.enum(["welcome", "profile", "heard", "role", "plan", "done"]),
+  firstName: z.string().trim().min(1).max(40).optional(),
+  lastName: z.string().trim().max(40).optional(),
+  username: z.string().trim().toLowerCase().regex(USERNAME, "Use 3-30 letters, numbers, - or _.").optional(),
+  heardFrom: z.string().trim().max(40).optional(),
+  role: z.string().trim().max(40).optional(),
+});
+const WorkspaceBody = z.object({ name: z.string().trim().min(1).max(60) });
+const InviteBody = z.object({ email: z.email().max(254) });
+const TokenBody = z.object({ token: z.string().min(20).max(100) });
 const DeleteMe = z.object({
   /** The account email, typed by the user to confirm. */
   confirmEmail: z.string().trim().min(3).max(254),
@@ -62,7 +98,15 @@ export const main = handler(async (event: AuthedEvent) => {
         promptCount: p.promptCount,
         createdAt: p.createdAt,
         purgeAfter: (p as { purgeAfter?: string }).purgeAfter,
-        models: SELECTABLE_MODELS.filter((m) => !disabledModels.includes(m.id)).map((m) => ({ id: m.id, label: m.label, provider: m.provider, description: m.description, tier: m.tier })),
+        models: SELECTABLE_MODELS.filter((m) => !disabledModels.includes(m.id)).map((m) => ({ id: m.id, label: m.label, provider: m.provider, description: m.description, tier: m.tier, available: planAllowsModel(p.plan, m.id), minPlan: minPlanForModel(m.id) })),
+        limits: limitsFor(p.plan),
+        onboardedAt: (p as { onboardedAt?: string }).onboardedAt,
+        onboardingStep: (p as { onboardingStep?: string }).onboardingStep,
+        heardFrom: (p as { heardFrom?: string }).heardFrom,
+        role: (p as { role?: string }).role,
+        firstName: (p as { firstName?: string }).firstName,
+        lastName: (p as { lastName?: string }).lastName,
+        username: (p as { username?: string }).username,
       });
     }
     case "PUT /me": {
@@ -89,9 +133,67 @@ export const main = handler(async (event: AuthedEvent) => {
       // Closed now, kept 14 days so support can restore it, then permanently deleted.
       return json(200, await requestAccountDeletion(me.sub));
     }
+    case "PUT /projects/{projectId}/settings": {
+      const project = await getProject(me.sub, id!); // owner only
+      const body = parseBody(event, ProjectSettings);
+      if (body.workspaceId) await moveProject(me.sub, project.projectId, body.workspaceId);
+      if (body.hideBadge === undefined) return json(200, { workspaceId: body.workspaceId });
+      if (body.hideBadge === true) {
+        const p = await getProfile(me.sub);
+        if (!limitsFor(p?.plan).removeBadge) throw new HttpError(403, "PLAN_REQUIRED", "Removing the \"Made with Codaq\" badge needs the Pro plan or higher.", { requiredPlan: "PRO" });
+      }
+      await ddb.send(
+        new UpdateCommand({
+          TableName: env.tableName,
+          Key: keys.project(me.sub, project.projectId),
+          UpdateExpression: "SET hideBadge = :h, updatedAt = :now",
+          ExpressionAttributeValues: { ":h": Boolean(body.hideBadge), ":now": nowIso() },
+        }),
+      );
+      return json(200, { hideBadge: Boolean(body.hideBadge), republishNeeded: Boolean((project as { publishedUrl?: string }).publishedUrl) });
+    }
     case "DELETE /projects/{projectId}": {
       await getProject(me.sub, id!);
       return json(200, { ok: true, ...(await deleteProject(me.sub, id!)) });
+    }
+    case "GET /me/username": {
+      const u = String(event.queryStringParameters?.u ?? "").trim().toLowerCase();
+      if (!USERNAME.test(u)) return json(200, { available: false, reason: "Use 3-30 letters, numbers, - or _." });
+      const taken = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `USERNAME#${u}`, SK: "OWNER" } }))).Item;
+      return json(200, { available: !taken || taken.sub === me.sub });
+    }
+    case "PUT /me/onboarding": {
+      const body = parseBody(event, Onboarding);
+      const p = await getProfile(me.sub);
+      if (!p) throw new HttpError(404, "PROFILE_NOT_FOUND");
+      const current = (p as { username?: string }).username;
+      if (body.username && body.username !== current) {
+        // Usernames are unique: claimed atomically, the old one released.
+        try {
+          await ddb.send(new PutCommand({ TableName: env.tableName, Item: { PK: `USERNAME#${body.username}`, SK: "OWNER", sub: me.sub, createdAt: nowIso() }, ConditionExpression: "attribute_not_exists(PK) OR #s = :me", ExpressionAttributeNames: { "#s": "sub" }, ExpressionAttributeValues: { ":me": me.sub } }));
+        } catch (e) {
+          if ((e as { name?: string }).name === "ConditionalCheckFailedException") throw new HttpError(409, "USERNAME_TAKEN", "That username is taken.");
+          throw e;
+        }
+        if (current) await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: { PK: `USERNAME#${current}`, SK: "OWNER" }, ConditionExpression: "#s = :me", ExpressionAttributeNames: { "#s": "sub" }, ExpressionAttributeValues: { ":me": me.sub } })).catch(() => undefined);
+      }
+      const set: Record<string, unknown> = { onboardingStep: body.step, updatedAt: nowIso() };
+      for (const k of ["firstName", "lastName", "username", "heardFrom", "role"] as const) if (body[k] !== undefined) set[k] = body[k];
+      if (body.firstName !== undefined) set.name = [body.firstName, body.lastName ?? (p as { lastName?: string }).lastName].filter(Boolean).join(" ").trim();
+      if (body.step === "done") set.onboardedAt = nowIso();
+      const names = Object.fromEntries(Object.keys(set).map((k, i) => [`#k${i}`, k]));
+      const values = Object.fromEntries(Object.keys(set).map((k, i) => [`:v${i}`, set[k]]));
+      await ddb.send(
+        new UpdateCommand({
+          TableName: env.tableName,
+          Key: keys.user(me.sub),
+          UpdateExpression: `SET ${Object.keys(set).map((_, i) => `#k${i} = :v${i}`).join(", ")}`,
+          ConditionExpression: "attribute_exists(PK)",
+          ExpressionAttributeNames: names,
+          ExpressionAttributeValues: values,
+        }),
+      );
+      return json(200, { ok: true, step: body.step });
     }
     case "GET /me/ledger": {
       const res = await ddb.send(
@@ -114,23 +216,64 @@ export const main = handler(async (event: AuthedEvent) => {
         })),
       });
     }
-    case "GET /projects":
-      return json(200, { projects: await listProjects(me.sub) });
+    case "GET /projects": {
+      // The caller's own projects plus projects shared with them through a workspace.
+      const [own, shared] = await Promise.all([listProjects(me.sub), sharedProjects(me.sub)]);
+      return json(200, { projects: [...own.map((p) => ({ ...p, role: "owner" })), ...shared].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) });
+    }
+    case "GET /workspaces":
+      return json(200, { workspaces: await listWorkspaces(me.sub) });
+    case "POST /workspaces": {
+      const { name } = parseBody(event, WorkspaceBody);
+      return json(201, { workspace: await createWorkspace(me.sub, name) });
+    }
+    case "PUT /workspaces/{workspaceId}": {
+      const { name } = parseBody(event, WorkspaceBody);
+      await renameWorkspace(me.sub, event.pathParameters!.workspaceId!, name);
+      return json(200, { ok: true });
+    }
+    case "DELETE /workspaces/{workspaceId}":
+      await deleteWorkspace(me.sub, event.pathParameters!.workspaceId!);
+      return json(200, { ok: true });
+    case "GET /workspaces/{workspaceId}/members":
+      return json(200, await listMembers(me.sub, event.pathParameters!.workspaceId!));
+    case "POST /workspaces/{workspaceId}/invites": {
+      const { email } = parseBody(event, InviteBody);
+      if ((await hit("INVITE", me.sub, MINUTE)) > 10) throw new HttpError(429, "RATE_LIMITED");
+      const inv = await inviteMember(me.sub, event.pathParameters!.workspaceId!, email);
+      const url = `${env.publicSiteUrl}/invite?token=${encodeURIComponent(inv.token)}`;
+      const mail = await sendEmail({ to: email.toLowerCase(), category: "support", content: workspaceInvite({ ownerName: inv.ownerName, workspaceName: inv.workspaceName, url, expiresIso: inv.expiresAt }, emailLinks()), idempotencyKey: `invite-${inv.inviteId}` }).catch(() => ({ sent: false }));
+      // When email can't be sent (SES not live yet) the owner gets the link to share themselves.
+      return json(201, { inviteId: inv.inviteId, expiresAt: inv.expiresAt, emailed: mail.sent, link: mail.sent ? undefined : url });
+    }
+    case "DELETE /workspaces/{workspaceId}/invites/{inviteId}":
+      await revokeInvite(me.sub, event.pathParameters!.workspaceId!, event.pathParameters!.inviteId!);
+      return json(200, { ok: true });
+    case "DELETE /workspaces/{workspaceId}/members/{memberSub}":
+      await removeMember(me.sub, event.pathParameters!.workspaceId!, event.pathParameters!.memberSub!);
+      return json(200, { ok: true });
+    case "POST /invites/preview":
+      return json(200, await previewInvite(parseBody(event, TokenBody).token));
+    case "POST /invites/accept":
+      return json(200, { workspace: await acceptInvite(me.sub, parseBody(event, TokenBody).token) });
     case "POST /projects": {
       const body = parseBody(event, CreateProject);
       const p = await getProfile(me.sub);
       const max = p && isPaidPlan(p.plan) ? LIMITS.maxProjectsPaid : LIMITS.maxProjectsFree;
-      return json(201, { project: await createProject(me.sub, body.name, body.description, max) });
+      if (body.workspaceId && body.workspaceId !== PERSONAL) await ownedWorkspace(me.sub, body.workspaceId);
+      const created = await createProject(me.sub, body.name, body.description, max);
+      if (body.workspaceId && body.workspaceId !== PERSONAL) await moveProject(me.sub, created.projectId, body.workspaceId);
+      return json(201, { project: { ...created, ...(body.workspaceId && body.workspaceId !== PERSONAL ? { workspaceId: body.workspaceId } : {}) } });
     }
     case "GET /projects/{projectId}": {
-      const project = await getProject(me.sub, id!);
-      return json(200, { project, files: await getFiles(me.sub, id!) });
+      const a = await projectAccess(me.sub, id!);
+      return json(200, { project: { ...a.project, role: a.role }, files: await getFiles(a.ownerSub, id!) });
     }
     case "PUT /projects/{projectId}/files": {
-      await getProject(me.sub, id!);
+      const a = await projectAccess(me.sub, id!);
       const { files, baseVersion } = parseBody(event, SaveFiles);
       try {
-        const version = await saveVersion(me.sub, id!, validateFiles(files), { expectedVersion: baseVersion });
+        const version = await saveVersion(a.ownerSub, id!, validateFiles(files), { expectedVersion: baseVersion });
         return json(200, { version });
       } catch (e) {
         if (e instanceof VersionConflictError) {
@@ -140,7 +283,7 @@ export const main = handler(async (event: AuthedEvent) => {
       }
     }
     case "GET /projects/{projectId}/generations": {
-      await getProject(me.sub, id!);
+      await projectAccess(me.sub, id!);
       const res = await ddb.send(
         new QueryCommand({
           TableName: env.tableName,
@@ -171,10 +314,10 @@ export const main = handler(async (event: AuthedEvent) => {
       });
     }
     case "POST /projects/{projectId}/restore/{version}": {
-      const project = await getProject(me.sub, id!);
+      const a = await projectAccess(me.sub, id!);
       const v = Number(event.pathParameters?.version);
-      if (!Number.isInteger(v) || v < 0 || v > project.version) throw new HttpError(400, "INVALID_VERSION");
-      const version = await saveVersion(me.sub, id!, await getVersionFiles(me.sub, id!, v));
+      if (!Number.isInteger(v) || v < 0 || v > a.project.version) throw new HttpError(400, "INVALID_VERSION");
+      const version = await saveVersion(a.ownerSub, id!, await getVersionFiles(a.ownerSub, id!, v));
       return json(200, { version });
     }
     default:

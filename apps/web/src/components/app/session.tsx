@@ -4,12 +4,21 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { Logo } from "@codaq/ui";
 import { Spinner } from "@codaq/ui";
-import { api, ApiError, type Me, type Project } from "@/lib/api";
+import { api, ApiError, workspacesApi, type Me, type Project, type Workspace } from "@/lib/api";
 import { currentSession, signOut } from "@/lib/auth";
 
 interface SessionValue {
   me: Me;
+  /** Every project the account can open (own and shared). */
+  allProjects: Project[];
+  /** Projects in the current workspace. */
   projects: Project[];
+  workspaces: Workspace[];
+  /** "personal" or a workspace id. */
+  workspaceId: string;
+  workspace: Workspace | null;
+  setWorkspaceId: (id: string) => void;
+  refreshWorkspaces: () => Promise<void>;
   refresh: () => Promise<void>;
   refreshProjects: () => Promise<void>;
   setBalance: (micro: number) => void;
@@ -19,6 +28,12 @@ interface SessionValue {
 const Ctx = createContext<SessionValue | null>(null);
 
 const OWNER_KEY = "codaq:owner";
+const WORKSPACE_KEY = "codaq:workspace";
+
+/** New accounts go through onboarding; accounts that already built something are never sent back. */
+export function needsOnboarding(me: Me, projectCount: number) {
+  return !me.onboardedAt && me.promptCount === 0 && projectCount === 0;
+}
 /**
  * Browser storage (pinned projects, pending prompt, history trail…) belongs to one account.
  * When a different account signs in on this browser, everything Codaq stored is cleared first.
@@ -49,7 +64,25 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [me, setMe] = useState<Me | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspaceId, setWorkspaceIdState] = useState("personal");
+  const setWorkspaceId = useCallback((id: string) => {
+    setWorkspaceIdState(id);
+    try {
+      localStorage.setItem(WORKSPACE_KEY, id);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  const refreshWorkspaces = useCallback(async () => {
+    const list = (await workspacesApi.list()).workspaces;
+    setWorkspaces(list);
+    // The saved workspace may be gone (deleted, access removed): fall back to personal.
+    const saved = typeof window !== "undefined" ? localStorage.getItem(WORKSPACE_KEY) : null;
+    setWorkspaceIdState(saved && list.some((w) => w.workspaceId === saved) ? saved : "personal");
+  }, []);
   const [error, setError] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
 
   const refresh = useCallback(async () => {
     // Profile creation happens in a Cognito trigger right after verification; retry briefly.
@@ -79,7 +112,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       try {
-        await Promise.all([refresh(), refreshProjects()]);
+        await Promise.all([refresh(), refreshProjects(), refreshWorkspaces().catch(() => undefined)]);
+        if (!cancelled) setReady(true);
       } catch (e) {
         if (!cancelled) setError((e as Error).message);
       }
@@ -112,7 +146,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     );
   }
   if (me && typeof window !== "undefined") forgetOtherAccount(me.sub);
-  if (!me) {
+  if (me && ready && needsOnboarding(me, projects.length) && pathname !== "/onboarding" && pathname !== "/invite") {
+    router.replace("/onboarding");
+    return (
+      <div className="flex min-h-dvh items-center justify-center">
+        <Spinner className="size-7" />
+      </div>
+    );
+  }
+  if (!me || !ready) {
     return (
       <div className="flex min-h-dvh items-center justify-center">
         <Spinner className="size-7" />
@@ -123,7 +165,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     <Ctx.Provider
       value={{
         me,
-        projects,
+        allProjects: projects,
+        projects: projects.filter((p) => (workspaceId === "personal" ? !p.workspaceId && p.role !== "editor" : p.workspaceId === workspaceId)),
+        workspaces,
+        workspaceId,
+        workspace: workspaces.find((w) => w.workspaceId === workspaceId) ?? null,
+        setWorkspaceId,
+        refreshWorkspaces,
         refresh,
         refreshProjects,
         setBalance: (balanceMicro) => setMe((m) => (m ? { ...m, balanceMicro } : m)),

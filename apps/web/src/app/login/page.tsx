@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
-import { AuthShell } from "@/components/auth/auth-shell";
+import { AuthOptions, AuthShell } from "@/components/auth/auth-shell";
 import { Alert, Input, PasswordInput, SubmitButton } from "@codaq/ui";
 import { signIn, type SignInResult } from "@/lib/auth";
 
@@ -22,13 +22,17 @@ function LoginForm() {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Straight to the email form when arriving with an email (e.g. just verified, or from sign-up).
+  const [emailStep, setEmailStep] = useState(Boolean(params.get("email")));
+  const verified = params.get("verified") === "1";
   const EMAIL_KEY = "codaq:last-email";
   useEffect(() => {
     // Pre-fill the address used last time on this device (never the password).
+    const fromLink = params.get("email");
     const last = localStorage.getItem(EMAIL_KEY);
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (last) setEmail(last);
-  }, []);
+    if (fromLink || last) setEmail(fromLink ?? last ?? "");
+  }, [params]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -55,8 +59,9 @@ function LoginForm() {
 
   return (
     <AuthShell
-      title={mfa ? "Two-factor authentication" : "Welcome back"}
-      subtitle={mfa ? "Enter the 6-digit code from your authenticator app." : "Log in to keep building with Codaq."}
+      title={mfa ? "Two-factor authentication" : "Log in to Codaq"}
+      subtitle={mfa ? "Enter the 6-digit code from your authenticator app." : verified ? "Your email is verified. Log in to finish setting up." : undefined}
+      back={!mfa && emailStep && !verified ? () => setEmailStep(false) : undefined}
       top={
         mfa ? (
           <button
@@ -81,6 +86,9 @@ function LoginForm() {
         </>
       }
     >
+      {!mfa && !emailStep ? (
+        <AuthOptions mode="login" onEmail={() => setEmailStep(true)} />
+      ) : (
       <form onSubmit={onSubmit} className="space-y-4">
         {error && <Alert>{error}</Alert>}
         {mfa ? (
@@ -114,6 +122,7 @@ function LoginForm() {
         )}
         <SubmitButton busy={busy}>{mfa ? "Verify" : "Log in"}</SubmitButton>
       </form>
+      )}
     </AuthShell>
   );
 }

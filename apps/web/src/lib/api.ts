@@ -44,7 +44,15 @@ export interface Me {
   promptCount: number;
   createdAt?: string;
   purgeAfter?: string;
-  models: { id: string; label: string; provider: string; description: string; tier: string }[];
+  models: { id: string; label: string; provider: string; description: string; tier: string; available: boolean; minPlan: Me["plan"] }[];
+  limits: { extraWorkspaces: number; membersPerWorkspace: number; removeBadge: boolean; parallelTasks: number; boost: boolean };
+  onboardedAt?: string;
+  onboardingStep?: OnboardingStep;
+  firstName?: string;
+  lastName?: string;
+  username?: string;
+  heardFrom?: string;
+  role?: string;
 }
 
 export interface Project {
@@ -61,7 +69,44 @@ export interface Project {
   publishedVersion?: number;
   deployments?: Record<string, { url: string; dashboardUrl?: string; mode?: string; note?: string; deployedAt?: string }>;
   importedFrom?: { host: "github" | "gitlab"; repo: string; ref: string; url?: string };
+  workspaceId?: string;
+  /** "editor" when shared with you through a workspace. */
+  role?: "owner" | "editor";
+  hideBadge?: boolean;
 }
+
+export type OnboardingStep = "welcome" | "profile" | "heard" | "role" | "plan" | "done";
+
+export interface Workspace {
+  workspaceId: string;
+  name: string;
+  role: "owner" | "editor";
+  ownerName?: string;
+  createdAt: string;
+}
+
+export const workspacesApi = {
+  list: () => api<{ workspaces: Workspace[] }>("/workspaces"),
+  create: (name: string) => api<{ workspace: Workspace }>("/workspaces", { body: { name } }),
+  rename: (id: string, name: string) => api(`/workspaces/${id}`, { method: "PUT", body: { name } }),
+  remove: (id: string) => api(`/workspaces/${id}`, { method: "DELETE" }),
+  members: (id: string) =>
+    api<{ workspace: { workspaceId: string; name: string; role: "owner" | "editor" }; members: { sub: string; email: string; role: "owner" | "editor"; joinedAt: string }[]; invites: { inviteId: string; email: string; expiresAt: string }[] }>(`/workspaces/${id}/members`),
+  invite: (id: string, email: string) => api<{ inviteId: string; expiresAt: string; emailed: boolean; link?: string }>(`/workspaces/${id}/invites`, { body: { email } }),
+  revokeInvite: (id: string, inviteId: string) => api(`/workspaces/${id}/invites/${inviteId}`, { method: "DELETE" }),
+  removeMember: (id: string, sub: string) => api(`/workspaces/${id}/members/${sub}`, { method: "DELETE" }),
+  previewInvite: (token: string) => api<{ workspaceName: string; ownerName: string; email: string; expiresAt: string }>("/invites/preview", { body: { token } }),
+  acceptInvite: (token: string) => api<{ workspace: { workspaceId: string; name: string } }>("/invites/accept", { body: { token } }),
+};
+
+export const onboardingApi = {
+  save: (body: { step: OnboardingStep; firstName?: string; lastName?: string; username?: string; heardFrom?: string; role?: string }) => api("/me/onboarding", { method: "PUT", body }),
+  usernameAvailable: (u: string) => api<{ available: boolean; reason?: string }>(`/me/username?u=${encodeURIComponent(u)}`),
+};
+
+export const projectSettingsApi = {
+  update: (projectId: string, body: { hideBadge?: boolean; workspaceId?: string }) => api<{ hideBadge?: boolean; republishNeeded?: boolean }>(`/projects/${projectId}/settings`, { method: "PUT", body }),
+};
 
 export const account = {
   updateName: (name: string) => api<{ name: string }>("/me", { method: "PUT", body: { name } }),

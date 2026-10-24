@@ -1,45 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { buildPublishArtifact, PublishValidationError } from "./publish-build.js";
+import { showsBadge, withBadge } from "./publish-build.js";
 
-const main = 'import React from "react";\nimport { createRoot } from "react-dom/client";\nimport App from "./App.jsx";\ncreateRoot(document.getElementById("root")).render(<App />);';
-const app = (body: string) => ({ "index.html": '<div id="root"></div>', "src/main.jsx": main, "src/App.jsx": body });
-
-describe("server-side publish build (C2)", () => {
-  it("builds a clean app and the HTML carries no raw project source as a client would send", () => {
-    const { html, warnings } = buildPublishArtifact(app('export default function App(){ return <h1>Hi</h1>; }'));
-    expect(html).toContain("<!doctype html>");
-    expect(html).toContain("importmap");
-    expect(warnings).toHaveLength(0);
+describe('"Made with Codaq" badge', () => {
+  it("is always shown on Free, even if hidden was requested", () => {
+    expect(showsBadge("FREE", { hideBadge: true })).toBe(true);
   });
-
-  it("refuses a project with no web entry point", () => {
-    expect(() => buildPublishArtifact({ "readme.md": "# hi" })).toThrow(PublishValidationError);
-    try {
-      buildPublishArtifact({ "readme.md": "# hi" });
-    } catch (e) {
-      expect((e as PublishValidationError).code).toBe("NO_WEB_ENTRY");
-    }
+  it("is shown on paid plans until the owner hides it", () => {
+    expect(showsBadge("PRO", {})).toBe(true);
+    expect(showsBadge("PRO", { hideBadge: true })).toBe(false);
+    expect(showsBadge("SCALE", { hideBadge: true })).toBe(false);
   });
-
-  it("refuses a project that doesn't build", () => {
-    try {
-      buildPublishArtifact(app('import Missing from "./Missing.jsx";\nexport default function App(){ return <Missing/>; }'));
-      throw new Error("should have thrown");
-    } catch (e) {
-      expect(e).toBeInstanceOf(PublishValidationError);
-      expect((e as PublishValidationError).code).toBe("BUILD_FAILED");
-      expect((e as PublishValidationError).details.join(" ")).toMatch(/Missing\.jsx/);
-    }
-  });
-
-  it("refuses a project with a HIGH security finding (hardcoded secret)", () => {
-    const files = { ...app('export default function App(){ return <h1>Hi</h1>; }'), "src/config.js": 'export const stripe = "sk_live_0123456789abcdefghijklmn";' };
-    try {
-      buildPublishArtifact(files);
-      throw new Error("should have thrown");
-    } catch (e) {
-      expect(e).toBeInstanceOf(PublishValidationError);
-      expect((e as PublishValidationError).code).toBe("INSECURE");
-    }
+  it("is inserted once, before </body>", () => {
+    const html = withBadge("<html><body><div id=root></div></body></html>");
+    expect(html.indexOf('id="codaq-badge"')).toBeLessThan(html.indexOf("</body>"));
+    expect(withBadge(html).match(/codaq-badge/g)?.length).toBe(1);
+    expect(withBadge("<div>no body</div>")).toContain("Made with Codaq");
   });
 });

@@ -2,16 +2,24 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
-import { AuthShell } from "@/components/auth/auth-shell";
+import { Suspense, useEffect, useState } from "react";
+import { AuthOptions, AuthShell } from "@/components/auth/auth-shell";
 import { Alert, cn, Input, PasswordInput, SubmitButton } from "@codaq/ui";
 import { api, ApiError } from "@/lib/api";
 import { confirmSignUp, resendCode, signIn } from "@/lib/auth";
 
+const DRAFT_KEY = "codaq-signup-draft";
+interface SignupDraft {
+  email: string;
+  name: string;
+  step: "form" | "verify";
+  at: number;
+}
+
 function SignupForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const [step, setStep] = useState<"form" | "verify">("form");
+  const [step, setStep] = useState<"options" | "form" | "verify">("options");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -21,6 +29,29 @@ function SignupForm() {
   const [info, setInfo] = useState<string | null>(null);
   /** Set when the email belongs to an account closed in the last 14 days. */
   const [closedAccount, setClosedAccount] = useState<{ purgeAfter?: string } | null>(null);
+
+  // Resume an interrupted sign-up (closed tab, lost connection): the email and name typed so far,
+  // and the verification step if the code was already sent. The password is never stored.
+  useEffect(() => {
+    try {
+      const d = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null") as SignupDraft | null;
+      if (!d || Date.now() - d.at > 24 * 3600_000) return localStorage.removeItem(DRAFT_KEY);
+      /* eslint-disable react-hooks/set-state-in-effect */
+      setEmail(d.email ?? "");
+      setName(d.name ?? "");
+      if (d.step === "verify" && d.email) {
+        setStep("verify");
+        setInfo(`Enter the 6-digit code we sent to ${d.email}.`);
+      } else if (d.email) setStep("form");
+      /* eslint-enable react-hooks/set-state-in-effect */
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  useEffect(() => {
+    if (step === "options" || (!email && !name)) return;
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ email, name, step: step === "verify" ? "verify" : "form", at: Date.now() } satisfies SignupDraft));
+  }, [email, name, step]);
 
   const nextUrl = () => {
     const plan = params.get("plan");
@@ -62,6 +93,9 @@ function SignupForm() {
     setError(null);
     try {
       await confirmSignUp(email, code);
+      localStorage.removeItem(DRAFT_KEY);
+      // Resumed after a reload: the password isn't kept, so log in to continue.
+      if (!password) return router.replace(`/login?email=${encodeURIComponent(email)}&verified=1`);
       await signIn(email, password);
       router.replace(nextUrl());
     } catch (err) {
@@ -72,7 +106,15 @@ function SignupForm() {
 
   if (step === "verify") {
     return (
-      <AuthShell title="Check your email" subtitle={info}>
+      <AuthShell
+        title="Check your email"
+        subtitle={info}
+        back={() => {
+          localStorage.removeItem(DRAFT_KEY);
+          setCode("");
+          setStep("form");
+        }}
+      >
         <form onSubmit={onVerify} className="space-y-4">
           {error && <Alert>{error}</Alert>}
           <Input
@@ -142,10 +184,26 @@ function SignupForm() {
     );
   }
 
+  if (step === "options") {
+    return (
+      <AuthShell title="Create a Codaq account" footer={
+        <>
+          Already have an account?{" "}
+          <Link href="/login" className="font-medium text-pink hover:text-pink-300">
+            Log in
+          </Link>
+        </>
+      }>
+        <AuthOptions mode="signup" onEmail={() => setStep("form")} />
+      </AuthShell>
+    );
+  }
+
   return (
     <AuthShell
-      title="Create your account"
+      title="Sign up with email"
       subtitle="Includes $5 of AI credit. No card needed."
+      back={() => setStep("options")}
       footer={
         <>
           Already have an account?{" "}
@@ -166,14 +224,10 @@ function SignupForm() {
             )}
           </Alert>
         )}
-        <Input label="Name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
-        <Input label="Email" type="email" inputMode="email" autoComplete="email" autoCapitalize="off" spellCheck={false} placeholder="you@example.com" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Input label="Email" autoFocus type="email" inputMode="email" autoComplete="email" autoCapitalize="off" spellCheck={false} placeholder="you@example.com" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <PasswordInput label="Password" autoComplete="new-password" required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} />
         <PasswordChecklist password={password} />
         <SubmitButton busy={busy}>Create account</SubmitButton>
-        <p className="text-center text-xs text-slate">
-          By signing up you agree to the Codaq Terms of Service and Privacy Policy.
-        </p>
       </form>
     </AuthShell>
   );

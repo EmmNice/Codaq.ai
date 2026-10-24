@@ -29,10 +29,10 @@ export const PLANS: Record<PlanId, Plan> = {
     tagline: "Try Codaq with no card required.",
     features: [
       "$5.00 one-time AI credit",
-      "All AI models",
+      "Amazon Nova and Llama models",
       "Live preview & code editor",
-      "Download as ZIP",
-      "Public deployments on *.codaq.com",
+      "Import from GitHub, GitLab or a zip",
+      "Publish with a \"Made with Codaq\" badge",
     ],
   },
   PRO: {
@@ -45,10 +45,10 @@ export const PLANS: Record<PlanId, Plan> = {
     highlighted: true,
     features: [
       "$20.00 AI credits every month",
-      "Everything in Free",
-      "Private projects",
-      "GitHub sync & pull requests",
-      "Custom domains with free SSL",
+      "Claude Opus 4.6 and Sonnet 4.6",
+      "Remove the \"Made with Codaq\" badge",
+      "Up to 5 extra workspaces",
+      "2 tasks running at once",
     ],
   },
   SCALE: {
@@ -60,10 +60,10 @@ export const PLANS: Record<PlanId, Plan> = {
     tagline: "For heavy builders and growing products.",
     features: [
       "$80.00 AI credits every month",
-      "Everything in Pro",
-      "Parallel builds",
-      "More backend running time",
-      "Priority support",
+      "Every AI model, including new ones",
+      "Invite up to 5 collaborators per workspace",
+      "Boost agent: 4 tasks at once, bigger builds",
+      "Up to 20 extra workspaces",
     ],
   },
   TEAM: {
@@ -76,9 +76,9 @@ export const PLANS: Record<PlanId, Plan> = {
     features: [
       "$250.00 AI credits every month",
       "Everything in Scale",
-      "Team workspaces & shared credits",
-      "SSO and audit logs",
-      "Dedicated support",
+      "Up to 25 collaborators per workspace",
+      "6 tasks running at once",
+      "Up to 100 extra workspaces",
     ],
   },
 };
@@ -87,4 +87,10 @@ export const PAID_PLANS: PaidPlanId[] = ["PRO", "SCALE", "TEAM"];
 
 export function isPaidPlan(id: PlanId): boolean {
   return id !== "FREE";
+}
+
+/** Yearly billing: 12 months at 10% off, charged once a year. */
+export const YEARLY_DISCOUNT = 0.1;
+export function yearlyPriceMicro(monthlyMicro: number): number {
+  return Math.round(monthlyMicro * 12 * (1 - YEARLY_DISCOUNT));
 }

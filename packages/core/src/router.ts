@@ -1,4 +1,6 @@
 import { isModelId, MODELS, type ModelId } from "./models.js";
+import { minPlanForModel, planAllowsModel } from "./entitlements.js";
+import type { PlanId } from "./plans.js";
 
 /**
  * Request routing: two independent decisions for every message.
@@ -160,6 +162,25 @@ const AUTO_MODEL: Record<Mode, Record<Complexity, ModelId>> = {
   agent: { light: "claude-haiku-4-5", standard: "claude-sonnet-4-6", heavy: "claude-opus-4-6" },
 };
 
+/** Auto's pick within what the plan includes: the default table, else the best allowed step down. */
+export function autoModelFor(plan: PlanId, mode: Mode, complexity: Complexity): ModelId {
+  const preferred = AUTO_MODEL[mode][complexity];
+  if (planAllowsModel(plan, preferred)) return preferred;
+  // Pro has Opus and Sonnet but not Haiku: light work runs on Sonnet.
+  if (planAllowsModel(plan, "claude-sonnet-4-6")) return "claude-sonnet-4-6";
+  // Free: no Claude. Nova Pro handles tool use and long context best of the rest.
+  return "nova-pro";
+}
+
+export class PlanModelError extends Error {
+  constructor(
+    public readonly model: string,
+    public readonly requiredPlan: PlanId,
+  ) {
+    super(`${MODELS[model as ModelId]?.label ?? model} needs the ${requiredPlan[0]}${requiredPlan.slice(1).toLowerCase()} plan or higher.`);
+  }
+}
+
 /** Signals of a substantial build that deserves the strongest model (Opus). */
 const COMPLEX_BUILD =
   /\b(dashboard|analytics|saas|admin|crm|erp|marketplace|fintech|bank(ing)?|e-?commerce|store|shop|booking|portal|platform|multi[- ]?page|multi[- ]?tenant|social|streaming|full[- ]?stack|backend|database|auth(entication)?|payments?|checkout|subscription)\b/i;
@@ -198,11 +219,15 @@ export function decideRoute(input: {
   previous?: PreviousTurn | null;
   /** What the project already contains, so a short message on a big app is sized correctly. */
   project?: { hasBackend?: boolean; totalChars?: number };
+  /** The account's plan: which models Auto may pick and which can be requested. */
+  plan?: PlanId;
 }): RouteDecision {
+  const plan = input.plan ?? "SCALE";
   if (input.requestedModel && input.requestedModel !== "auto") {
     if (!isModelId(input.requestedModel) || !MODELS[input.requestedModel].selectable) {
       throw new Error(`Model not available: ${input.requestedModel}`);
     }
+    if (!planAllowsModel(plan, input.requestedModel)) throw new PlanModelError(input.requestedModel, minPlanForModel(input.requestedModel));
   }
   const classified = input.classifierOutput ? parseIntentOutput(input.classifierOutput) : null;
   const { intent, complexity } = classified ?? heuristicIntent(input.prompt, input.fileCount > 0, input.previous);
@@ -233,6 +258,6 @@ export function decideRoute(input: {
   }
 
   const model =
-    input.requestedModel && input.requestedModel !== "auto" ? (input.requestedModel as ModelId) : AUTO_MODEL[mode][effComplexity];
+    input.requestedModel && input.requestedModel !== "auto" ? (input.requestedModel as ModelId) : autoModelFor(plan, mode, effComplexity);
   return { intent: finalIntent, mode, complexity: effComplexity, model, reason: classified ? "classifier" : "heuristic" };
 }

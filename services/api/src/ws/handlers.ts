@@ -8,7 +8,7 @@ import { audit, fraudAlert } from "../lib/audit.js";
 import { ddb, newId, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { getProfile } from "../lib/ledger.js";
-import { getProject } from "../lib/projects.js";
+import { projectAccess } from "../lib/workspaces.js";
 import { HOUR, hit, MINUTE, slidingHit } from "../lib/rate.js";
 import { send } from "../lib/ws.js";
 import { putDecision, putSteer } from "../lib/interaction.js";
@@ -183,8 +183,10 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     await send(connectionId, { type: "error", code: "ACCOUNT_BLOCKED", message: "Your account is paused." });
     return ok;
   }
+  // Owner or collaborator (workspace member); anything else is "not found".
+  let access: Awaited<ReturnType<typeof projectAccess>>;
   try {
-    await getProject(sub, req.projectId); // ownership check
+    access = await projectAccess(sub, req.projectId);
   } catch {
     await send(connectionId, { type: "error", code: "PROJECT_NOT_FOUND", message: "Project not found." });
     return ok;
@@ -192,6 +194,7 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
 
   const job: GenerateJob = {
     sub,
+    ownerSub: access.ownerSub,
     connectionId,
     generationId: newId(),
     projectId: req.projectId,

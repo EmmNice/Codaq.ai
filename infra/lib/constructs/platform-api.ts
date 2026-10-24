@@ -103,8 +103,22 @@ export class PlatformApi extends Construct {
     const appInt = new integrations.HttpLambdaIntegration("AppInt", app);
     route("/me", apigw.HttpMethod.GET, appInt);
     route("/me", apigw.HttpMethod.PUT, appInt);
+    route("/me/username", apigw.HttpMethod.GET, appInt);
+    route("/me/onboarding", apigw.HttpMethod.PUT, appInt);
     route("/me", apigw.HttpMethod.DELETE, appInt);
     route("/projects/{projectId}", apigw.HttpMethod.DELETE, appInt);
+    route("/projects/{projectId}/settings", apigw.HttpMethod.PUT, appInt);
+    // Workspaces and collaborators.
+    route("/workspaces", apigw.HttpMethod.GET, appInt);
+    route("/workspaces", apigw.HttpMethod.POST, appInt);
+    route("/workspaces/{workspaceId}", apigw.HttpMethod.PUT, appInt);
+    route("/workspaces/{workspaceId}", apigw.HttpMethod.DELETE, appInt);
+    route("/workspaces/{workspaceId}/members", apigw.HttpMethod.GET, appInt);
+    route("/workspaces/{workspaceId}/invites", apigw.HttpMethod.POST, appInt);
+    route("/workspaces/{workspaceId}/invites/{inviteId}", apigw.HttpMethod.DELETE, appInt);
+    route("/workspaces/{workspaceId}/members/{memberSub}", apigw.HttpMethod.DELETE, appInt);
+    route("/invites/preview", apigw.HttpMethod.POST, appInt);
+    route("/invites/accept", apigw.HttpMethod.POST, appInt);
     route("/me/ledger", apigw.HttpMethod.GET, appInt);
     route("/projects", apigw.HttpMethod.GET, appInt);
     route("/projects", apigw.HttpMethod.POST, appInt);

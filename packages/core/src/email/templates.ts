@@ -364,3 +364,19 @@ export function accountRestored(data: Record<string, never> = {}, links?: EmailL
     ],
   });
 }
+
+export function workspaceInvite(data: { ownerName: string; workspaceName: string; url: string; expiresIso: string }, links?: EmailLinks): EmailContent {
+  const days = Math.max(1, Math.round((Date.parse(data.expiresIso) - Date.now()) / 86_400_000));
+  return render({
+    subject: `${data.ownerName} invited you to ${data.workspaceName} on Codaq`,
+    preheader: `Join the ${data.workspaceName} workspace.`,
+    heading: `Join ${data.workspaceName}`,
+    links,
+    reason: "You received this because someone invited this email to a Codaq workspace.",
+    blocks: [
+      { p: `<strong>${escapeHtml(data.ownerName)}</strong> invited you to collaborate in the <strong>${escapeHtml(data.workspaceName)}</strong> workspace. You'll be able to open and edit its projects and build with the agent.` },
+      { button: { href: data.url, label: "Accept invitation" } },
+      { muted: `The invitation works for ${days} days and only for an account with this email. If you don't know this person, ignore this email.` },
+    ],
+  });
+}

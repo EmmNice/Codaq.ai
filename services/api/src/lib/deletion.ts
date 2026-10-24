@@ -35,6 +35,7 @@ import { audit } from "./audit.js";
 import { ddb, nowIso } from "./db.js";
 import { env } from "./env.js";
 import { HttpError } from "./http.js";
+import { purgeWorkspacesOf } from "./workspaces.js";
 import { appSecret } from "./secrets.js";
 import { Stripe } from "./stripe.js";
 
@@ -250,6 +251,8 @@ export async function purgeAccount(sub: string, actor = "system"): Promise<{ pro
   }
   const databases = await deleteOwnerDatabases(sub);
   if (projectsBucket()) await deletePrefix(projectsBucket()!, `projects/${sub}/`);
+  // Workspaces it owns (members lose access) and its memberships in others.
+  await purgeWorkspacesOf(sub);
 
   // Support conversations of this account (indexed on GSI1 under the account).
   const tickets = await queryAll({ TableName: env.tableName, IndexName: "GSI1", KeyConditionExpression: "GSI1PK = :u AND begins_with(GSI1SK, :t)", ExpressionAttributeValues: { ":u": `USER#${sub}`, ":t": "TICKET#" } });
@@ -270,6 +273,7 @@ export async function purgeAccount(sub: string, actor = "system"): Promise<{ pro
     await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: { PK: `EMAILOWNER#${canonical}`, SK: "OWNER" }, ConditionExpression: "#s = :sub", ExpressionAttributeNames: { "#s": "sub" }, ExpressionAttributeValues: { ":sub": sub } })).catch(() => undefined);
   }
   if (profile?.purgeAfter) await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: queueKey(String(profile.purgeAfter), sub) })).catch(() => undefined);
+  if (profile?.username) await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: { PK: `USERNAME#${profile.username}`, SK: "OWNER" }, ConditionExpression: "#s = :sub", ExpressionAttributeNames: { "#s": "sub" }, ExpressionAttributeValues: { ":sub": sub } })).catch(() => undefined);
   await cognito.send(new AdminDeleteUserCommand({ UserPoolId: env.userPoolId, Username: sub })).catch((e: Error) => {
     if (!/UserNotFound/.test(e.name)) throw e;
   });

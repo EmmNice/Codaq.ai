@@ -264,6 +264,7 @@ async function readEntries(list: FileList | File[]): Promise<{ entries: ImportEn
 
 function UploadImport() {
   const finish = useFinish();
+  const { workspace, workspaceId } = useSession();
   const [result, setResult] = useState<ImportResult | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState<"reading" | "saving" | null>(null);
@@ -296,7 +297,7 @@ function UploadImport() {
     setBusy("saving");
     setError(null);
     try {
-      const p = await createProject(name.trim() || "Imported project");
+      const p = await createProject(name.trim() || "Imported project", undefined, workspace?.role === "owner" ? workspaceId : undefined);
       await api(`/projects/${p.projectId}/files`, { method: "PUT", body: { files: result.files, baseVersion: 0 } });
       await finish(p.projectId);
     } catch (e) {
