@@ -23,7 +23,7 @@ const cognito = new CognitoIdentityProviderClient({});
 export const UserActionBody = z.discriminatedUnion("action", [
   z.object({ action: z.literal("SET_STATUS"), status: z.enum(["ACTIVE", "SUSPENDED", "BANNED"]), reason: Reason }),
   z.object({ action: z.literal("ADJUST_CREDITS"), amountUsd: z.number().min(-1000).max(1000).refine((n) => n !== 0), reason: Reason }),
-  z.object({ action: z.literal("SET_PLAN"), plan: z.enum(["FREE", "PRO", "SCALE", "TEAM"]), reason: Reason }),
+  z.object({ action: z.literal("SET_PLAN"), plan: z.enum(["FREE", "PAYG", "PRO", "SCALE", "TEAM"]), reason: Reason }),
   /** Closes the account now; it is permanently deleted after 14 days unless restored. */
   z.object({ action: z.literal("DELETE_ACCOUNT"), reason: Reason, confirmEmail: z.string().trim().min(3).max(254) }),
   /** Gives a closed account back to its owner within the 14 days. */
@@ -40,6 +40,8 @@ export function toUserSummary(u: Record<string, unknown>) {
     customerId: u.customerId,
     email: u.email,
     name: u.name,
+    username: u.username,
+    purchasedMicro: u.purchasedMicro ?? 0,
     plan: u.plan,
     status: u.status,
     balanceMicro: u.balanceMicro,

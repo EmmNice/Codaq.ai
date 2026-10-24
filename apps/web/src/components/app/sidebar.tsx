@@ -27,7 +27,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { formatUsd } from "@codaq/core";
+import { formatUsd, PLANS } from "@codaq/core";
 import { cn, LogoMark } from "@codaq/ui";
 import { useSession } from "@/components/app/session";
 import { useNavTracker } from "@/lib/nav";
@@ -142,7 +142,7 @@ function AccountMenu({ onNavigate }: { onNavigate: () => void }) {
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-pink text-sm font-semibold text-white">{displayName.charAt(0).toUpperCase()}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15px] text-white">{displayName}</span>
-          <span className="block truncate text-xs text-slate">{me.plan === "FREE" ? "Free plan" : `${me.plan[0]}${me.plan.slice(1).toLowerCase()} plan`}</span>
+          <span className="block truncate text-xs text-slate">{me.username ? `@${me.username} · ` : ""}{PLANS[me.plan]?.name ?? me.plan} plan</span>
         </span>
         <ChevronDown className={cn("size-4 text-slate transition", open ? "" : "rotate-180")} />
       </button>

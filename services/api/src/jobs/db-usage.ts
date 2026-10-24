@@ -7,9 +7,9 @@
  * Invoke with { "day": "YYYY-MM-DD" } to (re)bill a specific day.
  */
 import { CloudWatchClient, GetMetricDataCommand, type MetricDataQuery } from "@aws-sdk/client-cloudwatch";
-import { configuredRate, dbDayCharge } from "@codaq/core";
+import { dbDayCharge, rateForPlan, type MarkupRate } from "@codaq/core";
 import { listAppDatabases } from "../lib/app-db.js";
-import { chargeUsage } from "../lib/ledger.js";
+import { chargeUsage, getProfile } from "../lib/ledger.js";
 import { platformConfig } from "../lib/platform-config.js";
 
 const cw = new CloudWatchClient({});
@@ -48,7 +48,13 @@ export async function main(event: { day?: string } = {}) {
     console.log(JSON.stringify({ job: "db-usage", day, databases: 0 }));
     return { day, databases: 0 };
   }
-  const rate = configuredRate(await platformConfig());
+  const config = await platformConfig();
+  // Each database is billed at its owner's rate (Pay as you go accounts have their own markup).
+  const rates = new Map<string, MarkupRate>();
+  const rateOf = async (sub: string) => {
+    if (!rates.has(sub)) rates.set(sub, rateForPlan(config, (await getProfile(sub))?.plan));
+    return rates.get(sub)!;
+  };
   const used = await usage(
     dbs.map((d) => d.clusterId),
     day,
@@ -59,7 +65,7 @@ export async function main(event: { day?: string } = {}) {
   let billed = 0;
   for (const db of dbs) {
     const u = used.get(db.clusterId) ?? { dpu: 0, storageBytes: 0 };
-    const cost = dbDayCharge(u, rate);
+    const cost = dbDayCharge(u, await rateOf(db.sub));
     if (cost.chargeMicro <= 0) continue;
     try {
       const r = await chargeUsage({

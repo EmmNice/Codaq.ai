@@ -59,7 +59,7 @@ function Users({ initial }: { initial: string }) {
           </select>
           <select aria-label="Plan" value={filters.plan} onChange={(e) => setFilters((f) => ({ ...f, plan: e.target.value }))} className={`${inputClass} w-auto`}>
             <option value="">All plans</option>
-            {["FREE", "PRO", "SCALE", "TEAM"].map((p) => (
+            {["FREE", "PAYG", "PRO", "SCALE", "TEAM"].map((p) => (
               <option key={p}>{p}</option>
             ))}
           </select>

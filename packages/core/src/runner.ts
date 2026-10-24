@@ -40,7 +40,7 @@ export const RUNNER_LIMITS = {
   /** Hard cap on a single run. */
   maxSessionMinutes: 30,
   /** Daily running minutes per plan. */
-  dailyMinutes: { FREE: 15, PRO: 180, SCALE: 600, TEAM: 1440 } satisfies Record<PlanId, number>,
+  dailyMinutes: { FREE: 15, PAYG: 180, PRO: 180, SCALE: 600, TEAM: 1440 } satisfies Record<PlanId, number>,
   /** Concurrent runs per user. */
   concurrent: 1,
 } as const;

@@ -6,9 +6,12 @@
  *   renewal      the hourly job (jobs/renewals.ts) charges that card when a period ends, retries
  *                failed charges after 1, 3 and 5 days, then ends the plan
  *   cancel       stops renewal at the period end; removing the card does the same
+ *   top-up       a one-off payment for pay-as-you-go credit (no card is saved)
  *
- * An account that is closed, banned or suspended is never charged: closing an account stops
- * renewal at once, and the renewal job checks the account status again before every charge.
+ * Codaq never cancels a plan for the customer. Only the customer cancels, or staff do it when the
+ * customer asks in writing (console → Subscriptions). Closing an account doesn't cancel the plan
+ * by itself; the close dialog lets the customer cancel renewal at the same time. A suspended or
+ * banned account isn't charged, but the renewal is held, not cancelled.
  *
  * One item per account: USER#<sub> / SUBSCRIPTION. While it may still charge, it's on GSI1
  * (SUBDUE, next attempt time) so the job finds due subscriptions without scanning. All accounts'
@@ -25,7 +28,11 @@ import {
   periodEnd,
   periodPriceMinor,
   PLANS,
+  purchasedCreditKept,
+  RENEWAL_HOLD_HOURS,
   renewalAction,
+  renewalPeriodStart,
+  validTopUpUsd,
   type BillingCurrency,
   type BillingInterval,
   type PaidPlanId,
@@ -36,7 +43,7 @@ import { ddb, isConditionalFailure, nowIso, ttlIn } from "./db.js";
 import { emailLinks, sendEmail } from "./email.js";
 import { env } from "./env.js";
 import { HttpError } from "./http.js";
-import { addStats, getProfile, grantPlanCredits } from "./ledger.js";
+import { addPurchasedCredit, addStats, getProfile, grantPlanCredits } from "./ledger.js";
 import { metadataOf, Paystack, type PaystackTransaction } from "./paystack.js";
 import { platformConfig } from "./platform-config.js";
 import { appSecret } from "./secrets.js";
@@ -126,7 +133,7 @@ function usdMicro(amountMinor: number, currency: string, usdRate: number): numbe
   return Math.round((currency === "USD" ? units : units / usdRate) * 1_000_000);
 }
 
-const reference = (kind: "sub" | "chg" | "ren", sub: string, extra: string) => `cdq-${kind}-${sub.replace(/-/g, "").slice(0, 12)}-${extra}`;
+const reference = (kind: "sub" | "chg" | "ren" | "top", sub: string, extra: string) => `cdq-${kind}-${sub.replace(/-/g, "").slice(0, 12)}-${extra}`;
 
 // ───────────────────────── Checkout ─────────────────────────
 
@@ -161,6 +168,81 @@ export async function startCheckout(sub: string, plan: PaidPlanId, interval: Bil
   return { url: page.authorization_url, reference: ref };
 }
 
+/**
+ * Starts a one-off payment for pay-as-you-go credit. The credit is the dollar amount; it's
+ * charged in the billing currency at the console's rate. Any Paystack channel works because
+ * nothing is charged again later.
+ */
+export async function startTopUp(sub: string, amountUsd: number, returnUrl: string, client?: Paystack): Promise<{ url: string; reference: string }> {
+  if (!validTopUpUsd(amountUsd)) throw new HttpError(400, "INVALID_AMOUNT", "Choose an amount between $5 and $500.");
+  const profile = await getProfile(sub);
+  if (!profile) throw new HttpError(404, "PROFILE_NOT_FOUND");
+  if (profile.status !== "ACTIVE") throw new HttpError(403, "ACCOUNT_BLOCKED", "Your account can't buy credit right now.");
+  const cfg = await platformConfig();
+  const usdRate = cfg.billingCurrency === "USD" ? 1 : cfg.usdExchangeRate;
+  const amountMinor = Math.round(amountUsd * usdRate * 100);
+  const ref = reference("top", sub, Date.now().toString(36));
+  await ddb.send(
+    new PutCommand({
+      TableName: env.tableName,
+      Item: { ...checkoutKey(ref), type: "CHECKOUT", purpose: "topup", sub, creditMicro: Math.round(amountUsd * 1_000_000), currency: cfg.billingCurrency, amountMinor, usdRate, createdAt: nowIso(), ttl: ttlIn(7 * 86400) },
+    }),
+  );
+  const page = await (client ?? (await paystack())).initialize({
+    email: profile.email,
+    amount: amountMinor,
+    currency: cfg.billingCurrency,
+    reference: ref,
+    callbackUrl: returnUrl,
+    metadata: { sub, purpose: "topup", creditUsd: amountUsd, customerId: profile.customerId },
+    cardOnly: false,
+  });
+  return { url: page.authorization_url, reference: ref };
+}
+
+/** Applies a confirmed top-up payment once. */
+async function settleTopUp(tx: PaystackTransaction, sub: string): Promise<{ applied: boolean; reason?: string }> {
+  const c = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: checkoutKey(tx.reference) }))).Item;
+  if (!c || c.sub !== sub || c.purpose !== "topup") return { applied: false, reason: "unknown checkout" };
+  if (tx.currency !== c.currency || tx.amount < c.amountMinor) {
+    console.error("PAYMENT AMOUNT MISMATCH", { reference: tx.reference, paid: `${tx.amount} ${tx.currency}`, expected: `${c.amountMinor} ${c.currency}` });
+    await audit({ actor: "paystack", action: "PAYMENT_MISMATCH", target: sub, details: { reference: tx.reference, amount: tx.amount, currency: tx.currency, expected: { amountMinor: c.amountMinor, currency: c.currency } } });
+    return { applied: false, reason: "amount mismatch" };
+  }
+  try {
+    await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...paymentKey(tx.reference), sub, settledAt: nowIso(), ttl: ttlIn(400 * 86400) }, ConditionExpression: "attribute_not_exists(PK)" }));
+  } catch (e) {
+    if (isConditionalFailure(e)) return { applied: false, reason: "already applied" };
+    throw e;
+  }
+  try {
+    const paidMicro = usdMicro(tx.amount, tx.currency, Number(c.usdRate ?? 1));
+    const { plan } = await addPurchasedCredit({ sub, creditMicro: Number(c.creditMicro), paidMicro, reference: tx.reference });
+    // Kept so staff can find and refund a top-up from the customer's page.
+    await ddb.send(
+      new PutCommand({
+        TableName: env.tableName,
+        Item: { PK: `USER#${sub}`, SK: `TOPUP#${nowIso()}#${tx.reference}`, type: "TOPUP", sub, reference: tx.reference, creditMicro: Number(c.creditMicro), amountMinor: tx.amount, currency: tx.currency, paidAt: tx.paid_at ?? nowIso() },
+      }),
+    );
+    await addStats({ revenueMicro: paidMicro, revenue_PAYG: paidMicro, topups_paid: 1 });
+    await audit({ actor: "paystack", action: "TOPUP_PAID", target: sub, details: { reference: tx.reference, amount: tx.amount, currency: tx.currency, creditMicro: c.creditMicro, plan } });
+    const profile = await getProfile(sub);
+    if (profile) {
+      await sendEmail({
+        to: profile.email,
+        category: "billing",
+        content: billingNotice({ kind: "payment_succeeded", plan: `${formatUsd(Number(c.creditMicro))} pay-as-you-go credit`, amountUsd: money(tx.amount, tx.currency) }, emailLinks()),
+        idempotencyKey: `receipt-${tx.reference}`,
+      }).catch(() => undefined);
+    }
+    return { applied: true };
+  } catch (e) {
+    await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: paymentKey(tx.reference) })).catch(() => undefined);
+    throw e;
+  }
+}
+
 // ───────────────────────── Settling payments ─────────────────────────
 
 /**
@@ -172,6 +254,7 @@ export async function settlePayment(tx: PaystackTransaction): Promise<{ applied:
   const md = metadataOf(tx);
   const purpose = String(md.purpose ?? "");
   const sub = String(md.sub ?? "");
+  if (sub && purpose === "topup") return settleTopUp(tx, sub);
   if (!sub || (purpose !== "subscribe" && purpose !== "renewal")) return { applied: false, reason: "not a Codaq subscription payment" };
 
   // What we expected to be paid.
@@ -184,7 +267,7 @@ export async function settlePayment(tx: PaystackTransaction): Promise<{ applied:
   } else {
     if (!existing) return { applied: false, reason: "no subscription" };
     const cfg = await platformConfig();
-    expected = { plan: existing.plan, interval: existing.interval, currency: existing.currency, amountMinor: existing.amountMinor, usdRate: existing.currency === "USD" ? 1 : cfg.usdExchangeRate, periodStart: new Date(existing.currentPeriodEnd) };
+    expected = { plan: existing.plan, interval: existing.interval, currency: existing.currency, amountMinor: existing.amountMinor, usdRate: existing.currency === "USD" ? 1 : cfg.usdExchangeRate, periodStart: renewalPeriodStart(existing.currentPeriodEnd, new Date()) };
   }
   if (tx.currency !== expected.currency || tx.amount < expected.amountMinor) {
     console.error("PAYMENT AMOUNT MISMATCH", { reference: tx.reference, paid: `${tx.amount} ${tx.currency}`, expected: `${expected.amountMinor} ${expected.currency}` });
@@ -205,11 +288,15 @@ export async function settlePayment(tx: PaystackTransaction): Promise<{ applied:
     const start = expected.periodStart;
     const end = periodEnd(start, expected.interval);
     const paidMicro = usdMicro(tx.amount, tx.currency, expected.usdRate);
-    // A switch to another plan keeps the credit still on the account; renewals replace it.
-    const carry = purpose === "subscribe" && existing && existing.status === "active" ? Math.max(0, profile.balanceMicro) : 0;
+    // Bought pay-as-you-go credit always stays. On a switch between paid plans the rest of the
+    // old plan's credit comes along for this period; a renewal replaces plan credit.
+    const kept = purchasedCreditKept(profile.purchasedMicro, profile.balanceMicro);
+    const switching = purpose === "subscribe" && existing && existing.status === "active";
+    const carry = switching ? Math.max(0, profile.balanceMicro - kept) : 0;
     await grantPlanCredits({
       sub,
       plan: expected.plan,
+      purchasedKeptMicro: kept,
       creditsMicro: periodCreditsMicro(expected.plan, expected.interval) + carry,
       periodEnd: end.toISOString(),
       source: `paystack:${tx.reference}`,
@@ -283,43 +370,41 @@ export async function removeCard(sub: string, actor: string) {
 
 // ───────────────────────── Ending ─────────────────────────
 
-/** Ends the plan now: back to Free, plan credits removed. */
+/**
+ * Ends the plan now. Plan credit is removed; bought pay-as-you-go credit stays, and an account
+ * that still has some moves to Pay as you go instead of Free.
+ */
 export async function endSubscription(sub: string, reason: string, actor: string) {
   const s = await getSubscription(sub);
   if (!s || s.status === "ended") return;
   await save({ ...s, status: "ended", nextAttemptAt: null, endedReason: reason, pendingReference: null });
+  const profile = await getProfile(sub);
+  const kept = profile ? purchasedCreditKept(profile.purchasedMicro, profile.balanceMicro) : 0;
+  const nextPlan = kept > 0 ? "PAYG" : "FREE";
   await ddb
     .send(
       new UpdateCommand({
         TableName: env.tableName,
         Key: keys.user(sub),
-        UpdateExpression: "SET #p = :free, balanceMicro = :zero, periodCreditsMicro = :zero, updatedAt = :now REMOVE currentPeriodEnd",
+        UpdateExpression: "SET #p = :plan, balanceMicro = :kept, purchasedMicro = :kept, periodCreditsMicro = :zero, updatedAt = :now REMOVE currentPeriodEnd",
         ConditionExpression: "attribute_exists(PK)",
         ExpressionAttributeNames: { "#p": "plan" },
-        ExpressionAttributeValues: { ":free": "FREE", ":zero": 0, ":now": nowIso() },
+        ExpressionAttributeValues: { ":plan": nextPlan, ":kept": kept, ":zero": 0, ":now": nowIso() },
       }),
     )
     .catch((e) => {
       if (!isConditionalFailure(e)) throw e;
     });
-  await audit({ actor, action: "SUBSCRIPTION_ENDED", target: sub, details: { reason, plan: s.plan } });
-  if (reason !== "account_closed") {
-    await sendEmail({ to: s.email, category: "billing", content: billingNotice({ kind: "subscription_updated", plan: "Free" }, emailLinks()), idempotencyKey: `ended-${sub}-${s.currentPeriodEnd}` }).catch(() => undefined);
+  await audit({ actor, action: "SUBSCRIPTION_ENDED", target: sub, details: { reason, plan: s.plan, keptCreditMicro: kept } });
+  if (reason !== "account_deleted") {
+    await sendEmail({ to: s.email, category: "billing", content: billingNotice({ kind: "subscription_updated", plan: PLANS[nextPlan].name }, emailLinks()), idempotencyKey: `ended-${sub}-${s.currentPeriodEnd}` }).catch(() => undefined);
   }
 }
 
 /**
- * The account is being closed: no further charges, starting now. The period already paid for
- * isn't refunded automatically (staff can refund from the console).
+ * Subscriptions stopped by account closure before October 2026 (when closing still cancelled
+ * renewal). A restore lets them run to the period end; renewing needs the customer to resume.
  */
-export async function stopForClosedAccount(sub: string) {
-  const s = await getSubscription(sub);
-  if (!s || s.status === "ended" || s.status === "canceled") return;
-  await save({ ...s, status: "canceled", cancelAtPeriodEnd: true, nextAttemptAt: null, endedReason: "account_closed" });
-  await audit({ actor: "system", action: "SUBSCRIPTION_STOPPED_ACCOUNT_CLOSED", target: sub, details: { plan: s.plan, periodEnd: s.currentPeriodEnd } });
-}
-
-/** Restored account: the plan runs to its period end; renewing needs the customer to resume. */
 export async function resumeAfterRestore(sub: string) {
   const s = await getSubscription(sub);
   if (!s || s.status !== "canceled" || s.endedReason !== "account_closed") return;
@@ -373,7 +458,7 @@ async function claim(sub: string, now: Date): Promise<boolean> {
   }
 }
 
-export type RenewalOutcome = "renewed" | "pending" | "failed" | "ended" | "skipped";
+export type RenewalOutcome = "renewed" | "pending" | "failed" | "ended" | "held" | "skipped";
 
 export async function renew(sub: string, now = new Date(), client?: Paystack): Promise<RenewalOutcome> {
   if (!(await claim(sub, now))) return "skipped";
@@ -404,6 +489,10 @@ export async function renew(sub: string, now = new Date(), client?: Paystack): P
   if (action.kind === "end") {
     await endSubscription(sub, action.reason, "system:renewals");
     return "ended";
+  }
+  if (action.kind === "hold") {
+    await save({ ...s, nextAttemptAt: new Date(now.getTime() + RENEWAL_HOLD_HOURS * 3_600_000).toISOString() });
+    return "held";
   }
 
   const attempt = s.failedAttempts + 1;
@@ -454,7 +543,9 @@ export async function renew(sub: string, now = new Date(), client?: Paystack): P
 export function subscriptionFlags(s: Subscription, accountStatus: string | undefined): string[] {
   const flags: string[] = [];
   const charging = (s.status === "active" || s.status === "past_due") && !s.cancelAtPeriodEnd;
-  if (charging && accountStatus !== "ACTIVE") flags.push(accountStatus ? `renews but account is ${accountStatus.toLowerCase().replace(/_/g, " ")}` : "renews but account no longer exists");
+  if (charging && accountStatus === "PENDING_DELETION") flags.push("renews but the account is closed (cancel only if the customer asks)");
+  else if (charging && (accountStatus === "SUSPENDED" || accountStatus === "BANNED")) flags.push(`renewal on hold: account ${accountStatus.toLowerCase()}`);
+  else if (charging && accountStatus !== "ACTIVE") flags.push(accountStatus ? `renews but account is ${accountStatus.toLowerCase().replace(/_/g, " ")}` : "renews but account no longer exists");
   if (s.status === "past_due") flags.push(`payment failed ${s.failedAttempts}x`);
   if (charging && s.card && cardExpiresBefore(s.card.expMonth, s.card.expYear, new Date(s.currentPeriodEnd))) flags.push("card expires before renewal");
   if (charging && !s.card) flags.push("no card on file");

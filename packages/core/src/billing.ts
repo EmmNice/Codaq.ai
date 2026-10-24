@@ -39,6 +39,8 @@ export const MIN_MARKUP_X = 1;
 export const MAX_MARKUP_X = 20;
 /** Default multiplier when none is configured (matches PLATFORM_MULTIPLIER = 3×). */
 export const DEFAULT_MARKUP_X = 3;
+/** Default multiplier for Pay as you go accounts. */
+export const DEFAULT_PAYG_MARKUP_X = 4;
 
 /** Clamps a requested multiplier into the safe [MIN_MARKUP_X, MAX_MARKUP_X] range. */
 export function clampMarkupX(x: number | null | undefined): number {

@@ -23,13 +23,13 @@ const ACTIONS: Record<Kind, { label: string; title: (s: SubscriptionRow) => stri
   CANCEL_AT_PERIOD_END: {
     label: "Stop renewal",
     title: (s) => `Stop renewal for ${s.email}?`,
-    description: "The plan stays active until the end of the current period, then ends. No further charges.",
+    description: "Only do this when the customer asked in writing (ticket or email); put the ticket in the reason. The plan stays active until the end of the current period, then ends. No further charges.",
   },
   RESUME: { label: "Resume", title: (s) => `Resume renewal for ${s.email}?`, description: "The card on file is charged again at the end of the current period." },
   END_NOW: {
     label: "End now",
     title: (s) => `End ${s.email}'s plan now?`,
-    description: "The plan ends immediately and the account drops to Free. Nothing is refunded unless you tick the box below.",
+    description: "Only when the customer asked in writing. The plan ends immediately: plan credit is removed and the account moves to Free (or Pay as you go if it has bought credit left). Nothing is refunded unless you tick the box below.",
     danger: true,
   },
   REFUND: { label: "Refund last payment", title: (s) => `Refund ${s.email}'s last payment?`, description: "The full last payment goes back to the customer's card. The plan itself is not changed.", danger: true },
@@ -82,7 +82,7 @@ function Subscriptions() {
     <Shell title="Subscriptions" actions={<RefreshButton onClick={() => void reload()} loading={loading} />}>
       <ErrorNote error={error} />
       <div className="space-y-4">
-        <p className="text-xs text-slate-2">Customers who close their account are never charged again; anything flagged here needs a look.</p>
+        <p className="text-xs text-slate-2">Codaq never cancels a plan by itself: closing an account doesn&apos;t stop renewal unless the customer ticked &ldquo;cancel renewal&rdquo;. Cancel or refund only when the customer asks in writing. Suspended and banned accounts aren&apos;t charged; their renewal waits.</p>
         {notice && <Alert kind="success">{notice}</Alert>}
         <Tabs value={tab} options={TABS} onChange={setTab} />
         <Card>

@@ -58,7 +58,7 @@ export class Paystack {
   }
 
   /** Starts a hosted checkout. The customer pays on Paystack's page and returns to callbackUrl. */
-  initialize(input: { email: string; amount: number; currency: string; reference: string; callbackUrl: string; metadata: Record<string, unknown> }) {
+  initialize(input: { email: string; amount: number; currency: string; reference: string; callbackUrl: string; metadata: Record<string, unknown>; cardOnly?: boolean }) {
     return this.call<{ authorization_url: string; reference: string; access_code: string }>("POST", "/transaction/initialize", {
       email: input.email,
       amount: input.amount,
@@ -66,7 +66,8 @@ export class Paystack {
       reference: input.reference,
       callback_url: input.callbackUrl,
       metadata: input.metadata,
-      channels: ["card"], // only cards can be charged again later
+      // Subscriptions take cards only (only a card can be charged again later); one-off top-ups take any channel.
+      ...(input.cardOnly === false ? {} : { channels: ["card"] }),
     });
   }
 

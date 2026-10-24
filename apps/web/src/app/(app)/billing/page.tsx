@@ -34,7 +34,49 @@ interface Subscription {
 interface BillingView {
   paymentsEnabled: boolean;
   subscription: Subscription | null;
+  payg?: { minUsd: number; maxUsd: number; presetsUsd: number[]; purchasedMicro: number; costVsPlan: number; currency: string };
   status?: string;
+}
+
+function PayAsYouGo({ view, busy, enabled, onBuy, subscribed }: { view: BillingView; busy: string | null; enabled: boolean; onBuy: (usd: number) => void; subscribed: boolean }) {
+  const p = view.payg;
+  const [amount, setAmount] = useState<string>(String(p?.presetsUsd[1] ?? 25));
+  if (!p) return null;
+  const value = Number(amount);
+  const valid = Number.isFinite(value) && value >= p.minUsd && value <= p.maxUsd && Math.round(value * 100) === value * 100;
+  const extra = Math.round((p.costVsPlan - 1) * 100);
+  return (
+    <section className="card mt-8 p-6" id="payg">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="max-w-xl">
+          <h2 className="font-semibold text-white">Pay as you go</h2>
+          <p className="mt-1 text-sm text-slate-2">
+            {subscribed
+              ? "Need more credit before your plan renews? Buy some here. Bought credit is used after your plan's monthly credit and never expires."
+              : `No subscription: buy credit when you need it. It never expires, and it unlocks the agent and the Pro models. The same work costs about ${extra}% more than on a monthly plan.`}
+          </p>
+          {p.purchasedMicro > 0 && <p className="mt-2 text-sm text-white">Bought credit left: <span className="font-mono text-pink">{formatUsd(p.purchasedMicro)}</span></p>}
+        </div>
+      </div>
+      <div className="mt-5 flex flex-wrap items-end gap-2">
+        {p.presetsUsd.map((usd) => (
+          <button key={usd} type="button" onClick={() => setAmount(String(usd))} className={cn("rounded-xl border px-4 py-2 text-sm", Number(amount) === usd ? "border-pink bg-pink/10 text-white" : "border-line text-slate-2 hover:border-line-soft")}>
+            ${usd}
+          </button>
+        ))}
+        <label className="flex items-center gap-1 rounded-xl border border-line px-3 py-2 text-sm text-slate-2">
+          $
+          <input aria-label="Amount in US dollars" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} className="w-20 bg-transparent text-white outline-none" />
+        </label>
+        <button type="button" className="btn-primary ml-auto px-5 py-2" disabled={!enabled || !valid || busy !== null} onClick={() => onBuy(value)}>
+          {busy === "topup" && <Loader2 className="size-4 animate-spin" />} Buy {valid ? `$${value}` : ""} credit
+        </button>
+      </div>
+      <p className="mt-3 text-xs text-slate">
+        From ${p.minUsd} to ${p.maxUsd} per purchase. You get the dollar amount as credit{p.currency !== "USD" ? `, charged in ${p.currency} at today's rate` : ""}. Paid once on Paystack by card, bank or other methods; nothing renews.
+      </p>
+    </section>
+  );
 }
 
 const date = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
@@ -128,7 +170,7 @@ function BillingInner() {
     api<BillingView>("/billing/verify", { body: { reference } })
       .then(async (v) => {
         setView(v);
-        if (v.status === "success") setNotice("Payment received. Your plan and credit are ready.");
+        if (v.status === "success") setNotice("Payment received. Your credit is ready.");
         else setError("We couldn't confirm the payment yet. If you were charged, it will show here within a few minutes.");
         await refresh();
       })
@@ -144,6 +186,18 @@ function BillingInner() {
     setError(null);
     try {
       const r = await api<{ url: string }>("/billing/checkout", { body: { plan, interval: yearly ? "year" : "month" } });
+      window.location.assign(r.url);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(null);
+    }
+  }
+
+  async function buyCredit(amountUsd: number) {
+    setBusy("topup");
+    setError(null);
+    try {
+      const r = await api<{ url: string }>("/billing/topup", { body: { amountUsd } });
       window.location.assign(r.url);
     } catch (e) {
       setError((e as Error).message);
@@ -173,7 +227,7 @@ function BillingInner() {
     <div className="mx-auto max-w-5xl px-5 pt-8 pb-16 lg:pt-12">
       <h1 className="text-2xl font-bold text-white">Plans & credits</h1>
       <p className="mt-1 text-sm text-slate">
-        You&apos;re on <span className="text-white">{me.plan[0]}{me.plan.slice(1).toLowerCase()}</span> with{" "}
+        You&apos;re on <span className="text-white">{PLANS[me.plan]?.name ?? me.plan}</span> with{" "}
         <span className="font-mono text-pink">{formatUsd(me.balanceMicro)}</span> remaining.
       </p>
 
@@ -232,8 +286,10 @@ function BillingInner() {
         })}
       </div>
       <p className="mt-4 text-xs text-slate">
-        Payments are processed by Paystack. Your card is saved securely by Paystack and charged automatically each {yearly ? "year" : "month"} until you cancel. Switching plans starts a new period; credit already on your account is kept.
+        Payments are processed by Paystack. Your card is saved securely by Paystack and charged automatically each {yearly ? "year" : "month"} until you cancel; we never cancel a plan for you. Each renewal replaces unused plan credit. Switching plans starts a new period and brings this period&apos;s unused credit with it. Bought pay-as-you-go credit is always kept.
       </p>
+
+      {view && <PayAsYouGo view={view} busy={busy} enabled={enabled} subscribed={Boolean(live)} onBuy={(usd) => void buyCredit(usd)} />}
 
       <section className="mt-12">
         <h2 className="text-sm font-semibold text-white">Credit history</h2>

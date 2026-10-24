@@ -185,6 +185,7 @@ export class PlatformApi extends Construct {
     const billingInt = new integrations.HttpLambdaIntegration("BillingInt", billing);
     route("/billing", apigw.HttpMethod.GET, billingInt);
     route("/billing/quote", apigw.HttpMethod.GET, billingInt);
+    route("/billing/topup", apigw.HttpMethod.POST, billingInt);
     route("/billing/checkout", apigw.HttpMethod.POST, billingInt);
     route("/billing/verify", apigw.HttpMethod.POST, billingInt);
     route("/billing/cancel", apigw.HttpMethod.POST, billingInt);

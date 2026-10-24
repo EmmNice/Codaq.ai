@@ -7,7 +7,7 @@ import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } fr
 import { ddb } from "../src/lib/db.js";
 import { env } from "../src/lib/env.js";
 import { Paystack, type PaystackTransaction } from "../src/lib/paystack.js";
-import { dueSubscriptions, getSubscription, renew, setCancelAtPeriodEnd, settlePayment, startCheckout, stopForClosedAccount, subscriptionFlags } from "../src/lib/subscriptions.js";
+import { dueSubscriptions, getSubscription, renew, setCancelAtPeriodEnd, settlePayment, startCheckout, startTopUp, subscriptionFlags } from "../src/lib/subscriptions.js";
 
 const fail: string[] = [];
 const check = (name: string, ok: boolean, detail?: unknown) => {
@@ -91,7 +91,7 @@ try {
     t = new Date(Date.parse(s.nextAttemptAt ?? t.toISOString()) + 60_000);
   }
   p = await profile();
-  check("an ended plan returns the account to Free with no plan credit", p.plan === "FREE" && p.balanceMicro === 0);
+  check("an ended plan returns the account to Free with no plan credit", p.plan === "FREE" && p.balanceMicro === 0, { plan: p.plan, balance: p.balanceMicro });
   check("retries used new references (no duplicate charge)", new Set(fake.charges.map((c) => c.reference)).size === fake.charges.length, fake.charges.map((c) => c.reference));
 
   // ── Cancelled: ends at the period end, no charge ───────────────────────
@@ -105,18 +105,69 @@ try {
   await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: { PK: `USER#${sub}`, SK: "SUBSCRIPTION" }, UpdateExpression: "REMOVE lockedUntil" }));
   check("a cancelled plan ends at the period end without a charge", (await renew(sub, later(s.currentPeriodEnd, 1), fake)) === "ended" && fake.charges.length === chargesBefore);
 
-  // ── Closed account: never charged ─────────────────────────────────────
+  // ── Closed account: we don't cancel for the customer ────────────────────
   const co3 = await startCheckout(sub, "PRO", "month", "https://example.com/billing", fake);
   await settlePayment(await fake.verify(co3.reference));
   s = (await getSubscription(sub))!;
   await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: profileKey, UpdateExpression: "SET #s = :pd", ExpressionAttributeNames: { "#s": "status" }, ExpressionAttributeValues: { ":pd": "PENDING_DELETION" } }));
-  check("console flags a renewing plan on a closing account", subscriptionFlags(s, "PENDING_DELETION").some((f) => f.includes("pending deletion")));
-  await stopForClosedAccount(sub);
-  await waitIndex();
-  check("closing the account takes it off the renewal queue at once", !(await dueSubscriptions(later(s.currentPeriodEnd, 48))).includes(sub));
-  const before = fake.charges.length;
-  await renew(sub, later(s.currentPeriodEnd, 1), fake).catch(() => undefined);
-  check("and the card is never charged", fake.charges.length === before);
+  check("console flags a renewing plan on a closed account", subscriptionFlags(s, "PENDING_DELETION").some((f) => f.includes("closed")));
+  let before = fake.charges.length;
+  check("a closed account that didn't cancel still renews", (await renew(sub, later(s.currentPeriodEnd, 1), fake)) === "renewed" && fake.charges.length === before + 1);
+  s = (await getSubscription(sub))!;
+  await setCancelAtPeriodEnd(sub, true, "staff:written-request");
+  before = fake.charges.length;
+  check("once cancelled (customer or staff on request) it ends without a charge", (await renew(sub, later(s.currentPeriodEnd, 1), fake)) === "ended" && fake.charges.length === before);
+
+  // ── Suspended account: held, not charged, not cancelled ─────────────────
+  await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: profileKey, UpdateExpression: "SET #s = :a", ExpressionAttributeNames: { "#s": "status" }, ExpressionAttributeValues: { ":a": "ACTIVE" } }));
+  const co5 = await startCheckout(sub, "PRO", "month", "https://example.com/billing", fake);
+  await settlePayment(await fake.verify(co5.reference));
+  s = (await getSubscription(sub))!;
+  await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: profileKey, UpdateExpression: "SET #s = :x", ExpressionAttributeNames: { "#s": "status" }, ExpressionAttributeValues: { ":x": "SUSPENDED" } }));
+  before = fake.charges.length;
+  const heldAt = later(s.currentPeriodEnd, 1);
+  check("a suspended account's renewal is held", (await renew(sub, heldAt, fake)) === "held" && fake.charges.length === before);
+  const held = (await getSubscription(sub))!;
+  check("held means still active and not cancelled, retried in a day", held.status === "active" && !held.cancelAtPeriodEnd && held.nextAttemptAt === later(heldAt.toISOString(), 24).toISOString(), { status: held.status, next: held.nextAttemptAt });
+  await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: profileKey, UpdateExpression: "SET #s = :a", ExpressionAttributeNames: { "#s": "status" }, ExpressionAttributeValues: { ":a": "ACTIVE" } }));
+  await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: { PK: `USER#${sub}`, SK: "SUBSCRIPTION" }, UpdateExpression: "REMOVE lockedUntil" }));
+  // The hold lasted 20 days: the renewal starts now, not 20 days ago.
+  const heldEnd = new Date(Date.now() - 20 * 86_400_000).toISOString();
+  await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: { PK: `USER#${sub}`, SK: "SUBSCRIPTION" }, UpdateExpression: "SET currentPeriodEnd = :e, nextAttemptAt = :e", ExpressionAttributeValues: { ":e": heldEnd } }));
+  const resumed = await renew(sub, new Date(), fake);
+  const startedAt = Date.parse((await getSubscription(sub))!.currentPeriodStart);
+  check("reactivated weeks later it renews, starting from now", resumed === "renewed" && Math.abs(startedAt - Date.now()) < 120_000, { resumed, start: new Date(startedAt).toISOString() });
+  await setCancelAtPeriodEnd(sub, true, "test");
+  await renew(sub, later((await getSubscription(sub))!.currentPeriodEnd, 1), fake);
+
+  // ── Pay as you go ───────────────────────────────────────────────────────
+  await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: profileKey, UpdateExpression: "SET #p = :f, balanceMicro = :b REMOVE purchasedMicro", ExpressionAttributeNames: { "#p": "plan" }, ExpressionAttributeValues: { ":f": "FREE", ":b": 2_000_000 } }));
+  let refusedSmall = false;
+  await startTopUp(sub, 3, "https://example.com/billing", fake).catch((e: { code?: string }) => (refusedSmall = e.code === "INVALID_AMOUNT"));
+  check("a top-up below $5 is refused", refusedSmall);
+  const top = await startTopUp(sub, 25, "https://example.com/billing", fake);
+  const topTx = await fake.verify(top.reference);
+  check("a top-up is a one-off charge of the amount", topTx.amount === 2500 && topTx.currency === "USD");
+  check("the top-up settles", (await settlePayment(topTx)).applied);
+  p = await profile();
+  check("Free moves to Pay as you go; credit stacks on the balance", p.plan === "PAYG" && p.balanceMicro === 27_000_000 && p.purchasedMicro === 25_000_000, { plan: p.plan, balance: p.balanceMicro, purchased: p.purchasedMicro });
+  check("the same top-up can't be applied twice", (await settlePayment(topTx)).reason === "already applied" && (await profile()).balanceMicro === 27_000_000);
+  // Subscribing keeps the bought credit on top of the plan credit.
+  const co6 = await startCheckout(sub, "PRO", "month", "https://example.com/billing", fake);
+  await settlePayment(await fake.verify(co6.reference));
+  p = await profile();
+  check("subscribing keeps bought credit on top of plan credit", p.plan === "PRO" && p.balanceMicro === 45_000_000 && p.purchasedMicro === 25_000_000, { balance: p.balanceMicro, purchased: p.purchasedMicro });
+  // Spend $30: the $20 plan credit goes first, then $10 of bought credit.
+  await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: profileKey, UpdateExpression: "SET balanceMicro = :b", ExpressionAttributeValues: { ":b": 15_000_000 } }));
+  s = (await getSubscription(sub))!;
+  await renew(sub, later(s.currentPeriodEnd, 1), fake);
+  p = await profile();
+  check("a renewal replaces plan credit but keeps unused bought credit", p.balanceMicro === 35_000_000 && p.purchasedMicro === 15_000_000, { balance: p.balanceMicro, purchased: p.purchasedMicro });
+  await setCancelAtPeriodEnd(sub, true, sub);
+  s = (await getSubscription(sub))!;
+  await renew(sub, later(s.currentPeriodEnd, 1), fake);
+  p = await profile();
+  check("when the plan ends, bought credit stays and the account is on Pay as you go", p.plan === "PAYG" && p.balanceMicro === 15_000_000, { plan: p.plan, balance: p.balanceMicro });
 
   // ── Pending charge settled later ──────────────────────────────────────
   await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: profileKey, UpdateExpression: "SET #s = :a", ExpressionAttributeNames: { "#s": "status" }, ExpressionAttributeValues: { ":a": "ACTIVE" } }));

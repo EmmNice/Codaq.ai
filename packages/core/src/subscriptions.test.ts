@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardExpiresBefore, nextRetryAt, periodCreditsMicro, periodEnd, periodPriceMinor, renewalAction, type SubscriptionState } from "./subscriptions.js";
+import { cardExpiresBefore, nextRetryAt, periodCreditsMicro, periodEnd, periodPriceMinor, renewalAction, renewalPeriodStart, type SubscriptionState } from "./subscriptions.js";
 
 const due: SubscriptionState = { status: "active", cancelAtPeriodEnd: false, currentPeriodEnd: "2026-10-01T00:00:00.000Z", failedAttempts: 0, hasCard: true };
 const now = new Date("2026-10-01T01:00:00.000Z");
@@ -28,8 +28,19 @@ describe("renewal decisions", () => {
   it("charges an active, due subscription with a card", () => {
     expect(renewalAction(due, "ACTIVE", now)).toEqual({ kind: "charge" });
   });
-  it("never charges a closed, banned or suspended account", () => {
-    for (const s of ["PENDING_DELETION", "BANNED", "SUSPENDED"]) expect(renewalAction(due, s, now)).toEqual({ kind: "end", reason: "account_closed" });
+  it("never cancels for the customer: a closed account in its restore window still renews", () => {
+    expect(renewalAction(due, "PENDING_DELETION", now)).toEqual({ kind: "charge" });
+    expect(renewalAction({ ...due, cancelAtPeriodEnd: true }, "PENDING_DELETION", now)).toEqual({ kind: "end", reason: "canceled" });
+  });
+  it("holds a suspended or banned account: no charge, no cancellation", () => {
+    for (const s of ["BANNED", "SUSPENDED"]) expect(renewalAction(due, s, now)).toEqual({ kind: "hold" });
+  });
+  it("ends the plan once the account no longer exists", () => {
+    expect(renewalAction(due, "DELETED", now)).toEqual({ kind: "end", reason: "account_deleted" });
+  });
+  it("starts a long-held renewal now instead of in the past", () => {
+    expect(renewalPeriodStart("2026-10-01T00:00:00.000Z", new Date("2026-10-03T00:00:00Z")).toISOString()).toBe("2026-10-01T00:00:00.000Z");
+    expect(renewalPeriodStart("2026-09-01T00:00:00.000Z", new Date("2026-10-03T00:00:00Z")).toISOString()).toBe("2026-10-03T00:00:00.000Z");
   });
   it("ends instead of charging when the customer cancelled", () => {
     expect(renewalAction({ ...due, cancelAtPeriodEnd: true }, "ACTIVE", now)).toEqual({ kind: "end", reason: "canceled" });

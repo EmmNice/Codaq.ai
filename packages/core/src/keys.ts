@@ -64,7 +64,9 @@ export interface UserProfile {
   name?: string;
   /** Public, immutable customer ID (cdq_…). */
   customerId?: string;
-  plan: "FREE" | "PRO" | "SCALE" | "TEAM";
+  plan: "FREE" | "PAYG" | "PRO" | "SCALE" | "TEAM";
+  /** Pay-as-you-go credit bought and not yet used (plan credit is spent first). */
+  purchasedMicro?: number;
   status: AccountStatus;
   role: "USER" | "ADMIN";
   /** Spendable balance in micro-USD. Never negative (enforced by conditional writes). */
@@ -93,4 +95,5 @@ export type LedgerKind =
   | "CREDIT_ALLOCATION"
   | "CREDIT_REVOKE"
   | "CREDIT_EXPIRE"
-  | "DB_USAGE";
+  | "DB_USAGE"
+  | "PAYG_CREDIT";

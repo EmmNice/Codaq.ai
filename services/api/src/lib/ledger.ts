@@ -498,7 +498,7 @@ export async function adminAdjust(input: { sub: string; amountMicro: number; adm
   );
 }
 
-/** Sets the balance to a plan's credit allowance (used by billing renewals). */
+/** Sets the balance to a plan's credit allowance plus any bought credit kept (billing and renewals). */
 export async function grantPlanCredits(input: {
   sub: string;
   plan: UserProfile["plan"];
@@ -508,7 +508,10 @@ export async function grantPlanCredits(input: {
   idempotencyKey: string;
   /** What the customer actually paid (revenue), recorded on the ledger entry. */
   paidMicro?: number;
+  /** Bought pay-as-you-go credit that stays on top of the plan credit (see purchasedCreditKept). */
+  purchasedKeptMicro?: number;
 }) {
+  const kept = Math.max(0, input.purchasedKeptMicro ?? 0);
   await ddb.send(
     new TransactWriteCommand({
       TransactItems: [
@@ -523,13 +526,16 @@ export async function grantPlanCredits(input: {
           Update: {
             TableName: env.tableName,
             Key: keys.user(input.sub),
-            // Monthly credits replace (do not stack on) the previous period's remainder.
+            // Plan credit replaces (does not stack on) the previous period's remainder. Bought
+            // credit that wasn't used yet is kept on top.
             UpdateExpression:
-              "SET balanceMicro = :c, periodCreditsMicro = :c, #plan = :plan, GSI2PK = :g, currentPeriodEnd = :end, updatedAt = :now",
+              "SET balanceMicro = :bal, periodCreditsMicro = :c, purchasedMicro = :kept, #plan = :plan, GSI2PK = :g, currentPeriodEnd = :end, updatedAt = :now",
             ConditionExpression: "attribute_exists(PK)",
             ExpressionAttributeNames: { "#plan": "plan" },
             ExpressionAttributeValues: {
               ":c": input.creditsMicro,
+              ":bal": input.creditsMicro + kept,
+              ":kept": kept,
               ":plan": input.plan,
               ":g": "USERS",
               ":end": input.periodEnd ?? null,
@@ -540,10 +546,40 @@ export async function grantPlanCredits(input: {
         {
           Put: {
             TableName: env.tableName,
-            Item: ledgerItem(input.sub, "PLAN_CREDIT", input.creditsMicro, { plan: input.plan, source: input.source, paidMicro: input.paidMicro }),
+            Item: ledgerItem(input.sub, "PLAN_CREDIT", input.creditsMicro, { plan: input.plan, source: input.source, paidMicro: input.paidMicro, purchasedKeptMicro: kept || undefined }),
           },
         },
       ],
     }),
   );
+}
+
+/**
+ * Adds bought pay-as-you-go credit. It stacks on the balance, is remembered as bought credit (so
+ * renewals and a plan ending don't remove it) and moves a Free account to Pay as you go.
+ * Idempotent per payment reference.
+ */
+export async function addPurchasedCredit(input: { sub: string; creditMicro: number; paidMicro: number; reference: string }) {
+  const profile = await getProfile(input.sub);
+  if (!profile) throw new Error("account not found");
+  const plan = profile.plan === "FREE" ? "PAYG" : profile.plan;
+  await ddb.send(
+    new TransactWriteCommand({
+      TransactItems: [
+        { Put: { TableName: env.tableName, Item: { PK: `GRANT#paystack:${input.reference}`, SK: "GRANT", ttl: ttlIn(400 * 86400) }, ConditionExpression: "attribute_not_exists(PK)" } },
+        {
+          Update: {
+            TableName: env.tableName,
+            Key: keys.user(input.sub),
+            UpdateExpression: "SET #plan = :plan, updatedAt = :now ADD balanceMicro :c, purchasedMicro :c",
+            ConditionExpression: "attribute_exists(PK)",
+            ExpressionAttributeNames: { "#plan": "plan" },
+            ExpressionAttributeValues: { ":plan": plan, ":c": input.creditMicro, ":now": nowIso() },
+          },
+        },
+        { Put: { TableName: env.tableName, Item: ledgerItem(input.sub, "PAYG_CREDIT", input.creditMicro, { source: `paystack:${input.reference}`, paidMicro: input.paidMicro, note: "Pay-as-you-go credit" }) } },
+      ],
+    }),
+  );
+  return { plan };
 }

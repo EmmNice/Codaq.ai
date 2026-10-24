@@ -3,6 +3,7 @@
  * app reads the same rules to show locks and upgrade prompts.
  *
  *   Free   chat only (no agent), no Claude: Amazon Nova Pro, Llama 4, OpenAI gpt-oss · badge on
+ *   PAYG   same as Pro, no subscription: bought credit, usage at the PAYG markup
  *   Pro    the agent; one strong Claude (Sonnet 4.6) plus Haiku 4.5; more workspaces; badge removable
  *   Scale  + Claude Opus 4.6 and, once AWS enables it, Claude Opus 5.5; team members; Boost agent
  *   Team   + every other newer model as AWS enables it (Sonnet 5.5, Fable 5.1, GPT-6.x); more seats
@@ -19,8 +20,8 @@ export const MODEL_MIN_PLAN: Record<ModelId, PlanId> = {
   "llama-4-maverick": "FREE",
   "gpt-oss-120b": "FREE",
   "nova-micro": "FREE",
-  "claude-sonnet-4-6": "PRO",
-  "claude-haiku-4-5": "PRO",
+  "claude-sonnet-4-6": "PAYG",
+  "claude-haiku-4-5": "PAYG",
   "claude-opus-4-6": "SCALE",
   "claude-opus-5-5": "SCALE",
   "claude-sonnet-5-5": "TEAM",
@@ -30,7 +31,7 @@ export const MODEL_MIN_PLAN: Record<ModelId, PlanId> = {
   "gpt-6-luna": "TEAM",
 };
 
-export const PLAN_ORDER: PlanId[] = ["FREE", "PRO", "SCALE", "TEAM"];
+export const PLAN_ORDER: PlanId[] = ["FREE", "PAYG", "PRO", "SCALE", "TEAM"];
 export const planRank = (p: PlanId) => PLAN_ORDER.indexOf(p);
 export const atLeast = (plan: PlanId, min: PlanId) => planRank(plan) >= planRank(min);
 
@@ -97,6 +98,7 @@ export interface PlanLimits {
 
 export const PLAN_LIMITS: Record<PlanId, PlanLimits> = {
   FREE: { agent: false, extraWorkspaces: 0, membersPerWorkspace: 0, removeBadge: false, parallelTasks: 1, boost: false },
+  PAYG: { agent: true, extraWorkspaces: 5, membersPerWorkspace: 0, removeBadge: true, parallelTasks: 2, boost: false },
   PRO: { agent: true, extraWorkspaces: 5, membersPerWorkspace: 0, removeBadge: true, parallelTasks: 2, boost: false },
   SCALE: { agent: true, extraWorkspaces: 20, membersPerWorkspace: 5, removeBadge: true, parallelTasks: 4, boost: true },
   TEAM: { agent: true, extraWorkspaces: 100, membersPerWorkspace: 25, removeBadge: true, parallelTasks: 6, boost: true },
