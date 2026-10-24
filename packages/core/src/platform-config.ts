@@ -49,6 +49,8 @@ export interface PlatformConfig {
   planModels: PlanModels | null;
   /** Where bug reports are emailed, besides landing in the console. */
   bugReportEmail: string;
+  /** Where messages from the website's contact form are emailed, besides landing in the console. */
+  contactEmail: string;
   /** Currency customers are charged in (must be enabled on the Paystack account). */
   billingCurrency: BillingCurrency;
   /** Units of billingCurrency per US dollar (prices are set in USD). Ignored for USD. */
@@ -72,6 +74,7 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   maintenanceMessage: "This feature is temporarily unavailable. Please try again soon.",
   planModels: null,
   bugReportEmail: "bugs@getcodaq.com",
+  contactEmail: "support@getcodaq.com",
   billingCurrency: "USD",
   usdExchangeRate: 1,
   supportModel: "claude-haiku-4-5",

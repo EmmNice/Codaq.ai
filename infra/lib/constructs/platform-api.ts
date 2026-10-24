@@ -207,6 +207,7 @@ export class PlatformApi extends Construct {
     const assistantInt = new integrations.HttpLambdaIntegration("AssistantInt", assistant);
     route("/assistant/chat", apigw.HttpMethod.POST, assistantInt, true);
     route("/assistant/handoff", apigw.HttpMethod.POST, assistantInt, true);
+    route("/contact", apigw.HttpMethod.POST, assistantInt, true);
 
     // ── Generation worker ─────────────────────────────────────────────────────
     // Timeout and agent deadlines both come from @codaq/core (limits.ts), so they can't drift apart.

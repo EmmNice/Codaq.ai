@@ -49,6 +49,9 @@ export async function createProfileWithSignupCredit(input: {
   email: string;
   name?: string;
   signupIp?: string;
+  /** The Terms of Service version accepted at sign-up, and when. */
+  termsVersion?: string;
+  termsAcceptedAt?: string;
 }): Promise<{ created: boolean; credited: boolean }> {
   const canonical = canonicalEmail(input.email);
   let credited = true;
@@ -117,7 +120,7 @@ export async function createProfileWithSignupCredit(input: {
           {
             Put: {
               TableName: env.tableName,
-              Item: { ...profile, type: "USER", activeGenerations: 0, reservedMicro: 0 },
+              Item: { ...profile, type: "USER", activeGenerations: 0, reservedMicro: 0, ...(input.termsVersion ? { termsVersion: input.termsVersion, termsAcceptedAt: input.termsAcceptedAt ?? iso } : {}) },
               ConditionExpression: "attribute_not_exists(PK)",
             },
           },

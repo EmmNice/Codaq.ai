@@ -65,6 +65,11 @@ function describePage(path: string | undefined): string {
   const known: [RegExp, string][] = [
     [/^\/$/, "the Codaq home page (public landing page with the prompt box, examples and pricing)"],
     [/^\/docs$/, "the documentation home page"],
+    [/^\/legal/, "the legal pages (terms and policies)"],
+    [/^\/features/, "the Features page"],
+    [/^\/platform/, "the Platform page"],
+    [/^\/pricing/, "the Pricing page"],
+    [/^\/contact/, "the Contact page (support, billing, privacy, security, abuse, copyright and legal email addresses)"],
     [/^\/docs\//, `the documentation article ${p}`],
     [/^\/login/, "the log-in page"],
     [/^\/signup/, "the sign-up page"],

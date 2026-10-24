@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { TERMS_VERSION } from "@/lib/legal-version";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { AuthOptions, AuthShell } from "@/components/auth/auth-shell";
@@ -63,7 +64,7 @@ function SignupForm() {
     setBusy(true);
     setError(null);
     try {
-      await api("/auth/signup", { auth: false, body: { email, password, name: name || undefined, ...(replaceDeleted ? { replaceDeleted: true } : {}) } });
+      await api("/auth/signup", { auth: false, body: { email, password, name: name || undefined, termsVersion: TERMS_VERSION, ...(replaceDeleted ? { replaceDeleted: true } : {}) } });
       setClosedAccount(null);
       setStep("verify");
       setInfo(
@@ -228,6 +229,17 @@ function SignupForm() {
         <PasswordInput label="Password" autoComplete="new-password" required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} />
         <PasswordChecklist password={password} />
         <SubmitButton busy={busy}>Create account</SubmitButton>
+        <p className="text-center text-xs leading-relaxed text-slate">
+          By creating an account you agree to the{" "}
+          <Link href="/legal/terms" target="_blank" className="text-pink underline-offset-2 hover:underline">
+            Terms of Service
+          </Link>{" "}
+          and{" "}
+          <Link href="/legal/privacy" target="_blank" className="text-pink underline-offset-2 hover:underline">
+            Privacy Policy
+          </Link>
+          .
+        </p>
       </form>
     </AuthShell>
   );

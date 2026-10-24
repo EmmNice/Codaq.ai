@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { StoreBadges } from "@/components/marketing/store-badges";
 import { ArrowRight } from "lucide-react";
 import { Logo } from "@codaq/ui";
 
@@ -26,12 +27,10 @@ export function FinalCta() {
   );
 }
 
-// Legal pages (Terms, Privacy, Acceptable Use) must be added before launch — Stripe and the
-// Google/GitHub OAuth consent screens require public policy URLs.
 const COLUMNS = [
-  { title: "Product", links: [["Features", "/#features"], ["Platform", "/#platform"], ["Pricing", "/#pricing"], ["Docs", "/docs"]] },
+  { title: "Product", links: [["Features", "/features"], ["Platform", "/platform"], ["Pricing", "/pricing"], ["Docs", "/docs"]] },
   { title: "Get started", links: [["Sign up free", "/signup"], ["Log in", "/login"]] },
-  { title: "Company", links: [["Contact", "mailto:support@getcodaq.com"]] },
+  { title: "Company", links: [["Contact", "/contact"], ["Terms of Service", "/legal/terms"], ["Privacy Policy", "/legal/privacy"], ["All policies", "/legal"]] },
 ] as const;
 
 export function Footer() {
@@ -41,6 +40,9 @@ export function Footer() {
         <div>
           <Logo tagline />
           <p className="mt-5 max-w-xs text-sm text-slate">Build and publish apps by describing them.</p>
+          <div className="mt-6">
+            <StoreBadges />
+          </div>
         </div>
         {COLUMNS.map((c) => (
           <div key={c.title}>
@@ -59,7 +61,13 @@ export function Footer() {
       </div>
       <div className="border-t border-line-soft">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-5 py-6 text-xs text-slate sm:flex-row lg:px-8">
-          <p>© {new Date().getFullYear()} Codaq.ai. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} ENICE Technology Limited. Codaq is a product of ENICE Technology Limited.</p>
+          <p className="flex flex-wrap gap-4">
+            <a href="/legal/terms" className="hover:text-white">Terms</a>
+            <a href="/legal/privacy" className="hover:text-white">Privacy</a>
+            <a href="/legal/cookies" className="hover:text-white">Cookies</a>
+            <a href="/legal/acceptable-use" className="hover:text-white">Acceptable use</a>
+          </p>
         </div>
       </div>
     </footer>

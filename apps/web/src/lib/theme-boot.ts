@@ -4,7 +4,7 @@ export const THEME_KEY = "codaq-theme";
  * Pages for people who aren't signed in (landing, docs, sign-in). They always use the site's light
  * design; the light/dark choice someone makes inside the app never reaches them.
  */
-export const PUBLIC_PATH_SOURCE = "^/(?:$|docs(?:/|$)|login(?:/|$)|signup(?:/|$)|forgot-password(?:/|$))";
+export const PUBLIC_PATH_SOURCE = "^/(?:$|(?:docs|legal|features|platform|pricing|contact|login|signup|forgot-password)(?:/|$))";
 export const isPublicPath = (path: string) => new RegExp(PUBLIC_PATH_SOURCE).test(path.replace(/\/+$/, "/").replace(/(.)\/$/, "$1"));
 
 /** Runs before React (inline in <head>): no flash of the wrong theme. */

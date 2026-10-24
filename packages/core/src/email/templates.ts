@@ -443,3 +443,19 @@ export function bugReport(
     ],
   });
 }
+
+/** A message sent from the website's contact form, to the team inbox. Reply goes to the sender. */
+export function contactMessage(data: { ref: string; name: string; email: string; company?: string; topic: string; subject: string; message: string; signedIn: boolean }, links?: EmailLinks): EmailContent {
+  return render({
+    subject: `Contact #${data.ref}: ${data.subject}`.slice(0, 160),
+    preheader: `${data.name} (${data.topic})`,
+    heading: data.subject,
+    links,
+    reason: "Sent from the contact form on the Codaq website.",
+    blocks: [
+      { details: [["From", `${data.name} <${data.email}>`], ...(data.company ? ([["Company", data.company]] as [string, string][]) : []), ["Topic", data.topic], ["Account", data.signedIn ? "Signed in" : "Not signed in"], ["Reference", `#${data.ref}`]] },
+      { p: escapeHtml(data.message).replace(/\n/g, "<br>") },
+      { muted: `Answer the sender at ${escapeHtml(data.email)}. The message is also in the console's support inbox.` },
+    ],
+  });
+}

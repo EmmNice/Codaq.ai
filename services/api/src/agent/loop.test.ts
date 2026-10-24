@@ -234,7 +234,7 @@ describe("agent loop", () => {
     const r = await runAgentLoop({ system: "s", history: [], userText: "x" }, deps({ converse, ctx: context({}), models: [sonnet, haiku] as ModelSpec[], onEvent: (e) => void (e.kind === "model" && events.push(e.text!)) }));
     expect(seen.map((s) => s.model)).toEqual(["claude-sonnet-4-6", "claude-haiku-4-5"]);
     expect(r.modelsUsed).toEqual(["claude-haiku-4-5"]);
-    expect(events[0]).toMatch(/unavailable.*switching to Claude Haiku/);
+    expect(events[0]).toMatch(/unavailable right now, so Claude Haiku 4.5 is continuing/);
   });
 
   it("does not fall back on other errors", async () => {
