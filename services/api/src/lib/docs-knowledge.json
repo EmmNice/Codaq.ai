@@ -2710,7 +2710,7 @@
    "asked",
    "questions"
   ],
-  "body": "Not yet. You can import from GitHub and GitLab, and download your code."
+  "body": "Yes. Connect GitHub or GitLab by signing in, pick a repository from the chat, and the agent pushes its changes to its own branch and opens a pull request for you to review and merge. See Working on GitHub and GitLab repositories (/docs/publishing/github-and-gitlab)."
  },
  {
   "id": "docs:help/faq#is-there-an-api-",
@@ -2837,7 +2837,7 @@
    "status",
    "availability"
   ],
-  "body": "As of October 2026:\n\n| Area | Status |\n| --- | --- |\n| Building, chat, preview, Console, publishing, deploys, import | Live |\n| Managed databases, image generation, logo kit, safety screening | Live |\n| Verification and password reset emails | Live |\n| Paid plans and Pay-as-you-go credit | Coming soon; the billing page says paid plans are launching soon |\n| Email notices (receipts, failed-payment and plan notices, invitations, support replies) | Not available yet |\n| Newer models (Claude 5.5 family, Claude Fable, GPT-6 family) | Not available yet; they appear in the model picker automatically when they are |\n| Sign-in with Google, GitHub, X and Apple | Not available yet |\n| Custom domains for Codaq-hosted apps | Not available yet |\n| Pushing to GitHub or GitLab | Not available yet |\n| Running automated test suites | Not available yet |\n| PDF invoices | Not available yet |\n| Personal API keys | Not available yet |\n\nThere's no public status page yet. If something seems down, ask the assistant or email support@getcodaq.com."
+  "body": "As of October 2026:\n\n| Area | Status |\n| --- | --- |\n| Building, chat, preview, Console, publishing, deploys, import | Live |\n| Managed databases, image generation, logo kit, safety screening | Live |\n| Verification and password reset emails | Live |\n| Paid plans and Pay-as-you-go credit | Coming soon; the billing page says paid plans are launching soon |\n| Email notices (receipts, failed-payment and plan notices, invitations, support replies) | Not available yet |\n| Newer models (Claude 5.5 family, Claude Fable, GPT-6 family) | Not available yet; they appear in the model picker automatically when they are |\n| Sign-in with Google, GitHub, X and Apple | Not available yet |\n| Custom domains for Codaq-hosted apps | Not available yet |\n| PDF invoices | Not available yet |\n| Pushing to GitHub or GitLab and opening pull requests | Live (connect by signing in) |\n| Your own AI provider keys (OpenAI, Anthropic, Gemini, OpenRouter) | Live on paid plans |\n| Weekly recap and agent-finished emails | Ready; sent once Codaq's email sending is switched on |\n| Personal API keys for calling Codaq's own API | Not available yet |\n\nThere's no public status page yet. If something seems down, ask the assistant or email support@getcodaq.com."
  },
  {
   "id": "docs:help/changelog#october-2026",
