@@ -38,4 +38,9 @@ describe("Codaq modes", () => {
     const r = decideRoute({ plan: "SCALE", requestedModel: "codaq-max", prompt: "make the header blue", fileCount: 3, classifierOutput: "change light" });
     expect(r.complexity).toBe("standard");
   });
+
+  it("pinning a Max-only model by name runs and is priced as Codaq Max", () => {
+    expect(build("SCALE", "claude-opus-4-6")).toMatchObject({ codaqMode: "max", model: "claude-opus-4-6" });
+    expect(build("SCALE", "claude-sonnet-4-6").codaqMode).toBeNull();
+  });
 });
