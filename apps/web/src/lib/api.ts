@@ -146,17 +146,63 @@ export interface BuildChecks {
   skippedPaths?: string[];
 }
 
+export type Severity = "critical" | "high" | "medium" | "low";
+
+/** One finding from the security gate, in plain words. */
 export interface SecurityFinding {
   rule: string;
-  severity: "HIGH" | "MEDIUM" | "LOW";
+  severity: Severity;
   file: string;
   line: number;
-  message: string;
+  title: string;
+  explanation: string;
+  fix: string;
+  tool?: string;
+  package?: { name: string; version: string; ecosystem: string; fixedIn?: string };
 }
 
-export interface SecurityReport {
+/** The security gate's result for one build (stored per version). */
+export interface SecurityView {
+  counts: Record<Severity, number>;
+  /** Unresolved Critical/High findings: publishing and deploying are blocked. */
+  blocked: boolean;
+  /** Plain-language result. */
+  text: string;
   findings: SecurityFinding[];
+  tools: { tool: string; ok: boolean; findings: number; note?: string }[];
+  suppressed: { rule: string; file: string; line: number; justification: string; accepted: boolean }[];
+  /** Fixed automatically during the build (free). */
+  autoFix?: { rounds: number; fixed: number; stop?: string };
+}
+
+/** Older generations stored the simple scan (HIGH/MEDIUM/LOW, one message). */
+interface LegacySecurityReport {
+  findings: { rule: string; severity: "HIGH" | "MEDIUM" | "LOW"; file: string; line: number; message: string }[];
   summary: { high: number; medium: number; low: number };
+}
+
+/** As sent by the API: the gate view also carries the legacy `summary` counts. */
+export type SecurityReport = (SecurityView & { summary?: unknown }) | LegacySecurityReport;
+
+/** One shape for the UI, whichever format the report was saved in. */
+export function securityView(r: SecurityReport): SecurityView {
+  if ("counts" in r) return r;
+  const { high, medium, low } = r.summary;
+  return {
+    counts: { critical: 0, high, medium, low },
+    blocked: false,
+    text: high + medium + low ? `${high + medium + low} possible problem${high + medium + low === 1 ? "" : "s"} found.` : "No problems found.",
+    findings: r.findings.map((f) => ({ rule: f.rule, severity: f.severity.toLowerCase() as Severity, file: f.file, line: f.line, title: f.message, explanation: "", fix: "" })),
+    tools: [],
+    suppressed: [],
+  };
+}
+
+/** Body details of a 409 SECURITY_BLOCKED from publish or deploy. */
+export interface SecurityBlockedDetails {
+  counts: Record<Severity, number>;
+  findings: { severity: Severity; title: string; file: string; line: number; fix: string }[];
+  version: number;
 }
 
 // ── Support ────────────────────────────────────────────────────────────────

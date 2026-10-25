@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Activity, Check, Cloud, Copy, Database, ExternalLink, Globe, Loader2, Rocket, X } from "lucide-react";
+import { Activity, Check, Cloud, Copy, Database, ExternalLink, Globe, Loader2, Rocket, ShieldAlert, Wrench, X } from "lucide-react";
 import { formatUsd } from "@codaq/core";
 import { Alert } from "@codaq/ui";
-import type { Generation, Project } from "@/lib/api";
+import type { Generation, Project, SecurityBlockedDetails } from "@/lib/api";
 import { DeployPanel } from "./deploy-panel";
 import { cn } from "@codaq/ui";
 
@@ -23,6 +23,8 @@ export function CloudTools({
   generations,
   publishing,
   publishError,
+  publishBlocked,
+  onSecurityFix,
   onPublish,
   buildHtml,
 }: {
@@ -32,6 +34,8 @@ export function CloudTools({
   generations: Generation[];
   publishing: boolean;
   publishError: string | null;
+  publishBlocked?: SecurityBlockedDetails | null;
+  onSecurityFix?: () => void;
   onPublish: () => void;
   /** Builds the static single-file version of the app (used by external deploys). */
   buildHtml: () => string;
@@ -72,7 +76,7 @@ export function CloudTools({
           {tab === "publish" && (
             <div className="space-y-4">
               <p className="text-sm text-slate">Publish the current version to a public URL. Re-publish any time to update it.</p>
-              {publishError && <Alert>{publishError}</Alert>}
+              {publishBlocked ? <SecurityBlocked details={publishBlocked} message={publishError} onFix={onSecurityFix} /> : publishError && <Alert>{publishError}</Alert>}
               {project.publishedUrl && (
                 <div className="rounded-xl border border-success/30 bg-success/5 p-4">
                   <p className="flex items-center gap-2 text-xs font-medium text-success">
@@ -104,7 +108,7 @@ export function CloudTools({
               <p className="text-xs text-slate">Published apps are public. Free SSL is included.</p>
             </div>
           )}
-          {tab === "deploy" && <DeployPanel projectId={project.projectId} buildHtml={buildHtml} />}
+          {tab === "deploy" && <DeployPanel projectId={project.projectId} buildHtml={buildHtml} onSecurityFix={onSecurityFix} />}
           {tab === "domains" && (
             <ComingSoon title="Custom domains" body="Connect your own domain (like app.yourcompany.com) with automatic SSL. Available on Plus and above soon." />
           )}
@@ -140,6 +144,37 @@ function ComingSoon({ title, body }: { title: string; body: string }) {
       <p className="font-medium text-white">{title}</p>
       <p className="mt-2 text-sm text-slate">{body}</p>
       <span className="mt-4 inline-block rounded-full border border-line px-2.5 py-0.5 text-[11px] text-slate">Coming soon</span>
+    </div>
+  );
+}
+
+/** Publishing or deploying was refused because of unresolved Critical/High security findings. */
+export function SecurityBlocked({ details, message, onFix }: { details: SecurityBlockedDetails; message?: string | null; onFix?: () => void }) {
+  return (
+    <div className="space-y-3 rounded-xl border border-danger/30 bg-danger/[0.06] p-4">
+      <p className="flex items-center gap-2 text-sm font-medium text-danger">
+        <ShieldAlert className="size-4" /> Not published: security problems found
+      </p>
+      {message && <p className="text-xs leading-relaxed text-slate-2">{message}</p>}
+      <ul className="space-y-2">
+        {details.findings.map((f, i) => (
+          <li key={i} className="text-xs leading-snug">
+            <span className="mr-1.5 font-semibold text-danger uppercase">{f.severity}</span>
+            <span className="text-white">{f.title}</span>
+            <span className="block font-mono text-[11px] text-slate">
+              {f.file}
+              {f.line ? `:${f.line}` : ""}
+            </span>
+            {f.fix && <span className="block text-slate-2">Fix: {f.fix}</span>}
+          </li>
+        ))}
+      </ul>
+      {onFix && (
+        <button type="button" onClick={onFix} className="btn-primary w-full py-2 text-sm">
+          <Wrench className="size-4" /> Fix with Codaq (free)
+        </button>
+      )}
+      <p className="text-[11px] text-slate">Security fixes don&apos;t use your credit. Medium and Low findings are reported but never block publishing.</p>
     </div>
   );
 }

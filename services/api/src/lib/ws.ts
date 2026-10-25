@@ -1,5 +1,5 @@
 import { ApiGatewayManagementApiClient, PostToConnectionCommand } from "@aws-sdk/client-apigatewaymanagementapi";
-import type { Finding } from "@codaq/core";
+import type { Finding, GateReportView } from "@codaq/core";
 import { env } from "./env.js";
 
 let client: ApiGatewayManagementApiClient | null = null;
@@ -20,7 +20,8 @@ export type ServerMessage =
       stopped?: "balance" | "user" | "limit";
       mode?: "chat" | "agent";
       message?: string;
-      security?: { findings: Finding[]; summary: { high: number; medium: number; low: number } };
+      /** Security gate report for the saved files (chat-mode replies keep the older { findings, summary }). */
+      security?: GateReportView | { findings: Finding[]; summary: { high: number; medium: number; low: number } };
       /** Verified by the platform after the reply (build check), never claimed by the model. */
       checks?: {
         build: { status: "passed" | "failed" | "not-applicable"; errors: string[]; warnings: number };

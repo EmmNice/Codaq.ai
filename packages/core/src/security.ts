@@ -73,7 +73,7 @@ const RULES: Rule[] = [
   // ── Cookies ────────────────────────────────────────────────────────────────
   { id: "cookie.insecure", severity: "LOW", ext: JS, pattern: /(res\.cookie|cookies\.set|setCookie)\s*\([^)]*\)/, message: "Cookie set without httpOnly, secure and sameSite.", allow: /httpOnly\s*:\s*true[\s\S]*secure|secure[\s\S]*httpOnly\s*:\s*true/ },
   // ── Path traversal ─────────────────────────────────────────────────────────
-  { id: "path.traversal", severity: "MEDIUM", ext: [...JS, ...PY], pattern: /(readFile|readFileSync|createReadStream|sendFile|open)\s*\(\s*[^)]*(req\.(params|query|body)|request\.(args|form|GET|POST))/, message: "File path built from request input. Normalize and confine it to an allowed directory." },
+  { id: "path.traversal", severity: "MEDIUM", ext: [...JS, ...PY], pattern: /(readFile|readFileSync|createReadStream|sendFile|download|open)\s*\([^\n]*(req\.(params|query|body)|request\.(args|form|GET|POST))/, message: "File path built from request input. Normalize and confine it to an allowed directory." },
 ];
 
 const SCANNABLE = /\.(jsx?|tsx?|mjs|cjs|py|go|java|kt|swift|rs|rb|php|cs|html|vue|svelte|env|ya?ml|json|toml|sh)$/;

@@ -16,6 +16,8 @@ import { computeChargeDetailed, MIN_TURN_OUTPUT_TOKENS, outputTokensForTime, PLA
 import { runTool, toolSpecs, type ToolContext } from "./tools.js";
 
 export const MAX_REPAIR_ROUNDS = 2;
+/** Automatic security-fix rounds (scan → fix → rescan); free to the customer. */
+export const MAX_SECURITY_ROUNDS = 5;
 
 /** Sent once when the step budget is nearly used up. */
 export function wrapUpText(stepsLeft: number): string {
@@ -40,6 +42,8 @@ export interface ModelCall {
   chargeMicro: number;
   rawMicro: number;
   stopReason?: string;
+  /** Made during a free security-fix round (chargeMicro is 0). */
+  securityFix?: boolean;
 }
 
 export interface Verification {
@@ -47,10 +51,15 @@ export interface Verification {
   /** Problems the model should fix (fed back as a repair round). */
   failures: string[];
   report: Record<string, unknown>;
+  /**
+   * Blocking security findings from the security gate, kept apart from `failures`: fixing them
+   * is free to the customer and gets its own rounds (up to MAX_SECURITY_ROUNDS).
+   */
+  security?: { failures: string[]; fingerprints: string[] };
 }
 
 export interface LoopEvent {
-  kind: "text" | "tool_start" | "tool_end" | "verify" | "repair" | "model" | "steer";
+  kind: "text" | "tool_start" | "tool_end" | "verify" | "repair" | "model" | "steer" | "security";
   text?: string;
   tool?: string;
   summary?: string;
@@ -64,7 +73,7 @@ export interface LoopDeps {
   /** Models to try in order when one is unavailable before any successful call (Auto only). */
   models: ModelSpec[];
   ctx: ToolContext;
-  verify: () => Promise<Verification>;
+  verify: (context?: { afterSecurityRound: boolean }) => Promise<Verification>;
   onEvent: (e: LoopEvent) => void | Promise<void>;
   /**
    * Messages the user sent while the task is running ("live steering"). Called before every
@@ -94,6 +103,22 @@ export interface LoopDeps {
   retryBaseMs?: number;
   /** Called after every billed model call with the running charge (for crash-safe metering). */
   onCharge?: (chargeMicro: number) => void | Promise<void>;
+  /**
+   * Raw AWS cost Codaq will pay for security-fix rounds in this task (they're free to the
+   * customer). When it runs out, the remaining findings are reported instead of fixed.
+   */
+  securityFixBudgetRawMicro?: number;
+  /**
+   * The whole task is a free security fix ("Fix with Codaq" on a blocked build): the first turn
+   * already counts as security round 1 and nothing in it is charged, including any repair round
+   * needed because a fix broke the build. `userText` should be securityFixText(...).
+   */
+  securityOnly?: { fingerprints: string[] };
+}
+
+/** The instruction for one security-fix round. */
+export function securityFixText(failures: string[], round: number): string {
+  return `Codaq's security gate found problems that block publishing:\n${failures.map((f) => `- ${f}`).join("\n")}\n\nFix the root cause of each one in the code (move secrets to environment variables with request_secret, add server-side auth guards, use parameterized queries, verify webhook signatures, price on the server…). Do NOT delete or weaken checks, tests or security code, and do not add codaq-ignore comments unless the finding is truly a false positive, in which case write \`codaq-ignore <rule>: <why it is safe, in one sentence>\` on the line above. Then finish with an updated <summary> that says what you fixed, in plain words. Security round ${round} of ${MAX_SECURITY_ROUNDS}.`;
 }
 
 export interface LoopResult {
@@ -105,6 +130,12 @@ export interface LoopResult {
   stopped?: StopReason;
   stopDetail?: string;
   repairRounds: number;
+  /** Security-fix rounds run (free to the customer). */
+  securityRounds: number;
+  /** Model cost of those rounds: Codaq pays it; the customer is charged 0. */
+  securityFix: { calls: number; rawMicro: number; inputTokens: number; outputTokens: number; ms: number; models: string[] };
+  /** Why security fixing stopped with findings left (unchanged, round limit, budget, time). */
+  securityStop?: string;
   verification: Verification | null;
   modelsUsed: string[];
   toolCalls: number;
@@ -191,10 +222,23 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
   let raw = 0;
   let toolCalls = 0;
   let repairRounds = 0;
+  let securityRounds = 0;
+  let securityStop: string | undefined;
+  /** True while the model is working on a security-fix round (its calls are free). */
+  let freeMode = false;
+  let freeStartedAt = 0;
+  const securityFix = { calls: 0, rawMicro: 0, inputTokens: 0, outputTokens: 0, ms: 0, models: [] as string[] };
+  let lastSecurity: string[] | null = null;
   const steered: string[] = [];
   let finalText = "";
   let plan: string[] = [];
   let verification: Verification | null = null;
+  if (deps.securityOnly) {
+    freeMode = true;
+    freeStartedAt = Date.now();
+    securityRounds = 1;
+    lastSecurity = [...deps.securityOnly.fingerprints].sort();
+  }
 
   const done = (stopped?: StopReason, stopDetail?: string): LoopResult => ({
     finalText,
@@ -205,6 +249,9 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
     stopped,
     stopDetail,
     repairRounds,
+    securityRounds,
+    securityFix: { ...securityFix, ms: securityFix.ms + (freeMode ? Date.now() - freeStartedAt : 0), models: [...new Set(securityFix.models)] },
+    securityStop,
     verification,
     modelsUsed: [...new Set(calls.map((c) => c.model))],
     toolCalls,
@@ -249,7 +296,16 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
     // Worst case for this call, priced as if nothing were cached.
     const worst = computeChargeDetailed({ inputTokens: estTokens(chars(messages) + input.system.length + 12_000), outputTokens: maxTokens }, model.pricing, rate).userChargeMicro;
     let callMax = maxTokens;
-    if (charge + worst > deps.budgetMicro()) {
+    if (freeMode) {
+      // Security fixes are paid by Codaq, within the task's security budget (raw cost).
+      const worstRaw = computeChargeDetailed({ inputTokens: estTokens(chars(messages) + input.system.length + 12_000), outputTokens: maxTokens }, model.pricing, rate).rawCostMicro;
+      if (securityFix.rawMicro + worstRaw > (deps.securityFixBudgetRawMicro ?? 1_500_000)) {
+        securityStop = "budget";
+        freeMode = false;
+        securityFix.ms += Date.now() - freeStartedAt;
+        return done(undefined, "The automatic security fixes reached their limit for this task.");
+      }
+    } else if (charge + worst > deps.budgetMicro()) {
       // Try a smaller answer before giving up.
       callMax = Math.min(2_048, maxTokens);
       const small = computeChargeDetailed({ inputTokens: estTokens(chars(messages) + input.system.length + 12_000), outputTokens: callMax }, model.pricing, rate).userChargeMicro;
@@ -322,10 +378,20 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       cacheWriteTokens: (u as { cacheWriteInputTokens?: number }).cacheWriteInputTokens ?? 0,
     };
     const c = computeChargeDetailed(usage, model.pricing, rate);
-    charge += c.userChargeMicro;
-    raw += c.rawCostMicro;
-    await Promise.resolve(deps.onCharge?.(charge)).catch(() => undefined);
-    calls.push({ model: model.id, ...usage, latencyMs: Date.now() - started, chargeMicro: c.userChargeMicro, rawMicro: c.rawCostMicro, stopReason: res.stopReason });
+    if (freeMode) {
+      // Security-fix round: Codaq pays the model cost; nothing is charged to the customer.
+      securityFix.calls++;
+      securityFix.rawMicro += c.rawCostMicro;
+      securityFix.inputTokens += usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
+      securityFix.outputTokens += usage.outputTokens;
+      securityFix.models.push(model.id);
+      calls.push({ model: model.id, ...usage, latencyMs: Date.now() - started, chargeMicro: 0, rawMicro: c.rawCostMicro, stopReason: res.stopReason, securityFix: true });
+    } else {
+      charge += c.userChargeMicro;
+      raw += c.rawCostMicro;
+      await Promise.resolve(deps.onCharge?.(charge)).catch(() => undefined);
+      calls.push({ model: model.id, ...usage, latencyMs: Date.now() - started, chargeMicro: c.userChargeMicro, rawMicro: c.rawCostMicro, stopReason: res.stopReason });
+    }
 
     const content = res.output?.message?.content ?? [];
     messages.push({ role: "assistant", content });
@@ -392,21 +458,73 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
     }
 
     // The model says it's finished: check independently before accepting.
-    await deps.onEvent({ kind: "verify", text: "Checking the result" });
-    verification = await deps.verify();
-    await deps.onEvent({ kind: "verify", ok: verification.ok, text: verification.ok ? "Checks passed" : `Checks found ${verification.failures.length} problem(s)` });
-    if (verification.ok || repairRounds >= MAX_REPAIR_ROUNDS) return done();
-    if (outputTokensForTime(hard - Date.now()) < MIN_TURN_OUTPUT_TOKENS) return done("time", "No time left for a repair round.");
-    repairRounds++;
-    await deps.onEvent({ kind: "repair", text: `Repair round ${repairRounds} of ${MAX_REPAIR_ROUNDS}` });
-    messages.push({
-      role: "user",
-      content: [
-        {
-          text: `Codaq's automatic check after your changes found problems:\n${verification.failures.map((f) => `- ${f}`).join("\n")}\n\nReproduce, fix the root cause with the smallest change, rerun the relevant check, then finish with an updated <summary>. This is repair round ${repairRounds} of ${MAX_REPAIR_ROUNDS}.`,
-        },
-      ],
+    const afterSecurityRound = freeMode;
+    if (freeMode) {
+      securityFix.ms += Date.now() - freeStartedAt;
+      freeMode = false;
+    }
+    await deps.onEvent({ kind: "verify", text: afterSecurityRound ? "Rescanning for security problems" : "Checking the result" });
+    verification = await deps.verify({ afterSecurityRound });
+    const sec = verification.security;
+    const secFailures = sec?.failures ?? [];
+    await deps.onEvent({
+      kind: "verify",
+      ok: verification.ok && secFailures.length === 0,
+      text: verification.ok && !secFailures.length ? "Checks passed" : `Checks found ${verification.failures.length + secFailures.length} problem(s)${secFailures.length ? ` (${secFailures.length} security)` : ""}`,
     });
+
+    // Ordinary problems first (build, runtime, layout): the customer's normal repair rounds.
+    if (!verification.ok && repairRounds < MAX_REPAIR_ROUNDS) {
+      if (outputTokensForTime(hard - Date.now()) < MIN_TURN_OUTPUT_TOKENS) return done("time", "No time left for a repair round.");
+      repairRounds++;
+      if (deps.securityOnly) {
+        // A free security-fix task: repairing what the fix broke is free too.
+        freeMode = true;
+        freeStartedAt = Date.now();
+      }
+      await deps.onEvent({ kind: "repair", text: `Repair round ${repairRounds} of ${MAX_REPAIR_ROUNDS}` });
+      messages.push({
+        role: "user",
+        content: [
+          {
+            text: `Codaq's automatic check after your changes found problems:\n${verification.failures.map((f) => `- ${f}`).join("\n")}\n\nReproduce, fix the root cause with the smallest change, rerun the relevant check, then finish with an updated <summary>. This is repair round ${repairRounds} of ${MAX_REPAIR_ROUNDS}.`,
+          },
+        ],
+      });
+      continue;
+    }
+
+    // Then blocking security findings: free fix rounds, rescanned each time.
+    if (secFailures.length) {
+      const now = [...(sec?.fingerprints ?? [])].sort();
+      if (lastSecurity && now.length === lastSecurity.length && now.every((f, i) => f === lastSecurity![i])) {
+        securityStop = "unchanged";
+        return done(undefined, "The same security findings remained after a fix attempt, so automatic fixing stopped.");
+      }
+      if (securityRounds >= MAX_SECURITY_ROUNDS) {
+        securityStop = "limit";
+        return done(undefined, `Automatic security fixing stopped after ${MAX_SECURITY_ROUNDS} rounds.`);
+      }
+      if (outputTokensForTime(hard - Date.now()) < MIN_TURN_OUTPUT_TOKENS || Date.now() > deps.deadline) {
+        securityStop = "time";
+        return done("time", "No time left to fix the security findings.");
+      }
+      lastSecurity = now;
+      securityRounds++;
+      freeMode = true;
+      freeStartedAt = Date.now();
+      await deps.onEvent({ kind: "security", text: `Fixing security problems (round ${securityRounds} of ${MAX_SECURITY_ROUNDS}, free)` });
+      messages.push({
+        role: "user",
+        content: [
+          {
+            text: securityFixText(secFailures, securityRounds),
+          },
+        ],
+      });
+      continue;
+    }
+    return done();
   }
   return done("limit", "The task reached the maximum number of steps.");
 }

@@ -99,6 +99,8 @@ export interface GenerateJob {
   fix?: boolean;
   /** "ask" (default): the agent asks before sensitive steps. "auto": autonomous, never waits. */
   autonomy?: "ask" | "auto";
+  /** "Fix with Codaq" on blocking security findings: free to the customer, Codaq's models only. */
+  securityFix?: boolean;
 }
 
 export { cancelKey } from "../lib/cancel.js";
@@ -205,7 +207,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   if (profile.status !== "ACTIVE") {
     return void (await fail(job, "ACCOUNT_BLOCKED", `Your account is paused. Contact ${env.supportEmail}.`));
   }
-  if (profile.balanceMicro < MIN_BALANCE_TO_GENERATE) {
+  if (profile.balanceMicro < MIN_BALANCE_TO_GENERATE && !job.securityFix) {
     return void (await fail(job, "INSUFFICIENT_BALANCE", "You're out of credits. Upgrade your plan to keep building.", profile.balanceMicro));
   }
 
@@ -226,7 +228,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
 
   // Bedrock Guardrail (capability "guardrails"): block prompt attacks and abusive content before
   // any model sees them; mask leaked credentials. Free for the user, fails open on errors.
-  if (!job.fix) {
+  if (!job.fix && !job.securityFix) {
     const screening = await screenInput(job.prompt);
     if (screening.action === "block") {
       console.warn("guardrail blocked input", { generationId: job.generationId, reasons: screening.reasons });
@@ -261,7 +263,8 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   await send(job.connectionId, { type: "status", generationId: job.generationId, stage: "routing" });
   // Bring your own key: the customer's own provider runs the task. Checked here (paid plan, key
   // saved and enabled); every Codaq charge for the task is zero.
-  const byokProvider = parseByokChoice(job.model);
+  // Free security fixes always run on Codaq's models (never on the customer's own key).
+  const byokProvider = job.securityFix ? null : parseByokChoice(job.model);
   let byok: { provider: ByokProvider; apiKey: string; model: string } | null = null;
   if (byokProvider) {
     try {
@@ -274,7 +277,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   // Intent is classified for every message (even with a pinned model): the model choice says
   // nothing about whether the user wants code written.
   const fileCount = Object.keys(files).length;
-  const c = job.fix ? { text: "change standard", charge: null } : await classify(job.prompt, fileCount > 0, previous, rate);
+  const c = job.fix || job.securityFix ? { text: "change standard", charge: null } : await classify(job.prompt, fileCount > 0, previous, rate);
   // BYOK: Codaq absorbs the tiny routing call, so the task charges no Codaq AI credit at all.
   const routerCharge: ChargeBreakdown | null = byok && c.charge ? { ...c.charge, userChargeMicro: 0, rawCostMicro: c.charge.rawCostMicro } : c.charge;
   const paths = Object.keys(files);
@@ -284,7 +287,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     plan: profile.plan,
     approvedModels: approved,
     planModels: config.planModels ?? undefined,
-    requestedModel: byok ? "auto" : job.model,
+    requestedModel: byok || job.securityFix ? "auto" : job.model,
     classifierOutput: c.text,
     prompt: job.prompt,
     fileCount,
@@ -329,7 +332,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   if (!chat) {
     await addStats({ router_micro: routerCharge?.userChargeMicro ?? 0 }).catch(() => undefined);
     return runToolAgent(
-      { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", balanceMicro: profile.balanceMicro, hardDeadline: deadline, autonomy: job.autonomy ?? "ask" },
+      { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", balanceMicro: profile.balanceMicro, hardDeadline: deadline, autonomy: job.autonomy ?? "ask", securityFix: job.securityFix },
       route,
       model,
       priorMessages,

@@ -30,8 +30,8 @@ describe("add_module and use_template tools", () => {
     expect(c.files["shared/money.js"]).toContain("formatMoney");
     expect(c.files["codaq.kit.json"]).toContain('"payments"');
     expect(c.changed.has("server/payments/routes.js")).toBe(true);
-    expect(r.result.secrets.map((s: { name: string }) => s.name)).toContain("PAYSTACK_SECRET_KEY");
-    expect(r.result.howToUse.payments.join(" ")).toMatch(/resolveCharge/);
+    expect((r.result as any).secrets.map((s: { name: string }) => s.name)).toContain("PAYSTACK_SECRET_KEY");
+    expect((r.result as any).howToUse.payments.join(" ")).toMatch(/resolveCharge/);
     const bad = await runTool("add_module", { modules: ["stripe-magic"] }, c);
     expect(bad.result).toMatchObject({ ok: false });
   });

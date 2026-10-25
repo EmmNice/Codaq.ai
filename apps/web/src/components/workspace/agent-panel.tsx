@@ -26,7 +26,7 @@ import { formatUsd } from "@codaq/core";
 import { cn, LogoMark } from "@codaq/ui";
 import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker";
 import { useModelChoice, type Autonomy } from "@/lib/agent-prefs";
-import type { BuildChecks, Generation, SecurityReport } from "@/lib/api";
+import { securityView, type BuildChecks, type Generation, type SecurityReport } from "@/lib/api";
 import { Markdown } from "./markdown";
 
 export interface StreamState {
@@ -97,6 +97,7 @@ export function AgentPanel({
   onSend,
   onStop,
   onRestore,
+  onSecurityFix,
   onOpenFile,
   onSteer,
   steers = [],
@@ -121,6 +122,8 @@ export function AgentPanel({
   starting?: string | null;
   onStop: () => void;
   onRestore: (index: number) => void;
+  /** "Fix with Codaq (free)" for blocking security findings in the latest build. */
+  onSecurityFix?: () => void;
   onOpenFile: (path: string) => void;
   /** Sends a message to the task that's running (live steering / answering a question). */
   onSteer?: (text: string) => void;
@@ -196,6 +199,7 @@ export function AgentPanel({
               message={g.message || (g.files.length ? "" : "No changes were made.")}
               security={g.security}
               checks={g.checks}
+              onSecurityFix={i === generations.length - 1 && !stream ? onSecurityFix : undefined}
               onOpenFile={onOpenFile}
               footer={
                 <>
@@ -416,6 +420,7 @@ function AgentReply({
   checks,
   footer,
   onOpenFile,
+  onSecurityFix,
 }: {
   live?: boolean;
   status?: string | undefined;
@@ -430,6 +435,7 @@ function AgentReply({
   checks?: BuildChecks;
   footer: React.ReactNode;
   onOpenFile: (path: string) => void;
+  onSecurityFix?: () => void;
 }) {
   const [showFiles, setShowFiles] = useState(true);
   const activityLines = (activity ?? "").split("\n").map((l) => l.trim()).filter(Boolean).slice(-8);
@@ -514,7 +520,7 @@ function AgentReply({
         {message && <Markdown text={message} className="space-y-2.5 text-[15px] leading-relaxed break-words text-slate-2" />}
 
         {checks && <BuildCheckBadge checks={checks} />}
-        {security && <SecurityBadge report={security} />}
+        {security && <SecurityBadge report={security} onFix={onSecurityFix} />}
       </div>
         <div className="flex items-center gap-3 px-1 text-[11px] text-slate">{footer}</div>
       </div>
@@ -555,36 +561,59 @@ function BuildCheckBadge({ checks }: { checks: BuildChecks }) {
   );
 }
 
-/** Result of the server-side security scan for one generation. */
-function SecurityBadge({ report }: { report: SecurityReport }) {
+/** Result of the security gate for one build: what was found, what was fixed, what blocks publishing. */
+function SecurityBadge({ report, onFix }: { report: SecurityReport; onFix?: () => void }) {
   const [open, setOpen] = useState(false);
-  const { high, medium, low } = report.summary;
-  if (high + medium + low === 0) {
+  const view = securityView(report);
+  const { critical, high, medium, low } = view.counts;
+  const notRun = view.tools.filter((t) => !t.ok && t.note);
+  const fixed = view.autoFix?.fixed ?? 0;
+  if (critical + high + medium + low === 0) {
     return (
       <p className="inline-flex items-center gap-1.5 text-xs text-success">
-        <ShieldCheck className="size-3.5" /> Security scan passed
+        <ShieldCheck className="size-3.5" /> Security check passed{fixed ? ` (${fixed} problem${fixed === 1 ? "" : "s"} fixed automatically)` : ""}
       </p>
     );
   }
+  const label = [critical && `${critical} critical`, high && `${high} high`, medium && `${medium} medium`, low && `${low} low`].filter(Boolean).join(", ");
   return (
-    <div className="rounded-lg border border-line-soft bg-obsidian/60">
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className={cn("flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-xs", high ? "text-danger" : "text-warning")}>
-        {high ? <ShieldAlert className="size-3.5" /> : <Wrench className="size-3.5" />}
-        Security scan: {[high && `${high} high`, medium && `${medium} medium`, low && `${low} low`].filter(Boolean).join(", ")}
+    <div className={cn("rounded-lg border bg-obsidian/60", view.blocked ? "border-danger/30" : "border-line-soft")}>
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className={cn("flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-xs", view.blocked ? "text-danger" : "text-warning")}>
+        {view.blocked ? <ShieldAlert className="size-3.5" /> : <Wrench className="size-3.5" />}
+        {view.blocked ? "Publishing blocked" : "Security check"}: {label}
         <ChevronDown className={cn("ml-auto size-3.5 transition", open && "rotate-180")} />
       </button>
       {open && (
-        <ul className="space-y-1.5 border-t border-line-soft px-2.5 py-2">
-          {report.findings.map((f, i) => (
-            <li key={i} className="text-[11px] leading-snug">
-              <span className={cn("mr-1.5 font-semibold", f.severity === "HIGH" ? "text-danger" : f.severity === "MEDIUM" ? "text-warning" : "text-slate")}>{f.severity}</span>
-              <span className="font-mono text-slate">
-                {f.file}:{f.line}
-              </span>
-              <span className="block text-slate-2">{f.message}</span>
-            </li>
-          ))}
-        </ul>
+        <div className="space-y-2 border-t border-line-soft px-2.5 py-2">
+          <p className="text-[11px] leading-snug text-slate-2">{view.text}</p>
+          {fixed > 0 && <p className="text-[11px] text-success">Fixed automatically during this build: {fixed} (free).</p>}
+          <ul className="space-y-2">
+            {view.findings.map((f, i) => (
+              <li key={i} className="text-[11px] leading-snug">
+                <span className={cn("mr-1.5 font-semibold uppercase", f.severity === "critical" || f.severity === "high" ? "text-danger" : f.severity === "medium" ? "text-warning" : "text-slate")}>{f.severity}</span>
+                <span className="text-white">{f.title}</span>
+                <span className="block font-mono text-slate">
+                  {f.file}
+                  {f.line ? `:${f.line}` : ""}
+                </span>
+                {f.explanation && <span className="block text-slate-2">{f.explanation}</span>}
+                {f.fix && <span className="block text-slate-2">Fix: {f.fix}</span>}
+              </li>
+            ))}
+          </ul>
+          {view.suppressed.length > 0 && (
+            <p className="text-[11px] text-slate">
+              Marked safe in code: {view.suppressed.filter((x) => x.accepted).length} (
+              {view.suppressed.map((x) => `${x.rule} in ${x.file}: ${x.justification}`).join("; ")})
+            </p>
+          )}
+          {view.blocked && onFix && (
+            <button type="button" onClick={onFix} className="btn-primary px-3 py-1.5 text-xs">
+              <Wrench className="size-3.5" /> Fix with Codaq (free)
+            </button>
+          )}
+          {notRun.length > 0 && <p className="text-[11px] text-slate">Not checked this time: {notRun.map((t) => `${t.tool} (${t.note})`).join(", ")}</p>}
+        </div>
       )}
     </div>
   );

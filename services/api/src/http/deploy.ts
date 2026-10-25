@@ -31,6 +31,7 @@ import { requireFeature } from "../lib/platform-config.js";
 import { GIT_HOST_LABEL, GitHostError, isGitHost, verifyGitToken, type GitHost } from "../git/hosts.js";
 import { completeAuthorization, startAuthorization } from "../lib/git-auth.js";
 import { buildPublishArtifact, PublishValidationError, showsBadge, withBadge } from "./publish-build.js";
+import { assertDeployable } from "../lib/deploy-gate.js";
 
 const integrationKey = (sub: string, provider: ProviderId | GitHost) => ({ PK: `USER#${sub}`, SK: `INTEGRATION#${provider}` });
 
@@ -172,6 +173,8 @@ export const main = handler(async (event: AuthedEvent) => {
       }
       const missing = requiredEnvVars(files).filter((r) => r.source === ".env.example" && !(r.key in vars)).map((r) => r.key);
       if (missing.length) throw new HttpError(400, "MISSING_ENV", `Set these variables before deploying: ${missing.join(", ")}`);
+      // Security gate on the files being shipped (servers included): Critical/High findings block.
+      await assertDeployable(me.sub, projectId, project.version, rawFiles);
 
       const deployments = ((project as unknown as { deployments?: Record<string, { providerProjectId: string }> }).deployments ?? {}) as Record<string, { providerProjectId: string }>;
       const result = await p

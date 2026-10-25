@@ -163,16 +163,30 @@ function GenerationPanel({ id, onClose }: { id: string; onClose: () => void }) {
               {g.security ? (
                 <>
                   <p className="text-xs text-slate-2">
-                    {g.security.summary.high} high · {g.security.summary.medium} medium · {g.security.summary.low} low
+                    {g.security.counts
+                      ? `${g.security.counts.critical} critical · ${g.security.counts.high} high · ${g.security.counts.medium} medium · ${g.security.counts.low} low${g.security.blocked ? " · publishing blocked" : ""}`
+                      : typeof g.security.summary === "object"
+                        ? `${g.security.summary.high} high · ${g.security.summary.medium} medium · ${g.security.summary.low} low`
+                        : ""}
                   </p>
+                  {g.security.autoFix && (
+                    <p className="mt-1 text-xs text-slate">
+                      Free fix rounds: {g.security.autoFix.rounds}, fixed {g.security.autoFix.fixed}
+                      {g.security.autoFix.stop ? `, stopped: ${g.security.autoFix.stop}` : ""}, Codaq cost ${(g.security.autoFix.rawMicro / 1e6).toFixed(4)}
+                    </p>
+                  )}
+                  {g.security.tools && g.security.tools.length > 0 && (
+                    <p className="mt-1 font-mono text-[11px] text-slate">{g.security.tools.map((t) => `${t.tool}:${t.ok ? "ok" : "not run"} ${t.ms}ms`).join(" · ")}</p>
+                  )}
                   <ul className="mt-2 space-y-1.5 text-xs">
                     {g.security.findings.map((f, i) => (
                       <li key={i}>
-                        <span className={f.severity === "HIGH" ? "text-danger" : f.severity === "MEDIUM" ? "text-warning" : "text-slate"}>{f.severity}</span>{" "}
+                        <span className={/critical|high/i.test(f.severity) ? "text-danger" : /medium/i.test(f.severity) ? "text-warning" : "text-slate"}>{f.severity.toUpperCase()}</span>{" "}
                         <span className="font-mono text-slate">
                           {f.file}:{f.line}
                         </span>{" "}
-                        <span className="text-slate-2">{f.message}</span>
+                        <span className="text-slate-2">{f.title ?? f.message}</span>
+                        {f.tool && <span className="text-slate"> ({f.tool})</span>}
                       </li>
                     ))}
                   </ul>

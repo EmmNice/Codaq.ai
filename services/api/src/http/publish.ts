@@ -14,6 +14,7 @@ import { slugify } from "../deploy/slug.js";
 import { requireFeature } from "../lib/platform-config.js";
 import { buildPublishArtifact, PublishValidationError, showsBadge, withBadge } from "./publish-build.js";
 import type { BrowserReport } from "../agent/browser-check.js";
+import { assertDeployable } from "../lib/deploy-gate.js";
 
 const s3 = new S3Client({});
 const lambda = new LambdaClient({});
@@ -78,6 +79,8 @@ export const main = handler(async (event: AuthedEvent) => {
     }
   })();
   await assertRenders(html, files);
+  // Security gate on the exact files being published: Critical/High findings block.
+  await assertDeployable(me.sub, projectId, project.version, files);
 
   const slug = p.publishedSlug ?? `${slugify(project.name)}-${projectId.slice(0, 6)}`;
   await s3.send(

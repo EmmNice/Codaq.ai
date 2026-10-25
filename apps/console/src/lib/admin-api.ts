@@ -217,7 +217,15 @@ export interface GenerationDetail {
   stopped?: string;
   version?: number;
   checks: { build: { status: string; errors: string[]; warnings: number }; skippedPaths?: string[] } | null;
-  security: { summary: { high: number; medium: number; low: number }; findings: { severity: string; file: string; line: number; message: string }[] } | null;
+  /** New gate reports have counts/blocked/title; older generations have summary/message. */
+  security: {
+    counts?: { critical: number; high: number; medium: number; low: number };
+    summary?: { high: number; medium: number; low: number } | string;
+    blocked?: boolean;
+    autoFix?: { rounds: number; fixed: number; stop?: string; rawMicro: number };
+    tools?: { tool: string; ok: boolean; findings: number; ms: number; note?: string }[];
+    findings: { severity: string; file: string; line: number; message?: string; title?: string; fix?: string; tool?: string }[];
+  } | null;
   claims: string[];
   latencyMs?: number;
   createdAt: string;
