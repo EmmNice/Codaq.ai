@@ -33,6 +33,7 @@ const ERROR_MESSAGES: Record<string, Notice["kind"]> = {
   INSUFFICIENT_BALANCE: "upgrade",
   FREE_CAPACITY: "upgrade",
   AGENT_NOT_IN_PLAN: "upgrade",
+  MODE_NOT_IN_PLAN: "upgrade",
   MODEL_NOT_IN_PLAN: "upgrade",
 };
 

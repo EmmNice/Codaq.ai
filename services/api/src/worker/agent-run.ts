@@ -10,7 +10,7 @@
 import { ConverseCommand, type ConverseCommandInput, type ConverseCommandOutput } from "@aws-sdk/client-bedrock-runtime";
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import {
+import { MODES, type CodaqMode,
   AGENT_DEADLINE_MS,
   limitsFor,
   planAllowsModel,
@@ -120,7 +120,7 @@ export async function runToolAgent(
   route: RouteDecision,
   model: ModelSpec,
   history: Message[],
-  config: { disabledModels: string[]; planModels?: PlanModels; rate: MarkupRate; plan: PlanId; router?: { chargeMicro: number; rawMicro: number } },
+  config: { disabledModels: string[]; planModels?: PlanModels; rate: MarkupRate; plan: PlanId; codaqMode?: CodaqMode | null; router?: { chargeMicro: number; rawMicro: number } },
 ): Promise<void> {
   const rate = config.rate;
   // Defence in depth: the worker already refuses agent work on plans without the agent.
@@ -426,7 +426,9 @@ export async function runToolAgent(
   const review = { chargeMicro: 0, rawMicro: 0, inputTokens: 0, outputTokens: 0, runs: 0, last: null as DesignReview | null };
   // Only new UIs and visual changes get a design review; small edits and backend tasks don't.
   // The design reviewer is a Claude model: only on plans that include it.
-  const wantsDesignReview = planOk(REVIEW_MODEL) && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
+  // Codaq Fast skips the screenshot review (speed and cost); Pro and Max keep it.
+  const modeSpec = config.codaqMode ? MODES[config.codaqMode] : null;
+  const wantsDesignReview = (modeSpec ? modeSpec.designReview : true) && planOk(REVIEW_MODEL) && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
 
   // Independent verification: build + real browser for web apps, security scan always.
   const verify = async (): Promise<Verification> => {
@@ -545,9 +547,12 @@ export async function runToolAgent(
         // Boost (Scale and up): a larger step budget, so big tasks finish in one go.
         ...(limitsFor(config.plan).agentSteps
           ? { maxModelCalls: limitsFor(config.plan).agentSteps!.modelCalls, maxToolCalls: limitsFor(config.plan).agentSteps!.toolCalls }
-          : complexity === "heavy" ? { maxModelCalls: boost ? 90 : 70, maxToolCalls: boost ? 180 : 140 } : boost ? { maxModelCalls: 60, maxToolCalls: 120 } : {}),
+          : modeSpec
+            ? { maxModelCalls: modeSpec.steps.modelCalls, maxToolCalls: modeSpec.steps.toolCalls }
+            : complexity === "heavy" ? { maxModelCalls: boost ? 90 : 70, maxToolCalls: boost ? 180 : 140 } : boost ? { maxModelCalls: 60, maxToolCalls: 120 } : {}),
         // Extended thinking for the planning turn of new heavy builds (capability flag; lab first).
-        thinkingBudget: capability("extendedThinking") && complexity === "heavy" && route.intent === "build" ? 4000 : 0,
+        // Codaq Max plans with extended thinking on every task; otherwise only behind the capability flag.
+        thinkingBudget: modeSpec?.thinkingBudget ? modeSpec.thinkingBudget : capability("extendedThinking") && complexity === "heavy" && route.intent === "build" ? 4000 : 0,
       },
     );
    } finally {

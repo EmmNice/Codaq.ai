@@ -22,7 +22,7 @@
 
 **"The same step failed 5 times."** The agent was stuck on one error. Describe the problem in more detail, or try a stronger model.
 
-**A model I want is locked.** The lock shows the plan that includes it. Choose Auto, or upgrade.
+**A mode I want is locked.** The lock shows the plan that includes it. Choose another mode, or upgrade.
 
 ## Preview
 

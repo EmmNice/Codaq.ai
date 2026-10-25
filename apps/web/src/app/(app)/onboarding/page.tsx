@@ -272,7 +272,7 @@ function ProfileStep({ d, set, busy, onContinue }: { d: Draft; set: (p: Partial<
 
 const OFFER: { id: PaidPlanId; perks: string[] }[] = [
   { id: "PRO", perks: ["The Codaq agent builds your apps", "Remove the \"Made with Codaq\" badge", "Up to 5 extra workspaces"] },
-  { id: "SCALE", perks: ["Our most capable AI models", "Invite collaborators to workspaces", "Boost agent: 4 tasks at once, bigger builds", "Up to 20 extra workspaces"] },
+  { id: "SCALE", perks: ["All 3 modes, including Codaq Max", "Invite collaborators to workspaces", "Boost agent: 4 tasks at once, bigger builds", "Up to 20 extra workspaces"] },
 ];
 
 function PlanStep({ busy, onFree, onPaid }: { busy: boolean; onFree: () => void; onPaid: (path: string) => void }) {

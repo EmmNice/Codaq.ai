@@ -1,6 +1,7 @@
 import { isModelId, MODELS, modelReachable, type ModelId } from "./models.js";
 import { planAllowsModel, purchasablePlanForModel, type PlanModels } from "./entitlements.js";
 import { PLANS, type PlanId } from "./plans.js";
+import { DEFAULT_MODE, isModeChoice, minPlanForMode, MODES, modeOf, modesForPlan, type CodaqMode } from "./modes.js";
 
 /**
  * Request routing: two independent decisions for every message.
@@ -219,11 +220,29 @@ function followUpIntent(intent: Intent, prompt: string, hasFiles: boolean, previ
   return null;
 }
 
+/** A Codaq mode the plan doesn't include (e.g. Max on Pro, or any mode on Free). */
+export class ModeNotInPlanError extends Error {
+  constructor(
+    public readonly codaqMode: CodaqMode,
+    public readonly requiredPlan: PlanId,
+  ) {
+    super(`${MODES[codaqMode].label} needs the ${PLANS[requiredPlan].name} plan or higher.`);
+  }
+}
+
+/** The mode's first model the plan includes and AWS has enabled; null if none. */
+export function modeModelFor(codaqMode: CodaqMode, plan: PlanId, mode: Mode, complexity: Complexity, approved: readonly string[] = [], planModels?: PlanModels): ModelId | null {
+  const list = mode === "chat" ? MODES[codaqMode].models.chat : MODES[codaqMode].models.agent[complexity];
+  return list.find((id) => planAllowsModel(plan, id, planModels) && modelReachable(id, approved)) ?? null;
+}
+
 export interface RouteDecision {
   intent: Intent;
   mode: Mode;
   complexity: Complexity;
   model: ModelId;
+  /** The Codaq mode the task runs in; null on plans without modes (Free) or a pinned raw model. */
+  codaqMode: CodaqMode | null;
   /** How the intent was decided. */
   reason: "classifier" | "heuristic";
 }
@@ -245,7 +264,16 @@ export function decideRoute(input: {
 }): RouteDecision {
   const plan = input.plan ?? "SCALE";
   const approved = input.approvedModels ?? [];
-  if (input.requestedModel && input.requestedModel !== "auto") {
+  // A Codaq mode: the plan must include it. "auto" means the default mode on plans that have modes.
+  const plansModes = modesForPlan(plan);
+  let codaqMode: CodaqMode | null = null;
+  if (isModeChoice(input.requestedModel)) {
+    const m = modeOf(input.requestedModel);
+    if (!plansModes.includes(m)) throw new ModeNotInPlanError(m, minPlanForMode(m));
+    codaqMode = m;
+  } else if ((!input.requestedModel || input.requestedModel === "auto") && plansModes.length) {
+    codaqMode = plansModes.includes(DEFAULT_MODE) ? DEFAULT_MODE : plansModes[0]!;
+  } else if (input.requestedModel && input.requestedModel !== "auto") {
     if (!isModelId(input.requestedModel) || !MODELS[input.requestedModel].selectable || !modelReachable(input.requestedModel, approved)) {
       throw new Error(`Model not available: ${input.requestedModel}`);
     }
@@ -279,7 +307,11 @@ export function decideRoute(input: {
     if (finalIntent === "debug" && input.project?.hasBackend && effComplexity !== "light") effComplexity = "heavy";
   }
 
-  const model =
-    input.requestedModel && input.requestedModel !== "auto" ? (input.requestedModel as ModelId) : autoModelFor(plan, mode, effComplexity, approved, input.planModels);
-  return { intent: finalIntent, mode, complexity: effComplexity, model, reason: classified ? "classifier" : "heuristic" };
+  // Max is for hard work: its tasks are never sized "light".
+  if (codaqMode === "max" && mode === "agent" && effComplexity === "light") effComplexity = "standard";
+  const pinned = input.requestedModel && input.requestedModel !== "auto" && !isModeChoice(input.requestedModel);
+  const model = pinned
+    ? (input.requestedModel as ModelId)
+    : (codaqMode && modeModelFor(codaqMode, plan, mode, effComplexity, approved, input.planModels)) || autoModelFor(plan, mode, effComplexity, approved, input.planModels);
+  return { intent: finalIntent, mode, complexity: effComplexity, model, codaqMode, reason: classified ? "classifier" : "heuristic" };
 }

@@ -47,7 +47,8 @@ Every error has a stable `error` code and a `message` written for people. This l
 | `PLAN_REQUIRED` | Your plan doesn't include this; `details.requiredPlan` says which does. |
 | `AGENT_NOT_IN_PLAN` | Building uses the agent, which needs a paid plan. |
 | `PAYG_NOT_AVAILABLE` | Pay as you go is available once you've had a paid plan. Choose a plan first. |
-| `MODEL_NOT_IN_PLAN` | The model you chose isn't on your plan. Choose Auto or upgrade. |
+| `MODEL_NOT_IN_PLAN` | The model you chose isn't on your plan. Choose a mode or upgrade. |
+| `MODE_NOT_IN_PLAN` | The AI mode you chose isn't on your plan (for example Codaq Max needs Scale). Choose another mode or upgrade. |
 | `WORKSPACE_LIMIT`, `MEMBER_LIMIT`, `PROJECT_LIMIT`, `PUBLISH_LIMIT`, `RUN_LIMIT` | A plan limit is reached. |
 | `OWNER_ONLY` | Only the project's owner can do this. |
 | `INVITE_EMAIL_MISMATCH`, `INVITE_UNAVAILABLE` | The invitation is for another email, or the owner's plan no longer allows members. |

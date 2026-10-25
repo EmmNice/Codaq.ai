@@ -1,41 +1,41 @@
-Codaq offers models from Anthropic, Amazon, Meta and OpenAI. You can leave the choice to **Auto** or pick a model yourself in the model picker next to the prompt box.
+You choose how Codaq works with an **AI mode** in the picker next to the prompt box. Each mode is a set of rules Codaq applies on its servers: which models it uses, how many steps the agent may take, and how carefully it plans and checks its work.
 
-## Models by plan
+## The three modes
 
-<!-- facts:plan-models -->
+<!-- facts:modes -->
 
-The models on a plan can change over time; when they do, every customer gets an email about it. The model picker always shows what your account can use right now.
+- **Codaq Fast** is the quickest and cheapest. Use it for small edits, questions and simple pages.
+- **Codaq Pro** is the default. It balances speed, quality and cost, and suits most apps.
+- **Codaq Max** uses the strongest models, plans with deeper reasoning before it starts, and can take more steps. Use it for complex apps, architecture changes, hard bugs and changes across many files. It costs more per task.
 
-Some newer models in the table aren't available yet. They don't appear in the picker until they are, and then they're added automatically.
+If you don't choose, Codaq uses **Codaq Pro**. Codaq never switches to Max on its own.
 
-## Auto
+## Modes by plan
 
-Auto picks a model for each message, so small requests don't pay top rates.
+- **Free** builds with Codaq's standard setup (Claude Haiku 4.5 with a smaller step budget). Modes aren't available on Free.
+- **Pro and Pay as you go** can use Codaq Fast and Codaq Pro.
+- **Scale and Team** can use all three, including Codaq Max.
 
-1. A small, fast model (Amazon Nova Micro) reads your message and decides whether it's a question or a build, and how big the job is (light, standard or heavy). If that fails, simple rules decide instead.
-2. Codaq takes the first model from the list below that your plan includes and that is available.
+Modes your plan doesn't include show a lock with the plan that has them. The rule is enforced on Codaq's servers: a request in a mode your plan doesn't include is refused with a message such as "Codaq Max needs the Scale plan or higher."
 
-| Kind of request | Light | Standard | Heavy |
-| --- | --- | --- | --- |
-| Questions and planning (chat) | Haiku 4.5, then Nova Pro | Haiku 4.5, then Nova Pro | Sonnet 5.5, Sonnet 4.6, then Nova Pro |
-| Builds and changes (agent) | Haiku 4.5, then Sonnet 4.6 | Sonnet 5.5, then Sonnet 4.6 | Opus 5.5, Opus 4.6, Sonnet 5.5, then Sonnet 4.6 |
+## How a mode picks its model
 
-A new app is always at least "standard". It's "heavy" when it asks for something complex (a dashboard, SaaS, CRM, shop, sign-in, payments, a backend or database) or the project is already large (a backend, more than 15 files or about 60,000 characters). Fixing a bug in an app with a backend is heavy.
+1. A small, fast model reads your message and decides whether it's a question or a build, and how big the job is (light, standard or heavy). If that fails, simple rules decide instead.
+2. Codaq takes the first model from the mode's list that your plan includes and that is available. Questions and planning use the mode's chat models.
+3. If a model is unavailable when the request starts, Codaq continues on another one and tells you.
 
-If none of those models is on your plan, Auto falls back to the best one you have (Sonnet 4.6, Opus 4.6, Haiku 4.5, Nova Pro, gpt-oss-120b or Llama 4, in that order). On Free that means Nova Pro.
+A new app is always at least "standard". It's "heavy" when it asks for something complex (a dashboard, SaaS, CRM, shop, sign-in, payments, a backend or database) or the project is already large. In Codaq Max, tasks are never treated as light.
 
 The router call itself costs a tiny amount of credit and is added to the request it routed.
 
-## Choosing a model yourself
+## Models by plan
 
-Open the picker and choose a model. Your choice is remembered on this device (change the default in **Settings → AI & agent**). Models your plan doesn't include show a lock with the plan that has them; selecting them does nothing. If a saved choice stops being available, the picker goes back to Auto.
+These are the models behind the modes, and which plan includes each one.
 
-If you pin a model that's no longer available or isn't on your plan, the request is refused with a message such as "Claude Opus 4.6 needs the Scale plan or higher. Choose Auto or upgrade to use it."
+<!-- facts:plan-models -->
 
-## Which model costs what
+Some newer models in the table aren't available yet. Modes start using them automatically once they are.
 
-Each model has its own price per token, so the same request costs different amounts on different models. Opus models cost about five times as much as Haiku per token. See the rate table in [Credits and how usage is charged](/docs/billing/credits-and-usage#rates-per-model).
+## Which mode costs what
 
-## Stronger planning on big builds
-
-On Scale and Team, the **Boost** agent gives tasks more steps. Auto can also pick stronger models on these plans, because the plans include them.
+Each model has its own price per token, and Max also takes more steps, so the same request costs more in Max than in Fast. See the rate table in [Credits and how usage is charged](/docs/billing/credits-and-usage#rates-per-model).

@@ -126,7 +126,6 @@ export function AgentPanel({
   onAutonomyChange?: (a: Autonomy) => void;
 }) {
   const { me } = useSession();
-  const access = me.models;
   // Plans without the agent get no autonomy control.
   const canBuild = me.limits?.agent !== false;
   const [prompt, setPrompt] = useState("");
@@ -320,7 +319,7 @@ export function AgentPanel({
           />
           <div className="mt-1.5 flex items-center justify-between">
             <div className="flex items-center gap-1.5">
-              <ModelPicker value={model} onChange={setModel} direction="up" access={access} />
+              <ModelPicker value={model} onChange={setModel} direction="up" modes={me.modes} defaultMode={me.defaultMode} />
               {onAutonomyChange && canBuild && (
                 <button
                   type="button"

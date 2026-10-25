@@ -855,30 +855,21 @@ function AgentSection() {
   const { me } = useSession();
   const [model, setModel] = useModelChoice();
   const [autonomy, setAutonomy] = useAutonomy();
+  // Only the modes this plan includes (the server refuses the others).
+  const modes = (me.modes ?? []).filter((m) => m.available);
   const options = [
-    {
-      value: "auto" as ModelChoice,
-      label: "Auto (recommended)",
-      description: "Codaq picks the best model for each task",
-    },
-    // Only models the platform currently allows (staff can switch models off).
-    ...me.models
-      .filter((m) => m.available)
-      .map((m) => ({
-        value: m.id as ModelChoice,
-        label: m.label,
-        description: m.description,
-      })),
+    { value: "auto" as ModelChoice, label: modes.length ? `Default (${modes.find((m) => m.id === me.defaultMode)?.label ?? "Codaq Pro"})` : "Codaq", description: modes.length ? "Codaq Pro unless you pick another mode" : "Free builds with Codaq's standard setup" },
+    ...modes.map((m) => ({ value: m.id as ModelChoice, label: m.label, description: m.description })),
   ];
   return (
     <>
       <Panel
-        title="Default model"
-        description="Used for new messages. You can still switch models in the prompt box; your choice is remembered on this device."
+        title="Default AI mode"
+        description="Used for new messages. You can still switch modes in the prompt box; your choice is remembered on this device."
       >
         <div className="max-w-md">
           <Select
-            label="Model"
+            label="AI mode"
             hideLabel
             value={model}
             onChange={setModel}

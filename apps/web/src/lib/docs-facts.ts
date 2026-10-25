@@ -4,7 +4,7 @@
  * "<!-- facts:name -->". Values use the default platform settings; staff can change the markup
  * and plan → model routing in the console, and the docs say so where it matters.
  */
-import {
+import { MODE_ORDER, MODES, PLAN_MODES,
   AGENT_WORKSPACE,
   computeCharge,
   DEFAULT_MARKUP_X,
@@ -46,6 +46,7 @@ const TABLES: Record<string, () => string> = {
         ["Price", ...PLAN_ORDER.map((p) => (p === "FREE" ? "$0" : p === "PAYG" ? "Extra credit, for accounts that have had a paid plan" : `${money(PLANS[p].priceMicro, 0)}/month or ${money(yearlyPriceMicro(PLANS[p].priceMicro), 0)}/year`))],
         ["Credit", ...PLAN_ORDER.map((p) => (p === "FREE" ? `${money(FREE_SIGNUP_CREDIT)} once` : p === "PAYG" ? `What you buy (${money(PAYG_TOPUP.minUsd * 1e6, 0)}–${money(PAYG_TOPUP.maxUsd * 1e6, 0)} at a time), never expires` : `${money(PLANS[p].creditsMicro, 0)} every month`))],
         ["The building agent", ...PLAN_ORDER.map((p) => (PLAN_LIMITS[p].agent ? "Yes" : "No, chat only"))],
+        ["AI modes", ...PLAN_ORDER.map((p) => (PLAN_MODES[p].length ? PLAN_MODES[p].map((m) => MODES[m].label.replace("Codaq ", "")).join(", ") : "Standard setup"))],
         ["Tasks at the same time", ...PLAN_ORDER.map((p) => PLAN_LIMITS[p].parallelTasks)],
         ["Boost agent (bigger step budget on large tasks)", ...PLAN_ORDER.map((p) => yes(PLAN_LIMITS[p].boost))],
         ["Extra workspaces", ...PLAN_ORDER.map((p) => PLAN_LIMITS[p].extraWorkspaces)],
@@ -61,6 +62,21 @@ const TABLES: Record<string, () => string> = {
     return table(
       ["Model", "Provider", ...PLAN_ORDER.map(planName), "Status"],
       SELECTABLE_MODELS.map((m) => [m.label, m.provider, ...PLAN_ORDER.map((p) => (pm[p].includes(m.id) ? "✓" : "")), m.access === "pending" ? "Coming soon" : "Available"]),
+    );
+  },
+
+  modes: () => {
+    const names = (ids: readonly string[]) => ids.map((id) => SELECTABLE_MODELS.find((x) => x.id === id)?.label ?? id).join(", then ");
+    return table(
+      ["", ...MODE_ORDER.map((m) => MODES[m].label)],
+      [
+        ["Best for", ...MODE_ORDER.map((m) => MODES[m].description)],
+        ["Builds use", ...MODE_ORDER.map((m) => names(MODES[m].models.agent.heavy))],
+        ["Steps per task (model calls)", ...MODE_ORDER.map((m) => MODES[m].steps.modelCalls)],
+        ["Deeper reasoning before it starts", ...MODE_ORDER.map((m) => yes(MODES[m].thinkingBudget > 0))],
+        ["Design review before it finishes", ...MODE_ORDER.map((m) => yes(MODES[m].designReview))],
+        ["Plans", ...MODE_ORDER.map((m) => PLAN_ORDER.filter((p) => PLAN_MODES[p].includes(m)).map(planName).join(", "))],
+      ],
     );
   },
 

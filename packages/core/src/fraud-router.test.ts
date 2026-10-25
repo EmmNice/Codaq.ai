@@ -163,26 +163,30 @@ describe("intent routing", () => {
     });
     // A change request to an empty project is a build.
     expect(decideRoute({ requestedModel: "auto", classifierOutput: "change light", prompt: "make it blue", fileCount: 0 }).intent).toBe("build");
-    // A complex full-stack build (auth + payments + CRM) routes to the strongest model (Opus).
-    expect(decideRoute({ requestedModel: "auto", prompt: "Build a CRM with auth and payments", fileCount: 0 })).toMatchObject({
+    // A complex full-stack build (auth + payments + CRM) is heavy: Opus in Codaq Max, Sonnet in the default Pro.
+    expect(decideRoute({ requestedModel: "codaq-max", prompt: "Build a CRM with auth and payments", fileCount: 0 })).toMatchObject({
       mode: "agent",
       complexity: "heavy",
       model: "claude-opus-4-6",
     });
+    expect(decideRoute({ requestedModel: "auto", prompt: "Build a CRM with auth and payments", fileCount: 0 })).toMatchObject({ complexity: "heavy", model: "claude-sonnet-4-6", codaqMode: "pro" });
     expect(() => decideRoute({ requestedModel: "nova-micro", prompt: "x", fileCount: 1 })).toThrow();
   });
 
   it("right-sizes agent builds: never Haiku, sized by the project not the message", () => {
     // A short build request must not be sized 'light' into the cheapest model.
-    const store = decideRoute({ requestedModel: "auto", classifierOutput: "build light", prompt: "build a fashion store", fileCount: 0 });
+    const store = decideRoute({ requestedModel: "codaq-max", classifierOutput: "build light", prompt: "build a fashion store", fileCount: 0 });
     expect(store.mode).toBe("agent");
-    expect(store.model).toBe("claude-opus-4-6"); // "store" is a commerce build → Opus
+    expect(store.complexity).toBe("heavy"); // "store" is a commerce build
+    expect(store.model).toBe("claude-opus-4-6"); // Max → Opus
+    // Auto is Codaq Pro: the same heavy build runs on Sonnet, never Opus.
+    expect(decideRoute({ requestedModel: "auto", classifierOutput: "build light", prompt: "build a fashion store", fileCount: 0 }).model).toBe("claude-sonnet-4-6");
     // A plain landing page (no complexity signals) builds on Sonnet, never Haiku.
     const landing = decideRoute({ requestedModel: "auto", classifierOutput: "build light", prompt: "a landing page for my cafe", fileCount: 0 });
     expect(landing.model).toBe("claude-sonnet-4-6");
     // A build triggered by "yes go ahead" inherits the complexity of what was offered.
     const confirmed = decideRoute({
-      requestedModel: "auto",
+      requestedModel: "codaq-max",
       classifierOutput: "conversation light",
       prompt: "yes go ahead",
       fileCount: 0,
@@ -200,8 +204,8 @@ describe("intent routing", () => {
     const fullStack = decideRoute({ requestedModel: "auto", classifierOutput: "change light", prompt: "fix the header", fileCount: 24, project: { hasBackend: true, totalChars: 140_000 } });
     expect(small.model).toBe("claude-haiku-4-5");
     expect(fullStack.model).toBe("claude-sonnet-4-6");
-    // Debugging a full-stack app goes to the strongest model.
-    const dbg = decideRoute({ requestedModel: "auto", classifierOutput: "debug standard", prompt: "login returns 500", fileCount: 24, project: { hasBackend: true } });
+    // Debugging a full-stack app is heavy: in Max it goes to the strongest model.
+    const dbg = decideRoute({ requestedModel: "codaq-max", classifierOutput: "debug standard", prompt: "login returns 500", fileCount: 24, project: { hasBackend: true } });
     expect(dbg.model).toBe("claude-opus-4-6");
     // Chat stays cheap whatever the project size.
     const q = decideRoute({ requestedModel: "auto", classifierOutput: "question light", prompt: "how does auth work here?", fileCount: 24, project: { hasBackend: true } });
