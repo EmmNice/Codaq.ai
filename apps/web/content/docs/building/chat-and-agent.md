@@ -18,9 +18,9 @@ A small model classifies each message. It looks at your message, your previous m
 
 Messages that try to override Codaq's instructions are answered in chat and never reach the agent.
 
-## Free is chat only
+## The agent on Free
 
-On the Free plan every message is answered in chat. If you ask for a build, Codaq explains that building and changing apps uses the Codaq agent, which needs a paid plan, and that on Free you can chat to ask questions and plan your app. You can still edit files yourself, preview, publish (up to 3 apps) and import code on Free.
+Free includes the agent, so you can try real builds before you pay. On Free the agent always builds with Claude Haiku 4.5 and has a smaller step budget per task than paid plans, which suits small and medium apps. It uses your $5 sign-up credit like any other task. The model you pick on Free (Amazon Nova, Llama or OpenAI gpt-oss) is used for chat. Paid plans build with stronger models, take on bigger tasks, and get the design review before a task finishes.
 
 ## Secrets in chat
 

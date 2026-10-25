@@ -125,7 +125,7 @@ export async function runToolAgent(
   const rate = config.rate;
   // Defence in depth: the worker already refuses agent work on plans without the agent.
   if (!limitsFor(config.plan).agent) {
-    await send(job.connectionId, { type: "error", generationId: job.generationId, code: "AGENT_NOT_IN_PLAN", message: "Building apps uses the Codaq agent, which is on the paid plans." });
+    await send(job.connectionId, { type: "error", generationId: job.generationId, code: "AGENT_NOT_IN_PLAN", message: "Building apps uses the Codaq agent, which isn't included in your plan." });
     return;
   }
   const router = config.router ?? { chargeMicro: 0, rawMicro: 0 };
@@ -543,7 +543,9 @@ export async function runToolAgent(
         // Heavy (full-stack/commerce/dashboard) builds were hitting the 40-step cap mid-build in the
         // quality eval. Budget, deadline and hard deadline still bound cost and time.
         // Boost (Scale and up): a larger step budget, so big tasks finish in one go.
-        ...(complexity === "heavy" ? { maxModelCalls: boost ? 90 : 70, maxToolCalls: boost ? 180 : 140 } : boost ? { maxModelCalls: 60, maxToolCalls: 120 } : {}),
+        ...(limitsFor(config.plan).agentSteps
+          ? { maxModelCalls: limitsFor(config.plan).agentSteps!.modelCalls, maxToolCalls: limitsFor(config.plan).agentSteps!.toolCalls }
+          : complexity === "heavy" ? { maxModelCalls: boost ? 90 : 70, maxToolCalls: boost ? 180 : 140 } : boost ? { maxModelCalls: 60, maxToolCalls: 120 } : {}),
         // Extended thinking for the planning turn of new heavy builds (capability flag; lab first).
         thinkingBudget: capability("extendedThinking") && complexity === "heavy" && route.intent === "build" ? 4000 : 0,
       },

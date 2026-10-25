@@ -1,4 +1,4 @@
-This walk-through takes you from a new account to a published app. It assumes you'll use the agent, which is included on the paid plans. On Free you can follow the same steps and Codaq will answer in chat instead of building.
+This walk-through takes you from a new account to a published app. It uses the Codaq agent, which is included on every plan, Free too.
 
 ## 1. Create an account
 

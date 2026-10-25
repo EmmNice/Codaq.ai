@@ -33,6 +33,7 @@ export const PLANS: Record<PlanId, Plan> = {
     tagline: "Try Codaq with no card required.",
     features: [
       "$5.00 one-time AI credit",
+      "The Codaq agent builds and fixes your apps",
       "AI chat: ask questions and plan your app",
       "Live preview & code editor",
       "Import from GitHub, GitLab or a zip",

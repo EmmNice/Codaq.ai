@@ -1,5 +1,6 @@
 ## October 2026
 
+- **The agent on Free.** New accounts can build with the agent straight away, on Claude Haiku 4.5 with a smaller step budget, paid from the $5 sign-up credit.
 - **Pay as you go.** If you have, or have had, a paid plan, you can buy extra credit from $5 on Plans & credits when your plan's credit runs out. It never expires and is kept when a plan renews or ends.
 - **No automatic cancellation.** Closing an account no longer cancels its plan; the close dialog lets you cancel renewal. Suspended accounts' renewals wait instead of being cancelled.
 - **Usernames** can be changed in Settings → Profile and show as @username in the app. Usernames now really need 3 to 30 characters.

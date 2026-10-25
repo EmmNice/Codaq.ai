@@ -30,7 +30,7 @@ Codaq also uses supporting AI to provide the Services safely: a small model read
 
 ## 5. The agent's actions
 
-On paid plans, Codaq's agent can read and change your project's files, run commands and install packages in an isolated workspace, start your app and test it, create a database for the project, generate images, and ask you for API keys through a secure box that the AI never sees.
+Codaq's agent can read and change your project's files, run commands and install packages in an isolated workspace, start your app and test it, create a database for the project, generate images, and ask you for API keys through a secure box that the AI never sees.
 
 By default the agent asks your permission before risky steps, such as deleting or rewriting files you created, adding rarely used packages, or running commands that could destroy data. If you turn on autonomous mode, the agent makes these decisions itself; you are responsible for that choice. The agent never publishes or deploys on its own: publishing and deploying happen only when you choose them. Every change is saved as a version you can restore.
 

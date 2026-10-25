@@ -49,7 +49,7 @@ export const DOC_CATEGORIES: DocCategory[] = [
     title: "Building with AI",
     docs: [
       d("building/ai-models", "AI models and Auto", "Which models exist, which plan includes each one, and how Auto chooses."),
-      d("building/chat-and-agent", "Chat and the agent", "The two ways Codaq answers you, and why Free is chat only."),
+      d("building/chat-and-agent", "Chat and the agent", "The two ways Codaq answers you, and how the agent works on Free."),
       d("building/how-the-agent-works", "How the agent works", "Planning, tools, browser checks, repairs, limits, steering and stopping."),
       d("building/permissions-and-autonomy", "Permissions and autonomous mode", "When the agent asks before acting, and what autonomous mode changes."),
       d("building/projects-and-editor", "Projects, the editor and versions", "Files, editing by hand, versions and restore, limits and downloading your code."),

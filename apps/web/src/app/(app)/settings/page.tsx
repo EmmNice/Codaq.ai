@@ -893,7 +893,7 @@ function AgentSection() {
         >
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line-soft bg-obsidian/60 px-4 py-3">
             <p className="text-sm text-slate-2">
-              The Free plan includes AI chat only. The agent is on the paid plans.
+              Your plan includes AI chat only.
             </p>
             <a href="/billing" className="btn-primary px-3 py-1.5 text-xs">
               Upgrade
