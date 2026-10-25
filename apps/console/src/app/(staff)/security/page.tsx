@@ -8,9 +8,13 @@ import { Shell } from "@/components/shell";
 import { useStaff } from "@/components/staff-session";
 import { Card, ErrorNote, inputClass, LoadMore, Loading, Metric, MetricGrid, Pill, ReasonDialog, Table, Tabs, Td, num, useLoad, usePaged, when } from "@/components/ui";
 import { adminApi, can, type FraudAlert } from "@/lib/admin-api";
+import { PolicyEditor, RiskOverview } from "@/components/security-risk";
 
 const KIND_LABEL: Record<string, string> = {
-  PROMPT_RATE: "Prompt flood (>10/min)",
+  PROMPT_RATE: "Prompt flood (temporary throttle)",
+  SECURITY_REVIEW: "Security review needed",
+  SECURITY_APPEAL: "Customer appeal",
+  PAYMENT_DISPUTE: "Payment dispute / chargeback",
   SIGNUP_IP_RATE: "Sign-up flood from one IP",
   DISPOSABLE_EMAIL: "Disposable email",
   DUPLICATE_EMAIL: "Repeat free-credit attempt",
@@ -163,7 +167,7 @@ function IpBlocks() {
           <ReasonDialog
             open={Boolean(dialog)}
             title={dialog?.block ? `Block ${dialog.ip}?` : `Unblock ${dialog?.ip}?`}
-            description={dialog?.block ? "Requests from this address are refused for 7 days, including sign-ups." : "Requests from this address are allowed again immediately."}
+            description={dialog?.block ? "Sign-ups and sign-ins from this address are refused for 7 days. Use sparingly: one IP is often shared by many real people (offices, campuses, mobile carriers)." : "Requests from this address are allowed again immediately."}
             confirmLabel={dialog?.block ? "Block" : "Unblock"}
             danger={dialog?.block}
             onClose={() => setDialog(null)}
@@ -182,7 +186,7 @@ function IpBlocks() {
 }
 
 export default function SecurityPage() {
-  const [tab, setTab] = useState<"alerts" | "network">("alerts");
+  const [tab, setTab] = useState<"risk" | "alerts" | "network" | "policy">("risk");
   return (
     <Shell
       title="FraudShield & security"
@@ -190,14 +194,16 @@ export default function SecurityPage() {
         <Tabs
           value={tab}
           options={[
-            { id: "alerts", label: "Fraud alerts" },
+            { id: "risk", label: "Risk & restrictions" },
+            { id: "alerts", label: "Review cases" },
             { id: "network", label: "IP blocks & protections" },
+            { id: "policy", label: "Policy" },
           ]}
           onChange={setTab}
         />
       }
     >
-      {tab === "alerts" ? <Alerts /> : <IpBlocks />}
+      {tab === "risk" ? <RiskOverview /> : tab === "alerts" ? <Alerts /> : tab === "network" ? <IpBlocks /> : <PolicyEditor />}
     </Shell>
   );
 }
