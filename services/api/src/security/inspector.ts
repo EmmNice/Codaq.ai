@@ -24,10 +24,13 @@ export async function inspectSbom(deps: Dependency[], send: (cmd: ScanSbomComman
   const res = (await send(new ScanSbomCommand({ sbom: cycloneDx(deps) as never, outputFormat: "CYCLONE_DX_1_5" }))) as { sbom?: { vulnerabilities?: CdxVuln[]; components?: { "bom-ref"?: string; name?: string; version?: string; purl?: string }[] } };
   const vulns = res.sbom?.vulnerabilities ?? [];
   const byRef = new Map(deps.map((d) => [`pkg:${d.ecosystem === "PyPI" ? "pypi" : d.ecosystem === "Go" ? "golang" : "npm"}/${d.ecosystem === "npm" && d.name.startsWith("@") ? `%40${d.name.slice(1)}` : d.name}@${d.version}`, d]));
+  // Inspector renumbers bom-refs in its answer ("comp-1"); its components carry the purl back.
+  const refToPurl = new Map((res.sbom?.components ?? []).filter((c) => c["bom-ref"] && c.purl).map((c) => [c["bom-ref"]!, c.purl!]));
   const out: GateFinding[] = [];
   for (const v of vulns) {
     for (const a of v.affects ?? []) {
-      const d = byRef.get(a.ref) ?? deps.find((x) => a.ref.includes(`${x.name.replace("@", "%40")}@${x.version}`));
+      const purl = refToPurl.get(a.ref) ?? a.ref;
+      const d = byRef.get(purl) ?? deps.find((x) => purl.includes(`${x.name.replace("@", "%40")}@${x.version}`));
       if (!d) continue;
       const scores = (v.ratings ?? []).map((r) => r.score).filter((s): s is number => typeof s === "number");
       const word = (v.ratings ?? []).map((r) => r.severity).find((s) => s && s !== "none");

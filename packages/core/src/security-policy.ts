@@ -188,7 +188,7 @@ export const DEFAULT_SECURITY_POLICY: SecurityPolicy = {
     malicious_code: W(40, true),
     prompt_injection: W(15),
     // Polling a just-deleted project or a revoked collaborator tab also produces denials.
-    cross_tenant_probe: W(20),
+    cross_tenant_probe: W(25),
     payment_mismatch: W(30, true),
     payment_dispute: W(35, true),
     checkout_velocity: W(15),

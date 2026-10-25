@@ -213,6 +213,7 @@ export const FREE_TASKS_PER_DAY = { FREE: 2, PAID: 8 } as const;
 const FREE_TASK_DAY_KEY = (sub: string, day: string) => ({ PK: `SPEND#${sub}`, SK: `FREEFIX#${day}` });
 
 export class FreeTaskLimitError extends Error {
+  readonly code = "FREE_TASK_LIMIT";
   constructor(public readonly limit: number) {
     super(`Free security fixes are limited to ${limit} a day per account.`);
   }
@@ -283,6 +284,7 @@ export async function reserve(input: {
       .send(new UpdateCommand({ TableName: env.tableName, Key: keys.statsDay(day), UpdateExpression: free ? "ADD committedRawMicro :e, freeCommittedRawMicro :e" : "ADD committedRawMicro :e", ExpressionAttributeValues: { ":e": -rawEstMicro } }))
       .catch((e) => console.error("cap rollback failed", e));
 
+  for (let attempt = 0; ; attempt++) {
   try {
     await ddb.send(
       new TransactWriteCommand({
@@ -363,7 +365,15 @@ export async function reserve(input: {
         ],
       }),
     );
+    break;
   } catch (err) {
+    // Two of this account's requests at the same instant: DynamoDB cancels one transaction with
+    // TransactionConflict. That's not "out of credit": retry briefly with jitter.
+    const rs = (err as { CancellationReasons?: { Code?: string }[] }).CancellationReasons ?? [];
+    if (attempt < 5 && rs.some((r) => r.Code === "TransactionConflict") && !rs.some((r) => r.Code === "ConditionalCheckFailed")) {
+      await new Promise((r) => setTimeout(r, 25 + Math.random() * 75 * (attempt + 1)));
+      continue;
+    }
     await rollbackCaps();
     if (!isConditionalFailure(err)) throw err;
     const reasons = (err as { CancellationReasons?: { Code?: string }[] }).CancellationReasons ?? [];
@@ -385,6 +395,7 @@ export async function reserve(input: {
     }
     if (active >= (input.maxActive ?? MAX_CONCURRENT_GENERATIONS)) throw new TooManyConcurrentError();
     throw new InsufficientBalanceError(p.balanceMicro);
+  }
   }
   void warnNearCeiling(sub, day, amountMicro, ceilingMicro, policy.warnAtPct);
 }

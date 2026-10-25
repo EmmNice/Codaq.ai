@@ -185,6 +185,78 @@ async function run() {
   const a1 = await sec.securityAlert({ kind: "test_alert", severity: "high", subject: "user:x", summary: "x" });
   const a2b = await sec.securityAlert({ kind: "test_alert", severity: "high", subject: "user:x", summary: "x" });
   check("alerts are deduplicated per kind+subject", a1 === true && a2b === false, [a1, a2b]);
+
+  // ── Concurrency: many parallel tasks from one account can't pass the ceiling or the balance ──
+  await user("c-1", "FREE", 20_000_000);
+  const par = await Promise.all(Array.from({ length: 12 }, () => reserve("c-1", 1, { maxActive: 50 }).then(() => "ok", (e) => e.code ?? e.message)));
+  const okN = par.filter((x) => x === "ok").length;
+  const pc = await profile("c-1");
+  check("concurrency: 12 parallel $1 tasks on the $6 Free ceiling → at most 6 start", okN <= 6 && okN >= 1, par);
+  check("concurrency: committed spend never passes the ceiling", (await ledger.accountSpendToday("c-1")) <= 6_000_000, await ledger.accountSpendToday("c-1"));
+  check("concurrency: balance and task count match what started", pc.balanceMicro === 20_000_000 - okN * 1_000_000 && pc.activeGenerations === okN, { okN, bal: pc.balanceMicro, act: pc.activeGenerations });
+  check("concurrency: refusals are ceiling/conflict errors, never a crash", par.every((x) => ["ok", "DAILY_CEILING", "INSUFFICIENT_BALANCE", "TOO_MANY_CONCURRENT"].includes(String(x))), [...new Set(par)]);
+  await user("c-2", "PAYG", 3_000_000);
+  const par2 = await Promise.all(Array.from({ length: 10 }, () => reserve("c-2", 1, { plan: "PAYG", maxActive: 50 }).then(() => "ok", (e) => e.code ?? e.message)));
+  const pc2 = await profile("c-2");
+  check("concurrency: 10 parallel $1 tasks with $3 of credit → at most 3, balance never negative", par2.filter((x) => x === "ok").length <= 3 && pc2.balanceMicro >= 0, { par2, bal: pc2.balanceMicro });
+
+  // ── Free security-fix tasks: no credit needed, but bounded per account per day ──
+  const statsKey = { PK: "STATS", SK: `DAY#${new Date().toISOString().slice(0, 10)}` };
+  const raw0 = Number((await ddb.send(new GetCommand({ TableName: T, Key: statsKey, ConsistentRead: true }))).Item?.committedRawMicro ?? 0);
+  await user("ff-1", "FREE", 0);
+  const free = (sub: string, plan: string) => reserve(sub, 0, { plan, free: true, minBalanceMicro: 0, maxActive: 50 }).then(() => "ok", (e) => e.code ?? e.message);
+  const f1 = [await free("ff-1", "FREE"), await free("ff-1", "FREE"), await free("ff-1", "FREE")];
+  check("free fix: a $0 Free account can run its free fixes, then hits the daily limit", f1.join(",") === "ok,ok,FREE_TASK_LIMIT", f1);
+  const pf = await profile("ff-1");
+  check("free fix: no credit held, no customer ceiling used", pf.balanceMicro === 0 && pf.reservedMicro === 0 && (await ledger.accountSpendToday("ff-1")) === 0, pf);
+  const raw1 = Number((await ddb.send(new GetCommand({ TableName: T, Key: statsKey, ConsistentRead: true }))).Item?.committedRawMicro ?? 0);
+  check("free fix: each holds its $0.50 Free budget against the platform caps", raw1 - raw0 === 2 * 500_000, raw1 - raw0);
+  await user("ff-2", "PRO", 0);
+  const f2 = await Promise.all(Array.from({ length: 12 }, () => free("ff-2", "PRO")));
+  check("free fix: 12 parallel free fixes on a paid plan → exactly 8 (atomic limit)", f2.filter((x) => x === "ok").length === 8, f2);
+  const { orphanCharge } = await import("../src/jobs/orphans.js");
+  const oc = orphanCharge({ amountMicro: 0, meteredMicro: 0, rateNum: 3, rateDen: 1, freeTask: true, rawEstMicro: 500_000 });
+  check("free fix: a crashed free task is settled at its raw estimate (caps fail closed)", oc.chargeMicro === 0 && oc.rawCostMicro === 500_000, oc);
+
+  // ── Refunds and chargebacks take back the credit the payment bought ──
+  await user("rv-1", "PAYG", 0);
+  await ledger.addPurchasedCredit({ sub: "rv-1", creditMicro: 10_000_000, paidMicro: 10_000_000, reference: "ref-rv1" });
+  await ddb.send(new PutCommand({ TableName: T, Item: { ...(await profile("rv-1")), balanceMicro: 6_000_000 } })); // $4 already spent
+  const r1v = await ledger.reversePaymentCredit({ sub: "rv-1", reference: "ref-rv1", fraction: 1, eventKey: "refund:1", reason: "refund" });
+  const prv = await profile("rv-1");
+  check("refund: unspent credit removed, spent part recorded as shortfall, balance never negative", r1v.reversedMicro === 6_000_000 && r1v.shortfallMicro === 4_000_000 && prv.balanceMicro === 0 && prv.reversalShortfallMicro === 4_000_000, { r1v, bal: prv.balanceMicro });
+  check("refund: the same webhook again changes nothing", (await ledger.reversePaymentCredit({ sub: "rv-1", reference: "ref-rv1", fraction: 1, eventKey: "refund:1", reason: "refund" })).duplicate);
+  const after2 = await ledger.reversePaymentCredit({ sub: "rv-1", reference: "ref-rv1", fraction: 1, eventKey: "dispute", reason: "dispute" });
+  check("refund then dispute on one payment: never more than the payment granted", after2.reversedMicro === 0 && after2.shortfallMicro === 0, after2);
+  await user("rv-2", "PAYG", 0);
+  await ledger.addPurchasedCredit({ sub: "rv-2", creditMicro: 10_000_000, paidMicro: 10_000_000, reference: "ref-rv2" });
+  const halves = await Promise.all([1, 2, 3].map((i) => ledger.reversePaymentCredit({ sub: "rv-2", reference: "ref-rv2", fraction: 0.5, eventKey: `refund:p${i}`, reason: "refund" })));
+  const total = halves.reduce((t, h) => t + h.reversedMicro, 0);
+  check("partial refunds in parallel: total taken back is capped at what the payment bought", total === 10_000_000 && (await profile("rv-2")).balanceMicro === 0, halves.map((h) => h.reversedMicro));
+  check("refund: a payment that granted nothing to this account takes nothing (misattributed metadata)", (await ledger.reversePaymentCredit({ sub: "c-1", reference: "ref-rv2", fraction: 1, eventKey: "x", reason: "dispute" })).reversedMicro === 0);
+
+  // ── Renewal webhook after inline settlement: no false "unbound renewal" signal ──
+  const subs = await import("../src/lib/subscriptions.js");
+  await user("rn-1", "PRO", 0);
+  await ddb.send(new PutCommand({ TableName: T, Item: { PK: "PAYMENT#cdq-ren-rn1-x-a1", SK: "DONE", sub: "rn-1" } }));
+  const rn = await subs.settlePayment({ status: "success", reference: "cdq-ren-rn1-x-a1", amount: 1000, currency: "USD", metadata: { purpose: "renewal", sub: "rn-1" } } as never);
+  const rnRisk = (await ddb.send(new GetCommand({ TableName: T, Key: { PK: "RISK#user:rn-1", SK: "STATE" }, ConsistentRead: true }))).Item;
+  check("renewal: an already-settled renewal's webhook is 'already applied', with no risk signal", rn.reason === "already applied" && !rnRisk, { rn, rnRisk });
+
+  // ── Lifting a restriction starts the score again ──
+  await sec.liftRestriction("bad-1", "staff", "reviewed");
+  const bad = (await ddb.send(new GetCommand({ TableName: T, Key: { PK: "RISK#user:bad-1", SK: "STATE" }, ConsistentRead: true }))).Item;
+  check("lift: score cleared, so one weak signal can't restrict again", !bad && (await profile("bad-1")).restrictionLevel === undefined, bad);
+
+  // ── Monitor mode is the default until staff save a policy (fail safe) ──
+  const { DeleteCommand: Del } = await import("@aws-sdk/lib-dynamodb");
+  await ddb.send(new Del({ TableName: T, Key: { PK: "CONFIG", SK: "SECURITY" } }));
+  sec.resetSecurityCache();
+  delete process.env.SECURITY_DEFAULT_MODE;
+  check("policy: with no saved policy the mode is monitor", (await sec.securityPolicy()).mode === "monitor");
+  sec.resetSecurityCache();
+  process.env.SECURITY_DEFAULT_MODE = "enforce";
+  check("policy: a stage can default to enforce (dev)", (await sec.securityPolicy()).mode === "enforce");
 }
 
 main().catch((e) => {
