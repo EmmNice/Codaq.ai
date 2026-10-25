@@ -1,22 +1,21 @@
 import * as Clipboard from "expo-clipboard";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { Check, Copy, ExternalLink, Monitor, Moon, RefreshCw, Search, Sun } from "lucide-react-native";
+import { Check, Copy, ExternalLink, RefreshCw, Search } from "lucide-react-native";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Switch, View, Alert as RNAlert, ScrollView, TextInput } from "react-native";
-import { formatUsd } from "@codaq/core";
 import { getAppConfig, useAppConfig } from "@/lib/app-config";
 import { ModelPicker } from "@/components/model-picker";
 import { Panel, Row, SettingsPage } from "@/components/settings-ui";
 import { Alert, Button, Input, PasswordInput, Spinner, Text } from "@/components/ui";
-import { accountApi, api } from "@/lib/api";
+import { accountApi } from "@/lib/api";
 import { changePassword } from "@/lib/auth";
 import { config } from "@/lib/config";
 import { userMessage } from "@/lib/errors";
 import { openLegal, type LegalSlug } from "@/lib/legal";
 import { useAutonomy, useModelChoice } from "@/lib/prefs";
 import { useMe, useSession } from "@/lib/session";
-import { fonts, radius, useTheme, useThemeChoice, type ThemeChoice } from "@/lib/theme";
+import { fonts, radius, useTheme } from "@/lib/theme";
 import { timeAgo } from "@/lib/time";
 import { byokApi, refreshByok, type ByokKey, type ByokModel, type ByokProviderInfo } from "@/lib/byok";
 import { notificationsApi, useAgentBuzz } from "@/lib/notifications";
@@ -55,6 +54,19 @@ function ProfileSection() {
     return () => clearTimeout(timer);
   }, [handle, changed, USERNAME]);
 
+  // A new username is a public identity change: say what happens before doing it.
+  const confirmSave = () => {
+    if (!(changed && handle && me.username)) return void save();
+    RNAlert.alert(
+      "Change your username?",
+      `@${me.username} → @${handle}\n\nLinks and invites that use @${me.username} will stop working, and someone else can take it.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Change username", onPress: () => void save() },
+      ],
+    );
+  };
+
   const save = async () => {
     setBusy(true);
     setMsg(null);
@@ -74,7 +86,7 @@ function ProfileSection() {
     <Panel
       title="Name and username"
       description="Your name is shown on your account and to people you invite. Your username is your unique handle on Codaq."
-      footer={<Button title="Save changes" busy={busy} disabled={!dirty || !usernameOk} onPress={() => void save()} style={{ minHeight: 38, paddingVertical: 8 }} />}
+      footer={<Button title="Save changes" busy={busy} disabled={!dirty || !usernameOk} onPress={confirmSave} style={{ minHeight: 38, paddingVertical: 8 }} />}
     >
       {msg ? <Alert kind={msg.kind}>{msg.text}</Alert> : null}
       <Input label="First name" value={first} onChangeText={setFirst} maxLength={40} autoComplete="given-name" textContentType="givenName" />
@@ -181,41 +193,6 @@ function SecuritySection() {
   );
 }
 
-function AppearanceSection() {
-  const t = useTheme();
-  const [choice, setChoice] = useThemeChoice();
-  const opts: { id: ThemeChoice; label: string; icon: typeof Sun; hint: string }[] = [
-    { id: "light", label: "Light", icon: Sun, hint: "Bright background" },
-    { id: "dark", label: "Dark", icon: Moon, hint: "Easy on the eyes" },
-    { id: "system", label: "System", icon: Monitor, hint: "Match your device" },
-  ];
-  return (
-    <Panel title="Theme" description="Applies on this device.">
-      <View accessibilityRole="radiogroup" style={{ gap: 10 }}>
-        {opts.map((o) => {
-          const on = choice === o.id;
-          return (
-            <Pressable
-              key={o.id}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: on }}
-              onPress={() => setChoice(o.id)}
-              style={{ flexDirection: "row", alignItems: "center", gap: 12, borderRadius: radius.xl, borderWidth: 1, borderColor: on ? t.pink : t.line, backgroundColor: on ? t.pinkTint : t.obsidian, padding: 14 }}
-            >
-              <o.icon size={18} color={on ? t.pink : t.slate} />
-              <View style={{ flex: 1 }}>
-                <Text tone="white" weight="500" style={{ fontSize: 14 }}>{o.label}</Text>
-                <Text tone="slate" style={{ fontSize: 12 }}>{o.hint}</Text>
-              </View>
-              {on ? <Check size={16} color={t.pink} /> : null}
-            </Pressable>
-          );
-        })}
-      </View>
-    </Panel>
-  );
-}
-
 function AgentSection() {
   const t = useTheme();
   const me = useMe();
@@ -239,83 +216,6 @@ function AgentSection() {
       ) : (
         <Panel title="Codaq agent" description="Your plan includes AI chat only." />
       )}
-    </>
-  );
-}
-
-interface LedgerEntry {
-  kind: string;
-  amountUsd: number;
-  createdAt: string;
-  modelId?: string;
-}
-
-function UsageSection() {
-  const t = useTheme();
-  const me = useMe();
-  const [ledger, setLedger] = useState<LedgerEntry[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [spent30, setSpent30] = useState(0);
-  useEffect(() => {
-    api<{ entries: LedgerEntry[] }>("/me/ledger")
-      .then((r) => {
-        const since = Date.now() - 30 * 86400_000;
-        setLedger(r.entries);
-        setSpent30(r.entries.filter((e) => e.amountUsd < 0 && Date.parse(e.createdAt) >= since).reduce((n, e) => n - e.amountUsd, 0));
-      })
-      .catch((e: unknown) => (setLedger([]), setError(userMessage(e))));
-  }, []);
-  const pct = me.periodCreditsMicro > 0 ? Math.min(100, Math.round((me.balanceMicro / me.periodCreditsMicro) * 100)) : 0;
-  const stat = (label: string, value: string, mono = true) => (
-    <View style={{ flex: 1, minWidth: 140, borderRadius: radius.xl, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.obsidian, padding: 16 }}>
-      <Text tone="slate" style={{ fontSize: 12 }}>{label}</Text>
-      <Text tone="white" mono={mono} style={{ marginTop: 4, fontSize: 20 }}>{value}</Text>
-    </View>
-  );
-  return (
-    <>
-      <Panel
-        title="Credits"
-        footer={<Button title={me.plan === "FREE" && config.purchaseLinks ? "Upgrade plan" : "See plans"} onPress={() => router.push("/plans")} style={{ minHeight: 38, paddingVertical: 8 }} />}
-      >
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-          {stat("Remaining", formatUsd(me.balanceMicro))}
-          {stat("Used (last 30 days)", `$${spent30.toFixed(2)}`)}
-          {stat("Plan", planName(me.plan), false)}
-        </View>
-        {me.periodCreditsMicro > 0 ? (
-          <View>
-            <View style={{ height: 8, overflow: "hidden", borderRadius: 4, backgroundColor: t.fill }}>
-              <View style={{ height: "100%", width: `${pct}%`, borderRadius: 4, backgroundColor: t.pink }} />
-            </View>
-            <Text tone="slate" style={{ marginTop: 6, fontSize: 12 }}>
-              {pct}% of {formatUsd(me.periodCreditsMicro)} left{me.currentPeriodEnd ? ` · renews ${new Date(me.currentPeriodEnd).toLocaleDateString()}` : ""}
-            </Text>
-          </View>
-        ) : null}
-      </Panel>
-      <Panel title="Recent activity">
-        {error ? <Alert>{error}</Alert> : null}
-        {ledger === null ? (
-          <Spinner />
-        ) : ledger.length === 0 ? (
-          <Text tone="slate" style={{ fontSize: 14 }}>No activity yet.</Text>
-        ) : (
-          <View>
-            {ledger.slice(0, 10).map((e, i) => (
-              <View key={i} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: t.lineSoft }}>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text numberOfLines={1} style={{ fontSize: 14, textTransform: "capitalize" }}>{e.kind.replace(/_/g, " ").toLowerCase()}</Text>
-                  <Text tone="slate" numberOfLines={1} style={{ fontSize: 12 }}>{timeAgo(e.createdAt)}{e.modelId ? ` · ${e.modelId}` : ""}</Text>
-                </View>
-                <Text mono tone={e.amountUsd < 0 ? "slate2" : "success"} style={{ fontSize: 13 }}>
-                  {e.amountUsd < 0 ? "−" : "+"}${Math.abs(e.amountUsd).toFixed(4)}
-                </Text>
-              </View>
-            ))}
-          </View>
-        )}
-      </Panel>
     </>
   );
 }
@@ -739,16 +639,17 @@ const PAGES: Record<string, () => React.ReactElement> = {
   profile: ProfileSection,
   account: AccountSection,
   security: SecuritySection,
-  appearance: AppearanceSection,
   agent: AgentSection,
   notifications: NotificationsSection,
   api: ApiIntegrationSection,
-  billing: UsageSection,
   data: DataSection,
 };
 
 export default function SettingsSection() {
   const { section } = useLocalSearchParams<{ section: string }>();
+  // Pages that moved out of Settings (the sidebar has them): old links and notifications forward.
+  const moved: Record<string, "/plans" | "/integrations" | "/settings"> = { billing: "/plans", usage: "/plans", connections: "/integrations", appearance: "/settings" };
+  if (section && moved[section]) return <Redirect href={moved[section]} />;
   const item = SECTIONS.flatMap((s) => s.items).find((i) => i.id === section);
   const Page = PAGES[section ?? ""];
   if (!item || !Page) return <Redirect href="/settings" />;

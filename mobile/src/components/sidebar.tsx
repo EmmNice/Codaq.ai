@@ -373,7 +373,7 @@ function SidebarBody({ onClose, onNew, persistent }: { onClose: () => void; onNe
             <Sparkles size={16} color="#fff" />
           </View>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityState={{ expanded: accountOpen }} onPress={() => setAccountOpen((v) => !v)} style={{ flexDirection: "row", alignItems: "center", gap: 12, borderRadius: radius.lg, paddingHorizontal: 8, paddingVertical: 8 }}>
+        <Pressable testID="account-menu" accessibilityRole="button" accessibilityState={{ expanded: accountOpen }} onPress={() => setAccountOpen((v) => !v)} style={{ flexDirection: "row", alignItems: "center", gap: 12, borderRadius: radius.lg, paddingHorizontal: 8, paddingVertical: 8 }}>
           <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: t.pink, alignItems: "center", justifyContent: "center" }}>
             <Text weight="600" style={{ color: "#fff", fontSize: 14 }}>{displayName.charAt(0).toUpperCase()}</Text>
           </View>

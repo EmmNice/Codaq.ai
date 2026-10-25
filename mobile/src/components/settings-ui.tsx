@@ -1,7 +1,7 @@
 import { router } from "expo-router";
 import { ChevronLeft } from "lucide-react-native";
 import type { ReactNode } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, Pressable, ScrollView, View } from "react-native";
 import { radius, useTheme } from "@/lib/theme";
 import { useDeviceLayout } from "@/lib/device";
 import { AppHeader } from "./sidebar";
@@ -39,7 +39,10 @@ export function SettingsPage({ title, description, children }: { title: string; 
   return (
     <View style={{ flex: 1, backgroundColor: t.obsidian }}>
       <AppHeader />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: d.gutter, paddingTop: 24, paddingBottom: 64, width: "100%", maxWidth: d.contentWidth, alignSelf: "center" }} keyboardShouldPersistTaps="handled">
+      {/* Edge-to-edge (Android 15+) no longer resizes the window for the keyboard: make room
+          ourselves so the field being typed in stays visible above it. */}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+      <ScrollView contentContainerStyle={{ paddingHorizontal: d.gutter, paddingTop: 24, paddingBottom: 64, width: "100%", maxWidth: d.contentWidth, alignSelf: "center" }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets>
         <Pressable accessibilityRole="button" onPress={() => (router.canGoBack() ? router.back() : router.replace("/settings"))} style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 16 }}>
           <ChevronLeft size={16} color={t.slate} />
           <Text tone="slate" style={{ fontSize: 14 }}>Settings</Text>
@@ -50,6 +53,7 @@ export function SettingsPage({ title, description, children }: { title: string; 
         </View>
         <View style={{ gap: 24 }}>{children}</View>
       </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }
