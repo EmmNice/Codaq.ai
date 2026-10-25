@@ -92,7 +92,7 @@ export async function deleteKey(sub: string, provider: ByokProvider): Promise<vo
 export async function keyForTask(sub: string, provider: ByokProvider): Promise<{ apiKey: string; model: string }> {
   await requireByokPlan(sub);
   const item = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: key(sub, provider) }))).Item;
-  if (!item) throw new HttpError(400, "BYOK_NOT_SET", `You haven't added a ${BYOK_INFO[provider].label} key. Add one in Settings → API integration.`);
+  if (!item) throw new HttpError(400, "BYOK_NOT_SET", `You haven't added your ${BYOK_INFO[provider].label} key yet. Add it in Settings → API integration.`);
   if (item.enabled === false) throw new HttpError(400, "BYOK_DISABLED", `Your ${BYOK_INFO[provider].label} key is turned off. Turn it on in Settings → API integration.`);
   const apiKey = await openKey(item.sealed as SealedKey, sub, provider);
   void ddb.send(new UpdateCommand({ TableName: env.tableName, Key: key(sub, provider), UpdateExpression: "SET lastUsedAt = :t", ExpressionAttributeValues: { ":t": nowIso() } })).catch(() => undefined);

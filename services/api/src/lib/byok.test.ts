@@ -114,6 +114,10 @@ describe("providers", () => {
     expect(e.name).not.toBe("ThrottlingException");
     expect(e.message).toMatch(/Codaq's models/);
   });
+  it("Gemini's 400 'API key not valid' is an invalid key", async () => {
+    reply(400, { error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" } });
+    expect(((await validateKey("gemini", "AIzaSyA1234567890123456789012345").catch((x) => x)) as ByokError).code).toBe("INVALID_KEY");
+  });
   it("network failures are reported as the provider being unreachable", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed"));
     expect(((await validateKey("gemini", "AIzaSyA1234567890123456789012345").catch((x) => x)) as ByokError).code).toBe("PROVIDER_UNAVAILABLE");

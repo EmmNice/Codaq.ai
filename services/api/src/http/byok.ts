@@ -36,7 +36,7 @@ export const main = handler(async (event: AuthedEvent) => {
       if ((await hit("BYOKVALIDATE", me.sub, HOUR)) > 20) throw new HttpError(429, "RATE_LIMITED", "Too many key checks. Try again in an hour.");
       const body = parseBody(event, SaveBody);
       const p = provider!;
-      if (!BYOK_INFO[p].keyPattern.test(body.apiKey)) throw new HttpError(400, "INVALID_KEY", `That doesn't look like a ${BYOK_INFO[p].label} API key. ${BYOK_INFO[p].keyHelp}`);
+      if (!BYOK_INFO[p].keyPattern.test(body.apiKey)) throw new HttpError(400, "INVALID_KEY", `That doesn't look like an API key from ${BYOK_INFO[p].label}. ${BYOK_INFO[p].keyHelp}`);
       let models: string[];
       try {
         ({ models } = await validateKey(p, body.apiKey));

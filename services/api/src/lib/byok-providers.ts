@@ -81,7 +81,8 @@ async function call(provider: ByokProvider, key: string, path: string, init: { m
   if (res.status === 402 || /insufficient_quota|credit balance|out of credits?|billing (hard )?limit|exceeded your current quota|quota exceeded|payment required/i.test(body)) {
     throw new ByokError("NO_CREDIT", `Your ${label} account is out of credit. Add credit with ${label}, or switch to Codaq's models (Auto) to keep building.`, res.status);
   }
-  if (res.status === 401) throw new ByokError("INVALID_KEY", `${label} rejected this API key. Check it's correct and active.`, 401);
+  // Gemini answers a bad key with 400 "API key not valid" / "Please pass a valid API key".
+  if (res.status === 401 || (res.status === 400 && /api[_ ]?key (not valid|invalid|expired)|valid api key|API_KEY_INVALID/i.test(body))) throw new ByokError("INVALID_KEY", `${label} rejected this API key. Check it's correct and active.`, 401);
   if (res.status === 403) throw new ByokError("PERMISSION_DENIED", `${label} says this key doesn't have permission${detail ? `: ${detail}` : "."}`, 403);
   if (res.status === 429) throw new ByokError("RATE_LIMITED", `${label} is rate-limiting this key${detail ? ` (${detail})` : ""}. Try again in a moment.`, 429);
   if (res.status === 404) throw new ByokError("MODEL_NOT_FOUND", `${label} doesn't recognise that model${detail ? `: ${detail}` : "."}`, 404);
