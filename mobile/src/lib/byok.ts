@@ -12,11 +12,21 @@ export interface ByokKey {
   label: string;
   hint: string;
   model: string;
-  models: string[];
+  /** Older API deploys sent plain ids; normalised to objects by byokApi. */
+  models: ByokModel[];
+  modelsCheckedAt?: string;
   enabled: boolean;
   validatedAt: string;
   lastUsedAt?: string;
   problem?: { code: string; message: string; at: string };
+}
+export interface ByokModel {
+  id: string;
+  name: string;
+  /** Context window in tokens, when the provider says. */
+  context?: number;
+  /** Costs nothing with the provider (OpenRouter's free models). */
+  free?: boolean;
 }
 export interface ByokProviderInfo {
   id: ByokProvider;
@@ -24,13 +34,23 @@ export interface ByokProviderInfo {
   keyUrl: string;
   keyHelp: string;
   defaultModel: string;
+  /** Typical start of this provider's keys, shown as a hint only (the provider decides). */
+  usualPrefixes?: string[];
 }
+
+const toModels = (list: unknown): ByokModel[] =>
+  Array.isArray(list) ? list.map((m) => (typeof m === "string" ? { id: m, name: m } : (m as ByokModel))).filter((m) => m && typeof m.id === "string") : [];
+const norm = (k: ByokKey): ByokKey => ({ ...k, models: toModels(k.models) });
 
 const enc = encodeURIComponent;
 export const byokApi = {
-  list: () => api<{ keys: ByokKey[]; providers: ByokProviderInfo[] }>("/byok"),
-  save: (provider: ByokProvider, apiKey: string, model?: string) => api<ByokKey>(`/byok/${enc(provider)}`, { method: "PUT", body: { apiKey, model } }),
-  update: (provider: ByokProvider, patch: { enabled?: boolean; model?: string }) => api<ByokKey>(`/byok/${enc(provider)}`, { method: "PATCH", body: patch }),
+  list: () => api<{ keys: ByokKey[]; providers: ByokProviderInfo[] }>("/byok").then((r) => ({ ...r, keys: r.keys.map(norm) })),
+  // Saving checks the key and tries a model with the provider (can take a few seconds per model).
+  save: (provider: ByokProvider, apiKey: string, model?: string) => api<ByokKey>(`/byok/${enc(provider)}`, { method: "PUT", body: { apiKey, model }, timeoutMs: 60_000 }).then(norm),
+  /** Switching model tests it with the provider first. */
+  update: (provider: ByokProvider, patch: { enabled?: boolean; model?: string }) => api<ByokKey>(`/byok/${enc(provider)}`, { method: "PATCH", body: patch, timeoutMs: 45_000 }).then(norm),
+  /** Ask the provider again which models the key can use. */
+  refreshModels: (provider: ByokProvider) => api<{ models: ByokModel[] }>(`/byok/${enc(provider)}/models`, { timeoutMs: 45_000 }).then((r) => ({ models: toModels(r.models) })),
   remove: (provider: ByokProvider) => api(`/byok/${enc(provider)}`, { method: "DELETE" }),
 };
 
