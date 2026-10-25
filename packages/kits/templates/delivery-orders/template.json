@@ -1,0 +1,18 @@
+{
+  "id": "delivery-orders",
+  "version": "1.0.0",
+  "title": "Food and delivery ordering",
+  "summary": "Order-taking for restaurants, food vendors, bakeries, water and gas suppliers: menu with sold-out switches, delivery zones and fees, opening hours, landmark-friendly addresses, pay online or on delivery, a kitchen board, riders who confirm delivery with the customer's 4-digit code, live order tracking and WhatsApp/SMS updates at each step.",
+  "modules": ["mobile-web", "server-core", "payments", "auth-otp", "notifications"],
+  "keywords": {
+    "food delivery": 4, "delivery": 2, "order taking": 4, "take orders": 3, "restaurant": 3, "food vendor": 4, "canteen": 3, "buka": 4, "kitchen": 2, "menu": 2,
+    "rider": 3, "dispatch": 3, "logistics": 2, "bakery orders": 3, "chops": 2, "jollof": 2, "gas refill": 3, "water delivery": 3, "laundry pickup": 3, "order online": 2
+  },
+  "customize": [
+    "src/config.js: APP_NAME, KITCHEN (address, phone, WhatsApp), OPENING_HOURS, DELIVERY_ZONES with fees in minor units, MIN_ORDER_MINOR.",
+    "src/data/menu.js: the real menu (categories, items, prices in minor units).",
+    "Roles: the owner (ADMIN_PHONES) adds kitchen staff (role kitchen) and riders (role rider) by phone.",
+    "Secrets: PAYSTACK_SECRET_KEY (test first), OTP_SECRET, notification keys (WhatsApp updates)."
+  ],
+  "demo": { "path": "/", "expectText": ["Add"] }
+}

@@ -1,0 +1,24 @@
+{
+  "id": "mobile-web",
+  "version": "1.0.0",
+  "title": "Mobile-first web foundation",
+  "summary": "Light, fast app shell for phones on slow networks: API client with timeouts and retries, in-browser demo backend for previews, session storage, offline banner and thumb-sized Tailwind UI parts. No web fonts, icon fonts or heavy libraries.",
+  "requires": [
+    "money"
+  ],
+  "packages": {
+    "package.json": {
+      "type": "module",
+      "dependencies": {
+        "react": "18.3.1",
+        "react-dom": "18.3.1",
+        "react-router-dom": "^6.28.0"
+      }
+    }
+  },
+  "usage": [
+    "Call the server with api(\"/api/...\", { method, body }) from src/lib/api.js. With src/config.js API_URL empty (preview/demo), calls go to demo routes registered with demoRoute() in src/lib/demo.js: register demo handlers for each endpoint the app uses (see the templates' src/demo/).",
+    "Use the parts in src/components/ui.jsx (Button, Field, Input, Select, Card, Badge, Money, Empty, ErrorNote, StatusBar). Import src/styles.css once in src/main.jsx; set the brand colour with --brand in styles.css.",
+    "Keep it light: system fonts, inline SVG, no image carousels, paginate lists, show skeletons/spinners, and handle the OFFLINE/NETWORK errors api() throws with a retry button."
+  ]
+}

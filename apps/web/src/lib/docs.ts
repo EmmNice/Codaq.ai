@@ -54,6 +54,7 @@ export const DOC_CATEGORIES: DocCategory[] = [
       d("building/how-the-agent-works", "How the agent works", "Planning, tools, browser checks, repairs, limits, steering and stopping."),
       d("building/permissions-and-autonomy", "Permissions and autonomous mode", "When the agent asks before acting, and what autonomous mode changes."),
       d("building/projects-and-editor", "Projects, the editor and versions", "Files, editing by hand, versions and restore, limits and downloading your code."),
+      d("building/starter-templates", "Starter templates and payments", "Tested starter apps (store, booking, school, POS, ajo, delivery) and modules for Paystack, Flutterwave, phone sign-in and SMS."),
       d("building/your-own-api-keys", "Using your own API keys", "Run Codaq on your OpenAI, Anthropic, Gemini or OpenRouter key, with no Codaq AI credit used."),
       d("building/secrets-and-env", "API keys and environment variables", "How to give your app secrets safely, and where they're used."),
       d("building/running-code", "Running backends in the Console", "Run Python, Node and Go servers, daily minutes and what they cost."),

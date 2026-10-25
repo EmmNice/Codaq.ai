@@ -1,0 +1,24 @@
+{
+  "id": "payments",
+  "version": "1.0.0",
+  "title": "Payments: Paystack and Flutterwave",
+  "summary": "Checkout, server-side verification, signed and idempotent webhooks, exactly-once fulfilment, partial and full refunds with idempotency keys, payment tables. NGN by default plus GHS, KES, ZAR and USD. Test mode by default with a built-in test checkout when no key is set.",
+  "requires": ["server-core", "money", "validation", "mobile-web"],
+  "env": [
+    { "name": "PAYMENTS_MODE", "secret": false, "description": "test (default) or live. Live refuses test keys, the test checkout and API overrides." },
+    { "name": "PAYMENTS_PROVIDER", "secret": false, "description": "paystack (default) or flutterwave." },
+    { "name": "PAYSTACK_SECRET_KEY", "secret": true, "description": "Paystack secret key (sk_test_... for testing, sk_live_... for live). Paystack dashboard → Settings → API Keys & Webhooks.", "link": "https://dashboard.paystack.com/#/settings/developers" },
+    { "name": "FLUTTERWAVE_SECRET_KEY", "secret": true, "description": "Flutterwave secret key (FLWSECK_TEST-... or FLWSECK-...). Flutterwave dashboard → Settings → API Keys.", "link": "https://app.flutterwave.com/dashboard/settings/apis/live" },
+    { "name": "FLUTTERWAVE_WEBHOOK_HASH", "secret": true, "description": "The secret hash you set for webhooks in the Flutterwave dashboard (Settings → Webhooks)." },
+    { "name": "PUBLIC_APP_URL", "secret": false, "description": "The app's public address, where customers return after paying (https in live mode)." },
+    { "name": "PUBLIC_API_URL", "secret": false, "description": "This server's public address (for the test checkout page)." }
+  ],
+  "usage": [
+    "Server: import { registerPaymentRoutes } from \"./payments/routes.js\"; import { onPaid } from \"./payments/service.js\";",
+    "registerPaymentRoutes(app, { resolveCharge, requireAdmin, currentUser }) where resolveCharge(req, { purpose, purposeId, user }) looks up the thing being paid for IN YOUR DATABASE and returns { amountMinor, currency, description, email, phone, name }. Never read an amount from the request.",
+    "onPaid(async (payment) => { ... }) runs exactly once per successful, verified payment (mark the order paid, send a receipt). It is retried if it throws.",
+    "Webhook URLs to set in the provider dashboard: <PUBLIC_API_URL>/api/payments/webhooks/paystack and /api/payments/webhooks/flutterwave.",
+    "Browser: startCheckout({ purpose, purposeId, navigate }) from src/lib/payments.js (navigate = useNavigate()) sends the customer to pay; route /payment/return renders <PaymentReturn /> and /demo-checkout/:reference renders <DemoCheckout /> (src/components/PaymentPages.jsx). In demo mode call registerPaymentDemo({ resolveCharge, onPaid }) from src/lib/payments-demo.js.",
+    "Ask for keys with request_secret (PAYSTACK_SECRET_KEY etc.), never in chat or code. Keep PAYMENTS_MODE=test until the owner asks to go live."
+  ]
+}
