@@ -154,7 +154,10 @@ export default function Billing() {
   const p = view?.payg;
   const value = Number(amount);
   const amountOk = Boolean(p) && Number.isFinite(value) && value >= (p?.minUsd ?? 0) && value <= (p?.maxUsd ?? 0) && Math.round(value * 100) === value * 100;
-  const pct = me.periodCreditsMicro > 0 ? Math.min(100, Math.round((me.balanceMicro / me.periodCreditsMicro) * 100)) : 0;
+  // Round down: $4.99 of $5.00 is 99%, never "100% left". Anything above zero but under 1% says "<1%".
+  const share = me.periodCreditsMicro > 0 ? Math.min(100, Math.floor((me.balanceMicro * 100) / me.periodCreditsMicro)) : 0;
+  const pctLabel = share === 0 && me.balanceMicro > 0 ? "<1" : String(share);
+  const pct = share;
   const spent30 = spent;
 
   return (
@@ -182,7 +185,7 @@ export default function Billing() {
               <View style={{ height: "100%", width: `${pct}%`, borderRadius: 4, backgroundColor: t.pink }} />
             </View>
             <Text tone="slate" style={{ marginTop: 6, fontSize: 12 }}>
-              {pct}% of {formatUsd(me.periodCreditsMicro)} left{me.currentPeriodEnd && live ? ` · renews ${date(me.currentPeriodEnd)}` : ""}
+              {formatUsd(me.balanceMicro)} of {formatUsd(me.periodCreditsMicro)} left ({pctLabel}%){me.currentPeriodEnd && live ? ` · renews ${date(me.currentPeriodEnd)}` : ""}
             </Text>
           </View>
         ) : null}
