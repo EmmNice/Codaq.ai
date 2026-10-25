@@ -47,7 +47,7 @@ describe("money and environment", () => {
   it("picks the host from the key and refuses unknown keys", () => {
     expect(baseUrlFor("sk_sandbox_x")).toBe("https://sandbox-api.bachs.io");
     expect(baseUrlFor("sk_live_x")).toBe("https://api.bachs.io");
-    expect(() => baseUrlFor("sk_test_paystack")).toThrow();
+    expect(() => baseUrlFor("sk_test_unknownprovider")).toThrow();
   });
 });
 

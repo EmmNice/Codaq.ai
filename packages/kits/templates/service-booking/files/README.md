@@ -37,7 +37,7 @@ Then set `API_URL` in `src/config.js` and `CORS_ORIGINS` on the server.
 
 ## Go live checklist
 
-1. `PAYSTACK_SECRET_KEY` (test key first), webhook `https://<api>/api/payments/webhooks/paystack`, then the live key and `PAYMENTS_MODE=live`. Set `DEPOSIT_PERCENT = 0` in `src/config.js` for no deposits.
+1. `BACHS_SECRET_KEY` (your `sk_sandbox_` key first). In Bachs, add the webhook `https://<api>/api/payments/webhooks/bachs` and store its signing secret as `BACHS_WEBHOOK_SECRET`. Then the `sk_live_` key and `PAYMENTS_MODE=live`. Set `DEPOSIT_PERCENT = 0` in `src/config.js` for no deposits.
 2. `ADMIN_PHONES` (the owner) and `OTP_SECRET`. The owner adds staff by phone number with `PUT /api/admin/staff` (role `staff`).
 3. Messages: `NOTIFY_PROVIDER=termii` + `TERMII_API_KEY` + `TERMII_SENDER_ID`, and `APP_NAME`.
 4. `PUBLIC_APP_URL`, `PUBLIC_API_URL`, and a managed database (`DATABASE_URL` or Codaq's).

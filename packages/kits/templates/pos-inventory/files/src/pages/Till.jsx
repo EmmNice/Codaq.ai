@@ -50,7 +50,7 @@ export default function Till() {
   if (!products) return error ? <><ErrorNote error={error} /><Button className="mt-3" variant="secondary" onClick={load}>Try again</Button></> : <Spinner />;
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
       <section className="space-y-3">
         {cached && <p className="text-sm text-amber-700">Offline: showing saved prices and stock.</p>}
         <Input type="search" placeholder="Search name or scan/type SKU" aria-label="Search products" value={search} onChange={(e) => setSearch(e.target.value)} autoFocus />

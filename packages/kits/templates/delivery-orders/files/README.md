@@ -36,7 +36,7 @@ Set `API_URL` in `src/config.js` and `CORS_ORIGINS` on the server.
 
 ## Go live checklist
 
-1. `PAYSTACK_SECRET_KEY` (test key first), webhook `https://<api>/api/payments/webhooks/paystack`, then the live key and `PAYMENTS_MODE=live`.
+1. `BACHS_SECRET_KEY` (your `sk_sandbox_` key first). In Bachs, add the webhook `https://<api>/api/payments/webhooks/bachs` and store its signing secret as `BACHS_WEBHOOK_SECRET`. Then the `sk_live_` key and `PAYMENTS_MODE=live`.
 2. `ADMIN_PHONES` (owner) and `OTP_SECRET` (also protects delivery codes). The owner adds kitchen staff (role `kitchen`) and riders (role `rider`) with `PUT /api/admin/staff`.
 3. WhatsApp/SMS: `NOTIFY_PROVIDER=termii`, `TERMII_API_KEY`, `TERMII_SENDER_ID`, `APP_NAME`. WhatsApp updates need approved templates; SMS is used when WhatsApp fails.
 4. `PUBLIC_APP_URL`, `PUBLIC_API_URL`, and a managed database (Codaq's or `DATABASE_URL`).

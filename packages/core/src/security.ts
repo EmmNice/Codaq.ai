@@ -36,7 +36,7 @@ const RULES: Rule[] = [
   // ── Secrets ────────────────────────────────────────────────────────────────
   { id: "secret.aws-access-key", severity: "HIGH", ext: [], pattern: /\b(AKIA|ASIA)[0-9A-Z]{16}\b/, message: "AWS access key in source. Load it from an environment variable." },
   { id: "secret.private-key", severity: "HIGH", ext: [], pattern: /-----BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/, message: "Private key in source. Store it in a secret manager." },
-  { id: "secret.stripe-live", severity: "HIGH", ext: [], pattern: /\b(sk|rk)_live_[0-9a-zA-Z]{16,}/, message: "Live Stripe secret key in source." },
+  { id: "secret.stripe-live", severity: "HIGH", ext: [], pattern: /\b(sk|rk)_live_[0-9a-zA-Z]{16,}/, message: "Live payment secret key (Bachs or Stripe) in source." },
   { id: "secret.github-token", severity: "HIGH", ext: [], pattern: /\b(ghp|gho|ghu|ghs|github_pat)_[0-9A-Za-z_]{20,}/, message: "GitHub token in source." },
   { id: "secret.slack-token", severity: "HIGH", ext: [], pattern: /\bxox[baprs]-[0-9A-Za-z-]{10,}/, message: "Slack token in source." },
   { id: "secret.openai-key", severity: "HIGH", ext: [], pattern: /\bsk-(proj-)?[A-Za-z0-9]{32,}/, message: "API secret key in source." },
