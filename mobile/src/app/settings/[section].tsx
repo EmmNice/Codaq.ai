@@ -3,7 +3,7 @@ import { Redirect, router, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { Check, Copy, ExternalLink, Monitor, Moon, Sun } from "lucide-react-native";
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, Switch, View } from "react-native";
+import { Pressable, Switch, View, Alert as RNAlert } from "react-native";
 import { formatUsd } from "@codaq/core";
 import { getAppConfig, useAppConfig } from "@/lib/app-config";
 import { ModelPicker } from "@/components/model-picker";
@@ -18,6 +18,7 @@ import { useAutonomy, useModelChoice } from "@/lib/prefs";
 import { useMe, useSession } from "@/lib/session";
 import { radius, useTheme, useThemeChoice, type ThemeChoice } from "@/lib/theme";
 import { timeAgo } from "@/lib/time";
+import { byokApi, refreshByok, type ByokKey, type ByokProviderInfo } from "@/lib/byok";
 import { notificationsApi, useAgentBuzz } from "@/lib/notifications";
 import { SECTIONS } from "@/lib/settings-sections";
 
@@ -387,6 +388,176 @@ function ExportAppsPanel() {
   );
 }
 
+/**
+ * Bring your own key (web: ApiIntegrationSection). Keys are checked with the provider, then
+ * stored encrypted; the app only ever gets a masked hint. Paid plans only (enforced by the server).
+ */
+function ApiIntegrationSection() {
+  const me = useMe();
+  const [model, setModel] = useModelChoice();
+  const [data, setData] = useState<{ keys: ByokKey[]; providers: ByokProviderInfo[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const paid = me.plan !== "FREE";
+  const load = async () => {
+    try {
+      setData(await byokApi.list());
+      setError(null);
+    } catch (e) {
+      setError(userMessage(e));
+    }
+  };
+  useEffect(() => {
+    if (!paid) return;
+    let alive = true;
+    byokApi
+      .list()
+      .then((r) => alive && setData(r))
+      .catch((e: unknown) => alive && setError(userMessage(e)));
+    return () => {
+      alive = false;
+    };
+  }, [paid]);
+  const changed = async (provider: string, stillUsable: boolean) => {
+    // Turning off or removing the key you're using switches you back to Codaq's models.
+    if (!stillUsable && model === `byok:${provider}`) setModel("auto");
+    refreshByok(true);
+    await load();
+  };
+
+  if (!paid)
+    return (
+      <Panel title="API integration" description="Use your own OpenAI, Anthropic, Google Gemini or OpenRouter key with Codaq's agent.">
+        <Text style={{ fontSize: 14 }}>Using your own API keys is available on paid plans.</Text>
+        <Button title="See plans" variant="outline" onPress={() => router.push("/plans")} style={{ alignSelf: "flex-start" }} />
+      </Panel>
+    );
+  return (
+    <Panel title="API integration" description="Add your own key and choose it in the prompt box. Codaq then runs the agent and chat on your key and uses no Codaq AI credit for those requests; your provider bills you. Choose Auto or a Codaq mode to go back to Codaq's models.">
+      {error ? <Alert>{error}</Alert> : null}
+      {!data ? (
+        <Spinner />
+      ) : (
+        data.providers.map((p) => <ByokCard key={p.id} info={p} saved={data.keys.find((k) => k.provider === p.id)} inUse={model === `byok:${p.id}`} onChanged={(usable) => changed(p.id, usable)} />)
+      )}
+      <Text tone="slate" style={{ fontSize: 12, lineHeight: 18 }}>
+        Keys are checked with the provider before they&apos;re saved, then encrypted (AES-256 with a key held in a separate key service). Codaq never shows a key again and never sends it to the app. Workspace time (when the agent runs your code) is still charged as usual.
+      </Text>
+    </Panel>
+  );
+}
+
+function ByokCard({ info, saved, inUse, onChanged }: { info: ByokProviderInfo; saved?: ByokKey; inUse: boolean; onChanged: (stillUsable: boolean) => Promise<void> }) {
+  const t = useTheme();
+  const [editing, setEditing] = useState(!saved);
+  const [apiKey, setApiKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (fn: () => Promise<unknown>, stillUsable = true) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+      await onChanged(stillUsable);
+      return true;
+    } catch (e) {
+      setError(userMessage(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const models = saved ? [...new Set([saved.model, ...saved.models])] : [];
+  return (
+    <View style={{ gap: 10, borderRadius: radius.xl, borderWidth: 1, borderColor: t.lineSoft, padding: 14 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Text tone="white" weight="500" style={{ fontSize: 14 }}>{info.label}</Text>
+            {saved && inUse ? (
+              <View style={{ borderRadius: radius.full, backgroundColor: t.pinkTint, paddingHorizontal: 8, paddingVertical: 1 }}>
+                <Text tone="pink" weight="600" style={{ fontSize: 10 }}>In use</Text>
+              </View>
+            ) : null}
+          </View>
+          <Text tone="slate" mono={Boolean(saved)} numberOfLines={2} style={{ marginTop: 2, fontSize: 12 }}>
+            {saved ? `${saved.hint} · checked ${timeAgo(saved.validatedAt)}${saved.lastUsedAt ? ` · last used ${timeAgo(saved.lastUsedAt)}` : ""}` : "Not added"}
+          </Text>
+        </View>
+        {saved ? <Switch value={saved.enabled} disabled={busy} onValueChange={(v) => void run(() => byokApi.update(info.id, { enabled: v }), v)} trackColor={{ true: t.pink, false: t.line }} thumbColor="#ffffff" accessibilityLabel={`Use my ${info.label} key`} /> : null}
+      </View>
+      {saved?.problem ? <Alert>{saved.problem.message}</Alert> : null}
+      {error ? <Alert>{error}</Alert> : null}
+      {saved && !editing ? (
+        <>
+          {models.length > 1 ? (
+            <View style={{ gap: 6 }}>
+              <Text weight="500" style={{ fontSize: 13 }}>Model</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                {models.map((m) => (
+                  <Pressable
+                    key={m}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: m === saved.model, disabled: busy }}
+                    disabled={busy || m === saved.model}
+                    onPress={() => void run(() => byokApi.update(info.id, { model: m }))}
+                    style={{ borderRadius: radius.full, borderWidth: 1, borderColor: m === saved.model ? `${t.pink}99` : t.line, backgroundColor: m === saved.model ? t.pinkTint : "transparent", paddingHorizontal: 10, paddingVertical: 5 }}
+                  >
+                    <Text mono tone={m === saved.model ? "pink" : "slate2"} style={{ fontSize: 12 }}>{m}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          ) : (
+            <Text tone="slate" style={{ fontSize: 12 }}>Model: <Text mono style={{ fontSize: 12 }}>{saved.model}</Text></Text>
+          )}
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Button title="Replace key" variant="ghost" disabled={busy} onPress={() => setEditing(true)} style={{ minHeight: 34, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} />
+            <Button
+              title="Delete"
+              variant="ghost"
+              disabled={busy}
+              textStyle={{ fontSize: 12, color: t.dangerText }}
+              style={{ minHeight: 34, paddingVertical: 6 }}
+              onPress={() =>
+                RNAlert.alert(`Delete your ${info.label} key from Codaq?`, undefined, [
+                  { text: "Cancel", style: "cancel" },
+                  { text: "Delete", style: "destructive", onPress: () => void run(() => byokApi.remove(info.id), false) },
+                ])
+              }
+            />
+          </View>
+        </>
+      ) : null}
+      {editing ? (
+        <>
+          <PasswordInput label={`${info.label} API key`} value={apiKey} onChangeText={setApiKey} autoComplete="off" textContentType="none" importantForAutofill="no" />
+          <Text tone="slate" style={{ fontSize: 12, lineHeight: 18 }}>
+            {info.keyHelp}{" "}
+            <Text tone="pink" accessibilityRole="link" onPress={() => void WebBrowser.openBrowserAsync(info.keyUrl)} style={{ fontSize: 12 }}>Get a key</Text>
+          </Text>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Button
+              title="Check and save"
+              busy={busy}
+              disabled={apiKey.trim().length < 20}
+              onPress={() =>
+                void run(() => byokApi.save(info.id, apiKey.trim())).then((ok) => {
+                  if (ok) {
+                    setApiKey("");
+                    setEditing(false);
+                  }
+                })
+              }
+              style={{ minHeight: 38, paddingVertical: 8 }}
+            />
+            {saved ? <Button title="Cancel" variant="ghost" disabled={busy} onPress={() => (setEditing(false), setApiKey(""))} style={{ minHeight: 38, paddingVertical: 8 }} /> : null}
+          </View>
+        </>
+      ) : null}
+    </View>
+  );
+}
+
 /** Web: NotificationsSection. Email switches are on the account; the buzz is per device. */
 function NotificationsSection() {
   const t = useTheme();
@@ -523,6 +694,7 @@ const PAGES: Record<string, () => React.ReactElement> = {
   appearance: AppearanceSection,
   agent: AgentSection,
   notifications: NotificationsSection,
+  api: ApiIntegrationSection,
   billing: UsageSection,
   data: DataSection,
 };

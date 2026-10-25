@@ -1,9 +1,10 @@
-import { Check, ChevronDown, Gauge, Lock, Rocket, Sparkles, Zap } from "lucide-react-native";
-import { useState } from "react";
+import { Check, ChevronDown, Gauge, KeyRound, Lock, Rocket, Sparkles, Zap } from "lucide-react-native";
+import { useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { firstPlanWith, useAppConfig } from "@/lib/app-config";
 import type { Me } from "@/lib/api";
+import { useByokKeys, type ByokKey } from "@/lib/byok";
 import { useSession } from "@/lib/session";
 import { radius, useTheme } from "@/lib/theme";
 import { Text } from "./ui";
@@ -21,8 +22,10 @@ const ICONS: Record<string, typeof Zap> = { "codaq-fast": Zap, "codaq-pro": Gaug
  * what's sent identical to what the picker shows (a model saved before modes existed, or a mode
  * the plan lost, would otherwise still be sent while the pill says Auto).
  */
-export function validChoice(me: Me | null | undefined, value: string): string {
+export function validChoice(me: Me | null | undefined, value: string, byok?: ByokKey[] | null): string {
   if (value === "auto" || !me) return "auto";
+  // Your own API key: only while it's turned on (the server checks the plan and the key too).
+  if (value.startsWith("byok:")) return byok?.some((k) => `byok:${k.provider}` === value) ? value : "auto";
   const list: { id: string; available: boolean }[] = me.modes?.length ? me.modes : me.models;
   return list.some((o) => o.id === value && o.available) ? value : "auto";
 }
@@ -37,7 +40,14 @@ export function ModelPicker({ value, onChange, disabled }: { value: string; onCh
   const models: { id: string; label: string; description: string; available: boolean; minPlan?: string }[] = (byModes ? me?.modes : me?.models) ?? [];
   // On Free (no modes) the only choice is Codaq's free setup, so it's called "Free", not "Auto" (as on the web).
   const auto = byModes && !models.some((m) => m.available) ? { ...AUTO, label: "Free", description: "Codaq's free setup. It picks the model for each task." } : AUTO;
-  const options = [auto, ...models];
+  const paid = Boolean(me && me.plan !== "FREE");
+  const byok = useByokKeys(paid);
+  const keyOptions = (byok ?? []).map((k) => ({ id: `byok:${k.provider}`, label: `${k.label} key`, description: `${k.model} on your own API key. No Codaq credit used.`, available: true, minPlan: undefined as string | undefined }));
+  const options = [auto, ...models, ...keyOptions];
+  // A chosen key that was turned off or deleted (once the list has loaded): back to Auto.
+  useEffect(() => {
+    if (byok && value.startsWith("byok:") && !byok.some((k) => `byok:${k.provider}` === value)) onChange("auto");
+  }, [byok, value, onChange]);
   const lockFor = (id: string) => {
     const m = models.find((x) => x.id === id);
     return m && !m.available ? (m.minPlan ?? firstPlanWith(cfg, (l) => l.agent)?.id ?? "PRO") : null;
@@ -76,11 +86,12 @@ export function ModelPicker({ value, onChange, disabled }: { value: string; onCh
           <Text tone="slate" weight="600" style={{ fontSize: 12, letterSpacing: 1.2, textTransform: "uppercase", paddingHorizontal: 12, paddingTop: 12, paddingBottom: 6 }}>{byModes ? "AI mode" : "AI model"}</Text>
           <ScrollView accessibilityRole="list">
             {options.map((o, i) => {
-              const Icon = ICONS[o.id];
+              const Icon = o.id.startsWith("byok:") ? KeyRound : ICONS[o.id];
               const lock = o.id === "auto" ? null : lockFor(o.id);
               const selected = o.id === current.id;
               return (
                 <View key={o.id}>
+                {i === 1 + models.length && keyOptions.length ? <Text tone="slate" weight="500" style={{ borderTopWidth: 1, borderTopColor: t.lineSoft, marginTop: 4, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 4, fontSize: 12 }}>Your API keys</Text> : null}
                 {i === 1 && byModes ? <Text tone="slate" weight="500" style={{ borderTopWidth: 1, borderTopColor: t.lineSoft, marginTop: 4, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 4, fontSize: 12 }}>Or choose how hard Codaq works</Text> : null}
                 <Pressable
                   accessibilityRole="button"

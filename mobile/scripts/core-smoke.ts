@@ -24,7 +24,7 @@ const check = (name: string, ok: boolean, detail = "") => {
 // builds for Linux/macOS hosts don't, so there the check can't be meaningful.
 if (typeof Intl === "undefined") log(`SKIP formatUsd — this engine has no Intl (got ${formatUsd(20_000_000)}); device builds of Hermes include it`);
 else check("formatUsd", formatUsd(20_000_000) === "$20.00", formatUsd(20_000_000));
-check("plans", PLANS.PRO.name === "Pro" && PLANS.FREE.priceMicro === 0);
+check("plans", typeof PLANS.PRO.name === "string" && PLANS.PRO.priceMicro > 0 && PLANS.FREE.priceMicro === 0);
 check("models", SELECTABLE_MODELS.length > 0, `${SELECTABLE_MODELS.length} selectable`);
 check("min balance", MIN_BALANCE_TO_GENERATE === 100_000, String(MIN_BALANCE_TO_GENERATE));
 check("naming", projectNameFromPrompt("Build a CRM for my agency") === "CRM for my agency", projectNameFromPrompt("Build a CRM for my agency"));

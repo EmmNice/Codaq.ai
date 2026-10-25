@@ -8,6 +8,7 @@ import { buildApp, previewDocument } from "@codaq/core/preview";
 import { Chat } from "@/components/chat";
 import { RepoPicker } from "@/components/repo-picker";
 import { validChoice } from "@/components/model-picker";
+import { useByokKeys } from "@/lib/byok";
 import { OfflineBanner } from "@/components/offline-banner";
 import { GitHostIcon } from "@/components/git-icons";
 import { Preview } from "@/components/preview";
@@ -80,7 +81,8 @@ export default function ProjectScreen() {
   const { refreshProjects } = useSession();
   const [model, setModel] = useModelChoice();
   const [autonomy, setAutonomy] = useAutonomy();
-  const agent = useAgent(projectId, validChoice(me, model), autonomy);
+  const byokKeys = useByokKeys(me.plan !== "FREE");
+  const agent = useAgent(projectId, validChoice(me, model, byokKeys), autonomy);
   const [pane, setPane] = useState<Pane>("chat");
   const { wide, width } = useDeviceLayout();
   const appCfg = useAppConfig();
@@ -286,6 +288,12 @@ export default function ProjectScreen() {
             onSteer={agent.steer}
             onStop={agent.stop}
             onDecide={agent.decide}
+          onUseCodaqModels={() => {
+            setModel("auto");
+            agent.setNotice(null);
+            const last = agent.lastPrompt();
+            if (last) void send(last, { model: "auto" });
+          }}
             onSecret={agent.answerSecret}
             pendingPrompt={params.prompt}
             onPickRepo={project.role !== "editor" && !hasFiles && !project.importedFrom?.repo && !params.prompt ? () => setRepoPicker(true) : undefined}

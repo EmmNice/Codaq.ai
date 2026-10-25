@@ -29,7 +29,9 @@ export type ServerMessage =
   | { type: "question_resolved"; generationId: string; requestId: string; answered: boolean }
   /** The agent needs an API key; the value goes back as {action:"secret"} and is stored encrypted server-side. */
   | { type: "secret_request"; generationId: string; requestId: string; name: string; description: string; link?: string; expiresAt: string }
-  | { type: "secret_resolved"; generationId: string; requestId: string; name: string; saved: boolean };
+  | { type: "secret_resolved"; generationId: string; requestId: string; name: string; saved: boolean }
+  /** The customer's own API key was refused (out of credit, revoked, model gone). */
+  | { type: "byok_problem"; generationId: string; provider: string; code: string; message: string };
 
 export type ClientMessage =
   | { action: "generate"; projectId: string; prompt: string; model: string; fixError?: string; autonomy: "ask" | "auto" }

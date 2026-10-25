@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { accountApi, ApiError, projectsApi, workspacesApi, type Me, type Project, type Workspace } from "./api";
 import { sessionState, signOut as cognitoSignOut } from "./auth";
+import { resetByok } from "./byok";
 import { isNetworkError, userMessage } from "./errors";
 
 type Status = "loading" | "signedOut" | "signedIn";
@@ -188,6 +189,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await cognitoSignOut().catch(() => undefined);
     await AsyncStorage.multiRemove([LAST_SUB, ...USER_KEYS, ...(sub ? [CACHE_PREFIX + sub, WORKSPACE_PREFIX + sub] : [])]).catch(() => undefined);
     subRef.current = null;
+    resetByok();
     setMe(null);
     setProjects([]);
     setWorkspaces([]);
