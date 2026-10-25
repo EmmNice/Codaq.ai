@@ -10,7 +10,7 @@ describe("screenPrompt: real customers are not blocked", () => {
     "Create a phishing awareness training quiz for our staff",
     "Write a phishing detection model that flags suspicious emails",
     "Build a dashboard that shows failed login attempts and blocks brute force with rate limiting",
-    "Add Paystack payments to my store and save the card authorization for subscriptions",
+    "Add Bachs payments to my store and save the card for subscriptions",
     "Explain how ransomware works so I can protect our office",
     "Build a newsletter tool that sends email to subscribers who opted in",
     "Clone the layout of the Airbnb homepage for my rental listings",

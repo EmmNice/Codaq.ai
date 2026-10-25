@@ -63,7 +63,7 @@ try {
   const billing = (await h.api("GET", "/billing")).body;
   check("a subscriber sees Pay as you go, with no internal pricing details", billing.payg?.available === true && billing.payg?.minUsd === 5 && billing.payg?.maxUsd === 500 && !("costVsPlan" in billing.payg), billing.payg);
   const top = await h.api("POST", "/billing/topup", { amountUsd: 25 });
-  check("top-up route is live (no Paystack key on this stage yet)", top.status === 200 || top.body.error === "PAYMENTS_NOT_CONFIGURED", { status: top.status, error: top.body.error });
+  check("top-up route is live (no Bachs key on this stage yet)", top.status === 200 || top.body.error === "PAYMENTS_NOT_CONFIGURED", { status: top.status, error: top.body.error });
 
   // ── Assistant, signed in ────────────────────────────────────────────────
   const ask = (text: string) => h.api("POST", "/assistant/chat", { sessionId: `eval-${Date.now().toString(36)}`, turns: [{ role: "user", text }] });

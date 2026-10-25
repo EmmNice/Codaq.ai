@@ -8,8 +8,10 @@ import { env } from "./env.js";
  */
 export interface AppSecret {
   signupHmacKey: string;
-  /** Paystack secret key (sk_live_… / sk_test_…); also signs Paystack webhooks. */
-  paystackSecretKey?: string;
+  /** Bachs secret API key (sk_live_… / sk_sandbox_…; the prefix picks the environment). */
+  bachsSecretKey?: string;
+  /** Signing secret of Codaq's Bachs webhook endpoint (scripts/bachs-webhook.ts sets it). */
+  bachsWebhookSecret?: string;
   githubClientId?: string;
   githubClientSecret?: string;
   /**

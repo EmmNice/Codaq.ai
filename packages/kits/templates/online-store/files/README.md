@@ -1,6 +1,6 @@
 # Lagos Pantry: online store
 
-A fast, phone-first online store for Nigerian businesses: product catalogue, cart, delivery areas, payment online (Paystack or Flutterwave) or on delivery, order tracking by code and phone number, WhatsApp/SMS updates and an owner dashboard.
+A fast, phone-first online store for Nigerian businesses: product catalogue, cart, delivery areas, payment online with Bachs (card, bank transfer or mobile money) or on delivery, order tracking by code and phone number, WhatsApp/SMS updates and an owner dashboard.
 
 Built from the Codaq **online-store** template (see `codaq.kit.json` for the module versions).
 
@@ -36,8 +36,7 @@ Then set `API_URL` in `src/config.js` to the server's address and `CORS_ORIGINS`
 
 ## Go live checklist
 
-1. **Payments**: add `PAYSTACK_SECRET_KEY` (start with the `sk_test_` key). Set the webhook URL in Paystack to `https://<your-api>/api/payments/webhooks/paystack`. When test orders work end to end, switch to the live key and set `PAYMENTS_MODE=live`.
-   Flutterwave instead: `PAYMENTS_PROVIDER=flutterwave`, `FLUTTERWAVE_SECRET_KEY`, `FLUTTERWAVE_WEBHOOK_HASH`.
+1. **Payments**: add `BACHS_SECRET_KEY` (start with the `sk_sandbox_` key). In Bachs, add the webhook `https://<your-api>/api/payments/webhooks/bachs` and store its signing secret as `BACHS_WEBHOOK_SECRET`. When test orders work end to end, switch to the `sk_live_` key and set `PAYMENTS_MODE=live`.
 2. **Owner sign-in**: `ADMIN_PHONES=+234...` (your number) and `OTP_SECRET` (32+ random characters).
 3. **Messages**: `NOTIFY_PROVIDER=termii` with `TERMII_API_KEY` and `TERMII_SENDER_ID` (or Twilio / Africa's Talking). `APP_NAME=Lagos Pantry`.
 4. **Addresses**: `PUBLIC_APP_URL` (the store) and `PUBLIC_API_URL` (the server).
@@ -47,7 +46,7 @@ Secrets are stored encrypted in the project's settings. Never put them in code o
 ## How payments stay safe
 
 - The server prices every order from its own database. The browser never sends an amount.
-- An order is marked paid only after the server asks Paystack/Flutterwave and the amount and currency match exactly.
+- An order is marked paid only after the server asks Bachs and the amount and currency match exactly.
 - Webhooks are signature-checked and each event is processed once.
 - Stock is reserved when the order is placed and returned if it's cancelled or never paid (after 60 minutes).
 

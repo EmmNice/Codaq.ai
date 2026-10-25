@@ -30,11 +30,11 @@ describe("applyModules", () => {
     const pkg = JSON.parse(r.files["package.json"]!);
     expect(pkg.dependencies).toMatchObject({ react: "18.3.1", recharts: "^2.12.0", "react-router-dom": "^6.28.0" });
     expect(JSON.parse(r.files["server/package.json"]!).dependencies.pg).toBeDefined();
-    expect(r.files[".env.example"]).toMatch(/^PAYSTACK_SECRET_KEY=$/m);
+    expect(r.files[".env.example"]).toMatch(/^BACHS_SECRET_KEY=$/m);
     expect(r.files[".env.example"]).not.toMatch(/sk_test_[a-z0-9]{6}/i);
     const kit = JSON.parse(r.files[KIT_FILE]!);
     expect(kit.modules.payments).toBe(getModule("payments")!.version);
-    expect(r.env.find((e) => e.name === "PAYSTACK_SECRET_KEY")?.secret).toBe(true);
+    expect(r.env.find((e) => e.name === "BACHS_SECRET_KEY")?.secret).toBe(true);
     expect(r.usage.find((u) => u.id === "payments")!.lines.join(" ")).toMatch(/resolveCharge/);
     expect(r.files["src/App.jsx"]).toBe(existing["src/App.jsx"]);
   });
@@ -45,6 +45,22 @@ describe("applyModules", () => {
     expect(again.conflicts).toEqual(["shared/money.js"]);
     expect(again.files["shared/money.js"]).toContain("MINE");
     expect(applyModules(edited, ["money"], { overwrite: true }).files["shared/money.js"]).not.toContain("MINE");
+  });
+  it("upgrading payments 1.x removes the old Paystack/Flutterwave files unless the user edited them", () => {
+    const first = applyModules(existing, ["payments"]).files;
+    const kit = JSON.parse(first[KIT_FILE]!);
+    const oldPaystack = "// Paystack provider v1\nexport function paystack() {}\n";
+    const oldFlutterwave = "// Flutterwave provider v1\nexport function flutterwave() {}\n";
+    kit.modules.payments = "1.0.0";
+    kit.hashes["server/payments/providers/paystack.js"] = createHash("sha256").update(oldPaystack).digest("hex").slice(0, 16);
+    kit.hashes["server/payments/providers/flutterwave.js"] = createHash("sha256").update(oldFlutterwave).digest("hex").slice(0, 16);
+    const project = { ...first, "server/payments/providers/paystack.js": oldPaystack, "server/payments/providers/flutterwave.js": oldFlutterwave + "// my change\n", [KIT_FILE]: JSON.stringify(kit) };
+    const r = applyModules(project, ["payments"]);
+    expect(r.removed).toEqual(["server/payments/providers/paystack.js"]);
+    expect(r.files["server/payments/providers/paystack.js"]).toBeUndefined();
+    expect(r.conflicts).toContain("server/payments/providers/flutterwave.js");
+    expect(r.modules.find((m) => m.id === "payments")).toMatchObject({ version: "2.0.0", previous: "1.0.0" });
+    expect(JSON.parse(r.files[KIT_FILE]!).hashes["server/payments/providers/paystack.js"]).toBeUndefined();
   });
   it("upgrades files that are still exactly an earlier module version", () => {
     const first = applyModules(existing, ["money"]).files;
@@ -79,7 +95,7 @@ describe("templates", () => {
 
 describe("matchTemplate", () => {
   it.each([
-    ["Build me an online store to sell my fabrics with Paystack checkout", "online-store"],
+    ["Build me an online store to sell my fabrics with online checkout", "online-store"],
     ["I need an ecommerce site for my provisions shop", "online-store"],
     ["Booking app for my hair salon in Lekki", "service-booking"],
     ["clinic appointment system where patients pick a time slot", "service-booking"],
@@ -100,7 +116,7 @@ describe("matchTemplate", () => {
   });
   it("summarizes the catalog for the agent", () => {
     const s = catalogSummary();
-    expect(s).toContain("payments@1.0.0");
-    expect(s).toContain("ajo-savings@1.0.0");
+    expect(s).toContain("payments@2.0.0");
+    expect(s).toContain("ajo-savings@1.1.0");
   });
 });

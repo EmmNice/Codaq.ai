@@ -73,11 +73,11 @@ export default function Cart() {
     );
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
-      <section className="space-y-3">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <section className="min-w-0 space-y-3">
         <h1 className="text-2xl font-bold tracking-tight">Your cart</h1>
         {lines.map((l) => (
-          <Card key={l.productId} className="flex items-center justify-between gap-3">
+          <Card key={l.productId} className="flex min-w-0 items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="truncate font-medium">{l.product.name}</p>
               <p className="text-sm text-slate-600"><Money minor={l.product.priceMinor} /> each</p>

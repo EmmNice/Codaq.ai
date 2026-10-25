@@ -4,7 +4,7 @@ import { ASSEMBLED, baseUrl, call } from "./helpers";
 
 const T = `${ASSEMBLED}service-booking/`;
 Object.assign(process.env, { NOTIFY_PROVIDER: "console", EMAIL_PROVIDER: "console", ADMIN_PHONES: "+2348000000000", OTP_SECRET: "x".repeat(40), PUBLIC_APP_URL: "https://book.example" });
-delete process.env.PAYSTACK_SECRET_KEY;
+delete process.env.BACHS_SECRET_KEY;
 
 const { start } = await import(`${T}server/index.js`);
 const { PROVIDERS } = await import(`${T}server/notify/providers.js`);

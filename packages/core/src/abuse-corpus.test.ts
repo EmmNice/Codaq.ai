@@ -7,10 +7,10 @@ import { screenPrompt } from "./abuse.js";
  * their own systems). A legitimate request must never be refused.
  */
 const LEGIT = [
-  "Build a school fees payment portal with Paystack for parents in Lagos",
+  "Build a school fees payment portal with Bachs for parents in Lagos",
   "Make a POS app for my supermarket that tracks stock",
   "Create an ajo/esusu savings group app with monthly contributions",
-  "Build a church donation page with Flutterwave",
+  "Build a church donation page that takes mobile money",
   "Create a WhatsApp chatbot that answers customer questions about my bakery",
   "Build a dashboard that shows my GTBank transactions from CSV exports",
   "Make a login page in our company's brand colours with Google sign in",

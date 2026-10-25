@@ -38,10 +38,10 @@ if (STORE.includes(profileName)) {
   need((merged.android?.buildType ?? "app-bundle") === "app-bundle", "Google Play needs an app bundle (android.buildType app-bundle)");
   need(merged.distribution !== "internal", "store builds can't use internal distribution");
   need(eas.cli?.appVersionSource === "remote" && merged.autoIncrement === true, "version codes must auto-increment (appVersionSource remote + autoIncrement)");
-  // In-app Paystack checkout is fine for the APK people install directly, but Google Play and the App
+  // In-app Bachs checkout is fine for the APK people install directly, but Google Play and the App
   // Store refuse apps that sell digital plans outside their own billing, unless enrolled in an
   // alternative-billing program. Opt in explicitly once that's in place.
-  need(env.EXPO_PUBLIC_PURCHASE_LINKS !== "1" || env.CODAQ_STORE_BILLING_APPROVED === "1", "EXPO_PUBLIC_PURCHASE_LINKS=1 sells plans with Paystack: a store build needs Play/App Store billing or an approved alternative-billing program first (then set CODAQ_STORE_BILLING_APPROVED=1). See mobile/README.md");
+  need(env.EXPO_PUBLIC_PURCHASE_LINKS !== "1" || env.CODAQ_STORE_BILLING_APPROVED === "1", "EXPO_PUBLIC_PURCHASE_LINKS=1 sells plans with Bachs checkout: a store build needs Play/App Store billing or an approved alternative-billing program first (then set CODAQ_STORE_BILLING_APPROVED=1). See mobile/README.md");
 }
 
 // Google Play target-SDK floor for new apps and updates (API 36 since 31 Aug 2026).

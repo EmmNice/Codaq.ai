@@ -226,7 +226,7 @@ export async function generationDetail(key: string) {
 }
 
 /** Functions whose logs staff may read. Customer code output is only in the runner group. */
-const LOG_FUNCTIONS = ["worker", "app", "wsmessage", "signup", "publish", "deploy", "billing", "paystackwebhook", "renewals", "runnerapi", "runnerreaper", "sweeper"] as const;
+const LOG_FUNCTIONS = ["worker", "app", "wsmessage", "signup", "publish", "deploy", "billing", "billingwebhook", "renewals", "runnerapi", "runnerreaper", "sweeper"] as const;
 
 export async function recentLogs(fn: string | undefined, level: string | undefined, hours: number) {
   const name = (LOG_FUNCTIONS as readonly string[]).includes(fn ?? "") ? fn! : "worker";

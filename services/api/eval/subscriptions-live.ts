@@ -1,13 +1,30 @@
 /**
- * Live test of the subscription engine against a real DynamoDB table, with an in-memory stand-in
- * for Paystack (no money moves). Use the lab table so the dev/prod revenue figures stay clean:
- *   TABLE_NAME=codaq-lab-main AWS_REGION=us-east-1 npx tsx eval/subscriptions-live.ts
+ * Live test of the subscription engine against a real DynamoDB table (a throwaway one, created and
+ * deleted by this script), with an in-memory stand-in for Bachs (no money moves):
+ *   APP_SECRET_ARN=<dev app secret> AWS_REGION=us-east-1 npx tsx eval/subscriptions-live.ts
+ * The real Bachs sandbox is covered by eval/bachs-live.ts.
  */
-import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { ddb } from "../src/lib/db.js";
-import { env } from "../src/lib/env.js";
-import { Paystack, type PaystackTransaction } from "../src/lib/paystack.js";
-import { dueSubscriptions, getSubscription, renew, setCancelAtPeriodEnd, settlePayment, startCheckout, startTopUp, subscriptionFlags } from "../src/lib/subscriptions.js";
+import { CreateTableCommand, DeleteTableCommand, DynamoDBClient, waitUntilTableExists } from "@aws-sdk/client-dynamodb";
+import { GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import type { BachsCheckout, BachsCustomer, BachsPayment, BachsPaymentMethod, BachsRefund } from "../src/lib/bachs.js";
+
+const TABLE = `codaq-subtest-${Date.now().toString(36)}`;
+process.env.TABLE_NAME = TABLE;
+const raw = new DynamoDBClient({});
+await raw.send(
+  new CreateTableCommand({
+    TableName: TABLE,
+    BillingMode: "PAY_PER_REQUEST",
+    AttributeDefinitions: ["PK", "SK", "GSI1PK", "GSI1SK", "GSI2PK", "GSI2SK"].map((n) => ({ AttributeName: n, AttributeType: "S" })),
+    KeySchema: [{ AttributeName: "PK", KeyType: "HASH" }, { AttributeName: "SK", KeyType: "RANGE" }],
+    GlobalSecondaryIndexes: [1, 2].map((i) => ({ IndexName: `GSI${i}`, KeySchema: [{ AttributeName: `GSI${i}PK`, KeyType: "HASH" }, { AttributeName: `GSI${i}SK`, KeyType: "RANGE" }], Projection: { ProjectionType: "ALL" } })),
+  }),
+);
+await waitUntilTableExists({ client: raw, maxWaitTime: 120 }, { TableName: TABLE });
+const { ddb } = await import("../src/lib/db.js");
+const { env } = await import("../src/lib/env.js");
+const { Bachs } = await import("../src/lib/bachs.js");
+const { checkCheckout, dueSubscriptions, getSubscription, renew: renewWith, setCancelAtPeriodEnd, settlePayment, startCheckout, startTopUp, subscriptionFlags } = await import("../src/lib/subscriptions.js");
 
 const fail: string[] = [];
 const check = (name: string, ok: boolean, detail?: unknown) => {
@@ -15,37 +32,67 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
   if (!ok) fail.push(name);
 };
 
-/** Paystack stand-in: remembers checkouts and decides each card charge's result. */
-class FakePaystack extends Paystack {
-  charges: { reference: string; amount: number; currency: string; authorizationCode: string }[] = [];
-  nextChargeStatus: "success" | "failed" | "pending" = "success";
-  txs = new Map<string, PaystackTransaction>();
+/** Bachs stand-in: checkouts the test "pays", saved cards, and charges whose result it decides. */
+class FakeBachs extends Bachs {
+  charges: { reference: string; amount: string; currency: string; paymentMethodId: string; key: string }[] = [];
+  nextChargeStatus: "succeeded" | "failed" | "processing" = "succeeded";
+  checkouts = new Map<string, BachsCheckout & { saveCard: boolean; customerId: string }>();
+  payments = new Map<string, BachsPayment>();
+  cards: BachsPaymentMethod[] = [];
+  byKey = new Map<string, BachsPayment>();
+  n = 0;
   constructor() {
-    super("sk_test_fake");
+    super("sk_sandbox_fake");
   }
-  override async initialize(i: { email: string; amount: number; currency: string; reference: string; metadata: Record<string, unknown> }) {
-    this.txs.set(i.reference, { id: 1, reference: i.reference, status: "success", amount: i.amount, currency: i.currency, metadata: i.metadata, authorization: { authorization_code: "AUTH_test123", brand: "visa", last4: "4081", exp_month: "12", exp_year: "2030", reusable: true } });
-    return { authorization_url: `https://checkout.paystack.com/${i.reference}`, reference: i.reference, access_code: "x" };
+  override async createCustomer(i: { email: string }): Promise<BachsCustomer> {
+    return { customer_id: "cust_fake", email: i.email };
   }
-  override async verify(reference: string) {
-    const t = this.txs.get(reference);
-    if (!t) throw new Error("not found");
-    return t;
+  override async createCheckout(i: { amountMinor: number; currency: string; customerId: string; reference: string; metadata: Record<string, string>; saveCard: boolean }) {
+    const id = `chk_fake${++this.n}x`;
+    const c = { checkout_id: id, checkout_url: `https://sandbox-checkout.bachs.io/c/${id}`, status: "open", amount: (i.amountMinor / 100).toFixed(2), currency: i.currency, reference: i.reference, metadata: i.metadata, customer: { id: i.customerId }, saveCard: i.saveCard, customerId: i.customerId };
+    this.checkouts.set(id, c);
+    return c;
   }
-  override async chargeAuthorization(i: { email: string; amount: number; currency: string; authorizationCode: string; reference: string; metadata: Record<string, unknown> }) {
-    this.charges.push({ reference: i.reference, amount: i.amount, currency: i.currency, authorizationCode: i.authorizationCode });
-    const t: PaystackTransaction = { id: 2, reference: i.reference, status: this.nextChargeStatus, amount: i.amount, currency: i.currency, metadata: i.metadata, gateway_response: this.nextChargeStatus === "failed" ? "Insufficient Funds" : "Approved" };
-    this.txs.set(i.reference, t);
-    return t;
+  /** The customer pays the checkout (optionally a different amount). */
+  pay(ref: string, amount?: string) {
+    const c = [...this.checkouts.values()].find((x) => x.reference === ref)!;
+    const p: BachsPayment = { payment_id: `ch_fake${++this.n}`, status: "succeeded", amount: amount ?? c.amount!, currency: c.currency!, reference: ref, checkout_id: c.checkout_id, meta: c.metadata, fees: { amount: "0.00", currency: c.currency } };
+    this.payments.set(p.payment_id, p);
+    Object.assign(c, { status: "completed", charge: p });
+    if (c.saveCard && !this.cards.some((x) => x.status === "active")) this.cards.push({ id: "pm_fake4081", customer_id: c.customerId, type: "card", card_brand: "visa", card_last4: "4081", card_exp_month: 12, card_exp_year: 2030, currency: "USD", status: "active", is_default: true });
+  }
+  override async getCheckout(id: string) {
+    return this.checkouts.get(id)!;
+  }
+  override async getPayment(id: string) {
+    return this.payments.get(id)!;
+  }
+  override async listCards() {
+    return this.cards.filter((c) => c.status === "active");
+  }
+  override async charge(i: { paymentMethodId: string; amountMinor: number; currency: string; reference: string; metadata: Record<string, string> }, key: string) {
+    const seen = this.byKey.get(key);
+    if (seen) return seen; // Bachs idempotency: same key → same charge
+    this.charges.push({ reference: i.reference, amount: (i.amountMinor / 100).toFixed(2), currency: i.currency, paymentMethodId: i.paymentMethodId, key });
+    const p: BachsPayment = { payment_id: `ch_fake${++this.n}`, status: this.nextChargeStatus, amount: (i.amountMinor / 100).toFixed(2), currency: i.currency, reference: i.reference, meta: i.metadata, message: this.nextChargeStatus === "failed" ? "Insufficient funds" : "Successful" };
+    this.payments.set(p.payment_id, p);
+    this.byKey.set(key, p);
+    return p;
+  }
+  override async refund(): Promise<BachsRefund> {
+    throw new Error("not used");
   }
 }
+const renew = (sub: string, t: Date, f: FakeBachs) => renewWith(sub, t, f, []);
+/** "Pay" a checkout and run the same check the return page runs. */
+const paid = async (f: FakeBachs, ref: string, sub: string) => (f.pay(ref), checkCheckout(sub, ref, f));
 
 const sub = `subtest-${Date.now().toString(36)}`;
 const profileKey = { PK: `USER#${sub}`, SK: "PROFILE" };
 const profile = () => ddb.send(new GetCommand({ TableName: env.tableName, Key: profileKey, ConsistentRead: true })).then((r) => r.Item!);
 const later = (iso: string, hours: number) => new Date(Date.parse(iso) + hours * 3_600_000);
 const waitIndex = () => new Promise((r) => setTimeout(r, 1500)); // GSI reads are eventually consistent
-const fake = new FakePaystack();
+const fake = new FakeBachs();
 
 await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...profileKey, type: "USER", sub, email: "success+subtest@simulator.amazonses.com", plan: "FREE", status: "ACTIVE", balanceMicro: 1_000_000, periodCreditsMicro: 0, reservedMicro: 0, activeGenerations: 0 } }));
 try {
@@ -56,15 +103,15 @@ try {
 
   // ── First payment ──────────────────────────────────────────────────────
   const co = await startCheckout(sub, "PRO", "month", "https://example.com/billing", fake);
-  check("checkout returns Paystack's payment page", co.url.includes(co.reference));
-  const tx = await fake.verify(co.reference);
-  check("the payment settles", (await settlePayment(tx)).applied);
+  check("checkout returns Bachs's payment page", co.url.startsWith("https://sandbox-checkout.bachs.io/c/"));
+  const tx = await paid(fake, co.reference, sub);
+  check("the payment settles", tx.applied === true);
   let p = await profile();
   let s = (await getSubscription(sub))!;
   check("the account is on Pro with this period's credit plus what it already had", p.plan === "PRO" && p.balanceMicro === 20_000_000, { plan: p.plan, balance: p.balanceMicro });
-  check("the card is saved for renewals", s.card?.authorizationCode === "AUTH_test123" && s.card.last4 === "4081");
+  check("the card is saved for renewals", s.card?.paymentMethodId === "pm_fake4081" && s.card.last4 === "4081" && s.card.customerId === "cust_fake");
   check("the next charge is due at the period end", s.status === "active" && s.nextAttemptAt === s.currentPeriodEnd, { end: s.currentPeriodEnd });
-  check("a second notice for the same payment changes nothing", (await settlePayment(tx)).reason === "already applied" && (await profile()).balanceMicro === 20_000_000);
+  check("a second notice for the same payment changes nothing", (await settlePayment(tx, fake)).reason === "already applied" && (await profile()).balanceMicro === 20_000_000);
   let twice = "";
   await startCheckout(sub, "PRO", "month", "https://example.com/billing", fake).catch((e: { code?: string }) => (twice = e.code ?? ""));
   check("the same plan can't be paid twice in a period", twice === "ALREADY_SUBSCRIBED");
@@ -73,7 +120,10 @@ try {
   await startCheckout(sub, "PRO", "month", "https://example.com/billing", fake).catch((e: { code?: string }) => (twice = e.code ?? ""));
   check("not even after cancelling renewal (Keep my plan instead)", twice === "ALREADY_SUBSCRIBED");
   await setCancelAtPeriodEnd(sub, false, sub);
-  check("an underpaid payment is refused", (await settlePayment({ ...tx, reference: `${tx.reference}-x`, amount: 100 })).applied === false);
+  const co1b = await startCheckout(sub, "SCALE", "month", "https://example.com/billing", fake);
+  fake.pay(co1b.reference, "1.00");
+  const under = await checkCheckout(sub, co1b.reference, fake);
+  check("an underpaid payment is refused", under.applied === false && (await getSubscription(sub))!.plan === "PRO", under);
 
   // ── Not due yet ────────────────────────────────────────────────────────
   await waitIndex();
@@ -85,7 +135,7 @@ try {
   await waitIndex();
   check("due once the period ends", (await dueSubscriptions(later(firstEnd, 1))).includes(sub));
   check("renewal charges the saved card", (await renew(sub, later(firstEnd, 1), fake)) === "renewed" && fake.charges.length === 1, fake.charges);
-  check("the charge is the plan price in USD cents", fake.charges[0]?.amount === 2000 && fake.charges[0]?.currency === "USD");
+  check("the charge is the plan price in USD, on the saved card", fake.charges[0]?.amount === "20.00" && fake.charges[0]?.currency === "USD" && fake.charges[0]?.paymentMethodId === "pm_fake4081");
   s = (await getSubscription(sub))!;
   p = await profile();
   check("a new period starts where the last one ended", s.currentPeriodStart === firstEnd && Date.parse(s.currentPeriodEnd) > Date.parse(firstEnd));
@@ -105,12 +155,12 @@ try {
   }
   p = await profile();
   check("an ended plan returns the account to Free with no plan credit", p.plan === "FREE" && p.balanceMicro === 0, { plan: p.plan, balance: p.balanceMicro });
-  check("retries used new references (no duplicate charge)", new Set(fake.charges.map((c) => c.reference)).size === fake.charges.length, fake.charges.map((c) => c.reference));
+  check("retries used new references and keys (no duplicate charge)", new Set(fake.charges.map((c) => c.key)).size === fake.charges.length, fake.charges.map((c) => c.reference));
 
   // ── Cancelled: ends at the period end, no charge ───────────────────────
-  fake.nextChargeStatus = "success";
+  fake.nextChargeStatus = "succeeded";
   const co2 = await startCheckout(sub, "SCALE", "year", "https://example.com/billing", fake);
-  await settlePayment(await fake.verify(co2.reference));
+  await paid(fake, co2.reference, sub);
   s = (await getSubscription(sub))!;
   check("yearly Scale: charged the yearly price, 12 months of credit", s.amountMinor === 86400 && (await profile()).balanceMicro === 960_000_000, { amount: s.amountMinor });
   await setCancelAtPeriodEnd(sub, true, sub);
@@ -120,7 +170,7 @@ try {
 
   // ── Closed account: we don't cancel for the customer ────────────────────
   const co3 = await startCheckout(sub, "PRO", "month", "https://example.com/billing", fake);
-  await settlePayment(await fake.verify(co3.reference));
+  await paid(fake, co3.reference, sub);
   s = (await getSubscription(sub))!;
   await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: profileKey, UpdateExpression: "SET #s = :pd", ExpressionAttributeNames: { "#s": "status" }, ExpressionAttributeValues: { ":pd": "PENDING_DELETION" } }));
   check("console flags a renewing plan on a closed account", subscriptionFlags(s, "PENDING_DELETION").some((f) => f.includes("closed")));
@@ -134,7 +184,7 @@ try {
   // ── Suspended account: held, not charged, not cancelled ─────────────────
   await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: profileKey, UpdateExpression: "SET #s = :a", ExpressionAttributeNames: { "#s": "status" }, ExpressionAttributeValues: { ":a": "ACTIVE" } }));
   const co5 = await startCheckout(sub, "PRO", "month", "https://example.com/billing", fake);
-  await settlePayment(await fake.verify(co5.reference));
+  await paid(fake, co5.reference, sub);
   s = (await getSubscription(sub))!;
   await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: profileKey, UpdateExpression: "SET #s = :x", ExpressionAttributeNames: { "#s": "status" }, ExpressionAttributeValues: { ":x": "SUSPENDED" } }));
   before = fake.charges.length;
@@ -159,15 +209,16 @@ try {
   await startTopUp(sub, 3, "https://example.com/billing", fake).catch((e: { code?: string }) => (refusedSmall = e.code === "INVALID_AMOUNT"));
   check("a top-up below $5 is refused", refusedSmall);
   const top = await startTopUp(sub, 25, "https://example.com/billing", fake);
-  const topTx = await fake.verify(top.reference);
-  check("a top-up is a one-off charge of the amount", topTx.amount === 2500 && topTx.currency === "USD");
-  check("the top-up settles", (await settlePayment(topTx)).applied);
+  const topCo = [...fake.checkouts.values()].find((c) => c.reference === top.reference)!;
+  check("a top-up is a one-off checkout of the amount, card not saved", topCo.amount === "25.00" && topCo.currency === "USD" && !topCo.saveCard);
+  const topTx = await paid(fake, top.reference, sub);
+  check("the top-up settles", topTx.applied === true);
   p = await profile();
   check("Free moves to Pay as you go; credit stacks on the balance", p.plan === "PAYG" && p.balanceMicro === 27_000_000 && p.purchasedMicro === 25_000_000, { plan: p.plan, balance: p.balanceMicro, purchased: p.purchasedMicro });
-  check("the same top-up can't be applied twice", (await settlePayment(topTx)).reason === "already applied" && (await profile()).balanceMicro === 27_000_000);
+  check("the same top-up can't be applied twice", (await settlePayment(topTx, fake)).reason === "already applied" && (await profile()).balanceMicro === 27_000_000);
   // Subscribing keeps the bought credit on top of the plan credit.
   const co6 = await startCheckout(sub, "PRO", "month", "https://example.com/billing", fake);
-  await settlePayment(await fake.verify(co6.reference));
+  await paid(fake, co6.reference, sub);
   p = await profile();
   check("subscribing keeps bought credit on top of plan credit", p.plan === "PRO" && p.balanceMicro === 45_000_000 && p.purchasedMicro === 25_000_000, { balance: p.balanceMicro, purchased: p.purchasedMicro });
   // Spend $30: the $20 plan credit goes first, then $10 of bought credit.
@@ -185,25 +236,40 @@ try {
   // ── Pending charge settled later ──────────────────────────────────────
   await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: profileKey, UpdateExpression: "SET #s = :a", ExpressionAttributeNames: { "#s": "status" }, ExpressionAttributeValues: { ":a": "ACTIVE" } }));
   const co4 = await startCheckout(sub, "PRO", "month", "https://example.com/billing", fake);
-  await settlePayment(await fake.verify(co4.reference));
+  await paid(fake, co4.reference, sub);
   s = (await getSubscription(sub))!;
-  fake.nextChargeStatus = "pending";
+  fake.nextChargeStatus = "processing";
   const due = later(s.currentPeriodEnd, 1);
   check("a charge the bank hasn't confirmed yet waits", (await renew(sub, due, fake)) === "pending");
-  const pendingRef = (await getSubscription(sub))!.pendingReference!;
-  fake.txs.set(pendingRef, { ...fake.txs.get(pendingRef)!, status: "success" });
+  const pendingId = (await getSubscription(sub))!.pendingChargeId!;
+  fake.payments.set(pendingId, { ...fake.payments.get(pendingId)!, status: "succeeded" });
   await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: { PK: `USER#${sub}`, SK: "SUBSCRIPTION" }, UpdateExpression: "REMOVE lockedUntil" }));
   const chargesNow = fake.charges.length;
   const settled = await renew(sub, later(s.currentPeriodEnd, 2), fake);
   check("once confirmed, the next run settles it without charging again", settled === "renewed" && fake.charges.length === chargesNow, { settled, charges: fake.charges.length - chargesNow });
+
+  // ── Lost answer (timeout / 5xx): never treated as declined, repeated with the same key ───────
+  s = (await getSubscription(sub))!;
+  fake.nextChargeStatus = "succeeded";
+  const { BachsError } = await import("../src/lib/bachs.js");
+  const real = fake.charge.bind(fake);
+  let lost = true;
+  fake.charge = (async (i: Parameters<FakeBachs["charge"]>[0], key: string) => {
+    const p = await real(i, key); // the charge happens at Bachs…
+    if (lost) {
+      lost = false;
+      throw new BachsError("timeout", 0, "NETWORK", true); // …but the answer never arrives
+    }
+    return p;
+  }) as FakeBachs["charge"];
+  const before2 = fake.charges.length;
+  const unknown = await renew(sub, later(s.currentPeriodEnd, 1), fake);
+  check("an unknown outcome waits instead of failing the renewal", unknown === "pending" && (await getSubscription(sub))!.status === "active", unknown);
+  await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: { PK: `USER#${sub}`, SK: "SUBSCRIPTION" }, UpdateExpression: "REMOVE lockedUntil" }));
+  const recovered = await renew(sub, later(s.currentPeriodEnd, 2), fake);
+  check("the next run repeats it with the same key: renewed, charged once", recovered === "renewed" && fake.charges.length === before2 + 1, { recovered, charges: fake.charges.length - before2 });
 } finally {
-  const items = await ddb.send(new QueryCommand({ TableName: env.tableName, KeyConditionExpression: "PK = :pk", ExpressionAttributeValues: { ":pk": `USER#${sub}` } }));
-  for (const i of items.Items ?? []) await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: { PK: i.PK, SK: i.SK } }));
-  for (const ref of fake.txs.keys()) {
-    await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: { PK: `PAYMENT#${ref}`, SK: "DONE" } }));
-    await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: { PK: `PAYREF#${ref}`, SK: "CHECKOUT" } }));
-    await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: { PK: `GRANT#paystack:${ref}`, SK: "GRANT" } }));
-  }
+  await raw.send(new DeleteTableCommand({ TableName: TABLE })).catch((e) => console.warn("table delete failed", (e as Error).name));
 }
 console.log(fail.length ? `\nFAILED (${fail.length}): ${fail.join("; ")}` : "\nALL CHECKS PASSED");
 process.exit(fail.length ? 1 : 0);
