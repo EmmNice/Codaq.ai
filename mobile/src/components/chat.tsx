@@ -355,7 +355,7 @@ export function Chat({
             <Text tone="slate" style={{ marginTop: 4, fontSize: 14, lineHeight: 21 }}>
               {canBuild
                 ? "Describe the app or the change you want. You'll see the plan, each file as it's written, and the app running in Preview."
-                : "On the Free plan you can chat with Codaq: ask questions and plan your app. The Codaq agent, which writes and fixes the code, is on the paid plans."}
+                : "Your plan includes chat with Codaq: ask questions and plan your app. The Codaq agent, which writes and fixes the code, isn't included."}
             </Text>
           </View>
         ) : null}
