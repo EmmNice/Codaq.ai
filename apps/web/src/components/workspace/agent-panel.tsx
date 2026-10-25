@@ -127,7 +127,7 @@ export function AgentPanel({
 }) {
   const { me } = useSession();
   const access = me.models;
-  // Free is chat only: no building agent, so no autonomy control.
+  // Plans without the agent get no autonomy control.
   const canBuild = me.limits?.agent !== false;
   const [prompt, setPrompt] = useState("");
   // Remembered across refreshes, so a chosen model doesn't snap back to Auto.

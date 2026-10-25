@@ -280,17 +280,20 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     throw e;
   }
   const chat = route.mode === "chat";
-  // Free is chat only: the building agent (files, commands, checks) is on paid plans (and Pay as you go after one). Nothing
-  // is reserved or charged for the refused request.
+  // Plans without the agent are refused before anything is reserved or charged (no plan is like this
+  // by default; kept so staff or a future plan can switch the agent off).
   if (!chat && !limitsFor(profile.plan).agent) {
     await addStats({ agent_refused_free: 1 }).catch(() => undefined);
     return void (await fail(
       job,
       "AGENT_NOT_IN_PLAN",
-      "Building and changing apps uses the Codaq agent, which is on the paid plans. On Free you can chat: ask questions and plan your app. Upgrade to have the agent build it.",
+      "Building and changing apps uses the Codaq agent, which isn't included in your plan. You can still chat to ask questions and plan your app.",
     ));
   }
   let model: ModelSpec = getModel(route.model);
+  // Plans with a fixed agent model (Free) build with it; their own picks apply to chat.
+  const agentModel = limitsFor(profile.plan).agentModel;
+  if (!chat && agentModel && !config.disabledModels.includes(agentModel)) model = getModel(agentModel);
   // Auto never routes to a model staff switched off; it steps down to the next enabled one.
   if (job.model === "auto" && config.disabledModels.includes(model.id)) {
     const alt = FALLBACK_MODELS.find((m) => !config.disabledModels.includes(m) && planAllowsModel(profile.plan, m, config.planModels ?? undefined) && (chat || limitsFor(profile.plan).agent));

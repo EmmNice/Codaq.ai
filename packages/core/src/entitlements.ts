@@ -2,7 +2,8 @@
  * What each plan includes, in one place. Enforced on the server (router, worker, API); the web
  * app reads the same rules to show locks and upgrade prompts.
  *
- *   Free   chat only (no agent), no Claude: Amazon Nova Pro, Llama 4, OpenAI gpt-oss · badge on
+ *   Free   the agent on Claude Haiku 4.5 with a smaller step budget (paid from the $5 sign-up credit);
+ *          chat models Amazon Nova Pro, Llama 4, OpenAI gpt-oss · badge on
  *   PAYG   same as Pro, no subscription: bought credit, usage at the PAYG markup
  *   Pro    the agent; one strong Claude (Sonnet 4.6) plus Haiku 4.5; more workspaces; badge removable
  *   Scale  + Claude Opus 4.6 and, once AWS enables it, Claude Opus 5.5; team members; Boost agent
@@ -82,8 +83,15 @@ export function planModelChanges(before: PlanModels, after: PlanModels): { plan:
 }
 
 export interface PlanLimits {
-  /** The building agent (writes files, runs commands, checks the app). Free is chat only. */
+  /** The building agent (writes files, runs commands, checks the app). */
   agent: boolean;
+  /**
+   * The model the agent always builds with on this plan, whatever the plan's chat models are. Free
+   * uses it so new customers can try real builds without Claude being selectable on Free.
+   */
+  agentModel?: ModelId;
+  /** Smaller step budget for the agent (model calls / tool calls per task). */
+  agentSteps?: { modelCalls: number; toolCalls: number };
   /** Workspaces besides the personal one. */
   extraWorkspaces: number;
   /** Members per workspace besides the owner (0 = no invitations). */
@@ -97,7 +105,7 @@ export interface PlanLimits {
 }
 
 export const PLAN_LIMITS: Record<PlanId, PlanLimits> = {
-  FREE: { agent: false, extraWorkspaces: 0, membersPerWorkspace: 0, removeBadge: false, parallelTasks: 1, boost: false },
+  FREE: { agent: true, agentModel: "claude-haiku-4-5", agentSteps: { modelCalls: 30, toolCalls: 60 }, extraWorkspaces: 0, membersPerWorkspace: 0, removeBadge: false, parallelTasks: 1, boost: false },
   PAYG: { agent: true, extraWorkspaces: 5, membersPerWorkspace: 0, removeBadge: true, parallelTasks: 2, boost: false },
   PRO: { agent: true, extraWorkspaces: 5, membersPerWorkspace: 0, removeBadge: true, parallelTasks: 2, boost: false },
   SCALE: { agent: true, extraWorkspaces: 20, membersPerWorkspace: 5, removeBadge: true, parallelTasks: 4, boost: true },
