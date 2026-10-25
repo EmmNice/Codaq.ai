@@ -328,6 +328,9 @@ try {
       await waitFor(`android=new UiSelector().textMatches("Nothing yet.*|Notification settings")`, 15_000, "notification center");
       await shot("ui-notifications");
       await driver.back();
+      await link("codaq://settings/api");
+      await waitFor(byText("OpenAI"), 20_000, "API integration (own keys)");
+      await shot("ui-settings-api");
       await link("codaq://settings/data");
       await waitFor(byText("Export apps"), 15_000, "export apps");
       await shot("ui-settings-export");
@@ -360,7 +363,7 @@ try {
         await link("codaq://");
       }
       const { width, height } = await driver.getWindowSize();
-      return `import, upload, deployments, integrations, notifications, export, plans, workspaces · window ${width}×${height}px`;
+      return `import, upload, deployments, integrations, notifications, api keys, export, plans, workspaces · window ${width}×${height}px`;
     });
 
     // Chat text: press and hold to highlight and copy; a single tap must not select or copy.

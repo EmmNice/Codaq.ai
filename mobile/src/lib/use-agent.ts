@@ -37,7 +37,8 @@ export interface StreamState {
   costMicro: number;
 }
 
-export type Notice = { kind: "error" | "info" | "upgrade"; text: string };
+/** `action`: "use Codaq's models" after the customer's own key was refused. */
+export type Notice = { kind: "error" | "info" | "upgrade"; text: string; action?: "use-codaq-models" };
 export interface PendingPermission {
   requestId: string;
   kind: string;
@@ -99,11 +100,14 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
   const autoFixUsed = useRef(false);
   const awaitingCheck = useRef(false);
   const modelRef = useRef(model);
+  const byokProblem = useRef(false);
+  /** The prompt of the task that just ended, so "Use Codaq's models and try again" can resend it. */
+  const lastPrompt = useRef<string | null>(null);
   const autonomyRef = useRef(autonomy);
   useEffect(() => {
     autonomyRef.current = autonomy;
   }, [autonomy]);
-  const sendRef = useRef<(prompt: string, opts?: { fixError?: string; auto?: boolean }) => Promise<void>>(async () => undefined);
+  const sendRef = useRef<(prompt: string, opts?: { fixError?: string; auto?: boolean; model?: string }) => Promise<void>>(async () => undefined);
   useEffect(() => {
     modelRef.current = model;
   }, [model]);
@@ -230,6 +234,11 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
         case "secret_resolved":
           setSecret((s) => (s?.requestId === m.requestId ? null : s));
           return;
+        case "byok_problem":
+          // Explained here with a one-tap switch; the error that ends the task keeps this message.
+          byokProblem.current = true;
+          setNotice({ kind: "error", text: m.message, action: "use-codaq-models" });
+          return;
         case "status": {
           const mode = m.mode ?? cur.mode;
           setStream({ ...cur, generationId: m.generationId, stage: m.stage, mode, modelLabel: m.modelLabel ?? cur.modelLabel });
@@ -313,7 +322,8 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
           finish();
           setSteers([]);
           setFiles(baseFiles.current);
-          setNotice({ kind: UPGRADE_CODES.has(m.code) ? "upgrade" : "error", text: m.message });
+          if (!byokProblem.current) setNotice({ kind: UPGRADE_CODES.has(m.code) ? "upgrade" : "error", text: m.message });
+          byokProblem.current = false;
       }
     },
     [autoFix, finish, load, refreshProjects, setBalance, setSteers, setStream],
@@ -349,7 +359,7 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
   }, [projectId]);
 
   const send = useCallback(
-    async (prompt: string, opts: { fixError?: string; auto?: boolean } = {}) => {
+    async (prompt: string, opts: { fixError?: string; auto?: boolean; model?: string } = {}) => {
       if (streamRef.current) return;
       if (!opts.auto) {
         autoFixUsed.current = false;
@@ -369,9 +379,10 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
       lastEventAt.current = now;
       lastCheckAt.current = now;
       idleChecks.current = 0;
+      lastPrompt.current = prompt;
       setStream({ generationId: null, stage: "connecting", prompt, plan: [], message: "", writing: null, filesWritten: [], created: [], summarizing: false, costMicro: 0 });
       try {
-        await socket.current!.send({ action: "generate", projectId, prompt, model: modelRef.current, fixError: opts.fixError, autonomy: autonomyRef.current });
+        await socket.current!.send({ action: "generate", projectId, prompt, model: opts.model ?? modelRef.current, fixError: opts.fixError, autonomy: autonomyRef.current });
       } catch (e) {
         task.current = null;
         setStream(null);
@@ -443,6 +454,8 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
     steers,
     load,
     send,
+    /** The prompt of the last task (for retrying it on Codaq's models). */
+    lastPrompt: () => lastPrompt.current,
     steer,
     stop,
     decide,

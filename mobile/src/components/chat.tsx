@@ -274,6 +274,7 @@ export function Chat({
   onSteer,
   onStop,
   onDecide,
+  onUseCodaqModels,
   onSecret,
   onOpenFile,
   pendingPrompt,
@@ -296,6 +297,8 @@ export function Chat({
   onSteer: (text: string) => void;
   onStop: () => void;
   onDecide: (requestId: string, decision: "approved" | "denied") => void;
+  /** Your own API key was refused: switch to Codaq's models (and retry the last request). */
+  onUseCodaqModels?: () => void;
   onSecret: (requestId: string, value: string | null) => void;
   onOpenFile: (path: string) => void;
   /**
@@ -466,6 +469,7 @@ export function Chat({
             <Text selectable selectionColor={`${t.pink}55`} tone={notice.kind === "error" ? "danger" : notice.kind === "upgrade" ? "white" : "slate2"} style={{ fontSize: 14, lineHeight: 20 }}>
               {notice.kind === "upgrade" && !config.purchaseLinks ? neutralUpgradeText(notice.text) : notice.text}
             </Text>
+            {notice.action === "use-codaq-models" && onUseCodaqModels ? <Button title="Use Codaq's models and try again" style={{ marginTop: 12, minHeight: 36 }} textStyle={{ fontSize: 12 }} onPress={onUseCodaqModels} /> : null}
             {notice.kind === "upgrade" && config.purchaseLinks ? <Button title="Choose a plan" style={{ marginTop: 12, minHeight: 36 }} textStyle={{ fontSize: 12 }} onPress={() => void Linking.openURL(`${config.siteUrl}/billing`)} /> : null}
           </View>
         ) : null}
