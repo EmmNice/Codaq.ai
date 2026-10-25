@@ -32,10 +32,10 @@ async function main() {
   try {
     // 1. Sign-up from a script: challenged (not refused) and accepted once solved (harness solves).
     check("scripted sign-up passed the proof-of-work check (harness account exists)", Boolean(h.sub));
-    const raw = await fetch(`${h.out.HttpApiUrl}/auth/signup`, { method: "POST", headers: { "content-type": "application/json", "user-agent": "curl/8.0" }, body: JSON.stringify({ email: `success+sec${Date.now().toString(36)}@simulator.amazonses.com`, password: "Passw0rd-Test-1" }) });
+    const raw = await fetch(`${h.out.HttpApiUrl}/auth/signup`, { method: "POST", headers: { "content-type": "application/json", "user-agent": "curl/8.0" }, body: JSON.stringify({ email: `codaq-secprobe-${Date.now().toString(36)}@example.com`, password: "Passw0rd-Test-1" }) });
     const rb = (await raw.json()) as { error?: string; details?: { challenge?: { bits: number } } };
     check("an unsolved scripted sign-up gets 428 CHALLENGE_REQUIRED with a challenge", raw.status === 428 && rb.error === "CHALLENGE_REQUIRED" && typeof rb.details?.challenge?.bits === "number", rb);
-    const forged = await h.api("POST", "/auth/signup", { email: `success+sec2${Date.now().toString(36)}@simulator.amazonses.com`, password: "Passw0rd-Test-1", challenge: { token: "v1.1999999999.14.abcdefghijkl.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", nonce: "0" } }, "");
+    const forged = await h.api("POST", "/auth/signup", { email: `codaq-secprobe2-${Date.now().toString(36)}@example.com`, password: "Passw0rd-Test-1", challenge: { token: "v1.1999999999.14.abcdefghijkl.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", nonce: "0" } }, "");
     check("a forged challenge is refused (new challenge issued)", forged.status === 428, forged);
 
     // 2. Restricted account: read-only, can appeal; lifting restores access.
@@ -73,14 +73,24 @@ async function main() {
     const pub = await h.api("POST", `/projects/${projectId}/publish`);
     check("publishing an app with a crypto-miner is refused (UNSAFE_CODE)", pub.status === 422 && pub.body.error === "UNSAFE_CODE", pub);
 
-    // 6. Prompt flood → temporary throttle, not a suspension.
+    // 6. Prompt flood → temporary throttle, not a suspension. Fresh risk score first: by now this
+    //    account has three real warning signs (phishing, ceiling, miner), which correctly escalate
+    //    to a restriction; the flood on its own must only throttle.
     await clearRestriction();
+    await ddb.send(new DeleteCommand({ TableName: T(), Key: { PK: `RISK#user:${h.sub}`, SK: "STATE" } }));
     const burst = Array.from({ length: 12 }, () => ({ action: "generate", projectId, model: "auto", prompt: "hi" }));
     const flood = await hx.ws(burst, (m) => m.code === "RATE_LIMITED", 60_000);
-    const p = await profile();
+    // Messages run in parallel: a later one can answer "slow down" while the one that records the
+    // throttle is still writing it, so give that write a few seconds.
+    let p = await profile();
+    for (let i = 0; i < 10 && p.restrictionLevel !== "throttled"; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      p = await profile();
+    }
     check("prompt flood: RATE_LIMITED, account ACTIVE and temporarily throttled", flood.some((m) => m.code === "RATE_LIMITED") && p.status === "ACTIVE" && p.restrictionLevel === "throttled", { status: p.status, level: p.restrictionLevel });
 
-    // 7. Events were recorded for the account.
+    // 7. Events were recorded for the account (the event index is eventually consistent).
+    await new Promise((r) => setTimeout(r, 3000));
     const ev = await ddb.send(new QueryCommand({ TableName: T(), IndexName: "GSI1", KeyConditionExpression: "GSI1PK = :pk", ExpressionAttributeValues: { ":pk": `SUBJ#user:${h.sub}` } }));
     const kinds = new Set((ev.Items ?? []).map((e) => e.kind));
     check("security events recorded (acceptable_use, malicious_code, prompt_rate)", ["acceptable_use", "malicious_code", "prompt_rate"].every((k) => kinds.has(k)), [...kinds]);
