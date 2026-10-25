@@ -135,12 +135,12 @@ export async function customMessage(event: CustomMessageTriggerEvent): Promise<C
   // Password-reset emails per account per hour (stops reset-email flooding of someone's inbox).
   if (event.triggerSource === "CustomMessage_ForgotPassword") {
     const sub = String(event.request.userAttributes?.sub ?? event.userName);
-    const n = await hit("RESET_EMAIL", sub, HOUR).catch(() => 0);
-    const limit = (await securityPolicy()).login.resetEmailsPerHour;
-    if (n > limit) {
-      if (n === limit + 1) await signal({ kind: "password_reset_burst", sub, note: `${n} reset emails/h`, recordOnly: true });
-      throw new Error("Too many password reset requests. Check your inbox for the last code, or try again in an hour.");
-    }
+    const n = await quick(hit("RESET_EMAIL", sub, HOUR), 0);
+    const limit = (await quick(securityPolicy(), null))?.login.resetEmailsPerHour ?? Number.POSITIVE_INFINITY;
+    // Recorded, not refused: a refusal here would let anyone block someone's password reset, and
+    // its distinct error would reveal that the email has an account. Cognito limits reset
+    // requests per user itself.
+    if (n === limit + 1) void signal({ kind: "password_reset_burst", sub, note: `${n} reset emails/h`, recordOnly: true }).catch(() => undefined);
   }
   // Branded versions of Cognito's own emails. Cognito replaces {####} with the code.
   const code = event.request.codeParameter;
@@ -173,29 +173,42 @@ async function sendWelcome(sub: string, email: string, name?: string) {
   }
 }
 
+/** Sign-in bookkeeping must never slow or fail a sign-in: each step gets 800 ms, then gives up. */
+const quick = <T>(p: Promise<T>, fallback: T): Promise<T> => Promise.race([p.catch(() => fallback), new Promise<T>((r) => setTimeout(() => r(fallback), 800))]);
+/** The platform-wide counters are sampled (1 in SAMPLE sign-ins, counted SAMPLE times) so they
+ *  don't become one hot DynamoDB item during credential stuffing. */
+const SAMPLE = 10;
+
 /**
- * Cognito Pre Authentication: per-account sign-in attempt limit (password guessing against one
- * account) on top of Cognito's own lockout, and a platform-wide credential-stuffing alert.
- * Counts attempts here and successes in Post Authentication; failures = attempts − successes.
- * Never blocks a person who is signing in normally (default 30 attempts an hour).
+ * Cognito Pre Authentication: observes, never blocks. It runs before Cognito checks the password,
+ * so refusing here would let anyone who knows an email lock that account out, and a distinct error
+ * would reveal which emails have accounts. Password guessing is stopped by Cognito's own lockout
+ * (and threat protection, stage flag cognitoThreatProtection); here we record per-account failure
+ * bursts as a risk signal and alert staff on platform-wide credential stuffing.
  */
 export async function preAuthentication(event: PreAuthenticationTriggerEvent): Promise<PreAuthenticationTriggerEvent> {
   const sub = String(event.request.userAttributes?.sub ?? event.userName);
-  const policy = await securityPolicy();
-  const [attempts, all, ok] = await Promise.all([hit("LOGIN_ATTEMPT", sub, HOUR), hit("LOGIN_ALL", "all", 10 * MINUTE), hit("LOGIN_OK_ALL", "all", 10 * MINUTE, 0)]).catch(() => [0, 0, 0]);
-  const failures10m = all - ok;
-  if (failures10m === policy.login.globalFailuresPer10Min) {
-    await securityAlert({ kind: "credential_stuffing", severity: "high", subject: "platform", summary: `About ${failures10m} failed sign-ins across Codaq in 10 minutes: possible credential stuffing. Consider Cognito threat protection (infra flag cognitoThreatProtection) and check WAF metrics.` });
-  }
-  if (attempts > policy.login.attemptsPerAccountPerHour) {
-    if (attempts === policy.login.attemptsPerAccountPerHour + 1) await signal({ kind: "login_failures", sub, note: `${attempts} sign-in attempts/h`, recordOnly: true });
-    throw new Error("Too many sign-in attempts. Wait a while and try again, or reset your password.");
+  const sampled = Math.random() < 1 / SAMPLE;
+  const [policy, attempts, okCount, all, ok] = await Promise.all([
+    quick(securityPolicy(), null),
+    quick(hit("LOGIN_ATTEMPT", sub, HOUR), 0),
+    quick(hit("LOGIN_OK", sub, HOUR, 0), 0),
+    sampled ? quick(hit("LOGIN_ALL", "all", 10 * MINUTE, SAMPLE), 0) : Promise.resolve(0),
+    sampled ? quick(hit("LOGIN_OK_ALL", "all", 10 * MINUTE, 0), 0) : Promise.resolve(0),
+  ]);
+  if (!policy) return event;
+  const failures = attempts - okCount;
+  if (failures === policy.login.attemptsPerAccountPerHour + 1) void quick(signal({ kind: "login_failures", sub, note: `${failures} failed sign-ins/h`, recordOnly: true }), undefined);
+  // >= with alert dedup: two sampled counters never land exactly on the threshold.
+  if (sampled && all - ok >= policy.login.globalFailuresPer10Min) {
+    void quick(securityAlert({ kind: "credential_stuffing", severity: "high", subject: "platform", summary: `About ${all - ok} failed sign-ins across Codaq in 10 minutes: possible credential stuffing. Consider Cognito threat protection (infra flag cognitoThreatProtection) and check WAF metrics.` }), undefined);
   }
   return event;
 }
 
 /** Cognito Post Authentication: counts successful sign-ins (see preAuthentication). */
 export async function postAuthentication(event: PostAuthenticationTriggerEvent): Promise<PostAuthenticationTriggerEvent> {
-  await hit("LOGIN_OK_ALL", "all", 10 * MINUTE).catch(() => undefined);
+  const sub = String(event.request.userAttributes?.sub ?? event.userName);
+  await Promise.all([quick(hit("LOGIN_OK", sub, HOUR), 0), Math.random() < 1 / SAMPLE ? quick(hit("LOGIN_OK_ALL", "all", 10 * MINUTE, SAMPLE), 0) : 0]);
   return event;
 }

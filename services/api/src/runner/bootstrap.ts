@@ -4,7 +4,7 @@ import type { RunPlan } from "./detect.js";
 /**
  * The shell command a runner container executes:
  *   1. download the project archive from a short-lived presigned S3 URL,
- *   2. unpack it into /app,
+ *   2. unpack it into /tmp/app (the container runs as an unprivileged user that owns /tmp),
  *   3. install dependencies and start the app on $PORT.
  * Each base image has a different HTTP client available, so the download step varies.
  */
@@ -18,12 +18,12 @@ const DOWNLOAD: Record<RunLanguage, string> = {
 export const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 export function bootstrapCommand(plan: RunPlan): string {
-  const workdir = plan.workdir ? `/app/${plan.workdir}` : "/app";
+  const workdir = plan.workdir ? `/tmp/app/${plan.workdir}` : "/tmp/app";
   return [
     "set -e",
     'echo "▶ Downloading project"',
     DOWNLOAD[plan.language],
-    "mkdir -p /app && tar xzf /tmp/p.tgz -C /app && rm /tmp/p.tgz",
+    "mkdir -p /tmp/app /tmp/home && tar xzf /tmp/p.tgz -C /tmp/app && rm /tmp/p.tgz",
     `cd ${shellQuote(workdir)}`,
     `echo ${shellQuote(`▶ Installing dependencies: ${plan.install}`)}`,
     plan.install,

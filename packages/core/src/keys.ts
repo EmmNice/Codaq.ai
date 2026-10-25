@@ -127,6 +127,8 @@ export interface UserProfile {
 }
 
 export type LedgerKind =
+  /** Credit taken back because the payment that bought it was refunded or charged back. */
+  | "PAYMENT_REVERSAL"
   | "SIGNUP_CREDIT"
   | "PLAN_CREDIT"
   | "USAGE"

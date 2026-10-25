@@ -62,6 +62,12 @@ export interface StageConfig {
    * "enforce" blocks high-risk sign-ins. Enable with -c cognitoThreatProtection=audit|enforce.
    */
   cognitoThreatProtection: "off" | "audit" | "enforce";
+  /**
+   * Abuse-prevention mode until staff save a policy in Console → Security → Policy (and when it
+   * can't be read). Production starts in "monitor": rules record what they would do, so false
+   * positives can be reviewed before anything is enforced. Spend limits are always enforced.
+   */
+  securityDefaultMode: "monitor" | "enforce";
 }
 
 export interface Capabilities {
@@ -104,6 +110,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     capabilities: { ...OFF, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true }, // enabled one at a time after live checks
     egressLockdown: true, // C1: untrusted code runs with no direct internet (verified on dev)
     cognitoThreatProtection: "off",
+    securityDefaultMode: "enforce",
   },
   prod: {
     stage: "prod",
@@ -128,6 +135,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     capabilities: { ...OFF, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true }, // enabled one at a time after live checks
     egressLockdown: true, // C1, verified on dev (eval/egress.ts)
     cognitoThreatProtection: "off",
+    securityDefaultMode: "monitor",
   },
   // Isolated stage for agent-quality/feature work and live evals, so that work never redeploys
   // CodaqDev under another session. Every resource is named codaq-lab-*; nothing is shared with
@@ -152,6 +160,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     capabilities: ALL,
     egressLockdown: false,
     cognitoThreatProtection: "off",
+    securityDefaultMode: "monitor",
   },
 };
 

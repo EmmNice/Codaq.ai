@@ -45,15 +45,25 @@ export const SECURITY_CONFIG_KEY = { PK: "CONFIG", SK: "SECURITY" } as const;
 const CACHE_MS = 15_000;
 let cached: { at: number; value: SecurityPolicy } | null = null;
 
-/** Current policy (15 s cache). Read errors fall back to the last known value or the defaults. */
+/**
+ * Mode used until staff save a policy, and when it can't be read: per stage (infra sets
+ * SECURITY_DEFAULT_MODE; production starts in "monitor"), so a fresh deploy or a read failure
+ * never starts enforcing new rules nobody has reviewed yet. Money limits (ledger) don't depend on it.
+ */
+function stageDefaults(): SecurityPolicy {
+  const d = normalizeSecurityPolicy(null);
+  return { ...d, mode: process.env.SECURITY_DEFAULT_MODE === "enforce" ? "enforce" : "monitor" };
+}
+
+/** Current policy (15 s cache). Read errors fall back to the last known value or the stage defaults. */
 export async function securityPolicy(): Promise<SecurityPolicy> {
   if (cached && Date.now() - cached.at < CACHE_MS) return cached.value;
   try {
     const res = await ddb.send(new GetCommand({ TableName: env.tableName, Key: SECURITY_CONFIG_KEY }));
-    cached = { at: Date.now(), value: normalizeSecurityPolicy(res.Item) };
+    cached = { at: Date.now(), value: res.Item ? normalizeSecurityPolicy(res.Item) : stageDefaults() };
   } catch (e) {
-    console.warn("security policy unavailable, using last known/defaults", e);
-    cached = { at: Date.now(), value: cached?.value ?? normalizeSecurityPolicy(null) };
+    console.warn("security policy unavailable, using last known/stage defaults", e);
+    cached = { at: Date.now(), value: cached?.value ?? stageDefaults() };
   }
   return cached.value;
 }
@@ -332,7 +342,10 @@ export async function liftRestriction(sub: string, by: string, reason: string): 
     }),
   );
   await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: keys.restriction(sub) }));
-  await audit({ actor: by, action: "ACCOUNT_RESTRICTION_LIFTED", target: sub, details: { reason } });
+  // Staff decided the account is fine: start its score again, or the next weak signal would
+  // restrict it straight back (the events stay in the audit log and the event history).
+  await clearRisk(userSubject(sub));
+  await audit({ actor: by, action: "ACCOUNT_RESTRICTION_LIFTED", target: sub, details: { reason, scoreCleared: true } });
 }
 
 export async function getRestriction(sub: string): Promise<Restriction | null> {
@@ -396,7 +409,8 @@ export async function securityAlert(a: { kind: string; severity: RiskSeverity; s
   }
   if (a.review) await fraudAlert({ sub: a.sub, ip: a.ip, kind: "SECURITY_REVIEW", details: { alert: a.kind, severity: a.severity, summary: a.summary, ...(a.details ?? {}) } }).catch((e) => console.warn("review case failed", e));
   if (a.force || sevRank(a.severity) >= sevRank(policy.alerts.notifyAtSeverity)) {
-    await notifyStaff(`[Codaq security · ${a.severity}] ${a.kind.replace(/_/g, " ")}`, `${a.summary}\n\nSubject: ${a.subject}\nStage: ${process.env.STAGE ?? "?"}\nReview: Console → Security.`);
+    // ASCII only: SNS rejects some non-ASCII characters in email subjects.
+    await notifyStaff(`[Codaq security - ${a.severity}] ${a.kind.replace(/_/g, " ")}`, `${a.summary}\n\nSubject: ${a.subject}\nStage: ${process.env.STAGE ?? "?"}\nReview: Console → Security.`);
   }
   return true;
 }
@@ -451,7 +465,12 @@ export async function subjectEvents(subject: string, limit = 50): Promise<Record
  */
 export async function assertNoMaliciousCode(sub: string, projectId: string, files: Record<string, string>, action: "publish" | "deploy"): Promise<void> {
   const { scanMaliciousCode } = await import("@codaq/core");
-  const findings = scanMaliciousCode(Object.entries(files).map(([path, content]) => ({ path, content })));
+  const all = scanMaliciousCode(Object.entries(files).map(([path, content]) => ({ path, content })));
+  // Review-only patterns (keystroke handlers that also call fetch: autosave, shortcuts) are
+  // recorded for staff and never block.
+  const review = all.filter((f) => f.reviewOnly);
+  if (review.length) void signal({ kind: "acceptable_use_review", sub, note: review.map((f) => `${f.rule}@${f.file}:${f.line}`).join(", ").slice(0, 200), details: { projectId, action }, action, recordOnly: true });
+  const findings = all.filter((f) => !f.reviewOnly);
   if (!findings.length) return;
   await signal({ kind: "malicious_code", sub, note: findings.map((f) => `${f.rule}@${f.file}:${f.line}`).join(", ").slice(0, 200), details: { projectId, action, findings: findings.slice(0, 5) }, action, floor: "block_action" });
   const { HttpError } = await import("./http.js");

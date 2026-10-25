@@ -15,7 +15,7 @@ import { env } from "../lib/env.js";
 import { handler, HttpError, json, liveCaller, parseBody, type AuthedEvent } from "../lib/http.js";
 import { metadataOf, verifyPaystackSignature, type PaystackTransaction } from "../lib/paystack.js";
 import { appSecret } from "../lib/secrets.js";
-import { getProfile } from "../lib/ledger.js";
+import { getProfile, reversePaymentCredit } from "../lib/ledger.js";
 import { platformConfig } from "../lib/platform-config.js";
 import { getSubscription, paymentsEnabled, paystack, quote, removeCard, setCancelAtPeriodEnd, settlePayment, startCheckout, startTopUp } from "../lib/subscriptions.js";
 
@@ -107,7 +107,8 @@ export const main = handler(async (event: AuthedEvent) => {
 async function checkoutVelocity(sub: string) {
   const [n, policy] = await Promise.all([hit("CHECKOUT", sub, HOUR), securityPolicy()]);
   if (n > policy.usage.checkoutsPerHour) {
-    if (n === policy.usage.checkoutsPerHour + 1) await signal({ kind: "checkout_velocity", sub, note: `${n} checkouts/h`, action: "checkout" });
+    if (n === policy.usage.checkoutsPerHour + 1) await signal({ kind: "checkout_velocity", sub, note: `${policy.mode === "monitor" ? "monitor, would refuse: " : ""}${n} checkouts/h`, action: "checkout", ...(policy.mode === "monitor" ? { recordOnly: true } : {}) });
+    if (policy.mode === "monitor") return;
     throw new HttpError(429, "RATE_LIMITED", "You've started a lot of payments in the last hour. Please wait a little before trying again, or contact support.");
   }
 }
@@ -148,6 +149,29 @@ export const webhook = handler(async (event: APIGatewayProxyEventV2) => {
     const ref = d.transaction?.reference ?? d.transaction_reference ?? d.reference;
     const sub = await accountForReference(ref, d.transaction?.metadata);
     await audit({ actor: "paystack", action: evt.event.startsWith("refund.") ? "PAYMENT_REFUND_EVENT" : "PAYMENT_DISPUTE_EVENT", target: sub ?? ref ?? "unknown", details: { event: evt.event, reference: ref, status: d.status, amount: d.amount, currency: d.currency, category: d.category } });
+    // Reconciliation: credit bought with money that was refunded or charged back can't be spent.
+    // A processed refund takes back its share; a new dispute holds the whole payment's credit
+    // (staff restore it from the console if the dispute is won). Never below zero; the rest is a
+    // shortfall staff see.
+    const isRefund = evt.event === "refund.processed";
+    const isDispute = evt.event === "charge.dispute.create";
+    if ((isRefund || isDispute) && sub && ref) {
+      const original = await (await paystack()).verify(ref).catch(() => null);
+      const fraction = isRefund && original?.amount && d.amount ? d.amount / original.amount : 1;
+      const eventKey = isRefund ? `refund:${(d as { id?: string | number }).id ?? `${d.amount}`}` : "dispute";
+      const r = await reversePaymentCredit({ sub, reference: ref, fraction, eventKey, reason: isRefund ? "refund" : "dispute" });
+      await audit({ actor: "paystack", action: "PAYMENT_CREDIT_REVERSED", target: sub, details: { event: evt.event, reference: ref, fraction, ...r } });
+      if (!r.duplicate && (r.reversedMicro || r.shortfallMicro)) {
+        await securityAlert({
+          kind: isRefund ? "payment_refund" : "payment_dispute_hold",
+          severity: r.shortfallMicro ? "high" : "medium",
+          subject: `user:${sub}`,
+          sub,
+          summary: `${isRefund ? "Refund" : "Dispute"} on ${ref}: removed $${(r.reversedMicro / 1e6).toFixed(2)} of the $${(r.grantedMicro / 1e6).toFixed(2)} credit it bought.${r.shortfallMicro ? ` $${(r.shortfallMicro / 1e6).toFixed(2)} had already been spent (shortfall).` : ""}`,
+          force: true,
+        });
+      }
+    }
     if (evt.event === "charge.dispute.create" && sub) {
       await fraudAlert({ sub, kind: "PAYMENT_DISPUTE", details: { reference: ref, amount: d.amount, currency: d.currency, category: d.category, reason: d.reason } });
       await signal({ kind: "payment_dispute", sub, note: `dispute on ${ref}`, recordOnly: true });

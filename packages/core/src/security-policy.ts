@@ -182,11 +182,13 @@ export const DEFAULT_SECURITY_POLICY: SecurityPolicy = {
     prompt_rate: W(15),
     loop_breaker: W(5),
     spend_ceiling: W(10),
-    acceptable_use: W(40, true),
+    // Not "strong" until monitor mode has measured the false-positive rate on real prompts.
+    acceptable_use: W(30),
     acceptable_use_review: W(15),
     malicious_code: W(40, true),
     prompt_injection: W(15),
-    cross_tenant_probe: W(30, true),
+    // Polling a just-deleted project or a revoked collaborator tab also produces denials.
+    cross_tenant_probe: W(20),
     payment_mismatch: W(30, true),
     payment_dispute: W(35, true),
     checkout_velocity: W(15),
