@@ -1,4 +1,4 @@
-import { Bot, CreditCard, Database, Link2, Palette, ShieldCheck, User, UserCog } from "lucide-react-native";
+import { Bell, Bot, CreditCard, Database, Link2, Palette, ShieldCheck, User, UserCog } from "lucide-react-native";
 
 /** Settings sections, same order, labels and descriptions as the web's settings page. */
 export interface SettingsItem {
@@ -22,10 +22,11 @@ export const SECTIONS: { title: string; items: SettingsItem[] }[] = [
     items: [
       { id: "appearance", label: "Appearance", icon: Palette, description: "Light, dark or match your device" },
       { id: "agent", label: "AI & agent", icon: Bot, description: "Default AI mode and autonomy" },
+      { id: "notifications", label: "Notifications", icon: Bell, description: "Agent alerts and email" },
       { id: "connections", label: "Connected accounts", icon: Link2, description: "GitHub, GitLab and hosting" },
       { id: "billing", label: "Usage & billing", icon: CreditCard, description: "Credits, plan and recent usage" },
     ],
   },
-  { title: "Data", items: [{ id: "data", label: "Data & privacy", icon: Database, description: "Legal, delete your account" }] },
+  { title: "Data", items: [{ id: "data", label: "Data & privacy", icon: Database, description: "Export your apps, legal, delete your account" }] },
 ];
 

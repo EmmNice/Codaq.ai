@@ -106,6 +106,8 @@ export interface Me {
   firstName?: string;
   lastName?: string;
   username?: string;
+  /** Email notification switches (enforced by the server). Missing on older API deploys. */
+  notificationPrefs?: { productEmails: boolean; agentRunEmail: boolean; recapEmail: boolean };
   /** Public customer ID (cdq_…) to quote to support. */
   customerId?: string | null;
 }

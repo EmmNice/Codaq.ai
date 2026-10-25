@@ -319,6 +319,18 @@ try {
       await shot("ui-import-upload");
       await viaMenu("Deployments", `android=new UiSelector().textContains("Where your apps are live")`, "deployments");
       await viaMenu("Integrations", `android=new UiSelector().textContains("Connect your Git and hosting accounts")`, "integrations");
+      await link("codaq://settings/notifications");
+      await waitFor(byText("Email notifications"), 15_000, "notification settings");
+      await shot("ui-settings-notifications");
+      await link("codaq://");
+      await waitFor(byId("home-prompt"), 15_000, "home");
+      await tap(byDesc("Notifications"), "notification bell", 10_000);
+      await waitFor(`android=new UiSelector().textMatches("Nothing yet.*|Notification settings")`, 15_000, "notification center");
+      await shot("ui-notifications");
+      await driver.back();
+      await link("codaq://settings/data");
+      await waitFor(byText("Export apps"), 15_000, "export apps");
+      await shot("ui-settings-export");
       await link("codaq://plans");
       await waitFor(byText("Plans"), 15_000, "plans");
       await driver.pause(500);
@@ -348,7 +360,7 @@ try {
         await link("codaq://");
       }
       const { width, height } = await driver.getWindowSize();
-      return `import, upload, deployments, integrations, plans, workspaces · window ${width}×${height}px`;
+      return `import, upload, deployments, integrations, notifications, export, plans, workspaces · window ${width}×${height}px`;
     });
 
     // Chat text: press and hold to highlight and copy; a single tap must not select or copy.

@@ -18,6 +18,7 @@ import { useAutonomy, useModelChoice } from "@/lib/prefs";
 import { useMe, useSession } from "@/lib/session";
 import { radius, useTheme, useThemeChoice, type ThemeChoice } from "@/lib/theme";
 import { timeAgo } from "@/lib/time";
+import { notificationsApi, useAgentBuzz } from "@/lib/notifications";
 import { SECTIONS } from "@/lib/settings-sections";
 
 const planName = (plan: string) => getAppConfig().plans[plan as keyof ReturnType<typeof getAppConfig>["plans"]]?.name ?? plan;
@@ -231,7 +232,7 @@ function AgentSection() {
         <Panel title="Autonomous mode" description="Off: Codaq asks before sensitive steps (deleting your files, new packages, destructive commands). On: it does them without asking.">
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
             <Text tone="white" style={{ fontSize: 14 }}>Autonomous mode</Text>
-            <Switch value={autonomy === "auto"} onValueChange={(v) => setAutonomy(v ? "auto" : "ask")} trackColor={{ true: t.pink, false: t.line }} accessibilityLabel="Autonomous mode" />
+            <Switch value={autonomy === "auto"} onValueChange={(v) => setAutonomy(v ? "auto" : "ask")} trackColor={{ true: t.pink, false: t.line }} thumbColor="#ffffff" accessibilityLabel="Autonomous mode" />
           </View>
         </Panel>
       ) : (
@@ -318,6 +319,118 @@ function UsageSection() {
   );
 }
 
+/**
+ * Bulk export (web: ExportAppsPanel): Codaq prepares one zip of all your apps on its servers, then
+ * emails a link and adds it to your notifications. The link works for 7 days. Opened from a
+ * notification (?export=<id>), it fetches a fresh link and starts the download.
+ */
+function ExportAppsPanel() {
+  const { projects } = useSession();
+  const { export: exportId } = useLocalSearchParams<{ export?: string }>();
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!exportId) return;
+    let alive = true;
+    notificationsApi
+      .exportStatus(exportId)
+      .then((r) => {
+        if (!alive) return;
+        if (r.status === "ready" && r.url) {
+          setNotice(`Downloading ${r.count ?? ""} app${r.count === 1 ? "" : "s"}. The link works until ${new Date(r.expiresAt).toLocaleDateString()}.`);
+          void WebBrowser.openBrowserAsync(r.url);
+        } else if (r.status === "pending") setNotice("Your export is still being prepared. We'll email you when it's ready.");
+        else setError("That export didn't finish. Start a new one.");
+      })
+      .catch((e: unknown) => alive && setError(userMessage(e)));
+    return () => {
+      alive = false;
+    };
+  }, [exportId]);
+
+  const start = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await notificationsApi.startExport();
+      setConfirm(false);
+      setNotice("We're preparing your apps. You'll get an email and a notification with the download link, usually within a few minutes.");
+    } catch (e) {
+      setError(userMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Panel
+      title="Export apps"
+      description="Bulk export your personal apps. We'll send you a download link when it's ready."
+      footer={
+        confirm ? (
+          <>
+            <Button title="Cancel" variant="ghost" disabled={busy} onPress={() => setConfirm(false)} style={{ minHeight: 38, paddingVertical: 8 }} />
+            <Button title="Start export" busy={busy} onPress={() => void start()} style={{ minHeight: 38, paddingVertical: 8 }} />
+          </>
+        ) : (
+          <Button title="Start export" variant="outline" disabled={projects.length === 0} onPress={() => setConfirm(true)} style={{ minHeight: 38, paddingVertical: 8 }} />
+        )
+      }
+    >
+      {notice ? <Alert kind="success">{notice}</Alert> : null}
+      {error ? <Alert>{error}</Alert> : null}
+      {confirm ? <Text style={{ fontSize: 14, lineHeight: 20 }}>We&apos;ll prepare a folder with your apps and send it to your email address and your notifications. Your export link will be available for 7 days.</Text> : null}
+    </Panel>
+  );
+}
+
+/** Web: NotificationsSection. Email switches are on the account; the buzz is per device. */
+function NotificationsSection() {
+  const t = useTheme();
+  const me = useMe();
+  const { refresh } = useSession();
+  const [buzz, setBuzz] = useAgentBuzz();
+  const [prefs, setPrefs] = useState(me.notificationPrefs ?? { productEmails: true, agentRunEmail: true, recapEmail: true });
+  const [error, setError] = useState<string | null>(null);
+  const save = async (next: typeof prefs) => {
+    const before = prefs;
+    setPrefs(next);
+    setError(null);
+    try {
+      await notificationsApi.savePrefs(next);
+      await refresh();
+    } catch (e) {
+      setPrefs(before);
+      setError(userMessage(e));
+    }
+  };
+  const row = (title: string, description: string, value: boolean, onChange: (v: boolean) => void, opts: { disabled?: boolean; indent?: boolean } = {}) => (
+    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 16, borderRadius: radius.xl, borderWidth: 1, borderColor: t.lineSoft, padding: 14, marginLeft: opts.indent ? 16 : 0, opacity: opts.disabled ? 0.6 : 1 }}>
+      <View style={{ flex: 1 }}>
+        <Text tone="white" weight="500" style={{ fontSize: 14 }}>{title}</Text>
+        <Text tone="slate" style={{ marginTop: 2, fontSize: 12, lineHeight: 17 }}>{description}</Text>
+      </View>
+      <Switch value={value} disabled={opts.disabled} onValueChange={onChange} trackColor={{ true: t.pink, false: t.line }} thumbColor="#ffffff" accessibilityLabel={title} />
+    </View>
+  );
+  return (
+    <>
+      <Panel title="Agent notifications" description="On this device.">
+        {row("Vibrate when Codaq needs you", "Buzz when the agent asks a question or needs your permission while you're in the chat.", buzz, setBuzz)}
+      </Panel>
+      <Panel title="Email notifications" description={`Sent to ${me.email}. Security, sign-in and billing emails are always sent.`}>
+        {error ? <Alert>{error}</Alert> : null}
+        {row("Product emails", "Your app's build status, recaps and other product updates.", prefs.productEmails, (v) => void save({ ...prefs, productEmails: v }))}
+        {row("Agent run complete", "Email me when the agent finishes working on my app, so I can come back and see what was built.", prefs.productEmails && prefs.agentRunEmail, (v) => void save({ ...prefs, agentRunEmail: v }), { disabled: !prefs.productEmails, indent: true })}
+        {row("Recap of recent work", "A short email every Sunday with what you built and ideas for next steps.", prefs.productEmails && prefs.recapEmail, (v) => void save({ ...prefs, recapEmail: v }), { disabled: !prefs.productEmails, indent: true })}
+      </Panel>
+    </>
+  );
+}
+
 function DataSection() {
   const t = useTheme();
   const me = useMe();
@@ -362,7 +475,7 @@ function DataSection() {
   ];
   return (
     <>
-      <Panel title="Export your projects" description="Download every project as a ZIP on the web." footer={<Button title="Open on the web" variant="outline" icon={<ExternalLink size={14} color={t.white} />} onPress={() => void WebBrowser.openBrowserAsync(`${config.siteUrl}/settings?tab=data`)} style={{ minHeight: 38, paddingVertical: 8 }} />} />
+      <ExportAppsPanel />
       <Panel title="Legal">
         <View>
           {legal.map(([slug, title], i) => (
@@ -388,7 +501,7 @@ function DataSection() {
                   Your <Text tone="white" style={{ fontSize: 14 }}>{renewal.planName}</Text> plan renews on {renewal.renewsOn}. Closing your account doesn&apos;t cancel it: your card is still charged unless you cancel renewal.
                 </Text>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                  <Switch value={cancelRenewal} onValueChange={setCancelRenewal} trackColor={{ true: t.pink, false: t.line }} accessibilityLabel="Cancel my plan's renewal too" />
+                  <Switch value={cancelRenewal} onValueChange={setCancelRenewal} trackColor={{ true: t.pink, false: t.line }} thumbColor="#ffffff" accessibilityLabel="Cancel my plan's renewal too" />
                   <Text tone="white" style={{ flex: 1, fontSize: 14 }}>Cancel my plan&apos;s renewal too</Text>
                 </View>
               </View>
@@ -409,6 +522,7 @@ const PAGES: Record<string, () => React.ReactElement> = {
   security: SecuritySection,
   appearance: AppearanceSection,
   agent: AgentSection,
+  notifications: NotificationsSection,
   billing: UsageSection,
   data: DataSection,
 };
