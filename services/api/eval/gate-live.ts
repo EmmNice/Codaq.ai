@@ -35,6 +35,7 @@ const FRONT = {
 };
 
 await h.setup(25_000_000);
+process.env.TABLE_NAME ??= h.out.TableName; // Inspector result cache
 const timings: number[] = [];
 try {
   if (!part || part === "gate") {

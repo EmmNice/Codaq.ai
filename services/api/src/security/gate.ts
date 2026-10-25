@@ -120,6 +120,21 @@ export async function securityGate(allFiles: Record<string, string>, stage: Gate
     );
   }
   await Promise.all(jobs);
+  // A vulnerable sub-dependency (not in any package.json): say how to actually fix it.
+  const direct = new Set<string>();
+  for (const [p, c] of Object.entries(allFiles)) {
+    if (!/(^|\/)package\.json$/.test(p) || /node_modules\//.test(p)) continue;
+    try {
+      const pkg = JSON.parse(c) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+      for (const n of [...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.devDependencies ?? {})]) direct.add(n);
+    } catch {
+      /* invalid manifest */
+    }
+  }
+  for (const f of findings) {
+    if (f.package?.ecosystem !== "npm" || direct.has(f.package.name) || /overrides/.test(f.fix)) continue;
+    f.fix = `${f.fix} ${f.package.name} is a sub-dependency: upgrade the package that pulls it in to its latest version (for example express), or add "overrides": { "${f.package.name}": "${f.package.fixedIn ? `^${f.package.fixedIn}` : "<patched version>"}" } to package.json, then run npm install so package-lock.json is updated.`;
+  }
   // Build-only packages: what they're flagged for can't reach visitors, so at most Medium.
   const devOnly = devOnlyPackages(allFiles);
   for (const f of findings) {

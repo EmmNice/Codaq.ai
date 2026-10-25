@@ -556,7 +556,19 @@ export async function runToolAgent(
     // Blocking findings go to their own free fix rounds in the loop.
     let security: Verification["security"];
     try {
-      const gate = await securityGate(ctx.files, "build", { withInspector: true, inspector: inspectOnce });
+      // Lockfiles npm/pip wrote in the workspace (copied back only when the task ends) pin the real
+      // versions, including sub-dependencies: scan with them, as the final check will.
+      let scanFiles = ctx.files;
+      if (workspace) {
+        try {
+          const snap = await workspace.snapshot();
+          const locks = Object.fromEntries(Object.entries(snap.files).filter(([p]) => /(^|\/)(package-lock\.json|requirements\.txt|go\.sum|poetry\.lock)$/.test(p) && !/node_modules\//.test(p)));
+          if (Object.keys(locks).length) scanFiles = { ...ctx.files, ...locks };
+        } catch (e) {
+          report.lockfileSnapshotError = (e as Error).message;
+        }
+      }
+      const gate = await securityGate(scanFiles, "build", { withInspector: true, inspector: inspectOnce });
       gateRuns.push(gate);
       report.security = { counts: gate.counts, blocked: gate.blocked, tools: gate.tools.map((t) => `${t.tool}:${t.ok ? "ok" : "not run"}`) };
       const blocking = gate.findings.filter(isBlocking);
