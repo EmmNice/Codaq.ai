@@ -9,6 +9,7 @@ import { env } from "../lib/env.js";
 import { caller, liveCaller, handler, HttpError, json, type AuthedEvent } from "../lib/http.js";
 import { getProfile } from "../lib/ledger.js";
 import { getFiles, getProject } from "../lib/projects.js";
+import { assertNoMaliciousCode } from "../lib/security.js";
 import { hit, HOUR } from "../lib/rate.js";
 import { slugify } from "../deploy/slug.js";
 import { requireFeature } from "../lib/platform-config.js";
@@ -70,6 +71,7 @@ export const main = handler(async (event: AuthedEvent) => {
 
   // Build the single-file app on the server from the saved project — never trust client HTML.
   const files = await getFiles(me.sub, projectId);
+  await assertNoMaliciousCode(me.sub, projectId, files, "publish");
   const { html } = (() => {
     try {
       return buildPublishArtifact(files, { badge: showsBadge(profile.plan, project as { hideBadge?: boolean }) });

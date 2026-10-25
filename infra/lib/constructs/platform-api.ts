@@ -69,6 +69,8 @@ export class PlatformApi extends Construct {
   /** CDN for agent-generated images, when the stage has image generation. */
   assetsBaseUrl?: string;
   readonly functions: Record<"app" | "worker" | "support" | "workerFailure" | "sweeper" | "publish" | "deploy" | "billing" | "webhook" | "renewals" | "assistant" | "export" | "recap", ServiceFunction>;
+  /** Functions that record security signals and may alert staff (granted the alert topic by the stack). */
+  readonly securityFunctions: ServiceFunction[];
   readonly http: apigw.HttpApi;
   readonly authorizer: authorizers.HttpUserPoolAuthorizer;
 
@@ -140,6 +142,7 @@ export class PlatformApi extends Construct {
     route("/notifications", apigw.HttpMethod.GET, appInt);
     route("/notifications/read", apigw.HttpMethod.POST, appInt);
     route("/me/exports", apigw.HttpMethod.POST, appInt);
+    route("/me/appeal", apigw.HttpMethod.POST, appInt);
     route("/me/exports/{exportId}", apigw.HttpMethod.GET, appInt);
     // Builds the zip of all a user's apps (started by POST /me/exports).
     const exportFn = fn("Export", "jobs/export.ts", "main", { timeout: Duration.minutes(5), memorySize: 2048 }).addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName });
@@ -401,6 +404,15 @@ export class PlatformApi extends Construct {
     });
 
     this.functions = { app, worker, support, workerFailure, sweeper, publish, deploy, billing, webhook, renewals, assistant, export: exportFn, recap };
+    this.securityFunctions = [signup, wsMessage, app, worker, sweeper, publish, deploy, billing, webhook, importFn, byokFn];
+    // Optional AI-assisted security analysis (lib/security-ai.ts), run by the sweeper on a small,
+    // budgeted batch of ambiguous cases. A cheap model; deterministic rules don't depend on it.
+    sweeper.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["bedrock:InvokeModel"],
+        resources: ["arn:aws:bedrock:*::foundation-model/amazon.nova-micro-v1:0", `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.amazon.nova-micro-v1:0`],
+      }),
+    );
     this.http = http;
     this.authorizer = jwt;
   }

@@ -129,6 +129,8 @@ export class AdminApi extends Construct {
       ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:*::foundation-model/${m}`),
       ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.${m}`),
     ]);
+    // Security: on-demand AI-assisted analysis of a case (lib/security-ai.ts).
+    allow(["bedrock:InvokeModel"], ["arn:aws:bedrock:*::foundation-model/amazon.nova-micro-v1:0", `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.amazon.nova-micro-v1:0`]);
     if (props.wafPolicy) handler.addToRolePolicy(props.wafPolicy);
 
     const authorizer = new authorizers.HttpUserPoolAuthorizer("StaffJwt", props.staffPool, { userPoolClients: [props.staffClient] });
