@@ -306,6 +306,16 @@ export function decideRoute(input: {
     if (finalIntent === "debug" && input.project?.hasBackend && effComplexity !== "light") effComplexity = "heavy";
   }
 
+  // A raw model pinned by name (older apps, the API) that only Codaq Max uses is run and priced as
+  // Max, so naming Opus can't get Max's models at the normal price. The plan must include Max.
+  if (input.requestedModel && !isModeChoice(input.requestedModel) && input.requestedModel !== "auto") {
+    const pro = new Set<string>([...MODES.pro.models.chat, ...Object.values(MODES.pro.models.agent).flat(), ...MODES.fast.models.chat, ...Object.values(MODES.fast.models.agent).flat()]);
+    const maxOnly = [...MODES.max.models.chat, ...Object.values(MODES.max.models.agent).flat()].includes(input.requestedModel as ModelId) && !pro.has(input.requestedModel);
+    if (maxOnly) {
+      if (!plansModes.includes("max")) throw new ModeNotInPlanError("max", minPlanForMode("max"));
+      codaqMode = "max";
+    }
+  }
   // Max is for hard work: its tasks are never sized "light".
   if (codaqMode === "max" && mode === "agent" && effComplexity === "light") effComplexity = "standard";
   const pinned = input.requestedModel && input.requestedModel !== "auto" && !isModeChoice(input.requestedModel);
