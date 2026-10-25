@@ -113,7 +113,7 @@ const GROUPS: {
         id: "agent",
         label: "AI & agent",
         icon: Bot,
-        description: "Default model and autonomy",
+        description: "How the agent works",
       },
       {
         id: "notifications",
@@ -873,32 +873,10 @@ function AppearanceSection() {
 
 function AgentSection() {
   const { me } = useSession();
-  const [model, setModel] = useModelChoice();
   const [autonomy, setAutonomy] = useAutonomy();
-  // Only the modes this plan includes (the server refuses the others).
-  const modes = (me.modes ?? []).filter((m) => m.available);
-  const options = [
-    modes.length
-      ? { value: "auto" as ModelChoice, label: "Auto (recommended)", description: "Codaq picks the best model for each task" }
-      : { value: "auto" as ModelChoice, label: "Free", description: "Codaq's free setup. It picks the model for each task." },
-    ...modes.map((m) => ({ value: m.id as ModelChoice, label: m.label, description: m.description })),
-  ];
+  // The AI mode is chosen in the prompt box, per message; Settings only holds the agent's behaviour.
   return (
     <>
-      <Panel
-        title="Default AI mode"
-        description="Used for new messages. You can still switch modes in the prompt box; your choice is remembered on this device."
-      >
-        <div className="max-w-md">
-          <Select
-            label="AI mode"
-            hideLabel
-            value={model}
-            onChange={setModel}
-            options={options}
-          />
-        </div>
-      </Panel>
       {me.limits.agent === false ? (
         <Panel
           title="Codaq agent"

@@ -24,10 +24,9 @@ Choose **Light**, **Dark** or **System** (follows your device). The choice is sa
 
 ## AI & agent
 
-- **Default model**: Auto (recommended) or any model your plan includes. Saved on this device.
 - **Autonomous mode**: off means the agent asks before sensitive steps; on means it carries on without asking. See [Permissions and autonomous mode](/docs/building/permissions-and-autonomy).
 
-On Free the picker shows "Free" (Codaq's free setup); the Codaq modes come with a paid plan.
+You choose the AI mode in the prompt box in chat, for each message (Auto, or a Codaq mode your plan includes). Your last choice is remembered on this device. On Free the picker shows "Free" (Codaq's free setup); the Codaq modes come with a paid plan.
 
 ## Connected accounts
 
