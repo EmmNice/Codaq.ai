@@ -1,6 +1,6 @@
 import { router, usePathname, useGlobalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { Check, ChevronDown, ChevronsUpDown, Download, FileText, Home, Layers, LifeBuoy, Library, Lock, LogOut, Menu, Monitor, Moon, Pin, PinOff, Plus, Rocket, Search, Settings, Settings2, Sparkles, Sun, Users, X } from "lucide-react-native";
+import { Check, ChevronDown, ChevronsUpDown, Download, Home, Layers, LifeBuoy, Library, Lock, LogOut, Menu, Monitor, Moon, Pin, PinOff, Plus, Rocket, Search, Settings, Settings2, Sparkles, Sun, Users, X } from "lucide-react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Animated, Modal, Pressable, ScrollView, TextInput, View, useWindowDimensions } from "react-native";
@@ -24,7 +24,7 @@ import { Button, Text } from "./ui";
  * Port of apps/web/src/components/app/sidebar.tsx as the phone drawer it becomes on the web:
  * search, workspace, New project, Home / Library, recent projects (pinnable), help links,
  * "Manage your plan" and the account menu (Settings, theme, log out). Everything opens inside
- * the app except Help and Documentation (web pages).
+ * the app except Help & support (a web page).
  *
  * Phones get the drawer; wide windows (tablets, open foldables, landscape ≥ 900dp) get the
  * sidebar pinned on the left like the web's desktop layout (see lib/device.ts).
@@ -342,7 +342,6 @@ function SidebarBody({ onClose, onNew, persistent }: { onClose: () => void; onNe
 
         <View style={{ marginTop: 20, borderTopWidth: 1, borderTopColor: t.lineSoft, paddingTop: 12, gap: 2 }}>
           <NavItem label="Help & support" icon={LifeBuoy} external onPress={() => openWeb("/support")} />
-          <NavItem label="Documentation" icon={FileText} external onPress={() => openWeb("/docs")} />
         </View>
       </ScrollView>
 
