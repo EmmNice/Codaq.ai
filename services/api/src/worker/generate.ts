@@ -495,7 +495,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     }
     await flush();
   } catch (e) {
-    if (byok && e instanceof ByokError && ["NO_CREDIT", "INVALID_KEY", "PERMISSION_DENIED", "MODEL_NOT_FOUND"].includes(e.code)) {
+    if (byok && e instanceof ByokError && ["NO_CREDIT", "INVALID_KEY", "PERMISSION_DENIED", "MODEL_NOT_FOUND", "MODEL_NOT_ALLOWED"].includes(e.code)) {
       await markKeyProblem(job.sub, byok.provider, e.code, e.message);
       await send(job.connectionId, { type: "byok_problem", generationId: job.generationId, provider: byok.provider, code: e.code, message: e.message });
     }

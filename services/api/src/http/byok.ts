@@ -19,7 +19,7 @@ const PatchBody = z
   .object({ enabled: z.boolean().optional(), model: z.string().trim().regex(BYOK_MODEL_PATTERN).optional() })
   .refine((b) => b.enabled !== undefined || b.model !== undefined, "Nothing to update.");
 
-const STATUS: Record<string, number> = { INVALID_KEY: 400, PERMISSION_DENIED: 400, MODEL_NOT_FOUND: 400, BAD_REQUEST: 400, RATE_LIMITED: 429, PROVIDER_UNAVAILABLE: 502 };
+const STATUS: Record<string, number> = { MODEL_NOT_ALLOWED: 400, NO_CREDIT: 400, INVALID_KEY: 400, PERMISSION_DENIED: 400, MODEL_NOT_FOUND: 400, BAD_REQUEST: 400, RATE_LIMITED: 429, PROVIDER_UNAVAILABLE: 502 };
 
 export const main = handler(async (event: AuthedEvent) => {
   const me = await liveCaller(event);
