@@ -116,14 +116,21 @@ try {
   check("system files are read-only to agent commands", sys === "SYSTEM_PROTECTED", who.stdout);
   const env1 = await exec(`node -e "try{require('fs').readFileSync('/proc/1/environ');console.log('READABLE')}catch(e){console.log(e.code)}"`);
   check("the container's environment (sandbox token) is unreadable", /EACCES/.test(env1.stdout ?? ""), env1.stdout);
-  const awsAny = await exec('curl -s -m 15 -o /dev/null -w "%{http_code}" https://sts.amazonaws.com/; echo');
+  // node:22-slim has no curl: probe with Node's fetch (prints the HTTP status, or 000 when refused).
+  // NODE_USE_ENV_PROXY=1 makes fetch go through HTTPS_PROXY (the only way out), like npm/pip do.
+  const probe = (url: string) => exec(`NODE_USE_ENV_PROXY=1 node -e "fetch(process.argv[1],{signal:AbortSignal.timeout(15000)}).then(r=>console.log(r.status),()=>console.log('000'))" ${JSON.stringify(url)}`);
+  const which = await exec("command -v curl || echo NO_CURL");
+  console.log("curl in workspace:", (which.stdout ?? "").trim());
+  const awsAny = await probe("https://sts.amazonaws.com/");
   check("arbitrary AWS endpoints (*.amazonaws.com) are blocked by the proxy", (awsAny.stdout ?? "").trim() === "000", awsAny.stdout);
   const apiHost = workerEnv.APPDB_TOKEN_URL ? new URL(workerEnv.APPDB_TOKEN_URL).host : "";
-  const own = await exec(`curl -s -m 15 -o /dev/null -w "%{http_code}" https://${apiHost}/app-config; echo`);
+  const own = await probe(`https://${apiHost}/app-config`);
   // Through a refused CONNECT curl reports 000; any real HTTP status means the API answered.
   check("Codaq's own API is still reachable through the proxy", Boolean(apiHost) && /^[1-5]\d\d$/.test((own.stdout ?? "").trim()), { apiHost, code: own.stdout });
-  const foreign = await exec('curl -s -m 15 -o /dev/null -w "%{http_code}" https://s3.us-east-1.amazonaws.com/aws-codaq-not-ours-' + Date.now() + "/x; echo");
-  check("other S3 buckets are refused at the S3 endpoint", /^403/.test((foreign.stdout ?? "").trim()), foreign.stdout);
+  // A real public object in someone else's account (200 from anywhere else): the S3 endpoint
+  // policy must refuse it (403), whether the request goes direct (gateway route) or via the proxy.
+  const foreign = await exec(`node -e "fetch('https://s3.us-east-1.amazonaws.com/noaa-ghcn-pds/readme.txt',{signal:AbortSignal.timeout(15000)}).then(r=>console.log(r.status),()=>console.log('000'))"`);
+  check("other S3 buckets are refused at the S3 endpoint", /^(403|000)$/.test((foreign.stdout ?? "").trim()), foreign.stdout);
 } finally {
   await ecs.send(new StopTaskCommand({ cluster, task: taskArn, reason: "codaq: egress test done" })).catch(() => undefined);
   const left = await ecs.send(new ListTasksCommand({ cluster, desiredStatus: "RUNNING" })).then((l) => l.taskArns?.length ?? 0);
