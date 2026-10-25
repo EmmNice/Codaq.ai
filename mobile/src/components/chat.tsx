@@ -491,6 +491,11 @@ export function Chat({
           />
           <View style={{ marginTop: 6, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              {onPickRepo ? (
+                <Pressable testID="pick-repo" accessibilityRole="button" accessibilityLabel="Work on a GitHub or GitLab repository" disabled={busy} onPress={onPickRepo} hitSlop={6} style={{ padding: 6, opacity: busy ? 0.5 : 1 }}>
+                  <GitPullRequest size={18} color={t.slate2} />
+                </Pressable>
+              ) : null}
               <ModelPicker value={model} onChange={onModelChange} disabled={busy} />
               {canBuild ? (
                 <Pressable

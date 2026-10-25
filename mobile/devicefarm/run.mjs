@@ -334,10 +334,20 @@ try {
         await inApp(item);
         await shot(`ui-${name}`);
       };
-      await viaMenu("Import", byText("Import by URL"), "import");
-      await tap(byDesc("Upload"), "Upload tab");
-      await waitFor(byText("Choose a .zip or files"), 10_000, "upload tab");
-      await shot("ui-import-upload");
+      await viaMenu("Import", byText("Choose a .zip or files"), "import");
+      if (await (await driver.$(byText("Import by URL"))).isExisting()) throw new Error("Import still shows GitHub/GitLab import");
+      // Repositories are picked from the chat box (Home and the project chat).
+      await link("codaq://");
+      await tap(byId("pick-repo"), "repository button in the chat box", 15_000);
+      await waitFor(byText("Work on a repository"), 15_000, "repository picker");
+      // The Connect / Sign in button must be on screen in full (it was cut off once).
+      const connect = await waitFor(`android=new UiSelector().textMatches("(Connect|Sign in with) GitHub")`, 20_000, "Connect GitHub in the picker");
+      const { height: H } = await driver.getWindowSize();
+      const cl = await connect.getLocation();
+      const cs = await connect.getSize();
+      await shot("ui-repo-picker");
+      if (cl.y + cs.height > H - 40) throw new Error(`Connect GitHub is cut off (bottom ${Math.round(cl.y + cs.height)} of ${H})`);
+      await driver.back();
       await viaMenu("Deployments", `android=new UiSelector().textContains("Where your apps are live")`, "deployments");
       await viaMenu("Integrations", `android=new UiSelector().textContains("Connect your Git and hosting accounts")`, "integrations");
       await link("codaq://settings/notifications");

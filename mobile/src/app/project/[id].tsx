@@ -296,7 +296,7 @@ export default function ProjectScreen() {
           }}
             onSecret={agent.answerSecret}
             pendingPrompt={params.prompt}
-            onPickRepo={project.role !== "editor" && !hasFiles && !project.importedFrom?.repo && !params.prompt ? () => setRepoPicker(true) : undefined}
+            onPickRepo={project.role !== "editor" && !project.importedFrom?.repo && !params.prompt ? () => setRepoPicker(true) : undefined}
             onOpenFile={(f) => {
               setOpenFile(f);
               setPane("code");
@@ -327,7 +327,17 @@ export default function ProjectScreen() {
         )}
       </View>
 
-      <RepoPicker projectId={projectId} open={repoPicker} onClose={() => setRepoPicker(false)} onLinked={async () => void (await agent.load())} />
+      {/* An empty project takes the repository; one with files starts a new project from it. */}
+      <RepoPicker
+        projectId={hasFiles ? undefined : projectId}
+        open={repoPicker}
+        onClose={() => setRepoPicker(false)}
+        onLinked={async (id) => {
+          void refreshProjects();
+          if (id === projectId) await agent.load();
+          else router.replace({ pathname: "/project/[id]", params: { id } });
+        }}
+      />
       {/* Phone tab bar (web: grid-cols-4 nav; Console stays on the web) */}
       {wide ? <SafeAreaView edges={["bottom"]} /> : <SafeAreaView edges={["bottom"]} style={{ borderTopWidth: 1, borderTopColor: t.lineSoft, backgroundColor: t.charcoal }}>
         <View accessibilityRole="tablist" style={{ flexDirection: "row" }}>

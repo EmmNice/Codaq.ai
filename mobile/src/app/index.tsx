@@ -1,11 +1,12 @@
 import { router } from "expo-router";
-import { ArrowUp, CalendarDays, ChevronRight, LayoutDashboard, Plus, ShoppingBag, Table2 } from "lucide-react-native";
+import { ArrowUp, CalendarDays, ChevronRight, GitPullRequest, LayoutDashboard, ShoppingBag, Table2 } from "lucide-react-native";
 import { useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { projectNameFromPrompt } from "@codaq/core";
 import { ModelPicker } from "@/components/model-picker";
+import { RepoPicker } from "@/components/repo-picker";
 import { AppHeader } from "@/components/sidebar";
 import { Alert, Button, Center, Text } from "@/components/ui";
 import { projectsApi, type Project } from "@/lib/api";
@@ -86,6 +87,7 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
+  const [repoPicker, setRepoPicker] = useState(false);
 
   if (!me) {
     return (
@@ -174,9 +176,10 @@ export default function Home() {
               style={{ minHeight: 48, maxHeight: 140, paddingHorizontal: 8, paddingVertical: 4, color: t.white, fontFamily: fonts.regular, fontSize: 16, textAlignVertical: "top" }}
             />
             <View style={{ marginTop: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-              <View accessibilityLabel="Attachments are coming soon" style={{ padding: 8, opacity: 0.6 }}>
-                <Plus size={20} color={t.slate} />
-              </View>
+              <Pressable testID="pick-repo" accessibilityRole="button" accessibilityLabel="Work on a GitHub or GitLab repository" onPress={() => setRepoPicker(true)} hitSlop={6} style={{ flexDirection: "row", alignItems: "center", gap: 6, padding: 8 }}>
+                <GitPullRequest size={18} color={t.slate2} />
+                <Text tone="slate2" style={{ fontSize: 12 }}>Repository</Text>
+              </Pressable>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <ModelPicker value={model} onChange={setModel} />
                 <Pressable
@@ -194,6 +197,14 @@ export default function Home() {
           </View>
         </View>
       </KeyboardAvoidingView>
+      <RepoPicker
+        open={repoPicker}
+        onClose={() => setRepoPicker(false)}
+        onLinked={async (id) => {
+          void refreshProjects();
+          router.push({ pathname: "/project/[id]", params: { id } });
+        }}
+      />
     </View>
   );
 }

@@ -11,11 +11,13 @@ import { Tabs } from "./page";
 import { Alert, Button, Spinner, Text } from "./ui";
 
 /**
- * Port of apps/web/src/components/workspace/repo-picker.tsx: pick the GitHub/GitLab repository
- * the agent works on, from the chat of a new (empty) project. The repository is brought in and
- * stays linked; the agent pushes to its own branch and opens a pull/merge request.
+ * Pick the GitHub/GitLab repository the agent works on, from the chat (like Kiro). The repository
+ * is brought in and stays linked; the agent pushes to its own branch and opens a pull/merge request.
+ *  - with `projectId` (an empty project): the repository goes into that project;
+ *  - without (Home, or a project that already has files): it becomes a new project.
+ * `onLinked` gets the project the repository is now in.
  */
-export function RepoPicker({ projectId, open, onClose, onLinked }: { projectId: string; open: boolean; onClose: () => void; onLinked: () => Promise<void> }) {
+export function RepoPicker({ projectId, open, onClose, onLinked }: { projectId?: string; open: boolean; onClose: () => void; onLinked: (projectId: string) => Promise<void> }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { providers } = useAppConfig();
@@ -76,8 +78,8 @@ export function RepoPicker({ projectId, open, onClose, onLinked }: { projectId: 
     setBusy(r.fullName);
     setError(null);
     try {
-      await importApi.fromGit({ provider: host, repo: r.fullName, ref: r.defaultBranch, projectId });
-      await onLinked();
+      const res = await importApi.fromGit({ provider: host, repo: r.fullName, ref: r.defaultBranch, ...(projectId ? { projectId } : {}) });
+      await onLinked(res.project.projectId);
       onClose();
     } catch (e) {
       setError(userMessage(e));
@@ -94,7 +96,7 @@ export function RepoPicker({ projectId, open, onClose, onLinked }: { projectId: 
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <Pressable style={{ flex: 1, backgroundColor: t.scrim }} onPress={onClose} accessibilityLabel="Close" />
       <KeyboardAvoidingView behavior="padding">
-        <View accessibilityViewIsModal style={{ maxHeight: "85%", backgroundColor: t.charcoal, borderTopLeftRadius: radius["2xl"], borderTopRightRadius: radius["2xl"], borderWidth: 1, borderColor: t.line, paddingBottom: 12 + insets.bottom }}>
+        <View accessibilityViewIsModal style={{ maxHeight: "85%", flexShrink: 1, backgroundColor: t.charcoal, borderTopLeftRadius: radius["2xl"], borderTopRightRadius: radius["2xl"], borderWidth: 1, borderColor: t.line, paddingBottom: 12 + insets.bottom }}>
           <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12, borderBottomWidth: 1, borderBottomColor: t.lineSoft, padding: 20 }}>
             <View style={{ flex: 1 }}>
               <Text tone="white" weight="600" accessibilityRole="header" style={{ fontSize: 17 }}>Work on a repository</Text>
@@ -112,7 +114,8 @@ export function RepoPicker({ projectId, open, onClose, onLinked }: { projectId: 
               options={(["github", "gitlab"] as const).map((h) => ({ id: h, label: providers.git[h]?.label ?? h, icon: <GitHostIcon host={h} color={h === host ? t.white : t.slate} /> }))}
             />
           </View>
-          <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ padding: 20, gap: 12 }} keyboardShouldPersistTaps="handled">
+          {/* flexShrink: the list scrolls inside the sheet instead of cutting off what's below it. */}
+          <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ padding: 20, paddingBottom: 28, gap: 12 }} keyboardShouldPersistTaps="handled">
             {error ? <Alert>{error}</Alert> : null}
             {connected === null ? (
               <View style={{ paddingVertical: 24, alignItems: "center" }}>
@@ -123,7 +126,7 @@ export function RepoPicker({ projectId, open, onClose, onLinked }: { projectId: 
                 <Text tone="slate" style={{ fontSize: 14, lineHeight: 20 }}>
                   {account ? `Your ${label} account is connected with a token, which can't push. Sign in to let Codaq work on your repositories.` : providers.git[host]?.tokenHelp}
                 </Text>
-                <Button title={`${account ? "Sign in with" : "Connect"} ${label}`} icon={<GitHostIcon host={host} color="#fff" />} busy={busy === "signin"} onPress={() => void signIn(host === "github")} style={{ alignSelf: "flex-start" }} />
+                <Button title={`${account ? "Sign in with" : "Connect"} ${label}`} icon={<GitHostIcon host={host} color="#fff" />} busy={busy === "signin"} onPress={() => void signIn(host === "github")} style={{ alignSelf: "stretch", minHeight: 48 }} />
               </View>
             ) : repos === null ? (
               <View style={{ paddingVertical: 24, alignItems: "center" }}>
