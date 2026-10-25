@@ -64,7 +64,7 @@
    "your",
    "first"
   ],
-  "body": "This walk-through takes you from a new account to a published app. It assumes you'll use the agent, which is included on the paid plans. On Free you can follow the same steps and Codaq will answer in chat instead of building."
+  "body": "This walk-through takes you from a new account to a published app. It uses the Codaq agent, which is included on every plan, Free too."
  },
  {
   "id": "docs:getting-started/quickstart#1-create-an-account",
@@ -795,15 +795,15 @@
   "body": "A small model classifies each message. It looks at your message, your previous message and the end of Codaq's last reply, so follow-ups work: answering a question Codaq asked, or saying \"yes, do it\" to an offer, starts building. A change request on a project with no files is treated as a new build; a deploy request with no files gets a clarifying question.\n\nMessages that try to override Codaq's instructions are answered in chat and never reach the agent."
  },
  {
-  "id": "docs:building/chat-and-agent#free-is-chat-only",
-  "title": "Chat and the agent: Free is chat only",
+  "id": "docs:building/chat-and-agent#the-agent-on-free",
+  "title": "Chat and the agent: The agent on Free",
   "url": "/docs/building/chat-and-agent",
   "tags": [
    "building with ai",
    "chat",
    "agent"
   ],
-  "body": "On the Free plan every message is answered in chat. If you ask for a build, Codaq explains that building and changing apps uses the Codaq agent, which needs a paid plan, and that on Free you can chat to ask questions and plan your app. You can still edit files yourself, preview, publish (up to 3 apps) and import code on Free."
+  "body": "Free includes the agent, so you can try real builds before you pay. On Free the agent always builds with Claude Haiku 4.5 and has a smaller step budget per task than paid plans, which suits small and medium apps. It uses your $5 sign-up credit like any other task. The model you pick on Free (Amazon Nova, Llama or OpenAI gpt-oss) is used for chat. Paid plans build with stronger models, take on bigger tasks, and get the design review before a task finishes."
  },
  {
   "id": "docs:building/chat-and-agent#secrets-in-chat",
@@ -1445,7 +1445,7 @@
    "they",
    "include"
   ],
-  "body": "Codaq has one free plan and three paid plans. Prices are in US dollars.\n\n|  | Free | Pay as you go | Pro | Scale | Team |\n| --- | --- | --- | --- | --- | --- |\n| Price | $0 | Extra credit, for accounts that have had a paid plan | $20/month or $216/year | $80/month or $864/year | $250/month or $2700/year |\n| Credit | $5.00 once | What you buy ($5–$500 at a time), never expires | $20 every month | $80 every month | $250 every month |\n| The building agent | No, chat only | Yes | Yes | Yes | Yes |\n| Tasks at the same time | 1 | 2 | 2 | 4 | 6 |\n| Boost agent (bigger step budget on large tasks) | No | No | No | Yes | Yes |\n| Extra workspaces | 0 | 5 | 5 | 20 | 100 |\n| Collaborators per workspace | None | None | None | 5 | 25 |\n| Remove \"Made with Codaq\" badge | No | Yes | Yes | Yes | Yes |\n| Console running time per day | 15 min | 180 min | 180 min | 600 min | 1440 min |\n| Help from a person | No (assistant only) | Billing questions | Billing questions | Everything | Everything |\n\nYearly billing is 10% off: you pay for 12 months at once and get 12 months of credit at once."
+  "body": "Codaq has one free plan and three paid plans. Prices are in US dollars.\n\n|  | Free | Pay as you go | Pro | Scale | Team |\n| --- | --- | --- | --- | --- | --- |\n| Price | $0 | Extra credit, for accounts that have had a paid plan | $20/month or $216/year | $80/month or $864/year | $250/month or $2700/year |\n| Credit | $5.00 once | What you buy ($5–$500 at a time), never expires | $20 every month | $80 every month | $250 every month |\n| The building agent | Yes | Yes | Yes | Yes | Yes |\n| Tasks at the same time | 1 | 2 | 2 | 4 | 6 |\n| Boost agent (bigger step budget on large tasks) | No | No | No | Yes | Yes |\n| Extra workspaces | 0 | 5 | 5 | 20 | 100 |\n| Collaborators per workspace | None | None | None | 5 | 25 |\n| Remove \"Made with Codaq\" badge | No | Yes | Yes | Yes | Yes |\n| Console running time per day | 15 min | 180 min | 180 min | 600 min | 1440 min |\n| Help from a person | No (assistant only) | Billing questions | Billing questions | Everything | Everything |\n\nYearly billing is 10% off: you pay for 12 months at once and get 12 months of credit at once."
  },
  {
   "id": "docs:billing/plans#free",
@@ -2657,6 +2657,6 @@
    "help",
    "changelog"
   ],
-  "body": "- **Pay as you go.** If you have, or have had, a paid plan, you can buy extra credit from $5 on Plans & credits when your plan's credit runs out. It never expires and is kept when a plan renews or ends.\n- **No automatic cancellation.** Closing an account no longer cancels its plan; the close dialog lets you cancel renewal. Suspended accounts' renewals wait instead of being cancelled.\n- **Usernames** can be changed in Settings → Profile and show as @username in the app. Usernames now really need 3 to 30 characters.\n- **Documentation**: these docs, with search.\n- The public site (home, docs, sign-in) always uses the light design; your theme applies inside the app.\n- The support assistant gives shorter answers that stick to the question.\n- **Billing** with saved-card renewals, retries after failed payments, and refunds through support.\n- **Customer IDs** (`cdq_…`) on every account.\n- **Support assistant** on every page, with hand-off to a person on Pay as you go, Pro (billing), Scale and Team.\n- **Secure key box**: the agent asks for API keys in a box the AI never sees.\n- **Plans**: Free is chat only; Pro gets Claude Sonnet 4.6 and Haiku 4.5; Scale adds Opus 4.6; newer models go to Scale and Team as they become available. OpenAI gpt-oss-120b added.\n- **Managed databases**, image generation and the logo kit for the agent.\n- Workspaces isolated from the internet except package registries.\n- Mobile companion app for iOS and Android.\n- Fixed: Vercel team tokens and Railway workspace tokens."
+  "body": "- **The agent on Free.** New accounts can build with the agent straight away, on Claude Haiku 4.5 with a smaller step budget, paid from the $5 sign-up credit.\n- **Pay as you go.** If you have, or have had, a paid plan, you can buy extra credit from $5 on Plans & credits when your plan's credit runs out. It never expires and is kept when a plan renews or ends.\n- **No automatic cancellation.** Closing an account no longer cancels its plan; the close dialog lets you cancel renewal. Suspended accounts' renewals wait instead of being cancelled.\n- **Usernames** can be changed in Settings → Profile and show as @username in the app. Usernames now really need 3 to 30 characters.\n- **Documentation**: these docs, with search.\n- The public site (home, docs, sign-in) always uses the light design; your theme applies inside the app.\n- The support assistant gives shorter answers that stick to the question.\n- **Billing** with saved-card renewals, retries after failed payments, and refunds through support.\n- **Customer IDs** (`cdq_…`) on every account.\n- **Support assistant** on every page, with hand-off to a person on Pay as you go, Pro (billing), Scale and Team.\n- **Secure key box**: the agent asks for API keys in a box the AI never sees.\n- **Plans**: Free is chat only; Pro gets Claude Sonnet 4.6 and Haiku 4.5; Scale adds Opus 4.6; newer models go to Scale and Team as they become available. OpenAI gpt-oss-120b added.\n- **Managed databases**, image generation and the logo kit for the agent.\n- Workspaces isolated from the internet except package registries.\n- Mobile companion app for iOS and Android.\n- Fixed: Vercel team tokens and Railway workspace tokens."
  }
 ]
