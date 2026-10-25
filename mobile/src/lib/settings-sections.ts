@@ -24,7 +24,7 @@ export const SECTIONS: { title: string; items: SettingsItem[] }[] = [
   {
     title: "AI & alerts",
     items: [
-      { id: "agent", label: "AI & agent", icon: Bot, description: "Default AI mode and autonomy" },
+      { id: "agent", label: "AI & agent", icon: Bot, description: "Autonomous mode" },
       { id: "notifications", label: "Notifications", icon: Bell, description: "Agent alerts and email" },
       { id: "api", label: "API integration", icon: KeyRound, description: "Use your own OpenAI, Anthropic, Gemini or OpenRouter key" },
     ],

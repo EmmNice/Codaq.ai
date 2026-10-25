@@ -5,7 +5,6 @@ import { Check, Copy, ExternalLink, RefreshCw, Search } from "lucide-react-nativ
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Switch, View, Alert as RNAlert, ScrollView, TextInput } from "react-native";
 import { getAppConfig, useAppConfig } from "@/lib/app-config";
-import { ModelPicker } from "@/components/model-picker";
 import { Panel, Row, SettingsPage } from "@/components/settings-ui";
 import { Alert, Button, Input, PasswordInput, Spinner, Text } from "@/components/ui";
 import { accountApi } from "@/lib/api";
@@ -196,16 +195,11 @@ function SecuritySection() {
 function AgentSection() {
   const t = useTheme();
   const me = useMe();
-  const [model, setModel] = useModelChoice();
   const [autonomy, setAutonomy] = useAutonomy();
   const canBuild = me.limits?.agent !== false;
+  // The AI mode is chosen in the chat's prompt box only (one place, always next to what you send).
   return (
     <>
-      <Panel title="Default AI mode" description="Used for new requests. Auto lets Codaq pick the best model for each task; Fast, Pro and Max set how hard it works.">
-        <View style={{ flexDirection: "row" }}>
-          <ModelPicker value={model} onChange={setModel} />
-        </View>
-      </Panel>
       {canBuild ? (
         <Panel title="Autonomous mode" description="Off: Codaq asks before sensitive steps (deleting your files, new packages, destructive commands). On: it does them without asking.">
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
