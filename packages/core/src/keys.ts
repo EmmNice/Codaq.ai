@@ -48,6 +48,14 @@ export const keys = {
   /** Support ticket (header) and its messages share a partition. */
   ticket: (id: string) => ({ PK: `TICKET#${id}`, SK: "META" }),
   ticketMessage: (id: string, iso: string, msgId: string) => ({ PK: `TICKET#${id}`, SK: `MSG#${iso}#${msgId}` }),
+  /** In-app notification center (newest first when queried in reverse). */
+  notification: (sub: string, iso: string, id: string) => ({ PK: `USER#${sub}`, SK: `NOTIF#${iso}#${id}` }),
+  /** Telemetry: one item per workspace action, under the user (GSI1 indexes it by workspace). */
+  activity: (sub: string, iso: string, id: string) => ({ PK: `ACTIVITY#${sub}`, SK: `${iso}#${id}` }),
+  /** Who was active on a UTC day (one tiny item per user per day), for the weekly recap fan-out. */
+  activeDay: (day: string, sub: string) => ({ PK: `ACTIVEDAY#${day}`, SK: sub }),
+  /** A bulk export of all the user's apps. */
+  exportJob: (sub: string, id: string) => ({ PK: `USER#${sub}`, SK: `EXPORT#${id}` }),
 } as const;
 
 export type AccountStatus = "ACTIVE" | "PAUSED" | "FLAGGED_FOR_FRAUD" | "SUSPENDED" | "BANNED" | "PENDING_DELETION";
@@ -77,6 +85,8 @@ export interface UserProfile {
   lifetimeRawCostMicro: number;
   promptCount: number;
   currentPeriodEnd?: string;
+  /** Email notification switches (see notifications.ts); missing = all on. */
+  notificationPrefs?: Partial<import("./notifications.js").NotificationPrefs>;
   signupIp?: string;
   createdAt: string;
   updatedAt: string;

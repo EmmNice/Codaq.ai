@@ -15,6 +15,7 @@ import { DeleteCommand, GetCommand, QueryCommand, PutCommand, UpdateCommand } fr
 import { keys } from "@codaq/core";
 import { z } from "zod";
 import { audit } from "../lib/audit.js";
+import { recordActivity } from "../lib/activity.js";
 import { decryptSecret, encryptSecret, maskSecret } from "../lib/crypto.js";
 import { loadProjectEnv, MAX_VALUE, MAX_VARS, saveProjectEnv } from "../lib/project-env.js";
 import { ddb, newId, nowIso, ttlIn } from "../lib/db.js";
@@ -207,6 +208,7 @@ export const main = handler(async (event: AuthedEvent) => {
         }),
       );
       await audit({ actor: me.sub, action: "EXTERNAL_DEPLOY", target: projectId, details: { provider: p.id, url: result.url, mode: result.mode } });
+      await recordActivity({ sub: me.sub, kind: "deployed", projectId, projectName: project.name, detail: p.id });
       return json(200, result);
     }
 

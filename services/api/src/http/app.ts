@@ -1,6 +1,9 @@
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { buildAppConfig, MODE_ORDER, MODES, minPlanForMode, modesForPlan, isPaidPlan, keys, USERNAME_PATTERN, USERNAME_RULE, purchasablePlanForModel, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
+import { notificationPrefs, buildAppConfig, MODE_ORDER, MODES, minPlanForMode, modesForPlan, isPaidPlan, keys, USERNAME_PATTERN, USERNAME_RULE, purchasablePlanForModel, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
 import { z } from "zod";
+import { recordActivity } from "../lib/activity.js";
+import { listNotifications, markRead } from "../lib/notifications.js";
+import { exportStatus, startExport } from "../lib/exports.js";
 import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { caller, handler, liveCaller, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
@@ -16,7 +19,7 @@ import {
   VersionConflictError,
   validateFiles,
 } from "../lib/projects.js";
-import { hit, MINUTE } from "../lib/rate.js";
+import { hit, HOUR, MINUTE } from "../lib/rate.js";
 import { platformConfig } from "../lib/platform-config.js";
 import { approvedModels } from "../lib/model-access.js";
 import { deleteProject, requestAccountDeletion } from "../lib/deletion.js";
@@ -54,6 +57,8 @@ const UpdateMe = z
     firstName: z.string().trim().min(1).max(40).optional(),
     lastName: z.string().trim().max(40).optional(),
     username: z.string().trim().toLowerCase().optional(),
+    /** Email notification switches (sound and browser notifications are per device). */
+    notificationPrefs: z.object({ productEmails: z.boolean().optional(), agentRunEmail: z.boolean().optional(), recapEmail: z.boolean().optional() }).optional(),
   })
   .refine((b) => Object.values(b).some((v) => v !== undefined), "Nothing to update.");
 const ProjectSettings = z.object({ hideBadge: z.boolean().optional(), workspaceId: z.string().min(1).max(40).optional() });
@@ -138,6 +143,7 @@ export const main = handler(async (event: AuthedEvent) => {
           .map((m) => ({ id: m.id, label: m.label, provider: m.provider, description: m.description, tier: m.tier, available: planAllowsModel(p.plan, m.id, pm ?? undefined), minPlan: purchasablePlanForModel(m.id, pm ?? undefined) })),
         // Codaq modes (manual choices next to Auto). The plan decides which are usable; the router enforces it.
         modes: MODE_ORDER.map((m) => ({ id: MODES[m].id, label: MODES[m].label, description: MODES[m].description, available: modesForPlan(p.plan).includes(m), minPlan: minPlanForMode(m) })),
+        notificationPrefs: notificationPrefs((p as { notificationPrefs?: object }).notificationPrefs as never),
         limits: limitsFor(p.plan),
         onboardedAt: (p as { onboardedAt?: string }).onboardedAt,
         onboardingStep: (p as { onboardingStep?: string }).onboardingStep,
@@ -158,6 +164,7 @@ export const main = handler(async (event: AuthedEvent) => {
       if (body.firstName !== undefined) set.firstName = body.firstName;
       if (body.lastName !== undefined) set.lastName = body.lastName;
       if (body.username !== undefined) set.username = body.username;
+      if (body.notificationPrefs) set.notificationPrefs = notificationPrefs({ ...((p as { notificationPrefs?: object }).notificationPrefs ?? {}), ...body.notificationPrefs });
       // The display name follows first + last name unless one is given directly.
       if (body.name !== undefined) set.name = body.name;
       else if (body.firstName !== undefined || body.lastName !== undefined) set.name = [body.firstName ?? p.firstName, body.lastName ?? p.lastName].filter(Boolean).join(" ").trim() || p.name;
@@ -172,7 +179,31 @@ export const main = handler(async (event: AuthedEvent) => {
           ExpressionAttributeValues: Object.fromEntries(ks.map((k, i) => [`:v${i}`, set[k]])),
         }),
       );
-      return json(200, { name: set.name ?? p.name, firstName: set.firstName ?? p.firstName, lastName: set.lastName ?? p.lastName, username: set.username ?? p.username });
+      return json(200, {
+        name: set.name ?? p.name,
+        firstName: set.firstName ?? p.firstName,
+        lastName: set.lastName ?? p.lastName,
+        username: set.username ?? p.username,
+        notificationPrefs: notificationPrefs((set.notificationPrefs ?? (p as { notificationPrefs?: object }).notificationPrefs) as never),
+      });
+    }
+
+    // ── Notification center ──
+    case "GET /notifications":
+      return json(200, await listNotifications(me.sub));
+    case "POST /notifications/read": {
+      const { ids } = parseBody(event, z.object({ ids: z.array(z.string().max(40)).max(100).optional() }));
+      return json(200, { marked: await markRead(me.sub, ids) });
+    }
+
+    // ── Bulk export of the user's apps ──
+    case "POST /me/exports": {
+      if ((await hit("EXPORT", me.sub, HOUR)) > 3) throw new HttpError(429, "RATE_LIMITED", "You can start 3 exports an hour. Try again later.");
+      const job = await startExport(me.sub);
+      return json(202, job);
+    }
+    case "GET /me/exports/{exportId}": {
+      return json(200, await exportStatus(me.sub, event.pathParameters!.exportId!));
     }
     case "DELETE /me": {
       const { confirmEmail, cancelRenewal } = parseBody(event, DeleteMe);
@@ -303,6 +334,7 @@ export const main = handler(async (event: AuthedEvent) => {
       if (body.workspaceId && body.workspaceId !== PERSONAL) await ownedWorkspace(me.sub, body.workspaceId);
       const created = await createProject(me.sub, body.name, body.description, max);
       if (body.workspaceId && body.workspaceId !== PERSONAL) await moveProject(me.sub, created.projectId, body.workspaceId);
+      await recordActivity({ sub: me.sub, kind: "project_created", projectId: created.projectId, projectName: body.name, workspaceId: body.workspaceId && body.workspaceId !== PERSONAL ? body.workspaceId : undefined });
       return json(201, { project: { ...created, ...(body.workspaceId && body.workspaceId !== PERSONAL ? { workspaceId: body.workspaceId } : {}) } });
     }
     case "GET /projects/{projectId}": {
@@ -314,6 +346,8 @@ export const main = handler(async (event: AuthedEvent) => {
       const { files, baseVersion } = parseBody(event, SaveFiles);
       try {
         const version = await saveVersion(a.ownerSub, id!, validateFiles(files), { expectedVersion: baseVersion });
+        // Editor autosaves: one "edited" event per project per hour.
+        await recordActivity({ sub: me.sub, kind: "files_edited", projectId: id!, projectName: a.project.name, workspaceId: (a.project as { workspaceId?: string }).workspaceId, dedupeKey: id! });
         return json(200, { version });
       } catch (e) {
         if (e instanceof VersionConflictError) {

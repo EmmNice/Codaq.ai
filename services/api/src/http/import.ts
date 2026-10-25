@@ -16,6 +16,7 @@ import { describeSkipped, isPaidPlan, keys, parseRepoRef, PROJECT_LIMITS, select
 import { unzipSync } from "fflate";
 import { z } from "zod";
 import { audit } from "../lib/audit.js";
+import { recordActivity } from "../lib/activity.js";
 import { decryptSecret } from "../lib/crypto.js";
 import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
@@ -157,6 +158,7 @@ export const main = handler(async (event: AuthedEvent) => {
         }),
       );
       await audit({ actor: me.sub, action: "PROJECT_IMPORT", target: project.projectId, details: { host, repo: info.fullName, ref, files: Object.keys(result.files).length } });
+      await recordActivity({ sub: me.sub, kind: "imported", projectId: project.projectId, projectName: project.name, detail: info.fullName, count: Object.keys(result.files).length });
       return json(201, {
         project: { ...project, version, fileCount: Object.keys(result.files).length },
         imported: Object.keys(result.files).length,
@@ -172,6 +174,7 @@ export const main = handler(async (event: AuthedEvent) => {
       const projectId = event.pathParameters!.projectId!;
       await getProject(me.sub, projectId); // owner only
       const r = await pushProjectToRepo({ ownerSub: me.sub, projectId, title: body.title, description: body.description });
+      await recordActivity({ sub: me.sub, kind: "pushed", projectId, detail: r.repo, count: r.changed + r.removed });
       await audit({ actor: me.sub, action: "REPO_PUSH", target: projectId, details: { host: r.host, repo: r.repo, branch: r.branch, changed: r.changed, removed: r.removed, pr: r.pullRequestNumber } });
       return json(200, r);
     }
