@@ -24,7 +24,7 @@ function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange: (v: 
   );
 }
 
-const isPaystack = (d: unknown): d is { secretKey: boolean; mode: "live" | "test" | null } => typeof d === "object" && d !== null && "secretKey" in d;
+const isPayments = (d: unknown): d is { secretKey: boolean; webhook?: boolean; mode: "live" | "test" | null } => typeof d === "object" && d !== null && "secretKey" in d;
 
 export default function SettingsPage() {
   const { staff } = useStaff();
@@ -277,7 +277,7 @@ export default function SettingsPage() {
                       </label>
                     )}
                   </div>
-                  <p className="text-[11px] text-slate">Prices are set in USD; customers are charged in this currency at this rate. The currency must be enabled on your Paystack account.</p>
+                  <p className="text-[11px] text-slate">Prices are set in USD; customers are charged in this currency at this rate. Plans can be bought in USD or NGN (the card is saved for renewals); top-ups in any currency enabled on your Bachs account.</p>
                 </div>
               </Card>
 
@@ -347,9 +347,11 @@ export default function SettingsPage() {
                       <span className="flex-1 text-white">{i.name}</span>
                       <Pill value={i.status} />
                     </div>
-                    {isPaystack(i.detail) && (
+                    {isPayments(i.detail) && (
                       <p className="mt-1 text-[11px] text-slate">
-                        {i.detail.secretKey ? `Secret key set · ${i.detail.mode === "live" ? "live mode" : "test mode (no real charges)"}` : "No secret key: add paystackSecretKey to the app secret."}
+                        {i.detail.secretKey
+                          ? `API key set · ${i.detail.mode === "live" ? "live mode" : "sandbox (no real charges)"}${i.detail.webhook ? " · webhook connected" : " · webhook not registered: run services/api/scripts/bachs-webhook.ts"}`
+                          : "No API key: add bachsSecretKey to the app secret."}
                       </p>
                     )}
                     {Array.isArray(i.detail) && (

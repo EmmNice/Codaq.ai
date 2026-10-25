@@ -19,9 +19,9 @@ import { timeAgo } from "@/lib/time";
  * Plans & billing: the one place for your plan, subscribing, Pay as you go credit, credits left and
  * history (web: /billing). Settings no longer repeats it; the sidebar's plan card opens this page.
  *
- * Payments: the same Paystack checkout as the web, in a secure browser tab. Card details never reach
+ * Payments: the same Bachs checkout as the web, in a secure browser tab. Card details never reach
  * the app or Codaq. After the tab closes, the app confirms the payment with the server (which
- * checks with Paystack and that the payment belongs to this account) before showing it as paid.
+ * checks with Bachs and that the payment belongs to this account) before showing it as paid.
  *
  * Store builds: buying is shown only where config.purchaseLinks is on (EXPO_PUBLIC_PURCHASE_LINKS).
  * Google Play and the App Store require their own billing for digital plans, or an approved
@@ -103,7 +103,7 @@ export default function Billing() {
   const live = Boolean(s && (s.status === "active" || s.status === "past_due"));
   const canBuy = config.purchaseLinks && Boolean(view?.paymentsEnabled);
 
-  /** Paystack checkout in a browser tab, then confirm with the server. */
+  /** Bachs checkout in a browser tab, then confirm with the server. */
   const pay = async (key: string, start: () => Promise<{ url: string; reference: string }>) => {
     setBusy(key);
     setError(null);
@@ -121,7 +121,7 @@ export default function Billing() {
           await Promise.all([refresh(), load()]);
           return;
         }
-        if (v.status && !["ongoing", "pending", "processing", "queued", "abandoned"].includes(v.status)) break;
+        if (v.status === "failed") break;
         await new Promise((r) => setTimeout(r, 2500));
       }
       setNotice("No payment was made. If you paid, it will show here within a few minutes.");
@@ -305,7 +305,7 @@ export default function Billing() {
             </View>
           </View>
           <Button title={`Buy ${amountOk ? `$${value} ` : ""}credit`} busy={busy === "topup"} disabled={!canBuy || !amountOk || busy !== null} onPress={() => topUp(value)} />
-          <Text tone="slate" style={{ fontSize: 12, lineHeight: 18 }}>From ${p.minUsd} to ${p.maxUsd} per purchase. You get the dollar amount as credit. Paid once by card, bank transfer or another method; nothing renews.</Text>
+          <Text tone="slate" style={{ fontSize: 12, lineHeight: 18 }}>From ${p.minUsd} to ${p.maxUsd} per purchase. You get the dollar amount as credit. Paid once by card, bank transfer, mobile money or another method; nothing renews.</Text>
         </Card>
       ) : null}
 

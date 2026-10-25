@@ -241,7 +241,7 @@ async function run() {
   await user("dp-1", "PAYG", 15_000_000);
   await ddb.send(new PutCommand({ TableName: T, Item: { PK: "PAYMENT#ref-dp-1", SK: "DONE", sub: "dp-1", grantedMicro: 10_000_000, amountMinor: 1_000_000, currency: "NGN", kind: "topup" } }));
   const dr = await ledger.clawbackRefund({ reference: "ref-dp-1", refundId: "rf-dp", refundedMinor: 400_000, actor: "test" });
-  const dd = await ledger.clawbackRefund({ reference: "ref-dp-1", refundId: "dispute:ref-dp-1", refundedMinor: Number.MAX_SAFE_INTEGER, actor: "paystack" });
+  const dd = await ledger.clawbackRefund({ reference: "ref-dp-1", refundId: "dispute:ref-dp-1", refundedMinor: Number.MAX_SAFE_INTEGER, actor: "bachs" });
   check("dispute after a partial refund: takes only what's left of the grant (4 + 6 = 10)", dr.takenMicro === 4_000_000 && dd.takenMicro === 6_000_000 && (await profile("dp-1")).balanceMicro === 5_000_000, { dr, dd });
   const parallel = await Promise.all([1, 2, 3].map((k) => ledger.clawbackRefund({ reference: "ref-dp-1", refundId: `rf-dp-p${k}`, refundedMinor: 1_000_000, actor: "test" })));
   check("more refunds in parallel after the full grant: nothing more taken", parallel.every((x) => !x.applied) && (await profile("dp-1")).balanceMicro === 5_000_000, parallel);
@@ -250,7 +250,7 @@ async function run() {
   const subs = await import("../src/lib/subscriptions.js");
   await user("rn-1", "PRO", 0);
   await ddb.send(new PutCommand({ TableName: T, Item: { PK: "PAYMENT#cdq-ren-rn1-x-a1", SK: "DONE", sub: "rn-1" } }));
-  const rn = await subs.settlePayment({ status: "success", reference: "cdq-ren-rn1-x-a1", amount: 1000, currency: "USD", metadata: { purpose: "renewal", sub: "rn-1" } } as never);
+  const rn = await subs.settlePayment({ reference: "cdq-ren-rn1-x-a1", chargeId: "ch_rn1", status: "success", rawStatus: "succeeded", amountMinor: 1000, currency: "USD", metadata: { purpose: "renewal", sub: "rn-1" }, paidAt: new Date().toISOString(), refundBasisMinor: 1000 });
   const rnRisk = (await ddb.send(new GetCommand({ TableName: T, Key: { PK: "RISK#user:rn-1", SK: "STATE" }, ConsistentRead: true }))).Item;
   check("renewal: an already-settled renewal's webhook is 'already applied', with no risk signal", rn.reason === "already applied" && !rnRisk, { rn, rnRisk });
 

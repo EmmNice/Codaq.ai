@@ -59,7 +59,7 @@ export interface PlatformConfig {
   bugReportEmail: string;
   /** Where messages from the website's contact form are emailed, besides landing in the console. */
   contactEmail: string;
-  /** Currency customers are charged in (must be enabled on the Paystack account). */
+  /** Currency customers are charged in (must be enabled on the Bachs account). */
   billingCurrency: BillingCurrency;
   /** Units of billingCurrency per US dollar (prices are set in USD). Ignored for USD. */
   usdExchangeRate: number;

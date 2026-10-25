@@ -180,10 +180,10 @@ export async function billing(kind: string | undefined, cursor?: string) {
       },
       cursor,
     ),
-    appSecret().catch(() => ({}) as { paystackSecretKey?: string }),
+    appSecret().catch(() => ({}) as { bachsSecretKey?: string }),
   ]);
   return {
-    paymentsEnabled: Boolean((s as { paystackSecretKey?: string }).paystackSecretKey),
+    paymentsEnabled: Boolean((s as { bachsSecretKey?: string }).bachsSecretKey),
     plans: Object.values(PLANS).map((p) => ({ id: p.id, name: p.name, priceMicro: p.priceMicro, creditsMicro: p.creditsMicro, subscribers: customers.byPlan[p.id] ?? 0 })),
     revenue: { totalMicro: g.revenueMicro ?? 0, last30dMicro: total.revenueMicro ?? 0, invoices30d: total.invoices_paid ?? 0, daily: daily.map((d) => ({ day: d.day, revenueMicro: d.revenueMicro ?? 0, chargedMicro: d.chargedMicro ?? 0 })) },
     credits: { grantedFreeMicro: g.creditsGrantedMicro ?? 0, chargedMicro: g.chargedMicro ?? 0, ...customers },
@@ -390,7 +390,7 @@ export async function settings() {
     alertSubscriptions(),
     appSecret().catch(() => ({}) as Record<string, string | undefined>),
   ]);
-  const secrets = s as { paystackSecretKey?: string };
+  const secrets = s as { bachsSecretKey?: string; bachsWebhookSecret?: string };
   return {
     config,
     features: FEATURES,
@@ -405,7 +405,11 @@ export async function settings() {
     markupBounds: { min: MIN_MARKUP_X, max: MAX_MARKUP_X },
     integrations: [
       { name: "Amazon Bedrock (AI models)", status: models.every((m) => m.access === "available" || ("pending" in m && m.pending)) ? "ok" : "attention", detail: models },
-      { name: "Paystack payments", status: secrets.paystackSecretKey ? "ok" : "not configured", detail: { secretKey: Boolean(secrets.paystackSecretKey), mode: secrets.paystackSecretKey?.startsWith("sk_live_") ? "live" : secrets.paystackSecretKey ? "test" : null } },
+      {
+        name: "Bachs payments",
+        status: secrets.bachsSecretKey && secrets.bachsWebhookSecret ? "ok" : secrets.bachsSecretKey ? "attention" : "not configured",
+        detail: { secretKey: Boolean(secrets.bachsSecretKey), webhook: Boolean(secrets.bachsWebhookSecret), mode: secrets.bachsSecretKey?.startsWith("sk_live_") ? "live" : secrets.bachsSecretKey ? "test" : null },
+      },
       { name: "Alert email (CloudWatch alarms)", status: alerts.confirmed > 0 ? "ok" : alerts.configured ? "pending confirmation" : "not configured", detail: alerts },
       { name: "AWS WAF (edge IP blocking)", status: env.wafIpSet ? "ok" : "off on this stage", detail: null },
     ],

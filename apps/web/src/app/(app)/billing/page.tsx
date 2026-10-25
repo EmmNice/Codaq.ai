@@ -72,7 +72,7 @@ function PayAsYouGo({ view, busy, enabled, onBuy, subscribed }: { view: BillingV
         </button>
       </div>
       <p className="mt-3 text-xs text-slate">
-        From ${p.minUsd} to ${p.maxUsd} per purchase. You get the dollar amount as credit. Paid once by card, bank transfer or another method; nothing renews.
+        From ${p.minUsd} to ${p.maxUsd} per purchase. You get the dollar amount as credit. Paid once by card, bank transfer, mobile money or another method; nothing renews.
       </p>
     </section>
   );
@@ -146,8 +146,8 @@ function BillingInner() {
   const [notice, setNotice] = useState<string | null>(null);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [yearly, setYearly] = useState(false);
-  // Paystack sends the customer back with ?reference=… (and ?trxref=…).
-  const reference = params.get("reference") ?? params.get("trxref");
+  // Bachs sends the customer back with ?checkout_id=….
+  const checkoutId = params.get("checkout_id");
 
   const load = useCallback(async () => {
     const v = await api<BillingView>("/billing").catch(() => ({ paymentsEnabled: false, subscription: null }));
@@ -162,14 +162,15 @@ function BillingInner() {
   }, [load]);
 
   useEffect(() => {
-    if (!reference) return;
-    // Paystack just sent the customer back; confirm the payment once.
+    if (!checkoutId) return;
+    // Bachs just sent the customer back; confirm the payment once (the server re-reads it from Bachs).
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setBusy("verify");
-    api<BillingView>("/billing/verify", { body: { reference } })
+    api<BillingView>("/billing/verify", { body: { checkoutId } })
       .then(async (v) => {
         setView(v);
         if (v.status === "success") setNotice("Payment received. Your credit is ready.");
+        else if (v.status === "abandoned") setNotice("No payment was made.");
         else setError("We couldn't confirm the payment yet. If you were charged, it will show here within a few minutes.");
         await refresh();
       })
@@ -178,7 +179,7 @@ function BillingInner() {
         setBusy(null);
         router.replace("/billing");
       });
-  }, [reference, refresh, router]);
+  }, [checkoutId, refresh, router]);
 
   async function checkout(plan: PaidPlanId) {
     setBusy(plan);
