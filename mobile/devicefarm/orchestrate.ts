@@ -11,7 +11,7 @@
  *
  *   cd services/api && npx tsx ../../mobile/devicefarm/orchestrate.ts <apk>
  * Env: DF_DEVICES (comma-separated device ARNs), DF_LIVE_DEVICES (names that run the live
- * build test; others run diagnostics only), DF_DEADLINE_MIN (default 27).
+ * build test; others run diagnostics only), DF_DEADLINE_MIN (default 27), DF_STACK (default CodaqLab).
  */
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -41,10 +41,12 @@ async function upload(project: string, file: string, type: string): Promise<stri
   }
 }
 
-const harness = new Harness("CodaqLab");
+// The APK must be built for the same stack (EXPO_PUBLIC_* from that stack's outputs).
+const STACK = process.env.DF_STACK ?? "CodaqLab";
+const harness = new Harness(STACK);
 let runArn = "";
 try {
-  log("creating CodaqLab test account (takes the shared test-account lock)…");
+  log(`creating ${STACK} test account (takes the shared test-account lock)…`);
   await harness.setup(5_000_000);
   const h = harness as unknown as { email: string; password: string };
 

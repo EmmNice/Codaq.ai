@@ -1,6 +1,6 @@
 import { AuthenticationDetails, CognitoUser, CognitoUserPool, type CognitoUserSession } from "amazon-cognito-identity-js";
 import { config } from "./config";
-import { userMessage } from "./errors";
+import { isNetworkError, userMessage } from "./errors";
 import { hydrate, secureStorage } from "./secure-storage";
 
 /**
@@ -104,6 +104,22 @@ export async function currentSession(): Promise<CognitoUserSession | null> {
   if (!u) return null;
   return new Promise((resolve) => {
     u.getSession((err: Error | null, session: CognitoUserSession | null) => resolve(err || !session?.isValid() ? null : session));
+  });
+}
+
+/**
+ * Like currentSession, but tells "signed out" apart from "signed in, can't refresh right now".
+ * The ID token lasts an hour; opening the app offline after that must not look like a sign-out
+ * (the refresh token is still stored and works once the phone is back online).
+ */
+export async function sessionState(): Promise<"valid" | "none" | "offline"> {
+  const u = (await userPool()).getCurrentUser();
+  if (!u) return "none";
+  return new Promise((resolve) => {
+    u.getSession((err: Error | null, session: CognitoUserSession | null) => {
+      if (!err && session?.isValid()) return resolve("valid");
+      resolve(err && isNetworkError(err) ? "offline" : "none");
+    });
   });
 }
 

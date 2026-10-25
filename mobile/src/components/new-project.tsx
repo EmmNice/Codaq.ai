@@ -13,7 +13,7 @@ import { Alert, Input, SubmitButton, Text } from "./ui";
 export function NewProjectSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { refreshProjects } = useSession();
+  const { refreshProjects, workspace, workspaceId } = useSession();
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -22,7 +22,7 @@ export function NewProjectSheet({ open, onClose }: { open: boolean; onClose: () 
     setBusy(true);
     setError(null);
     try {
-      const { project } = await projectsApi.create(name.trim());
+      const { project } = await projectsApi.create(name.trim(), undefined, workspace?.role === "owner" ? workspaceId : undefined);
       await refreshProjects();
       setName("");
       onClose();
@@ -43,7 +43,7 @@ export function NewProjectSheet({ open, onClose }: { open: boolean; onClose: () 
             <X size={16} color={t.slate2} />
           </Pressable>
           <Text tone="white" weight="600" accessibilityRole="header" style={{ fontSize: 18 }}>New project</Text>
-          <Text tone="slate" style={{ marginTop: 4, fontSize: 14 }}>Start empty, then describe what to build.</Text>
+          <Text tone="slate" style={{ marginTop: 4, fontSize: 14 }}>{workspace?.role === "owner" ? `In ${workspace.name}. ` : ""}Start empty, then describe what to build.</Text>
           <View style={{ marginTop: 20, gap: 16 }}>
             {error ? <Alert>{error}</Alert> : null}
             <Input label="Project name" value={name} onChangeText={setName} maxLength={80} autoFocus onSubmitEditing={() => name.trim() && void create()} returnKeyType="done" />

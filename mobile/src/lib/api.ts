@@ -19,19 +19,42 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown; auth?: boolean } = {}): Promise<T> {
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Reads (GET) are retried on a weak connection: up to 3 attempts, backing off 0.6s then 1.8s
+ * (plus jitter), on network errors, timeouts, 429 and 502–504. Writes are never retried here:
+ * a POST that timed out may still have run on the server (creating a project twice, charging
+ * twice). Paths are only ever built from encodeURIComponent'd ids, so nothing user-typed can
+ * change the route.
+ */
+export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown; auth?: boolean; timeoutMs?: number } = {}): Promise<T> {
+  const method = init.method ?? (init.body !== undefined ? "POST" : "GET");
+  const attempts = method === "GET" ? 3 : 1;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await request<T>(path, method, init);
+    } catch (e) {
+      const retryable = e instanceof ApiError && (e.status === 0 || e.status === 429 || (e.status >= 502 && e.status <= 504));
+      if (!retryable || attempt >= attempts) throw e;
+      await sleep(600 * 3 ** (attempt - 1) + Math.random() * 250);
+    }
+  }
+}
+
+async function request<T>(path: string, method: string, init: { body?: unknown; auth?: boolean; timeoutMs?: number }): Promise<T> {
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (init.auth !== false) {
     const token = await idToken();
-    if (!token) throw new ApiError(401, "UNAUTHORIZED", "Please sign in again.");
+    if (!token) throw new ApiError(401, "UNAUTHORIZED", "Please log in again.");
     headers.authorization = `Bearer ${token}`;
   }
   let res: Response;
   const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), 30_000);
+  const timer = setTimeout(() => abort.abort(), init.timeoutMs ?? 30_000);
   try {
     res = await fetch(`${config.httpApiUrl}${path}`, {
-      method: init.method ?? (init.body !== undefined ? "POST" : "GET"),
+      method,
       headers,
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       signal: abort.signal,
@@ -95,10 +118,41 @@ export interface Project {
   updatedAt: string;
   publishedUrl?: string;
   publishedAt?: string;
+  publishedVersion?: number;
+  deployments?: Record<string, { url: string; dashboardUrl?: string; mode?: string; note?: string; deployedAt?: string }>;
+  importedFrom?: { host: "github" | "gitlab"; repo: string; ref: string; url?: string };
   workspaceId?: string;
   role?: "owner" | "editor";
   hideBadge?: boolean;
 }
+
+export interface Workspace {
+  workspaceId: string;
+  name: string;
+  role: "owner" | "editor";
+  ownerName?: string;
+  createdAt: string;
+}
+
+export interface WorkspaceMembers {
+  workspace: { workspaceId: string; name: string; role: "owner" | "editor" };
+  members: { sub: string; email: string; role: "owner" | "editor"; joinedAt: string }[];
+  invites: { inviteId: string; email: string; expiresAt: string }[];
+}
+
+const enc = encodeURIComponent;
+
+/** Same contract as the web's workspacesApi. Creating needs Pro; inviting needs Scale (server-enforced). */
+export const workspacesApi = {
+  list: () => api<{ workspaces: Workspace[] }>("/workspaces"),
+  create: (name: string) => api<{ workspace: Workspace }>("/workspaces", { body: { name: name.slice(0, 60) } }),
+  rename: (id: string, name: string) => api(`/workspaces/${enc(id)}`, { method: "PUT", body: { name: name.slice(0, 60) } }),
+  remove: (id: string) => api(`/workspaces/${enc(id)}`, { method: "DELETE" }),
+  members: (id: string) => api<WorkspaceMembers>(`/workspaces/${enc(id)}/members`),
+  invite: (id: string, email: string) => api<{ inviteId: string; expiresAt: string; emailed: boolean; link?: string }>(`/workspaces/${enc(id)}/invites`, { body: { email } }),
+  revokeInvite: (id: string, inviteId: string) => api(`/workspaces/${enc(id)}/invites/${enc(inviteId)}`, { method: "DELETE" }),
+  removeMember: (id: string, sub: string) => api(`/workspaces/${enc(id)}/members/${enc(sub)}`, { method: "DELETE" }),
+};
 
 export interface BuildChecks {
   build: { status: "passed" | "failed" | "not-applicable"; errors: string[]; warnings: number };
@@ -139,7 +193,11 @@ export const accountApi = {
 
 export const projectsApi = {
   list: () => api<{ projects: Project[] }>("/projects"),
-  create: (name: string, description?: string) => api<{ project: Project }>("/projects", { body: { name: name.slice(0, 80), description } }),
+  /** workspaceId: create inside a workspace you own ("personal" or undefined = personal). */
+  create: (name: string, description?: string, workspaceId?: string) =>
+    api<{ project: Project }>("/projects", { body: { name: name.slice(0, 80), description, ...(workspaceId && workspaceId !== "personal" ? { workspaceId } : {}) } }),
+  /** First save of imported files into a new, empty project (baseVersion 0). */
+  putFiles: (id: string, files: FileMap) => api<{ version: number }>(`/projects/${encodeURIComponent(id)}/files`, { method: "PUT", body: { files, baseVersion: 0 }, timeoutMs: 60_000 }),
   get: (id: string) => api<{ project: Project; files: FileMap }>(`/projects/${encodeURIComponent(id)}`),
   generations: (id: string) => api<{ generations: Generation[] }>(`/projects/${encodeURIComponent(id)}/generations`),
   publish: (id: string, html: string) => api<{ url: string }>(`/projects/${encodeURIComponent(id)}/publish`, { body: { html } }),

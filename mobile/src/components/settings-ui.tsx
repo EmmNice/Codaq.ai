@@ -3,6 +3,7 @@ import { ChevronLeft } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { radius, useTheme } from "@/lib/theme";
+import { useDeviceLayout } from "@/lib/device";
 import { AppHeader } from "./sidebar";
 import { Text } from "./ui";
 
@@ -34,10 +35,11 @@ export function Row({ label, children, last }: { label: string; children: ReactN
 /** One settings page: "‹ Settings", title + description, then panels. */
 export function SettingsPage({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   const t = useTheme();
+  const d = useDeviceLayout();
   return (
     <View style={{ flex: 1, backgroundColor: t.obsidian }}>
       <AppHeader />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 24, paddingBottom: 64 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ paddingHorizontal: d.gutter, paddingTop: 24, paddingBottom: 64, width: "100%", maxWidth: d.contentWidth, alignSelf: "center" }} keyboardShouldPersistTaps="handled">
         <Pressable accessibilityRole="button" onPress={() => (router.canGoBack() ? router.back() : router.replace("/settings"))} style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 16 }}>
           <ChevronLeft size={16} color={t.slate} />
           <Text tone="slate" style={{ fontSize: 14 }}>Settings</Text>
