@@ -128,6 +128,12 @@ export const env = {
     const name = process.env.WAF_IPSET_NAME;
     return id && name ? { id, name, scope: (process.env.WAF_SCOPE ?? "REGIONAL") as "REGIONAL" | "CLOUDFRONT" } : null;
   },
+  /** IPv6 block list (an IPV4 IP set can't hold IPv6 addresses). */
+  get wafIpSet6() {
+    const id = process.env.WAF_IPSET6_ID;
+    const name = process.env.WAF_IPSET6_NAME;
+    return id && name ? { id, name, scope: (process.env.WAF_SCOPE ?? "REGIONAL") as "REGIONAL" | "CLOUDFRONT" } : null;
+  },
   get allowedOrigins() {
     return (process.env.ALLOWED_ORIGINS ?? "http://localhost:3000").split(",").map((s) => s.trim());
   },

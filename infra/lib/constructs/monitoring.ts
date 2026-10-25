@@ -20,6 +20,8 @@ export interface MonitoringProps {
   erroring: Record<string, lambda.IFunction>;
   /** Log patterns that page on-call, by alarm id. */
   logAlarms: { id: string; logGroup: logs.ILogGroup; pattern: logs.IFilterPattern; description: string; value?: string; threshold?: number }[];
+  /** Alarms on metrics the services publish themselves (Embedded Metric Format, namespace Codaq/<stage>). */
+  metricAlarms?: { id: string; metricName: string; threshold: number; description: string }[];
   /** Invocations of this function mean a worker was stopped mid-task. */
   workerFailure: lambda.IFunction;
 }
@@ -75,6 +77,9 @@ export class Monitoring extends Construct {
     );
 
     const namespace = `Codaq/${config.stage}`;
+    for (const m of props.metricAlarms ?? []) {
+      alarm(m.id, new cw.Metric({ namespace, metricName: m.metricName, period: Duration.minutes(5), statistic: "Sum" }), m.threshold, m.description);
+    }
     for (const l of props.logAlarms) {
       const metricName = l.id;
       new logs.MetricFilter(this, `${l.id}Filter`, {

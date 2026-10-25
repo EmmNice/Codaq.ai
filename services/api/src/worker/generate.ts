@@ -55,7 +55,9 @@ import {
   reserve,
   settle,
   TooManyConcurrentError,
+  SpendPausedError,
 } from "../lib/ledger.js";
+import { signal } from "../lib/security.js";
 import { platformConfig, spendCaps } from "../lib/platform-config.js";
 import { approvedModels } from "../lib/model-access.js";
 import { keyForTask, markKeyProblem } from "../lib/byok-store.js";
@@ -226,10 +228,15 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
 
   // Bedrock Guardrail (capability "guardrails"): block prompt attacks and abusive content before
   // any model sees them; mask leaked credentials. Free for the user, fails open on errors.
-  if (!job.fix) {
-    const screening = await screenInput(job.prompt);
+  // Auto-fix jobs are screened too (only the customer's text, not the error output), so setting
+  // "fixError" can't be used to skip screening.
+  const FIX_MARK = "\n\nError to fix:\n";
+  const screenText = job.fix && job.prompt.includes(FIX_MARK) ? job.prompt.slice(0, job.prompt.indexOf(FIX_MARK)) : job.prompt;
+  {
+    const screening = await screenInput(screenText);
     if (screening.action === "block") {
       console.warn("guardrail blocked input", { generationId: job.generationId, reasons: screening.reasons });
+      await signal({ kind: (screening.reasons ?? []).some((r) => /PROMPT_ATTACK/i.test(String(r))) ? "prompt_injection" : "acceptable_use_review", sub: job.sub, note: `guardrail: ${(screening.reasons ?? []).join(",")}`.slice(0, 200), action: "ai_task" });
       return void (await fail(
         job,
         "CONTENT_BLOCKED",
@@ -242,7 +249,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
         generationId: job.generationId,
         message: "I removed what looked like a password, key or card number from your message. Never paste secrets into chat; use the project's environment variables instead.",
       });
-      job = { ...job, prompt: screening.text };
+      job = { ...job, prompt: job.prompt.replace(screenText, screening.text) };
     }
   }
 
@@ -363,6 +370,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   try {
     await reserve({
       maxActive: limitsFor(profile.plan).parallelTasks,
+      plan: profile.plan,
       sub: job.sub,
       amountMicro: Math.min(reservedMicro, profile.balanceMicro),
       minBalanceMicro: MIN_BALANCE_TO_GENERATE,
@@ -379,6 +387,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
       return void (await fail(job, "TOO_MANY_CONCURRENT", "Your plan's limit of tasks running at once is reached. Wait for one to finish (Scale runs up to 4 at once)."));
     }
     if (e instanceof AccountBlockedError) return void (await fail(job, "ACCOUNT_BLOCKED", "Your account is paused."));
+    if (e instanceof SpendPausedError) return void (await fail(job, e.code, e.userMessage));
     throw e;
   }
   const reserved = Math.min(reservedMicro, profile.balanceMicro);

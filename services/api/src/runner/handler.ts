@@ -22,7 +22,7 @@ import { sandboxDbVars } from "../lib/app-db.js";
 import { ddb, newId, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { caller, liveCaller, handler, HttpError, json, type AuthedEvent } from "../lib/http.js";
-import { AccountBlockedError, getProfile, InsufficientBalanceError, reserve, TooManyConcurrentError } from "../lib/ledger.js";
+import { AccountBlockedError, getProfile, InsufficientBalanceError, reserve, SpendPausedError, TooManyConcurrentError } from "../lib/ledger.js";
 import { getFiles, getProject } from "../lib/projects.js";
 import { DAY, hit, MINUTE } from "../lib/rate.js";
 import { bootstrapCommand } from "./bootstrap.js";
@@ -151,11 +151,12 @@ async function startRun(sub: string, projectId: string): Promise<RunRecord> {
   const rate = rateForPlan(await platformConfig(), profile.plan);
   const reservedMicro = runnerChargeMicro(allowed, rate).chargeMicro;
   try {
-    await reserve({ sub, amountMicro: reservedMicro, minBalanceMicro: MIN_BALANCE_TO_GENERATE, generationId: runId, projectId, modelId: RUNNER_MODEL_ID, rate });
+    await reserve({ sub, plan: profile.plan, amountMicro: reservedMicro, minBalanceMicro: MIN_BALANCE_TO_GENERATE, generationId: runId, projectId, modelId: RUNNER_MODEL_ID, rate });
   } catch (e) {
     if (e instanceof InsufficientBalanceError) throw new HttpError(402, "INSUFFICIENT_BALANCE", "You're out of credit. Upgrade your plan to run code.");
     if (e instanceof TooManyConcurrentError) throw new HttpError(409, "TOO_MANY_CONCURRENT", "Something else is still running. Stop it first.");
     if (e instanceof AccountBlockedError) throw new HttpError(403, "ACCOUNT_BLOCKED");
+    if (e instanceof SpendPausedError) throw new HttpError(e.code === "RESTRICTED" ? 403 : 429, e.code, e.userMessage);
     throw e;
   }
 

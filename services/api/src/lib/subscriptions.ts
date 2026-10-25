@@ -39,6 +39,7 @@ import {
   type SubscriptionStatus,
 } from "@codaq/core";
 import { audit } from "./audit.js";
+import { signal } from "./security.js";
 import { ddb, isConditionalFailure, nowIso, ttlIn } from "./db.js";
 import { emailLinks, sendEmail } from "./email.js";
 import { env } from "./env.js";
@@ -282,12 +283,21 @@ export async function settlePayment(tx: PaystackTransaction): Promise<{ applied:
     expected = { plan: c.plan, interval: c.interval, currency: c.currency, amountMinor: c.amountMinor, usdRate: c.usdRate ?? 1, periodStart: new Date() };
   } else {
     if (!existing) return { applied: false, reason: "no subscription" };
+    // Only renewals Codaq itself charged (this period's reference, or the pending one) renew the
+    // plan: a payment someone started elsewhere with "renewal" metadata is not accepted.
+    const ours = tx.reference === existing.pendingReference || tx.reference.startsWith(reference("ren", sub, `${Date.parse(existing.currentPeriodEnd).toString(36)}-a`));
+    if (!ours) {
+      await audit({ actor: "paystack", action: "PAYMENT_UNBOUND_RENEWAL", target: sub, details: { reference: tx.reference } });
+      void signal({ kind: "payment_mismatch", sub, note: "renewal reference not issued by Codaq", recordOnly: true });
+      return { applied: false, reason: "unknown renewal reference" };
+    }
     const cfg = await platformConfig();
     expected = { plan: existing.plan, interval: existing.interval, currency: existing.currency, amountMinor: existing.amountMinor, usdRate: existing.currency === "USD" ? 1 : cfg.usdExchangeRate, periodStart: renewalPeriodStart(existing.currentPeriodEnd, new Date()) };
   }
   if (tx.currency !== expected.currency || tx.amount < expected.amountMinor) {
     console.error("PAYMENT AMOUNT MISMATCH", { reference: tx.reference, paid: `${tx.amount} ${tx.currency}`, expected: `${expected.amountMinor} ${expected.currency}` });
     await audit({ actor: "paystack", action: "PAYMENT_MISMATCH", target: sub, details: { reference: tx.reference, amount: tx.amount, currency: tx.currency, expected } });
+    void signal({ kind: "payment_mismatch", sub, note: `paid ${tx.amount} ${tx.currency}, expected ${expected.amountMinor} ${expected.currency}`, recordOnly: true });
     return { applied: false, reason: "amount mismatch" };
   }
 

@@ -23,6 +23,7 @@ import { env } from "../lib/env.js";
 import { caller, liveCaller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
 import { addStats, getProfile } from "../lib/ledger.js";
 import { getFiles, getProject } from "../lib/projects.js";
+import { assertNoMaliciousCode } from "../lib/security.js";
 import { hit, HOUR, MINUTE } from "../lib/rate.js";
 import { slugify } from "../deploy/slug.js";
 import { isValidEnvKey, requiredEnvVars } from "../deploy/env-vars.js";
@@ -159,6 +160,7 @@ export const main = handler(async (event: AuthedEvent) => {
       const token = await decryptSecret(String(integration.token), { sub: me.sub, provider: p.id });
 
       const [rawFiles, vars] = await Promise.all([getFiles(me.sub, projectId), loadProjectEnv(me.sub, projectId)]);
+      await assertNoMaliciousCode(me.sub, projectId, rawFiles, "deploy");
       // The badge goes with the app wherever it is hosted (also into source builds on Vercel).
       const badgeOn = showsBadge(profile.plan, project as { hideBadge?: boolean });
       const files = badgeOn && rawFiles["index.html"] ? { ...rawFiles, "index.html": withBadge(rawFiles["index.html"]) } : rawFiles;

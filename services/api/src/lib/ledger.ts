@@ -5,6 +5,8 @@ import { customerIdReservation, generateCustomerId } from "./customer-id.js";
 import { env } from "./env.js";
 import { notifyStaff } from "./notify.js";
 import { spendCaps } from "./platform-config.js";
+import { securityPolicy, signal } from "./security.js";
+import { notify } from "./notifications.js";
 
 /**
  * Credit ledger. Every balance change is a single DynamoDB transaction that both updates the
@@ -179,6 +181,23 @@ export class TooManyConcurrentError extends Error {
     super("TOO_MANY_CONCURRENT");
   }
 }
+/**
+ * New AI / compute work is paused (running tasks finish; balance is untouched):
+ *  - DAILY_CEILING: this account's daily safety ceiling (resets 00:00 UTC),
+ *  - CAPACITY / FREE_CAPACITY: the platform-wide daily raw-spend caps,
+ *  - PAUSED: staff emergency stop (all, or Free plan only),
+ *  - RESTRICTED: a temporary security restriction on the account.
+ */
+export class SpendPausedError extends Error {
+  constructor(
+    public readonly code: "DAILY_CEILING" | "CAPACITY" | "FREE_CAPACITY" | "PAUSED" | "RESTRICTED",
+    public readonly userMessage: string,
+  ) {
+    super(code);
+  }
+}
+
+const SPEND_DAY_KEY = (sub: string, day: string) => ({ PK: `SPEND#${sub}`, SK: `DAY#${day}` });
 
 /**
  * Atomically moves `amountMicro` from balance into a reservation before calling a model.
@@ -193,6 +212,8 @@ export async function reserve(input: {
   modelId: string;
   /** Tasks this account may run at once (by plan). */
   maxActive?: number;
+  /** The account's plan (for its daily safety ceiling and the Free-tier cap). Read when omitted. */
+  plan?: string;
   /**
    * The exact markup rate this task was priced at. Stamped on the reservation so the sweeper
    * back-derives raw cost at the same rate the task reserved, even if staff changed the platform
@@ -203,6 +224,46 @@ export async function reserve(input: {
   const { sub, amountMicro } = input;
   const rate = safeRate(input.rate);
   if (!Number.isSafeInteger(amountMicro) || amountMicro <= 0) throw new RangeError("Invalid reservation");
+  const plan = input.plan ?? (await getProfile(sub))?.plan ?? "FREE";
+  const [policy, caps] = await Promise.all([securityPolicy(), spendCaps()]);
+  if (policy.emergencyStop) throw new SpendPausedError("PAUSED", "Codaq has paused new AI tasks for a few minutes for maintenance. Running tasks will finish. Please try again shortly.");
+  if (policy.pauseFreeAi && plan === "FREE") throw new SpendPausedError("PAUSED", "New AI tasks on the Free plan are paused for a short while. Paid plans aren't affected.");
+
+  const day = today();
+  const now = nowIso();
+  // Raw (AWS) cost this reservation could reach, at the rate it was priced at.
+  const rawEstMicro = Math.ceil((amountMicro * rate.denominator) / rate.numerator);
+  const ceilingMicro = Math.round((policy.dailyCeilingUsd[plan as keyof typeof policy.dailyCeilingUsd] ?? policy.dailyCeilingUsd.FREE) * 1_000_000);
+
+  // 1. Platform caps, in-flight aware and atomic: a single conditional counter (no transaction,
+  //    so no conflicts between customers). Rolled back below if the reservation itself fails.
+  const free = plan === "FREE";
+  try {
+    await ddb.send(
+      new UpdateCommand({
+        TableName: env.tableName,
+        Key: keys.statsDay(day),
+        UpdateExpression: free ? "ADD committedRawMicro :e, freeCommittedRawMicro :e" : "ADD committedRawMicro :e",
+        ConditionExpression: free
+          ? "(attribute_not_exists(committedRawMicro) OR committedRawMicro <= :g) AND (attribute_not_exists(freeCommittedRawMicro) OR freeCommittedRawMicro <= :f)"
+          : "attribute_not_exists(committedRawMicro) OR committedRawMicro <= :g",
+        ExpressionAttributeValues: { ":e": rawEstMicro, ":g": caps.globalMicro - rawEstMicro, ...(free ? { ":f": caps.freeMicro - rawEstMicro } : {}) },
+      }),
+    );
+  } catch (err) {
+    if (!isConditionalFailure(err)) throw err;
+    const d = await getDayStats(day);
+    const globalHit = Number((d as Record<string, unknown>).committedRawMicro ?? 0) > caps.globalMicro - rawEstMicro;
+    console.error(globalHit ? "GLOBAL DAILY SPEND CAP HIT" : "FREE DAILY SPEND CAP HIT", { day, caps });
+    throw globalHit
+      ? new SpendPausedError("CAPACITY", "Codaq is at capacity right now. Please try again later.")
+      : new SpendPausedError("FREE_CAPACITY", "Free capacity for today is used up. Upgrade for priority access.");
+  }
+  const rollbackCaps = () =>
+    ddb
+      .send(new UpdateCommand({ TableName: env.tableName, Key: keys.statsDay(day), UpdateExpression: free ? "ADD committedRawMicro :e, freeCommittedRawMicro :e" : "ADD committedRawMicro :e", ExpressionAttributeValues: { ":e": -rawEstMicro } }))
+      .catch((e) => console.error("cap rollback failed", e));
+
   try {
     await ddb.send(
       new TransactWriteCommand({
@@ -213,8 +274,9 @@ export async function reserve(input: {
               Key: keys.user(sub),
               UpdateExpression:
                 "SET balanceMicro = balanceMicro - :amt, reservedMicro = reservedMicro + :amt, activeGenerations = activeGenerations + :one, updatedAt = :now",
+              // Restricted accounts can't start work; throttled ones run one task at a time.
               ConditionExpression:
-                "#status = :active AND balanceMicro >= :amt AND balanceMicro >= :min AND activeGenerations < :maxc",
+                "#status = :active AND balanceMicro >= :amt AND balanceMicro >= :min AND activeGenerations < :maxc AND (attribute_not_exists(restrictedUntil) OR restrictedUntil < :now OR (restrictionLevel = :thr AND activeGenerations < :one))",
               ExpressionAttributeNames: { "#status": "status" },
               ExpressionAttributeValues: {
                 ":amt": amountMicro,
@@ -222,8 +284,20 @@ export async function reserve(input: {
                 ":one": 1,
                 ":maxc": input.maxActive ?? MAX_CONCURRENT_GENERATIONS,
                 ":active": "ACTIVE",
-                ":now": nowIso(),
+                ":thr": "throttled",
+                ":now": now,
               },
+            },
+          },
+          {
+            // 2. Per-account daily safety ceiling (customer credit, settled + in flight).
+            Update: {
+              TableName: env.tableName,
+              Key: SPEND_DAY_KEY(sub, day),
+              UpdateExpression: "ADD committedMicro :amt SET #ttl = if_not_exists(#ttl, :ttl)",
+              ConditionExpression: "attribute_not_exists(committedMicro) OR committedMicro <= :room",
+              ExpressionAttributeNames: { "#ttl": "ttl" },
+              ExpressionAttributeValues: { ":amt": amountMicro, ":room": ceilingMicro - amountMicro, ":ttl": ttlIn(3 * 86400) },
             },
           },
           {
@@ -240,9 +314,14 @@ export async function reserve(input: {
                 meteredMicro: 0,
                 rateNum: rate.numerator,
                 rateDen: rate.denominator,
-                createdAt: nowIso(),
+                // What this reservation added to the ceiling counters (adjusted at settle).
+                spendDay: day,
+                committedMicro: amountMicro,
+                rawEstMicro,
+                freePlan: free,
+                createdAt: now,
                 GSI1PK: "RESV",
-                GSI1SK: nowIso(),
+                GSI1SK: now,
                 ttl: ttlIn(RESERVATION_TTL_SECONDS * 6),
               },
               ConditionExpression: "attribute_not_exists(PK)",
@@ -252,15 +331,58 @@ export async function reserve(input: {
       }),
     );
   } catch (err) {
+    await rollbackCaps();
     if (!isConditionalFailure(err)) throw err;
+    const reasons = (err as { CancellationReasons?: { Code?: string }[] }).CancellationReasons ?? [];
+    if (reasons[1]?.Code === "ConditionalCheckFailed" && reasons[0]?.Code !== "ConditionalCheckFailed") {
+      await signal({ kind: "spend_ceiling", sub, note: `daily ceiling $${ceilingMicro / 1e6} (${plan})`, recordOnly: true });
+      throw new SpendPausedError("DAILY_CEILING", `You've reached today's safety limit of $${(ceilingMicro / 1e6).toFixed(0)} of AI usage for your plan. Your credit is untouched; new tasks resume at 00:00 UTC. Contact support if you need a higher limit.`);
+    }
     const p = await getProfile(sub);
     if (!p) throw new AccountBlockedError("MISSING");
     if (p.status !== "ACTIVE") throw new AccountBlockedError(p.status);
-    if ((p as unknown as { activeGenerations: number }).activeGenerations >= (input.maxActive ?? MAX_CONCURRENT_GENERATIONS)) {
-      throw new TooManyConcurrentError();
+    const active = (p as unknown as { activeGenerations: number }).activeGenerations;
+    const r = p as unknown as { restrictionLevel?: string; restrictedUntil?: string };
+    if (r.restrictedUntil && r.restrictedUntil > now) {
+      if (r.restrictionLevel === "restricted") throw new SpendPausedError("RESTRICTED", "New tasks are paused on your account while our team reviews some recent activity. You can still view and export your work, or appeal from Settings.");
+      if (active >= 1) throw new TooManyConcurrentError();
     }
+    if (active >= (input.maxActive ?? MAX_CONCURRENT_GENERATIONS)) throw new TooManyConcurrentError();
     throw new InsufficientBalanceError(p.balanceMicro);
   }
+  void warnNearCeiling(sub, day, amountMicro, ceilingMicro, policy.warnAtPct);
+}
+
+/** One in-app heads-up when an account passes `warnAtPct`% of its daily ceiling. */
+async function warnNearCeiling(sub: string, day: string, addedMicro: number, ceilingMicro: number, pct: number) {
+  try {
+    const cur = Number((await ddb.send(new GetCommand({ TableName: env.tableName, Key: SPEND_DAY_KEY(sub, day) }))).Item?.committedMicro ?? 0);
+    const line = (ceilingMicro * pct) / 100;
+    if (cur >= line && cur - addedMicro < line) {
+      await notify(sub, { kind: "system", title: "Approaching today's usage limit", body: `You've used about ${pct}% of today's $${(ceilingMicro / 1e6).toFixed(0)} safety limit for AI usage. It resets at 00:00 UTC.` });
+    }
+  } catch (e) {
+    console.warn("ceiling warning failed", e);
+  }
+}
+
+/** Today's committed (settled + in-flight) customer spend for one account, in micro-USD. */
+export async function accountSpendToday(sub: string): Promise<number> {
+  return Number((await ddb.send(new GetCommand({ TableName: env.tableName, Key: SPEND_DAY_KEY(sub, today()) }))).Item?.committedMicro ?? 0);
+}
+
+/** Adjusts the ceiling counters from a reservation's estimate to its actual charge. */
+async function settleCounters(sub: string, resv: Record<string, unknown> | undefined, chargeMicro: number, rawCostMicro: number) {
+  const day = typeof resv?.spendDay === "string" ? resv.spendDay : today();
+  const committed = Number(resv?.committedMicro ?? 0);
+  const est = Number(resv?.rawEstMicro ?? 0);
+  const free = Boolean(resv?.freePlan);
+  await Promise.all([
+    chargeMicro - committed !== 0 &&
+      ddb.send(new UpdateCommand({ TableName: env.tableName, Key: SPEND_DAY_KEY(sub, day), UpdateExpression: "ADD committedMicro :d SET #ttl = if_not_exists(#ttl, :ttl)", ExpressionAttributeNames: { "#ttl": "ttl" }, ExpressionAttributeValues: { ":d": chargeMicro - committed, ":ttl": ttlIn(3 * 86400) } })),
+    rawCostMicro - est !== 0 &&
+      ddb.send(new UpdateCommand({ TableName: env.tableName, Key: keys.statsDay(day), UpdateExpression: free ? "ADD committedRawMicro :d, freeCommittedRawMicro :d" : "ADD committedRawMicro :d", ExpressionAttributeValues: { ":d": rawCostMicro - est } })),
+  ]).catch((e) => console.error("ceiling counter settle failed", e));
 }
 
 /** Records the live metered cost on a reservation, so a crash is settled at the right amount. */
@@ -306,6 +428,7 @@ export async function settle(input: {
   const { sub, generationId, reservedMicro } = input;
   let charge = input.chargeMicro;
   let shortfall = 0;
+  const resvItem = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: keys.reservation(sub, generationId), ConsistentRead: true }))).Item;
 
   for (let attempt = 0; attempt < 3; attempt++) {
     const profile = await getProfile(sub);
@@ -365,6 +488,7 @@ export async function settle(input: {
         }),
       );
       await recordStats({ rawCostMicro: input.rawCostMicro, chargeMicro: charge, plan: input.plan, shortfallMicro: shortfall, modelId: input.modelId });
+      await settleCounters(sub, resvItem, charge, input.rawCostMicro);
       return {
         chargedMicro: charge,
         shortfallMicro: shortfall,

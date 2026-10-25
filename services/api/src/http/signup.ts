@@ -5,7 +5,7 @@ import {
   SignUpCommand,
 } from "@aws-sdk/client-cognito-identity-provider";
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
-import { canonicalEmail, decideSignup, FRAUD_LIMITS } from "@codaq/core";
+import { automationClient, canonicalEmail, decideSignup, farmedEmailPattern, ipAllowed, isDisposableEmail, subnetOf, type SecurityPolicy } from "@codaq/core";
 import { requireFeature } from "../lib/platform-config.js";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { z } from "zod";
@@ -13,9 +13,11 @@ import { fraudAlert } from "../lib/audit.js";
 import { ddb, isConditionalFailure, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { clientIp, handler, HttpError, json, parseBody } from "../lib/http.js";
-import { DAY, hit, HOUR } from "../lib/rate.js";
+import { hit, HOUR, MINUTE } from "../lib/rate.js";
 import { appSecret, signSignup } from "../lib/secrets.js";
-import { blockIp, isIpBlocked } from "../lib/waf.js";
+import { isIpBlocked } from "../lib/waf.js";
+import { issueChallenge, redeemChallenge } from "../lib/challenge.js";
+import { bumpRisk, evaluate, netSubject, securityPolicy, signal } from "../lib/security.js";
 
 // SignUp is not idempotent: an automatic retry after a slow-but-successful call fails with
 // "User already exists". Never retry it at the SDK level.
@@ -43,7 +45,60 @@ const Body = z.object({
   replaceDeleted: z.boolean().optional(),
   /** Version of the Terms of Service shown on the sign-up page, recorded as accepted. */
   termsVersion: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /** Solved proof-of-work challenge, when the previous attempt answered 428 CHALLENGE_REQUIRED. */
+  challenge: z.object({ token: z.string().max(300), nonce: z.string().max(16) }).optional(),
+  /** Hidden form field real people never see (bots fill every field). */
+  website: z.string().max(200).optional(),
 });
+
+export interface GateInput {
+  policy: SecurityPolicy;
+  ip: string;
+  ipAttempts: number;
+  netAttempts: number;
+  globalAttempts10m: number;
+  honeypot: boolean;
+  automation: boolean;
+  farmed: boolean;
+  riskOutcome: string;
+}
+
+/**
+ * Sign-up gate (pure). Never blocks a person outright for being on a busy network: it asks for a
+ * proof-of-work challenge (a second or two on a phone) when something looks automated or many
+ * sign-ups come from one place, and makes it harder as evidence adds up. Only a hard per-IP limit
+ * (default 30 attempts an hour) makes a network wait.
+ */
+export function signupGate(g: GateInput): { hardLimit: boolean; challengeBits: number | null; reasons: string[] } {
+  const s = g.policy.signup;
+  const allow = ipAllowed(g.ip, g.policy.allowlist.ips);
+  if (!allow && g.ipAttempts > s.ipHardLimitPerHour) return { hardLimit: true, challengeBits: null, reasons: ["ip_hard_limit"] };
+  const reasons: string[] = [];
+  if (s.challengeAll) reasons.push("challenge_all");
+  if (!allow) {
+    if (g.ipAttempts > s.ipAttemptsPerHour) reasons.push("ip_velocity");
+    if (g.netAttempts > s.subnetAttemptsPerHour) reasons.push("subnet_velocity");
+    if (g.riskOutcome === "challenge" || g.riskOutcome === "throttle" || g.riskOutcome === "block_action" || g.riskOutcome === "restrict") reasons.push("risk");
+  }
+  if (g.globalAttempts10m > s.globalBurstPer10Min) reasons.push("global_burst");
+  if (g.honeypot) reasons.push("honeypot", "honeypot"); // counts double for difficulty
+  if (g.automation) reasons.push("automation_client");
+  if (g.farmed) reasons.push("email_pattern");
+  if (!reasons.length) return { hardLimit: false, challengeBits: null, reasons };
+  const bits = Math.min(s.challengeMaxBits, s.challengeBits + 2 * (reasons.length - 1));
+  return { hardLimit: false, challengeBits: bits, reasons: [...new Set(reasons)] };
+}
+
+/** Recent sign-up local parts from one network (for the account-farming pattern), last 24 h. */
+async function recentLocalParts(net: string): Promise<string[]> {
+  const i = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `SIGNUPNET#${net}`, SK: "RECENT" } }))).Item;
+  return Array.isArray(i?.locals) ? (i!.locals as string[]) : [];
+}
+async function rememberLocalPart(net: string, prev: string[], local: string) {
+  await ddb
+    .send(new PutCommand({ TableName: env.tableName, Item: { PK: `SIGNUPNET#${net}`, SK: "RECENT", locals: [local, ...prev.filter((x) => x !== local)].slice(0, 30), ttl: ttlIn(86400) } }))
+    .catch(() => undefined);
+}
 
 /** How long an unverified sign-up holds its email before another variant may take it over. */
 const PENDING_HOLD_SECONDS = 24 * 3600;
@@ -105,35 +160,74 @@ async function emailOwners(email: string): Promise<{ sub: string; status: string
 }
 
 export const main = handler(async (event: APIGatewayProxyEventV2) => {
-  const { email, password, name, replaceDeleted, termsVersion } = parseBody(event, Body);
+  const { email, password, name, replaceDeleted, termsVersion, challenge, website } = parseBody(event, Body);
   await requireFeature("signups");
   const ip = clientIp(event);
+  const net = subnetOf(ip);
+  const ua = event.headers?.["user-agent"];
 
-  const [ipBlocked, owners, recent] = await Promise.all([
-    isIpBlocked(ip),
+  // Every attempt counts (not just successful ones): attempts are what automation produces.
+  const [policy, ipBlocked, owners, ipAttempts, netAttempts, globalAttempts10m, locals] = await Promise.all([
+    securityPolicy(),
+    isIpBlocked(ip), // staff blocks only (Console → Security); nothing blocks IPs automatically
     emailOwners(email),
-    // Read the current count without incrementing: +0.
-    hit("SIGNUP_IP", ip, HOUR, 0),
+    hit("SIGNUP_ATTEMPT_IP", ip, HOUR),
+    hit("SIGNUP_ATTEMPT_NET", net, HOUR),
+    hit("SIGNUP_ATTEMPT_ALL", "all", 10 * MINUTE),
+    recentLocalParts(net),
   ]);
 
   const closed = owners.filter((o) => o.status === "PENDING_DELETION");
-  const decision = decideSignup({ email, signupsFromIpLastHour: recent, ipBlocked, canonicalEmailExists: owners.length > closed.length });
+  // Rate limits moved to signupGate below; decideSignup keeps the disposable / duplicate / staff-block rules.
+  const decision = decideSignup({ email, signupsFromIpLastHour: 0, ipBlocked, canonicalEmailExists: owners.length > closed.length });
   if (!decision.allow) {
-    if (decision.reason === "IP_RATE_LIMIT") {
-      const offences = await hit("SIGNUP_BLOCKED", ip, DAY);
-      await fraudAlert({ kind: "SIGNUP_IP_RATE", ip, details: { email, offences } });
-      // Shared IPs (offices, campuses) get rate-limited first; repeat offenders get an edge block.
-      if (offences >= FRAUD_LIMITS.ipBlockAfterOffences) await blockIp(ip, "Repeated sign-up abuse");
-      throw new HttpError(429, "TOO_MANY_SIGNUPS", "Too many accounts were created from your network. Try again later.");
-    }
     if (decision.reason === "DISPOSABLE_EMAIL") {
+      void signal({ kind: "disposable_email", ip, note: email.split("@")[1], action: "signup" });
       throw new HttpError(400, "DISPOSABLE_EMAIL", "Please use a permanent email address.");
     }
     if (decision.reason === "DUPLICATE_EMAIL") {
       throw new HttpError(409, "EMAIL_EXISTS", "An account with this email already exists. Try logging in.");
     }
-    throw new HttpError(403, "SIGNUP_BLOCKED", "Sign-ups from your network are temporarily blocked.");
+    throw new HttpError(403, "SIGNUP_BLOCKED", "Sign-ups from your network are temporarily blocked. Contact support if you need help.");
   }
+
+  const local = email.split("@")[0]!.toLowerCase();
+  const trustedDomain = policy.allowlist.emailDomains.includes(email.split("@")[1]!.toLowerCase());
+  const farmed = farmedEmailPattern(local, locals);
+  const risk = await evaluate({ action: "signup", ip });
+  const gate = signupGate({
+    policy,
+    ip,
+    ipAttempts,
+    netAttempts,
+    globalAttempts10m,
+    honeypot: Boolean(website?.trim()),
+    automation: automationClient(ua),
+    farmed,
+    riskOutcome: trustedDomain ? "allow" : risk.outcome,
+  });
+
+  // Signals (each once per window, so a busy office doesn't snowball its own score).
+  if (ipAttempts === policy.signup.ipAttemptsPerHour + 1) void signal({ kind: "signup_ip_velocity", ip, note: `${ipAttempts} attempts/h`, action: "signup" });
+  if (netAttempts === policy.signup.subnetAttemptsPerHour + 1) void bumpRisk(netSubject(ip), "signup_subnet_velocity", policy).catch(() => undefined);
+  if (globalAttempts10m === policy.signup.globalBurstPer10Min + 1) void signal({ kind: "signup_global_burst", ip, note: `${globalAttempts10m} sign-up attempts in 10 min`, action: "signup", recordOnly: true });
+  if (website?.trim()) void signal({ kind: "signup_honeypot", ip, action: "signup" });
+  if (farmed) void signal({ kind: "signup_email_pattern", ip, note: local.slice(0, 40), action: "signup" });
+
+  if (gate.hardLimit) {
+    await fraudAlert({ kind: "SIGNUP_IP_RATE", ip, details: { email, ipAttempts } }).catch(() => undefined);
+    throw new HttpError(429, "TOO_MANY_SIGNUPS", "Too many sign-up attempts from your network in the last hour. Please try again a little later.");
+  }
+  if (gate.challengeBits !== null) {
+    const fresh = () => issueChallenge(gate.challengeBits!, policy.signup.challengeTtlSeconds);
+    if (!challenge) throw new HttpError(428, "CHALLENGE_REQUIRED", "Confirming you're not a robot…", { challenge: await fresh() });
+    const result = await redeemChallenge(challenge.token, challenge.nonce, gate.challengeBits);
+    if (result !== "ok") {
+      if (result === "invalid" || result === "unsolved" || result === "reused") void signal({ kind: "signup_challenge_failed", ip, note: result, action: "signup" });
+      throw new HttpError(428, "CHALLENGE_REQUIRED", result === "expired" ? "That check expired. Trying again…" : "Confirming you're not a robot…", { challenge: await fresh() });
+    }
+  }
+  void rememberLocalPart(net, locals, local);
 
   // The email belongs to an account closed in the last 14 days: say so before anything happens.
   if (closed.length && !replaceDeleted) {
@@ -160,6 +254,7 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
     );
     keepReservation = true;
     await hit("SIGNUP_IP", ip, HOUR);
+    if (gate.reasons.length) console.log(JSON.stringify({ SECURITY_EVENT: "signup_challenged", ip, reasons: gate.reasons, bits: gate.challengeBits }));
     return json(200, {
       userConfirmed: res.UserConfirmed ?? false,
       delivery: res.CodeDeliveryDetails?.DeliveryMedium ?? "EMAIL",
