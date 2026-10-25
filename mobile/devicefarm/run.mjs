@@ -258,7 +258,10 @@ try {
       const text = await credit.getText();
       await (await driver.$(byDesc("Close menu"))).click();
       await driver.pause(500);
-      if (cfg.expectBalanceText && !text.startsWith(cfg.expectBalanceText)) throw new Error(`balance shows "${text}", expected "${cfg.expectBalanceText} credit left"`);
+      // Devices in one run share the account, so another device's chat may already have spent a few cents.
+      const shown = Number(/\$([\d,.]+)/.exec(text)?.[1]?.replace(/,/g, "") ?? NaN);
+      const expected = Number(/\$([\d,.]+)/.exec(cfg.expectBalanceText ?? "")?.[1] ?? NaN);
+      if (cfg.expectBalanceText && !(shown <= expected && shown >= expected - 0.1 && /^\$\d[\d,]*\.\d{2} credit left$/.test(text))) throw new Error(`balance shows "${text}", expected about "${cfg.expectBalanceText} credit left"`);
       return text;
     });
 
@@ -326,6 +329,9 @@ try {
       await tap(byId("workspace-switcher"), "workspace switcher", 10_000);
       await waitFor(byText("Personal workspace"), 10_000, "workspace list");
       await shot("ui-workspaces");
+      // Leave the drawer closed for the next test (pinned sidebar on wide screens has no ✕).
+      const closeMenu = await driver.$(byDesc("Close menu"));
+      if (await closeMenu.isExisting()) await closeMenu.click();
       await link("codaq://");
       // Tablets: landscape is ≥ 900dp wide, so the sidebar is pinned (no menu button).
       const info = await driver.execute("mobile: deviceInfo").catch(() => ({}));
@@ -343,6 +349,67 @@ try {
       }
       const { width, height } = await driver.getWindowSize();
       return `import, upload, deployments, integrations, plans, workspaces · window ${width}×${height}px`;
+    });
+
+    // Chat text: press and hold to highlight and copy; a single tap must not select or copy.
+    if (cfg.chatCopy) await test("chat-copy", async () => {
+      const open = await driver.$(byDesc("Close menu"));
+      if (await open.isExisting()) await open.click();
+      await link("codaq://");
+      const box = await waitFor(byId("home-prompt"), 15_000, "home");
+      await box.setValue("What is 2 + 2? Reply with one short sentence.");
+      await driver.hideKeyboard().catch(() => undefined);
+      await (await driver.$(byId("home-build"))).click();
+      // The first message must show right away, never the empty "What should we build?" card.
+      const empty = `android=new UiSelector().textMatches("What should we build\\?|Plan your app with Codaq")`;
+      let promptSeenAt = 0;
+      for (const started = Date.now(); Date.now() - started < 8000; ) {
+        if (await (await driver.$(empty)).isExisting()) throw new Error("the empty chat card flashed after sending the first message");
+        if (!promptSeenAt && (await (await driver.$(byId("chat-prompt"))).isExisting())) promptSeenAt = Date.now() - started;
+        await driver.pause(150);
+      }
+      if (!promptSeenAt) throw new Error("the first message didn't appear");
+      await waitFor(byDesc("task-idle turns-1"), 4 * 60_000, "chat reply finished");
+      const reply = await waitFor(`//*[@resource-id="chat-reply"]//android.widget.TextView`, 15_000, "reply text");
+      // Android draws the Copy / Select all toolbar in a pop-up window; let UiAutomator see it.
+      await driver.updateSettings({ enableMultiWindows: true }).catch(() => undefined);
+      // The selection toolbar is its own window; match its "Copy" by text or description.
+      const copyBtn = `//*[translate(@text,"COPY","copy")="copy" or translate(@content-desc,"COPY","copy")="copy"]`;
+      await reply.click();
+      await driver.pause(1200);
+      if (await (await driver.$(copyBtn)).isExisting()) throw new Error("a single tap opened the copy menu");
+      // Press and hold on the first word (the middle of a short line can be empty space).
+      const r = { ...(await reply.getLocation()), ...(await reply.getSize()) };
+      await driver.execute("mobile: longClickGesture", { x: Math.round(r.x + 40), y: Math.round(r.y + r.height / 2), duration: 1200 });
+      await driver.pause(1200);
+      await shot("ui-chat-select");
+      const copy = await waitFor(copyBtn, 8_000, "Copy in the selection menu");
+      await copy.click();
+      await driver.pause(800);
+      // Android 10+ hides the clipboard from test tools, so prove the copy by pasting it into the chat box.
+      const input = await driver.$(`//android.widget.EditText`);
+      const ir = { ...(await input.getLocation()), ...(await input.getSize()) };
+      await driver.execute("mobile: longClickGesture", { x: Math.round(ir.x + ir.width / 2), y: Math.round(ir.y + 40), duration: 1200 });
+      await driver.pause(1000);
+      const paste = await waitFor(`//*[translate(@text,"PASTE","paste")="paste" or translate(@content-desc,"PASTE","paste")="paste"]`, 8_000, "Paste in the chat box");
+      await paste.click();
+      await driver.pause(800);
+      const clip = (await input.getText()).trim();
+      await shot("ui-chat-pasted");
+      if (!clip || /ask for a change/i.test(clip)) throw new Error("nothing was pasted, so nothing was copied");
+      await input.clearValue().catch(() => undefined);
+      await driver.hideKeyboard().catch(() => undefined);
+      // Your own message is selectable too.
+      const prompt = await driver.$(byId("chat-prompt"));
+      const pr = { ...(await prompt.getLocation()), ...(await prompt.getSize()) };
+      await driver.execute("mobile: longClickGesture", { x: Math.round(pr.x + 40), y: Math.round(pr.y + 20), duration: 1200 });
+      await driver.pause(1000);
+      const promptCopy = await (await driver.$(copyBtn)).isExisting();
+      await shot("ui-chat-select-prompt");
+      await driver.back().catch(() => undefined);
+      await driver.updateSettings({ enableMultiWindows: false }).catch(() => undefined);
+      await link("codaq://");
+      return `no empty-card flash, prompt shown in ${promptSeenAt}ms; copied "${clip.slice(0, 60)}"${promptCopy ? "; prompt bubble selectable" : "; prompt bubble: no Copy menu"}`;
     });
 
     if (!cfg.skipBuild) await test("build-with-drop-and-background", async () => {

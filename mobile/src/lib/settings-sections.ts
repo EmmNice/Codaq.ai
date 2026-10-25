@@ -21,7 +21,7 @@ export const SECTIONS: { title: string; items: SettingsItem[] }[] = [
     title: "Workspace",
     items: [
       { id: "appearance", label: "Appearance", icon: Palette, description: "Light, dark or match your device" },
-      { id: "agent", label: "AI & agent", icon: Bot, description: "Default model and autonomy" },
+      { id: "agent", label: "AI & agent", icon: Bot, description: "Default AI mode and autonomy" },
       { id: "connections", label: "Connected accounts", icon: Link2, description: "GitHub, GitLab and hosting" },
       { id: "billing", label: "Usage & billing", icon: CreditCard, description: "Credits, plan and recent usage" },
     ],

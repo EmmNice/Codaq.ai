@@ -6,10 +6,11 @@ import { ActivityIndicator, Alert as RNAlert, Pressable, ScrollView, Share, View
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { buildApp, previewDocument } from "@codaq/core/preview";
 import { Chat } from "@/components/chat";
+import { validChoice } from "@/components/model-picker";
 import { OfflineBanner } from "@/components/offline-banner";
 import { Preview } from "@/components/preview";
 import { Button, Center, Spinner, Text } from "@/components/ui";
-import { projectsApi } from "@/lib/api";
+import { projectsApi, type Project } from "@/lib/api";
 import { config } from "@/lib/config";
 import { useAppConfig } from "@/lib/app-config";
 import { useDeviceLayout } from "@/lib/device";
@@ -70,13 +71,13 @@ function CodePane({ files, active, onOpen }: { files: Record<string, string>; ac
 export default function ProjectScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ id: string; prompt?: string }>();
+  const params = useLocalSearchParams<{ id: string; prompt?: string; name?: string }>();
   const projectId = params.id;
   const me = useMe();
   const { refreshProjects } = useSession();
   const [model, setModel] = useModelChoice();
   const [autonomy, setAutonomy] = useAutonomy();
-  const agent = useAgent(projectId, model, autonomy);
+  const agent = useAgent(projectId, validChoice(me, model), autonomy);
   const [pane, setPane] = useState<Pane>("chat");
   const { wide, width } = useDeviceLayout();
   const appCfg = useAppConfig();
@@ -139,7 +140,10 @@ export default function ProjectScreen() {
       </Center>
     );
   }
-  if (!agent.project) {
+  // Coming from Home with a first prompt: show the workspace with that prompt straight away
+  // instead of a blank spinner screen while the new (empty) project loads.
+  const starting: Project | null = params.prompt ? { projectId, name: params.name || "New project", version: 0, fileCount: 0, createdAt: "", updatedAt: "" } : null;
+  if (!agent.project && !starting) {
     return (
       <Center>
         <Spinner size="large" />
@@ -149,7 +153,7 @@ export default function ProjectScreen() {
 
   const busy = Boolean(agent.stream);
   const hasFiles = Object.keys(agent.files).length > 0;
-  const project = agent.project;
+  const project = agent.project ?? starting!;
   const fix = (problems: string[]) => {
     if (!wide) setPane("chat");
     void send("Fix these problems so the app runs. Find the root cause and don't change unrelated code.", { fixError: problems.slice(0, 8).join("\n") });
@@ -230,6 +234,7 @@ export default function ProjectScreen() {
             onStop={agent.stop}
             onDecide={agent.decide}
             onSecret={agent.answerSecret}
+            pendingPrompt={params.prompt}
             onOpenFile={(f) => {
               setOpenFile(f);
               setPane("code");
