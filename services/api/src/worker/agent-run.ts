@@ -38,6 +38,8 @@ import { ddb, nowIso, ttlIn } from "../lib/db.js";
 import { capability, env } from "../lib/env.js";
 import {
   AccountBlockedError,
+  FreeTaskLimitError,
+  freeFixBudgetMicro,
   addStats,
   getProfile,
   InsufficientBalanceError,
@@ -164,6 +166,7 @@ export async function runToolAgent(
   try {
     await reserve({ sub: job.sub, plan: config.plan, maxActive: limitsFor(config.plan).parallelTasks, amountMicro: reservedMicro, minBalanceMicro: freeTask ? 0 : MIN_BALANCE_TO_GENERATE, free: freeTask, generationId: job.generationId, projectId: job.projectId, modelId: model.id, rate });
   } catch (e) {
+    if (e instanceof FreeTaskLimitError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "LOOP_DETECTED", message: `${e.message} Ask Codaq to make the fix as a normal request, or contact support.` }));
     if (e instanceof InsufficientBalanceError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "INSUFFICIENT_BALANCE", message: "You're out of credits.", balanceMicro: e.balanceMicro }));
     if (e instanceof TooManyConcurrentError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "TOO_MANY_CONCURRENT", message: "Another generation is still running. Wait for it to finish." }));
     if (e instanceof AccountBlockedError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "ACCOUNT_BLOCKED", message: "Your account is paused." }));
@@ -634,6 +637,7 @@ export async function runToolAgent(
         pollMessages,
         rate,
         securityOnly,
+        securityFixBudgetRawMicro: freeFixBudgetMicro(config.plan),
         // Crash-safe metering: if the function is stopped mid-task, the sweeper settles at this amount
         // (model work so far + workspace time + design reviews) instead of $0.
         onCharge: (modelCharge) =>

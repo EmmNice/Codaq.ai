@@ -26,10 +26,16 @@ export interface ReservationItem {
   modelId: string;
   projectId: string;
   workspaceTaskArn?: string;
+  /** Free security-fix task: nothing to charge, but Codaq still paid for it. */
+  freeTask?: boolean;
+  rawEstMicro?: number;
 }
 
 /** Charge for an orphaned reservation: what was metered, never more than was reserved. */
-export function orphanCharge(r: Pick<ReservationItem, "amountMicro" | "meteredMicro" | "rateNum" | "rateDen">) {
+export function orphanCharge(r: Pick<ReservationItem, "amountMicro" | "meteredMicro" | "rateNum" | "rateDen" | "freeTask" | "rawEstMicro">) {
+  // A crashed free task: its real cost is unknown, so record its full estimate (fails closed on
+  // the platform caps instead of subtracting spend Codaq actually paid for).
+  if (r.freeTask) return { chargeMicro: 0, rawCostMicro: Math.max(0, Number(r.rawEstMicro ?? 0)) };
   const chargeMicro = Math.max(0, Math.min(Number(r.meteredMicro ?? 0), Number(r.amountMicro)));
   // Raw cost isn't known after a crash; derive it from the task's own markup.
   const rate = safeRate({ numerator: Number(r.rateNum), denominator: Number(r.rateDen) });

@@ -274,6 +274,10 @@ export async function settlePayment(tx: PaystackTransaction): Promise<{ applied:
   if (sub && purpose === "topup") return settleTopUp(tx, sub);
   if (!sub || (purpose !== "subscribe" && purpose !== "renewal")) return { applied: false, reason: "not a Codaq subscription payment" };
 
+  // Already applied (e.g. a renewal settled inline, then its webhook arrives): nothing to check.
+  // Must come before the renewal-reference test, which no longer matches once the period moved on.
+  if ((await ddb.send(new GetCommand({ TableName: env.tableName, Key: paymentKey(tx.reference), ConsistentRead: true }))).Item) return { applied: false, reason: "already applied" };
+
   // What we expected to be paid.
   let expected: { plan: PaidPlanId; interval: BillingInterval; currency: string; amountMinor: number; usdRate: number; periodStart: Date };
   const existing = await getSubscription(sub);

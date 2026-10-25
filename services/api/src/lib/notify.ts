@@ -11,7 +11,7 @@ export async function notifyStaff(subject: string, message: string): Promise<voi
   const TopicArn = process.env.ALERT_TOPIC_ARN;
   if (!TopicArn) return;
   try {
-    await sns.send(new PublishCommand({ TopicArn, Subject: subject.slice(0, 100), Message: message.slice(0, 4000) }));
+    await sns.send(new PublishCommand({ TopicArn, Subject: subject.replace(/[^\x20-\x7e]/g, "-").slice(0, 100), Message: message.slice(0, 4000) }));
   } catch (e) {
     console.warn("notifyStaff failed", e);
   }

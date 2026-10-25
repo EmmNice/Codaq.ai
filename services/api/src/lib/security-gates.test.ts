@@ -51,7 +51,9 @@ describe("signupGate (challenge, don't block)", () => {
     expect(g.reasons).toEqual(expect.arrayContaining(["ip_velocity", "honeypot", "automation_client", "email_pattern", "risk"]));
   });
   it("only a very high attempt rate makes a network wait", () => {
-    expect(signupGate({ ...base, ipAttempts: P.signup.ipHardLimitPerHour + 1 }).hardLimit).toBe(true);
+    // Above the limit: hardest challenge (shared carrier IPs); far above it (3x): wait.
+    expect(signupGate({ ...base, ipAttempts: P.signup.ipHardLimitPerHour + 1 })).toMatchObject({ hardLimit: false, challengeBits: P.signup.challengeMaxBits });
+    expect(signupGate({ ...base, ipAttempts: 3 * P.signup.ipHardLimitPerHour + 1 }).hardLimit).toBe(true);
     expect(signupGate({ ...base, ipAttempts: P.signup.ipHardLimitPerHour }).hardLimit).toBe(false);
   });
   it("allowlisted networks skip velocity and risk checks but not bot tells", () => {

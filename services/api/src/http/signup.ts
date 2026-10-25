@@ -72,7 +72,10 @@ export interface GateInput {
 export function signupGate(g: GateInput): { hardLimit: boolean; challengeBits: number | null; reasons: string[] } {
   const s = g.policy.signup;
   const allow = ipAllowed(g.ip, g.policy.allowlist.ips);
-  if (!allow && g.ipAttempts > s.ipHardLimitPerHour) return { hardLimit: true, challengeBits: null, reasons: ["ip_hard_limit"] };
+  // Many real people share one IPv4 address (mobile carriers' CGNAT): above the limit they get the
+  // hardest challenge instead of a wall; only far above it (3x) does the network have to wait.
+  if (!allow && g.ipAttempts > 3 * s.ipHardLimitPerHour) return { hardLimit: true, challengeBits: null, reasons: ["ip_hard_limit"] };
+  if (!allow && g.ipAttempts > s.ipHardLimitPerHour) return { hardLimit: false, challengeBits: s.challengeMaxBits, reasons: ["ip_hard_limit_challenge"] };
   const reasons: string[] = [];
   if (s.challengeAll) reasons.push("challenge_all");
   if (!allow) {
@@ -171,8 +174,10 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
     securityPolicy(),
     isIpBlocked(ip), // staff blocks only (Console → Security); nothing blocks IPs automatically
     emailOwners(email),
-    hit("SIGNUP_ATTEMPT_IP", ip, HOUR),
-    hit("SIGNUP_ATTEMPT_NET", net, HOUR),
+    // One sign-up = one attempt: the retry that carries a solved challenge isn't counted again.
+    // IPv6 is counted per /64 (one customer's whole allocation), so rotating addresses doesn't help.
+    hit("SIGNUP_ATTEMPT_IP", ip.includes(":") ? net : ip, HOUR, challenge ? 0 : 1),
+    hit("SIGNUP_ATTEMPT_NET", net, HOUR, challenge ? 0 : 1),
     hit("SIGNUP_ATTEMPT_ALL", "all", 10 * MINUTE),
     recentLocalParts(net),
   ]);
@@ -214,7 +219,16 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
   if (website?.trim()) void signal({ kind: "signup_honeypot", ip, action: "signup" });
   if (farmed) void signal({ kind: "signup_email_pattern", ip, note: local.slice(0, 40), action: "signup" });
 
+  // A request carrying a challenge wasn't counted above (it's the retry of a counted one). If
+  // that challenge isn't redeemed successfully below, it counts after all: sending a made-up
+  // challenge must not be a way to skip the count.
+  let redeemed = false;
+  const countLate = () =>
+    challenge && !redeemed
+      ? Promise.all([hit("SIGNUP_ATTEMPT_IP", ip.includes(":") ? net : ip, HOUR), hit("SIGNUP_ATTEMPT_NET", net, HOUR)]).catch(() => undefined)
+      : undefined;
   if (gate.hardLimit) {
+    await countLate();
     await fraudAlert({ kind: "SIGNUP_IP_RATE", ip, details: { email, ipAttempts } }).catch(() => undefined);
     throw new HttpError(429, "TOO_MANY_SIGNUPS", "Too many sign-up attempts from your network in the last hour. Please try again a little later.");
   }
@@ -222,11 +236,14 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
     const fresh = () => issueChallenge(gate.challengeBits!, policy.signup.challengeTtlSeconds);
     if (!challenge) throw new HttpError(428, "CHALLENGE_REQUIRED", "Confirming you're not a robot…", { challenge: await fresh() });
     const result = await redeemChallenge(challenge.token, challenge.nonce, gate.challengeBits);
+    redeemed = result === "ok";
     if (result !== "ok") {
+      await countLate();
       if (result === "invalid" || result === "unsolved" || result === "reused") void signal({ kind: "signup_challenge_failed", ip, note: result, action: "signup" });
       throw new HttpError(428, "CHALLENGE_REQUIRED", result === "expired" ? "That check expired. Trying again…" : "Confirming you're not a robot…", { challenge: await fresh() });
     }
   }
+  if (gate.challengeBits === null) await countLate();
   void rememberLocalPart(net, locals, local);
 
   // The email belongs to an account closed in the last 14 days: say so before anything happens.

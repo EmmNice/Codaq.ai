@@ -142,9 +142,11 @@ export function decide(input: {
   const severity: RiskSeverity = outcome === "restrict" || score >= t.escalate ? "high" : outcome === "block_action" || outcome === "throttle" ? "medium" : outcome === "challenge" ? "low" : score >= t.monitor ? "low" : "info";
   const wantsAiReview = score >= t.aiReview && score < t.escalate * 2 && !input.ai;
 
-  // 5. Monitor mode: only the harmless outcomes (and hard floors from limits) are enforced.
-  if (policy.mode === "monitor" && !ALWAYS_ENFORCED.includes(outcome) && outcome !== input.floor) {
-    return { outcome: input.floor ? max("monitor", input.floor) : "monitor", severity, score, reasons: [...reasons, `monitor mode: would ${outcome}`], needsReview, wantsAiReview, shadowOutcome: outcome };
+  // 5. Monitor mode: only the harmless outcomes are enforced. Rule floors (a prompt flood's
+  //    throttle) are shadowed too, except block_action: that floor refuses one clearly malicious
+  //    action (publishing a miner, a reverse shell) and never touches the account.
+  if (policy.mode === "monitor" && !ALWAYS_ENFORCED.includes(outcome) && !(outcome === "block_action" && input.floor === "block_action")) {
+    return { outcome: input.floor === "block_action" ? "block_action" : "monitor", severity, score, reasons: [...reasons, `monitor mode: would ${outcome}`], needsReview, wantsAiReview, shadowOutcome: outcome };
   }
   return { outcome, severity, score, reasons, needsReview, wantsAiReview };
 }

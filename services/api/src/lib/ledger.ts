@@ -1,4 +1,4 @@
-import { DeleteCommand, GetCommand, PutCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { DeleteCommand, GetCommand, PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { canonicalEmail, FREE_SIGNUP_CREDIT, keys, safeRate, type LedgerKind, type UserProfile } from "@codaq/core";
 import { ddb, isConditionalFailure, newId, nowIso, today, ttlIn } from "./db.js";
 import { customerIdReservation, generateCustomerId } from "./customer-id.js";
@@ -203,8 +203,20 @@ const SPEND_DAY_KEY = (sub: string, day: string) => ({ PK: `SPEND#${sub}`, SK: `
  * Atomically moves `amountMicro` from balance into a reservation before calling a model.
  * Fails if the account isn't ACTIVE, the balance is too low, or too many generations run.
  */
-/** Raw-cost estimate held against the platform caps by a free security-fix task ($1.50, its budget). */
-export const FREE_TASK_RAW_ESTIMATE_MICRO = 1_500_000;
+/**
+ * Codaq's raw-cost budget for free security fixes in one task, by plan: the agent loop stops fixing
+ * at this amount, and a free task holds it against the platform caps while it runs.
+ */
+export const freeFixBudgetMicro = (plan: string) => (plan === "FREE" ? 500_000 : 1_500_000);
+/** Free security-fix tasks an account may start per UTC day (Free plan / paid plans). */
+export const FREE_TASKS_PER_DAY = { FREE: 2, PAID: 8 } as const;
+const FREE_TASK_DAY_KEY = (sub: string, day: string) => ({ PK: `SPEND#${sub}`, SK: `FREEFIX#${day}` });
+
+export class FreeTaskLimitError extends Error {
+  constructor(public readonly limit: number) {
+    super(`Free security fixes are limited to ${limit} a day per account.`);
+  }
+}
 
 export async function reserve(input: {
   sub: string;
@@ -239,7 +251,7 @@ export async function reserve(input: {
   // Raw (AWS) cost this reservation could reach, at the rate it was priced at.
   // A free task (security fixes, paid by Codaq) holds no customer credit but can still spend up to
   // its free-fix budget in raw cost, so that is what counts against the platform caps in flight.
-  const rawEstMicro = input.free ? FREE_TASK_RAW_ESTIMATE_MICRO : Math.ceil((amountMicro * rate.denominator) / rate.numerator);
+  const rawEstMicro = input.free ? freeFixBudgetMicro(plan) : Math.ceil((amountMicro * rate.denominator) / rate.numerator);
   const ceilingMicro = Math.round((policy.dailyCeilingUsd[plan as keyof typeof policy.dailyCeilingUsd] ?? policy.dailyCeilingUsd.FREE) * 1_000_000);
 
   // 1. Platform caps, in-flight aware and atomic: a single conditional counter (no transaction,
@@ -297,8 +309,20 @@ export async function reserve(input: {
             },
           },
           // 2. Per-account daily safety ceiling (customer credit, settled + in flight). Free tasks
-          //    use no customer credit, so they don't count against it (the platform caps above do).
-          ...(input.free ? [] : [{
+          //    use no customer credit, so they don't count against it (the platform caps above do);
+          //    instead they have their own per-account daily count, in the same transaction.
+          ...(input.free
+            ? [{
+                Update: {
+                  TableName: env.tableName,
+                  Key: FREE_TASK_DAY_KEY(sub, day),
+                  UpdateExpression: "ADD #n :one SET #ttl = if_not_exists(#ttl, :ttl)",
+                  ConditionExpression: "attribute_not_exists(#n) OR #n < :lim",
+                  ExpressionAttributeNames: { "#n": "count", "#ttl": "ttl" },
+                  ExpressionAttributeValues: { ":one": 1, ":lim": free ? FREE_TASKS_PER_DAY.FREE : FREE_TASKS_PER_DAY.PAID, ":ttl": ttlIn(3 * 86400) },
+                },
+              }]
+            : [{
             Update: {
               TableName: env.tableName,
               Key: SPEND_DAY_KEY(sub, day),
@@ -327,6 +351,7 @@ export async function reserve(input: {
                 committedMicro: amountMicro,
                 rawEstMicro,
                 freePlan: free,
+                ...(input.free ? { freeTask: true } : {}),
                 createdAt: now,
                 GSI1PK: "RESV",
                 GSI1SK: now,
@@ -342,6 +367,9 @@ export async function reserve(input: {
     await rollbackCaps();
     if (!isConditionalFailure(err)) throw err;
     const reasons = (err as { CancellationReasons?: { Code?: string }[] }).CancellationReasons ?? [];
+    if (input.free && reasons[1]?.Code === "ConditionalCheckFailed" && reasons[0]?.Code !== "ConditionalCheckFailed") {
+      throw new FreeTaskLimitError(free ? FREE_TASKS_PER_DAY.FREE : FREE_TASKS_PER_DAY.PAID);
+    }
     if (!input.free && reasons[1]?.Code === "ConditionalCheckFailed" && reasons[0]?.Code !== "ConditionalCheckFailed") {
       await signal({ kind: "spend_ceiling", sub, note: `daily ceiling $${ceilingMicro / 1e6} (${plan})`, recordOnly: true });
       throw new SpendPausedError("DAILY_CEILING", `You've reached today's safety limit of $${(ceilingMicro / 1e6).toFixed(0)} of AI usage for your plan. Your credit is untouched; new tasks resume at 00:00 UTC. Contact support if you need a higher limit.`);
@@ -636,6 +664,88 @@ export async function chargeUsage(input: { sub: string; kind: LedgerKind; charge
     }
   }
   throw new Error("Could not charge usage: the balance kept changing.");
+}
+
+/** Credit a Paystack payment granted (plan or pay-as-you-go), from the ledger. 0 if none. */
+export async function creditGrantedBy(sub: string, reference: string): Promise<number> {
+  let total = 0;
+  let start: Record<string, unknown> | undefined;
+  do {
+    const r = await ddb.send(
+      new QueryCommand({
+        TableName: env.tableName,
+        KeyConditionExpression: "PK = :pk AND begins_with(SK, :l)",
+        FilterExpression: "#src = :src AND amountMicro > :z",
+        ExpressionAttributeNames: { "#src": "source" },
+        ExpressionAttributeValues: { ":pk": `USER#${sub}`, ":l": "LEDGER#", ":src": `paystack:${reference}`, ":z": 0 },
+        ExclusiveStartKey: start,
+      }),
+    );
+    for (const i of r.Items ?? []) total += Number(i.amountMicro ?? 0);
+    start = r.LastEvaluatedKey;
+  } while (start);
+  return total;
+}
+
+/**
+ * Refund / chargeback reconciliation: takes back the credit a payment bought, in proportion to the
+ * amount refunded (`fraction`, 0-1). Never more than the payment granted in total across all its
+ * refunds and disputes (tracked on REVERSAL#<reference>), never below a zero balance; anything the
+ * customer already spent is recorded as a shortfall for staff. Idempotent per `eventKey`.
+ */
+export async function reversePaymentCredit(input: { sub: string; reference: string; fraction: number; eventKey: string; reason: "refund" | "dispute" }): Promise<{ reversedMicro: number; shortfallMicro: number; duplicate: boolean; grantedMicro: number }> {
+  const granted = await creditGrantedBy(input.sub, input.reference);
+  const fraction = Math.min(1, Math.max(0, Number.isFinite(input.fraction) ? input.fraction : 1));
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const [profile, prior] = await Promise.all([
+      getProfile(input.sub),
+      ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `REVERSAL#${input.reference}`, SK: "TOTAL" }, ConsistentRead: true })).then((r) => r.Item),
+    ]);
+    if (!profile) return { reversedMicro: 0, shortfallMicro: 0, duplicate: false, grantedMicro: granted };
+    const already = Number(prior?.reversedMicro ?? 0);
+    const target = Math.max(0, Math.min(Math.round(granted * fraction), granted - already));
+    const take = Math.min(target, Math.max(0, profile.balanceMicro));
+    const shortfall = target - take;
+    const purchasedTake = Math.min(take, Math.max(0, Number((profile as { purchasedMicro?: number }).purchasedMicro ?? 0)));
+    const now = nowIso();
+    try {
+      await ddb.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            { Put: { TableName: env.tableName, Item: { PK: `REVERSAL#${input.reference}`, SK: `EVENT#${input.eventKey}`, sub: input.sub, reason: input.reason, targetMicro: target, createdAt: now, ttl: ttlIn(800 * 86400) }, ConditionExpression: "attribute_not_exists(PK)" } },
+            {
+              Update: {
+                TableName: env.tableName,
+                Key: { PK: `REVERSAL#${input.reference}`, SK: "TOTAL" },
+                UpdateExpression: "SET #sub = :sub, updatedAt = :now ADD reversedMicro :t, shortfallMicro :sf",
+                ConditionExpression: "attribute_not_exists(reversedMicro) OR reversedMicro = :already",
+                ExpressionAttributeNames: { "#sub": "sub" },
+                ExpressionAttributeValues: { ":sub": input.sub, ":now": now, ":t": target, ":sf": shortfall, ":already": already },
+              },
+            },
+            {
+              Update: {
+                TableName: env.tableName,
+                Key: keys.user(input.sub),
+                UpdateExpression: "SET balanceMicro = balanceMicro - :take, purchasedMicro = if_not_exists(purchasedMicro, :z) - :ptake, updatedAt = :now ADD reversalShortfallMicro :sf",
+                ConditionExpression: "attribute_exists(PK) AND balanceMicro >= :take",
+                ExpressionAttributeValues: { ":take": take, ":ptake": purchasedTake, ":z": 0, ":sf": shortfall, ":now": now },
+              },
+            },
+            { Put: { TableName: env.tableName, Item: ledgerItem(input.sub, "PAYMENT_REVERSAL", -take, { source: `paystack:${input.reference}`, reason: input.reason, fraction, shortfallMicro: shortfall, note: input.reason === "refund" ? "Payment refunded: credit it bought removed" : "Payment disputed: credit it bought held" }) } },
+          ],
+        }),
+      );
+      await addStats({ reversals: 1, reversed_micro: take, ...(shortfall ? { reversal_shortfall_micro: shortfall } : {}) });
+      return { reversedMicro: take, shortfallMicro: shortfall, duplicate: false, grantedMicro: granted };
+    } catch (err) {
+      const reasons = (err as { CancellationReasons?: { Code?: string }[] }).CancellationReasons;
+      if (reasons?.[0]?.Code === "ConditionalCheckFailed") return { reversedMicro: 0, shortfallMicro: 0, duplicate: true, grantedMicro: granted };
+      if (!isConditionalFailure(err)) throw err;
+      // The balance or the running total changed between read and write: retry with fresh values.
+    }
+  }
+  throw new Error("Could not reverse payment credit: the balance kept changing.");
 }
 
 /** Admin credit top-up / deduction. Never takes a balance below zero. */

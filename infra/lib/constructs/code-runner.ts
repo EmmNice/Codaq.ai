@@ -82,6 +82,15 @@ export class CodeRunner extends Construct {
       },
     }));
     this.isolatedSubnets = vpc.selectSubnets({ subnetType: ec2.SubnetType.PRIVATE_ISOLATED }).subnetIds;
+    // The gateway endpoints only reach Codaq's own buckets and tables (plus the AWS-owned bucket
+    // ECR serves image layers from). Without this, code in the isolated subnets could use
+    // credentials it brought along to copy data to someone else's bucket, around the egress proxy.
+    const ownAccount = { StringEquals: { "aws:ResourceAccount": Stack.of(this).account } };
+    const s3Endpoint = vpc.node.findChild("s3") as ec2.GatewayVpcEndpoint;
+    s3Endpoint.addToPolicy(new iam.PolicyStatement({ principals: [new iam.AnyPrincipal()], actions: ["s3:*"], resources: ["*"], conditions: ownAccount }));
+    s3Endpoint.addToPolicy(new iam.PolicyStatement({ principals: [new iam.AnyPrincipal()], actions: ["s3:GetObject"], resources: [`arn:aws:s3:::prod-${Stack.of(this).region}-starport-layer-bucket/*`] }));
+    const ddbEndpoint = vpc.node.findChild("dynamodb") as ec2.GatewayVpcEndpoint;
+    ddbEndpoint.addToPolicy(new iam.PolicyStatement({ principals: [new iam.AnyPrincipal()], actions: ["dynamodb:*"], resources: ["*"], conditions: ownAccount }));
 
     // Flow logs: a record of everything untrusted code (agent workspaces and Console runs) connects
     // to. The audit found none; they're the detection layer under the egress controls still to come.
@@ -128,7 +137,22 @@ export class CodeRunner extends Construct {
           logging: ecs.LogDrivers.awsLogs({ streamPrefix: language, logGroup }),
           linuxParameters: new ecs.LinuxParameters(this, `Linux-${language}`, { initProcessEnabled: true }),
           stopTimeout: Duration.seconds(10),
-          environment: { PYTHONUNBUFFERED: "1", PIP_DISABLE_PIP_VERSION_CHECK: "1", NPM_CONFIG_UPDATE_NOTIFIER: "false" },
+          // Untrusted code runs as an unprivileged user (uid 1000), not root: everything it writes
+          // (the app, dependencies, caches) lives under /tmp, which that user owns.
+          user: "1000:1000",
+          environment: {
+            PYTHONUNBUFFERED: "1",
+            PIP_DISABLE_PIP_VERSION_CHECK: "1",
+            NPM_CONFIG_UPDATE_NOTIFIER: "false",
+            HOME: "/tmp/home",
+            PIP_USER: "1",
+            PYTHONUSERBASE: "/tmp/home/.local",
+            npm_config_cache: "/tmp/home/.npm",
+            GOPATH: "/tmp/go",
+            GOCACHE: "/tmp/go-cache",
+            GOFLAGS: "-modcacherw",
+            PATH: "/tmp/home/.local/bin:/usr/local/go/bin:/tmp/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+          },
         });
         return [language, def] as const;
       }),

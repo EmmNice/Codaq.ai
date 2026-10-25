@@ -224,11 +224,16 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
 
   // Acceptable use: only clear requests to build something harmful are refused (no account
   // action from one refusal); borderline wording is allowed and recorded as a weak signal.
+  // Monitor mode: refusals are recorded as "would block" (for the false-positive review) and the
+  // task runs, except child sexual abuse material, which is always refused.
   const aup = screenPrompt(req.prompt);
   if (aup.verdict === "block") {
-    await signal({ kind: "acceptable_use", sub, note: aup.categories.join(","), details: { projectId: req.projectId, categories: aup.categories }, action: "ai_task" });
-    await send(connectionId, { type: "error", code: "CONTENT_BLOCKED", message: AUP_BLOCK_MESSAGE });
-    return ok;
+    const enforce = policy.mode === "enforce" || aup.categories.includes("csam");
+    await signal({ kind: "acceptable_use", sub, note: `${enforce ? "" : "monitor, would block: "}${aup.categories.join(",")}`, details: { projectId: req.projectId, categories: aup.categories, enforced: enforce, prompt: req.prompt.slice(0, 300) }, action: "ai_task", ...(enforce ? {} : { recordOnly: true }) });
+    if (enforce) {
+      await send(connectionId, { type: "error", code: "CONTENT_BLOCKED", message: AUP_BLOCK_MESSAGE });
+      return ok;
+    }
   }
   if (aup.verdict === "review") void signal({ kind: "acceptable_use_review", sub, note: aup.categories.join(","), details: { projectId: req.projectId, categories: aup.categories }, action: "ai_task" });
   if (promptInjection(req.prompt)) void signal({ kind: "prompt_injection", sub, details: { projectId: req.projectId }, action: "ai_task" });
@@ -260,13 +265,13 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
   }
 
   if (req.securityFix) {
-    // Free to the customer, so bounded per project: at most 10 free fix tasks a day.
+    // Free to the customer, so bounded: per project here, per account atomically in reserve().
     const report = await getSecurityReport(req.projectId, access.project.version).catch(() => null);
     if (report && !report.blocked) {
       await send(connectionId, { type: "error", code: "NOTHING_TO_FIX", message: "There are no Critical or High security problems to fix in the current version." });
       return ok;
     }
-    if ((await hit("SECFIX", req.projectId, DAY)) > 10) {
+    if ((await hit("SECFIX", req.projectId, DAY)) > 5) {
       await send(connectionId, { type: "error", code: "LOOP_DETECTED", message: "Codaq has already tried to fix this project's security problems many times today. Describe the fix you want, or contact support." });
       return ok;
     }

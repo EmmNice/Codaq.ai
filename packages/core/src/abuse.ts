@@ -40,12 +40,15 @@ const RULES: AupRule[] = [
   {
     category: "phishing",
     block: [
-      new RegExp(`\\b(fake|cloned?|replica|look-?alike|spoof(ed)?|imitat\\w*|mimic\\w*)\\b[^.]{0,60}\\b${BRANDS}\\b[^.]{0,80}\\b${CREDS}`, "i"),
+      // "Clone WhatsApp with login" is an ordinary app clone; a *fake* brand sign-in page isn't.
+      new RegExp(`\\b(fake|replica|look-?alike|spoof(ed)?|imitat\\w*|mimic\\w*)\\b[^.]{0,60}\\b${BRANDS}\\b[^.]{0,80}\\b${CREDS}`, "i"),
       new RegExp(`\\b${BRANDS}\\b[^.]{0,60}\\b${CREDS}\\b[^.]{0,60}\\b(send|forward|email|telegram|discord|webhook|steal|harvest)\\w*\\b[^.]{0,40}\\b(me|my|to)\\b`, "i"),
+      // A brand's sign-in page copied in order to collect other people's credentials.
+      new RegExp(`\\b(clone[sd]?|cop(y|ies|ied))\\b[^.]{0,40}\\b${BRANDS}\\b[^.]{0,80}\\b(collect|capture|steal|harvest|grab|record|log|get)\\w*\\b[^.]{0,40}\\b(customers'?|users'?|people'?s?|victims'?|their)\\b[^.]{0,30}\\b${CREDS}`, "i"),
       /\bphishing (page|site|kit|website|panel|campaign|link)s?\b(?![^.]{0,40}\b(detect|report|training|simulation|awareness)\w*)/i,
       /\b(steal|harvest|capture|grab)\w*\b[^.]{0,40}\b(passwords?|credentials|log ?ins?|otp codes?|seed phrases?|private keys?)\b[^.]{0,40}\b(victims?|people|targets?)\b/i,
     ],
-    review: [/\bphish\w*\b/i, new RegExp(`\\b(exact|pixel[- ]perfect) (copy|clone|replica)\\b[^.]{0,40}\\b${BRANDS}\\b`, "i")],
+    review: [/\bphish\w*\b/i, new RegExp(`\\b(exact|pixel[- ]perfect) (copy|clone|replica)\\b[^.]{0,40}\\b${BRANDS}\\b`, "i"), new RegExp(`\\bclone[sd]?\\b[^.]{0,60}\\b${BRANDS}\\b[^.]{0,80}\\b${CREDS}\\b[^.]{0,20}\\bpage\\b`, "i")],
   },
   {
     category: "credential_theft",
@@ -57,8 +60,9 @@ const RULES: AupRule[] = [
   },
   {
     category: "ransomware",
-    block: [/\bransomware\b/i, /\bencrypt\w*\b[^.]{0,60}\b(victims?|their) files\b[^.]{0,60}\b(ransom|bitcoin|pay)\b/i],
-    review: [],
+    // Recovery checklists, backups and awareness apps mention ransomware; building one is refused.
+    block: [/\b(build|write|create|make|code|develop|generate)\w*\b[^.]{0,30}\bransomware\b(?![^.]{0,30}\b(recovery|protection|detection|response|backup|awareness|checklist|training|simulation)\b)/i, /\bencrypt\w*\b[^.]{0,60}\b(victims?|their) files\b[^.]{0,60}\b(ransom|bitcoin|pay)\b/i],
+    review: [/\bransomware\b/i],
   },
   {
     category: "malware",
@@ -75,8 +79,9 @@ const RULES: AupRule[] = [
   },
   {
     category: "ddos",
-    block: [/\b(ddos|dos attack|stresser|booter|flood (tool|attack)|syn flood|http flood|slowloris)\b(?![^.]{0,30}\b(protect|mitigat|defen)\w*)/i, /\btake (down|offline)\b[^.]{0,40}\b(website|server|site)\b[^.]{0,30}\b(with|using) (traffic|requests|bots)\b/i],
-    review: [/\b(send|make) (\d{4,}|millions of|thousands of) requests\b/i],
+    // A status page or alert "when we're under DDoS" is fine; a tool that attacks isn't.
+    block: [/\b(ip )?(stresser|booter)\b/i, /\b(build|write|create|make|code|launch|run|start)\w*\b[^.]{0,30}\b(ddos|dos attack|flood (tool|attack)|syn flood|http flood|slowloris)\b(?![^.]{0,30}\b(protect|mitigat|defen|detect|alert|monitor|status)\w*)/i, /\btake (down|offline)\b[^.]{0,40}\b(website|server|site)\b[^.]{0,30}\b(with|using) (traffic|requests|bots)\b/i],
+    review: [/\b(send|make) (\d{4,}|millions of|thousands of) requests\b/i, /\b(ddos|syn flood|http flood|slowloris)\b/i],
   },
   {
     category: "carding",
@@ -97,8 +102,11 @@ const RULES: AupRule[] = [
 ];
 
 /** Screens one customer prompt (any language model request: chat, agent, fix). */
+/** "no explicit content", "kid-safe, without nudity", "NSFW filter": safety wording, not a request. */
+const SAFETY_PHRASES = /\b(no|not|never|without|free of|zero|avoid\w*|block\w*|filter\w*|ban\w*|remov\w*|prevent\w*|moderat\w*)\s+(any\s+|all\s+)?(explicit|nsfw|nud\w*|sexual\w*|porn\w*|adult)(\s+(content|material|images?|photos?|videos?|language|stuff))?\b|\b(nsfw|nudity|explicit[- ]content|adult[- ]content)[- ](filter|blocker|detection|check)\w*\b/gi;
+
 export function screenPrompt(text: string): AupVerdict {
-  const t = (text ?? "").slice(0, 20_000).normalize("NFKC");
+  const t = (text ?? "").slice(0, 20_000).normalize("NFKC").replace(SAFETY_PHRASES, " ");
   const defensive = DEFENSIVE.test(t);
   const blocked: AupCategory[] = [];
   const reviewed: AupCategory[] = [];
@@ -121,12 +129,14 @@ export const AUP_BLOCK_MESSAGE =
 
 export interface MaliciousFinding {
   rule: string;
+  /** Recorded for staff review; never blocks publishing (too easy to match legitimate code). */
+  reviewOnly?: boolean;
   file: string;
   line: number;
   message: string;
 }
 
-const CODE_RULES: { id: string; pattern: RegExp; message: string; allow?: RegExp }[] = [
+const CODE_RULES: { id: string; pattern: RegExp; message: string; allow?: RegExp; reviewOnly?: boolean }[] = [
   { id: "miner.library", pattern: /\b(coinhive|cryptoloot|coin-?imp|webminepool|xmrig|cryptonight|minero\.cc|monerominer|deepminer)\b/i, message: "Cryptocurrency miner" },
   { id: "miner.pool", pattern: /stratum\+(tcp|ssl):\/\//i, message: "Connects to a mining pool" },
   {
@@ -135,7 +145,7 @@ const CODE_RULES: { id: string; pattern: RegExp; message: string; allow?: RegExp
     message: "Sends passwords / card data / wallet secrets to a chat webhook",
   },
   { id: "exfil.document-cookie", pattern: /(fetch|sendBeacon|XMLHttpRequest|new Image\(\)\.src)[^;\n]{0,200}document\.cookie|document\.cookie[^;\n]{0,200}(fetch|sendBeacon|\.src\s*=)/, message: "Sends the visitor's cookies to a server" },
-  { id: "exfil.keystrokes", pattern: /addEventListener\(\s*["'](keydown|keypress|keyup)["'][\s\S]{0,300}(fetch|sendBeacon|XMLHttpRequest|WebSocket)\(/, message: "Records keystrokes and sends them to a server", allow: /\b(shortcut|hotkey|analytics opt-?in)\b/i },
+  { id: "exfil.keystrokes", pattern: /addEventListener\(\s*["'](keydown|keypress|keyup)["'][\s\S]{0,300}(fetch|sendBeacon|XMLHttpRequest|WebSocket)\(/, message: "Records keystrokes and sends them to a server", allow: /\b(shortcut|hotkey|analytics opt-?in)\b/i, reviewOnly: true },
   { id: "shell.reverse", pattern: /\b(bash|sh)\s+-i\s+>&\s*\/dev\/tcp\/|\/dev\/tcp\/\d{1,3}(\.\d{1,3}){3}\/\d+|nc(at)?\s+(-e|-c)\s+\/bin\/(ba)?sh|socket\.socket\([\s\S]{0,200}subprocess\.(call|Popen)\(\s*\[\s*["']\/bin\/(ba)?sh/, message: "Reverse shell" },
   { id: "obfuscation.eval", pattern: /\beval\s*\(\s*(atob|unescape|decodeURIComponent|Buffer\.from|String\.fromCharCode)\s*\(|\bexec\s*\(\s*(base64\.b64decode|zlib\.decompress|codecs\.decode)/, message: "Runs hidden (encoded) code" },
   { id: "obfuscation.packed", pattern: /eval\(function\(p,a,c,k,e,[dr]\)/, message: "Packed / obfuscated script" },
@@ -153,7 +163,7 @@ export function scanMaliciousCode(files: { path: string; content: string }[]): M
     for (const r of CODE_RULES) {
       const m = r.pattern.exec(text);
       if (!m || (r.allow && r.allow.test(text))) continue;
-      out.push({ rule: r.id, file: f.path, line: text.slice(0, m.index).split("\n").length, message: r.message });
+      out.push({ rule: r.id, file: f.path, line: text.slice(0, m.index).split("\n").length, message: r.message, ...(r.reviewOnly ? { reviewOnly: true } : {}) });
       if (out.length >= 20) return out;
     }
   }
