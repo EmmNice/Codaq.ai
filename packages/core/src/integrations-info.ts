@@ -3,9 +3,9 @@
  * the API (served to the mobile app in GET /app-config, so a new provider or a new connect flow
  * reaches installed apps without a store release) and the clients.
  *
- * `connect` says how an account is connected: "token" (paste a personal access token) today.
- * When a provider moves to a sign-in flow (OAuth), set it here and clients that understand it
- * switch automatically; older clients keep the token form.
+ * `connect` says how an account is connected: "oauth" (sign in with the provider and choose what
+ * Codaq may access) or "token" (paste a personal access token). Clients that don't support sign-in
+ * yet send people to the website.
  */
 import type { GitHost } from "./import.js";
 
@@ -27,17 +27,17 @@ export const GIT_PROVIDERS: Record<GitHost, ProviderInfo<GitHost>> = {
     id: "github",
     label: "GitHub",
     tokenUrl: "https://github.com/settings/personal-access-tokens/new",
-    tokenHelp: "Settings → Developer settings → Fine-grained tokens → Generate. Give it read-only access to Contents and Metadata for the repositories you want to import.",
-    summary: "Import your repositories, including private ones. Public repositories import without connecting.",
-    connect: "token",
+    tokenHelp: "Sign in with GitHub and choose which repositories Codaq may use. You can change the list any time on GitHub.",
+    summary: "Sign in with GitHub, choose repositories, and Codaq works on them: it pushes to its own branch and opens a pull request for you to review.",
+    connect: "oauth",
   },
   gitlab: {
     id: "gitlab",
     label: "GitLab",
     tokenUrl: "https://gitlab.com/-/user_settings/personal_access_tokens",
-    tokenHelp: "Preferences → Access tokens → Add new token with the read_api and read_repository scopes.",
-    summary: "Import your GitLab projects, including private ones. Public projects import without connecting.",
-    connect: "token",
+    tokenHelp: "Sign in with GitLab. Codaq can use projects where you're a Developer or higher.",
+    summary: "Sign in with GitLab and Codaq works on your projects: it pushes to its own branch and opens a merge request for you to review.",
+    connect: "oauth",
   },
 };
 

@@ -858,7 +858,9 @@ function AgentSection() {
   // Only the modes this plan includes (the server refuses the others).
   const modes = (me.modes ?? []).filter((m) => m.available);
   const options = [
-    { value: "auto" as ModelChoice, label: "Auto (recommended)", description: "Codaq picks the best model for each task" },
+    modes.length
+      ? { value: "auto" as ModelChoice, label: "Auto (recommended)", description: "Codaq picks the best model for each task" }
+      : { value: "auto" as ModelChoice, label: "Free", description: "Codaq's free setup. It picks the model for each task." },
     ...modes.map((m) => ({ value: m.id as ModelChoice, label: m.label, description: m.description })),
   ];
   return (

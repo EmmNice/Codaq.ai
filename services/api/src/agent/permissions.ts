@@ -15,7 +15,7 @@
  */
 import { POPULAR_NPM, POPULAR_PYPI } from "./packages.js";
 
-export type PermissionKind = "delete" | "rewrite" | "dependency" | "destructive-data" | "destructive-command" | "agent";
+export type PermissionKind = "delete" | "rewrite" | "dependency" | "destructive-data" | "destructive-command" | "agent" | "git-push";
 
 export interface PermissionRequest {
   /** Stable for the same action, so an approval isn't asked for twice in one task. */

@@ -11,7 +11,7 @@ import { createProject } from "@/components/app/new-project";
 import { GitConnect } from "@/components/app/git-connect";
 import { GitHostIcon } from "@/components/app/git-icons";
 import { api } from "@/lib/api";
-import { GIT_INFO, importApi, integrationsApi, type Connected, type GitHost, type RepoSummary } from "@/lib/integrations";
+import { GIT_INFO, importApi, integrationsApi, startGitSignIn, type Connected, type GitHost, type RepoSummary } from "@/lib/integrations";
 import { timeAgo } from "@/lib/time";
 
 type Source = GitHost | "upload";
@@ -92,6 +92,7 @@ function GitImport({ host, connected, onConnectionChange }: { host: GitHost; con
   const info = GIT_INFO[host];
   const finish = useFinish();
   const [repos, setRepos] = useState<RepoSummary[] | null>(null);
+  const [needsInstall, setNeedsInstall] = useState(false);
   const [repoError, setRepoError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [url, setUrl] = useState("");
@@ -105,7 +106,11 @@ function GitImport({ host, connected, onConnectionChange }: { host: GitHost; con
     let alive = true;
     importApi
       .repos(host)
-      .then((r) => alive && setRepos(r.repos))
+      .then((r) => {
+        if (!alive) return;
+        setRepos(r.repos);
+        setNeedsInstall(Boolean(r.needsInstall));
+      })
       .catch((e) => alive && setRepoError((e as Error).message));
     return () => {
       alive = false;
@@ -152,7 +157,14 @@ function GitImport({ host, connected, onConnectionChange }: { host: GitHost; con
                 <Spinner />
               </div>
             ) : repos.length === 0 ? (
-              <p className="py-6 text-center text-sm text-slate">No repositories found for this account.</p>
+              <div className="py-6 text-center text-sm text-slate">
+                <p>{needsInstall ? "Choose which repositories Codaq can work on." : "No repositories found for this account."}</p>
+                {host === "github" && connected?.authType === "oauth" && (
+                  <button type="button" className="btn-primary mt-3 px-4 py-2" onClick={() => void startGitSignIn("github", { install: true })}>
+                    <GitHostIcon host="github" className="size-4" /> Choose repositories on GitHub
+                  </button>
+                )}
+              </div>
             ) : (
               <>
                 <div className="relative">

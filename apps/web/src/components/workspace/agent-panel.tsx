@@ -3,7 +3,7 @@
 import { useSession } from "@/components/app/session";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import {
+import { GitPullRequest,
   MessageCircleQuestion,
   Zap,
   ArrowUp,
@@ -105,12 +105,15 @@ export function AgentPanel({
   autonomy = "ask",
   onAutonomyChange,
   starting,
+  onPickRepo,
 }: {
   generations: Generation[];
   stream: StreamState | null;
   notice: Notice | null;
   disabled: boolean;
   onSend: (prompt: string, model: ModelChoice) => void;
+  /** New, empty project: offer to work on a GitHub/GitLab repository instead. */
+  onPickRepo?: () => void;
   /** A first message handed over from the dashboard that is about to start (shown at once, no empty screen). */
   starting?: string | null;
   onStop: () => void;
@@ -168,6 +171,11 @@ export function AgentPanel({
               <a href="/billing" className="btn-primary mt-3 inline-flex px-3 py-1.5 text-xs">
                 Upgrade to build
               </a>
+            )}
+            {onPickRepo && (
+              <button type="button" onClick={onPickRepo} className="btn-outline mt-4 inline-flex items-center gap-2 px-3 py-1.5 text-xs">
+                <GitPullRequest className="size-3.5" /> Work on a GitHub or GitLab repository
+              </button>
             )}
           </div>
         )}
