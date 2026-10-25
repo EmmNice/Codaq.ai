@@ -234,7 +234,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   // "fixError" can't be used to skip screening.
   const FIX_MARK = "\n\nError to fix:\n";
   const screenText = job.fix && job.prompt.includes(FIX_MARK) ? job.prompt.slice(0, job.prompt.indexOf(FIX_MARK)) : job.prompt;
-  // Free security fixes carry a server-written prompt: nothing of the customer's to screen.
+  // Codaq-written security-fix prompts (job.securityFix) aren't customer text and skip it.
   if (!job.securityFix) {
     const screening = await screenInput(screenText);
     if (screening.action === "block") {

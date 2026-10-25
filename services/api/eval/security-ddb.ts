@@ -181,6 +181,25 @@ async function run() {
   const [r1, r2] = await Promise.all([redeemChallenge(c.token, nonce, 10), redeemChallenge(c.token, nonce, 10)]);
   check("challenge: two simultaneous redemptions, exactly one succeeds", [r1, r2].sort().join(",") === "ok,reused", [r1, r2]);
 
+  // ── Refund clawback ──
+  await user("refund-1", "PAYG", 30_000_000);
+  await ddb.send(new PutCommand({ TableName: T, Item: { ...(await profile("refund-1")), purchasedMicro: 20_000_000 } }));
+  await ddb.send(new PutCommand({ TableName: T, Item: { PK: "PAYMENT#ref-topup-1", SK: "DONE", sub: "refund-1", grantedMicro: 20_000_000, amountMinor: 3_000_000, currency: "NGN", kind: "topup" } }));
+  const half = await ledger.clawbackRefund({ reference: "ref-topup-1", refundId: "rf-1", refundedMinor: 1_500_000, actor: "test" });
+  const pr1 = await profile("refund-1");
+  check("refund: half refunded → half the bought credit removed (balance and bought credit)", half.applied && half.takenMicro === 10_000_000 && pr1.balanceMicro === 20_000_000 && pr1.purchasedMicro === 10_000_000, { half, b: pr1.balanceMicro, p: pr1.purchasedMicro });
+  const again = await ledger.clawbackRefund({ reference: "ref-topup-1", refundId: "rf-1", refundedMinor: 1_500_000, actor: "test" });
+  check("refund: the same refund applied twice takes credit once", !again.applied && (await profile("refund-1")).balanceMicro === 20_000_000, again);
+  await ddb.send(new PutCommand({ TableName: T, Item: { ...(await profile("refund-1")), balanceMicro: 4_000_000 } }));
+  const rest = await ledger.clawbackRefund({ reference: "ref-topup-1", refundId: "rf-2", refundedMinor: 3_000_000, actor: "test" });
+  check("refund: credit already spent → balance to zero, shortfall recorded, capped at what was bought", rest.applied && rest.takenMicro === 4_000_000 && rest.shortfallMicro === 6_000_000 && (await profile("refund-1")).balanceMicro === 0, rest);
+  const over = await ledger.clawbackRefund({ reference: "ref-topup-1", refundId: "rf-3", refundedMinor: 3_000_000, actor: "test" });
+  check("refund: nothing more once the full grant is taken back", !over.applied && over.reason === "nothing left to take back", over);
+  const unknown = await ledger.clawbackRefund({ reference: "nope", refundId: "rf-4", refundedMinor: 1, actor: "test" });
+  check("refund: unknown payment is reported, not guessed", !unknown.applied && unknown.reason === "unknown payment", unknown);
+  const ledgerRows = (await ddb.send(new QueryCommand({ TableName: T, KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)", ExpressionAttributeValues: { ":pk": "USER#refund-1", ":p": "LEDGER#" } }))).Items ?? [];
+  check("refund: each clawback is on the customer's ledger", ledgerRows.filter((r) => r.kind === "REFUND").length === 2, ledgerRows.map((r) => [r.kind, r.amountMicro]));
+
   // ── Alert dedup ──
   const a1 = await sec.securityAlert({ kind: "test_alert", severity: "high", subject: "user:x", summary: "x" });
   const a2b = await sec.securityAlert({ kind: "test_alert", severity: "high", subject: "user:x", summary: "x" });
@@ -218,22 +237,14 @@ async function run() {
   const oc = orphanCharge({ amountMicro: 0, meteredMicro: 0, rateNum: 3, rateDen: 1, freeTask: true, rawEstMicro: 500_000 });
   check("free fix: a crashed free task is settled at its raw estimate (caps fail closed)", oc.chargeMicro === 0 && oc.rawCostMicro === 500_000, oc);
 
-  // ── Refunds and chargebacks take back the credit the payment bought ──
-  await user("rv-1", "PAYG", 0);
-  await ledger.addPurchasedCredit({ sub: "rv-1", creditMicro: 10_000_000, paidMicro: 10_000_000, reference: "ref-rv1" });
-  await ddb.send(new PutCommand({ TableName: T, Item: { ...(await profile("rv-1")), balanceMicro: 6_000_000 } })); // $4 already spent
-  const r1v = await ledger.reversePaymentCredit({ sub: "rv-1", reference: "ref-rv1", fraction: 1, eventKey: "refund:1", reason: "refund" });
-  const prv = await profile("rv-1");
-  check("refund: unspent credit removed, spent part recorded as shortfall, balance never negative", r1v.reversedMicro === 6_000_000 && r1v.shortfallMicro === 4_000_000 && prv.balanceMicro === 0 && prv.reversalShortfallMicro === 4_000_000, { r1v, bal: prv.balanceMicro });
-  check("refund: the same webhook again changes nothing", (await ledger.reversePaymentCredit({ sub: "rv-1", reference: "ref-rv1", fraction: 1, eventKey: "refund:1", reason: "refund" })).duplicate);
-  const after2 = await ledger.reversePaymentCredit({ sub: "rv-1", reference: "ref-rv1", fraction: 1, eventKey: "dispute", reason: "dispute" });
-  check("refund then dispute on one payment: never more than the payment granted", after2.reversedMicro === 0 && after2.shortfallMicro === 0, after2);
-  await user("rv-2", "PAYG", 0);
-  await ledger.addPurchasedCredit({ sub: "rv-2", creditMicro: 10_000_000, paidMicro: 10_000_000, reference: "ref-rv2" });
-  const halves = await Promise.all([1, 2, 3].map((i) => ledger.reversePaymentCredit({ sub: "rv-2", reference: "ref-rv2", fraction: 0.5, eventKey: `refund:p${i}`, reason: "refund" })));
-  const total = halves.reduce((t, h) => t + h.reversedMicro, 0);
-  check("partial refunds in parallel: total taken back is capped at what the payment bought", total === 10_000_000 && (await profile("rv-2")).balanceMicro === 0, halves.map((h) => h.reversedMicro));
-  check("refund: a payment that granted nothing to this account takes nothing (misattributed metadata)", (await ledger.reversePaymentCredit({ sub: "c-1", reference: "ref-rv2", fraction: 1, eventKey: "x", reason: "dispute" })).reversedMicro === 0);
+  // ── A dispute holds the rest of the payment's credit; refund + dispute never exceed the grant ──
+  await user("dp-1", "PAYG", 15_000_000);
+  await ddb.send(new PutCommand({ TableName: T, Item: { PK: "PAYMENT#ref-dp-1", SK: "DONE", sub: "dp-1", grantedMicro: 10_000_000, amountMinor: 1_000_000, currency: "NGN", kind: "topup" } }));
+  const dr = await ledger.clawbackRefund({ reference: "ref-dp-1", refundId: "rf-dp", refundedMinor: 400_000, actor: "test" });
+  const dd = await ledger.clawbackRefund({ reference: "ref-dp-1", refundId: "dispute:ref-dp-1", refundedMinor: Number.MAX_SAFE_INTEGER, actor: "paystack" });
+  check("dispute after a partial refund: takes only what's left of the grant (4 + 6 = 10)", dr.takenMicro === 4_000_000 && dd.takenMicro === 6_000_000 && (await profile("dp-1")).balanceMicro === 5_000_000, { dr, dd });
+  const parallel = await Promise.all([1, 2, 3].map((k) => ledger.clawbackRefund({ reference: "ref-dp-1", refundId: `rf-dp-p${k}`, refundedMinor: 1_000_000, actor: "test" })));
+  check("more refunds in parallel after the full grant: nothing more taken", parallel.every((x) => !x.applied) && (await profile("dp-1")).balanceMicro === 5_000_000, parallel);
 
   // ── Renewal webhook after inline settlement: no false "unbound renewal" signal ──
   const subs = await import("../src/lib/subscriptions.js");

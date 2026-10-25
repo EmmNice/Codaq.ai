@@ -135,3 +135,8 @@ export async function finishRun(run: RunRecord, reason: string, task?: Task): Pr
   await addStats({ runs_finished: 1, [`runs_${outcome}`]: 1, run_minutes: minutes, [`runs_${run.language}`]: 1 });
   return { ...run, status: "STOPPED", minutes, chargedMicro: settled.chargedMicro, stopReason: reason };
 }
+
+/** The user's container in a run task (the hardened task also has a short-lived "init" container). */
+export function appContainer(task: { containers?: { name?: string; exitCode?: number }[] } | undefined) {
+  return task?.containers?.find((c) => c.name === "app") ?? task?.containers?.[0];
+}

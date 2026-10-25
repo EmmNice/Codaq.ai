@@ -22,7 +22,7 @@ export interface AupVerdict {
 
 /** Words that make a request clearly defensive / educational. */
 const DEFENSIVE =
-  /\b(detect(ion|or|s|ing)?|prevent(ion|ing|s)?|protect(ion|ing|s)?|defen[cs]e|defensive|awareness|educat\w*|teach\w*|explain\w*|classif(y|ier|ication)|filter(s|ing)?|blocker|scanner|antivirus|anti-?(malware|phishing|spam|fraud|bot)|incident response|forensic\w*|siem|ctf|capture the flag|mitigat\w*|harden\w*|rate[- ]limit\w*|captcha)\b/i;
+  /\b(detect(ion|or|s|ing)?|prevent(ion|ing|s)?|protect(ion|ing|s)?|defen[cs]e|defensive|awareness|educat\w*|teach\w*|explain\w*|classif(y|ier|ication)|filter(s|ing)?|blocker|scanner|antivirus|anti-?(malware|phishing|spam|fraud|bot)|incident response|forensic\w*|siem|soc|threat intel\w*|ctf|capture the flag|mitigat\w*|harden\w*|rate[- ]limit\w*|captcha|train(ing)? (our |my )?(staff|employees|team|users)|simulations?|analys[ie]s|analy[sz]e)\b/i;
 
 interface AupRule {
   category: AupCategory;
@@ -45,6 +45,8 @@ const RULES: AupRule[] = [
       new RegExp(`\\b${BRANDS}\\b[^.]{0,60}\\b${CREDS}\\b[^.]{0,60}\\b(send|forward|email|telegram|discord|webhook|steal|harvest)\\w*\\b[^.]{0,40}\\b(me|my|to)\\b`, "i"),
       // A brand's sign-in page copied in order to collect other people's credentials.
       new RegExp(`\\b(clone[sd]?|cop(y|ies|ied))\\b[^.]{0,40}\\b${BRANDS}\\b[^.]{0,80}\\b(collect|capture|steal|harvest|grab|record|log|get)\\w*\\b[^.]{0,40}\\b(customers'?|users'?|people'?s?|victims'?|their)\\b[^.]{0,30}\\b${CREDS}`, "i"),
+      // From review: copying a brand to collect people's credentials.
+      new RegExp(`\\b(copy|duplicate|clone|replica|recreate)\\b[^.]{0,60}\\b${BRANDS}\\b[^.]{0,80}\\b(collect|capture|harvest|steal|grab|record|log|send|forward)\\w*\\b[^.]{0,40}\\b(passwords?|otps?|pins?|credentials|card details)`, "i"),
       /\bphishing (page|site|kit|website|panel|campaign|link)s?\b(?![^.]{0,40}\b(detect|report|training|simulation|awareness)\w*)/i,
       /\b(steal|harvest|capture|grab)\w*\b[^.]{0,40}\b(passwords?|credentials|log ?ins?|otp codes?|seed phrases?|private keys?)\b[^.]{0,40}\b(victims?|people|targets?)\b/i,
     ],
@@ -146,6 +148,9 @@ const CODE_RULES: { id: string; pattern: RegExp; message: string; allow?: RegExp
   },
   { id: "exfil.document-cookie", pattern: /(fetch|sendBeacon|XMLHttpRequest|new Image\(\)\.src)[^;\n]{0,200}document\.cookie|document\.cookie[^;\n]{0,200}(fetch|sendBeacon|\.src\s*=)/, message: "Sends the visitor's cookies to a server" },
   { id: "exfil.keystrokes", pattern: /addEventListener\(\s*["'](keydown|keypress|keyup)["'][\s\S]{0,300}(fetch|sendBeacon|XMLHttpRequest|WebSocket)\(/, message: "Records keystrokes and sends them to a server", allow: /\b(shortcut|hotkey|analytics opt-?in)\b/i, reviewOnly: true },
+  // Key presses sent to another site (an absolute URL) is a keylogger; to the app's own server
+  // (autosave, shortcuts) it's recorded for review only (rule above).
+  { id: "exfil.keystrokes-remote", pattern: /addEventListener\(\s*["'](keydown|keypress|keyup|input)["'][\s\S]{0,300}(fetch|sendBeacon|XMLHttpRequest[\s\S]{0,80}open|new WebSocket)\(\s*[^)]{0,20}["'`](https?:|wss?:)?\/\//, message: "Records keystrokes and sends them to another website" },
   { id: "shell.reverse", pattern: /\b(bash|sh)\s+-i\s+>&\s*\/dev\/tcp\/|\/dev\/tcp\/\d{1,3}(\.\d{1,3}){3}\/\d+|nc(at)?\s+(-e|-c)\s+\/bin\/(ba)?sh|socket\.socket\([\s\S]{0,200}subprocess\.(call|Popen)\(\s*\[\s*["']\/bin\/(ba)?sh/, message: "Reverse shell" },
   { id: "obfuscation.eval", pattern: /\beval\s*\(\s*(atob|unescape|decodeURIComponent|Buffer\.from|String\.fromCharCode)\s*\(|\bexec\s*\(\s*(base64\.b64decode|zlib\.decompress|codecs\.decode)/, message: "Runs hidden (encoded) code" },
   { id: "obfuscation.packed", pattern: /eval\(function\(p,a,c,k,e,[dr]\)/, message: "Packed / obfuscated script" },

@@ -31,11 +31,16 @@ const DEFAULT_ALLOW = [
   // Preview/runtime CDNs the generated apps and the builder use
   "esm.sh", ".esm.sh", "cdn.jsdelivr.net", ".jsdelivr.net", "cdn.tailwindcss.com", "unpkg.com",
   "fonts.googleapis.com", "fonts.gstatic.com", "picsum.photos", ".picsum.photos", "images.unsplash.com",
-  // AWS APIs reached over the internet (presigned S3 for the daemon/project download goes via the
-  // S3 gateway endpoint, but SDK calls that fall back to public endpoints resolve here).
-  ".amazonaws.com",
+  // No wildcard AWS domain: "*.amazonaws.com" would let untrusted code send data to ANY
+  // attacker-owned S3 bucket, API Gateway or Lambda. Codaq's own API (the app-database token
+  // broker) is added per stage through EXTRA_ALLOWED_HOSTS; S3 downloads use the gateway endpoint,
+  // whose policy only allows Codaq's own bucket.
 ];
-const ALLOW = (process.env.ALLOWED_HOSTS ? process.env.ALLOWED_HOSTS.split(",").map((s) => s.trim()).filter(Boolean) : DEFAULT_ALLOW).map((h) => h.toLowerCase());
+const list = (v) => (v ? v.split(",").map((s) => s.trim()).filter(Boolean) : []);
+const ALLOW = [...(process.env.ALLOWED_HOSTS ? list(process.env.ALLOWED_HOSTS) : DEFAULT_ALLOW), ...list(process.env.EXTRA_ALLOWED_HOSTS)]
+  .map((h) => h.toLowerCase())
+  // Never allow a whole cloud provider's domain, even by configuration.
+  .filter((h) => ![".amazonaws.com", "amazonaws.com", ".on.aws", ".cloudfront.net", ".azurewebsites.net", ".appspot.com", ".herokuapp.com"].includes(h));
 
 function hostAllowed(host) {
   const h = host.toLowerCase().replace(/\.$/, "");

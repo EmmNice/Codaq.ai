@@ -16,7 +16,7 @@ import {
 } from "aws-cdk-lib";
 import { Construct } from "constructs";
 import type { StageConfig } from "../../config/stages.js";
-import { REPO_ROOT, RETENTION, resourceName, ServiceFunction } from "../shared.js";
+import { ALL_CAPABILITIES, REPO_ROOT, RETENTION, resourceName, ServiceFunction, STRIP_SETUID } from "../shared.js";
 import type { Egress } from "./egress.js";
 
 export interface AgentWorkspaceProps {
@@ -87,23 +87,29 @@ export class AgentWorkspace extends Construct {
       containerName: "workspace",
       image: ecs.ContainerImage.fromRegistry(egress ? egress.image("public.ecr.aws/docker/library/node:22-slim") : "public.ecr.aws/docker/library/node:22-slim"),
       // Download the daemon from the presigned URL the worker passes, then run it. node 22 has fetch.
+      // Strip setuid bits first (the daemon drops agent commands to an unprivileged user).
       command: [
         "sh",
         "-c",
+        `${STRIP_SETUID}; ` +
         'mkdir -p /workspace && node -e "fetch(process.env.CODAQ_DAEMON_URL).then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer()}).then(b=>require(\'fs\').writeFileSync(\'/daemon.mjs\',Buffer.from(b)))" && exec node /daemon.mjs',
       ],
       portMappings: [{ containerPort: 7070 }],
       logging: ecs.LogDrivers.awsLogs({ streamPrefix: "agent", logGroup }),
       linuxParameters: new ecs.LinuxParameters(this, "Linux", { initProcessEnabled: true }),
       stopTimeout: Duration.seconds(10),
-      environment: { WORKSPACE_DIR: "/workspace", DAEMON_PORT: "7070", IDLE_EXIT_SEC: "600", MAX_LIFETIME_SEC: "1500" },
+      // SANDBOX_UID: every agent command runs as this unprivileged user (services/sandbox/daemon.mjs).
+      environment: { WORKSPACE_DIR: "/workspace", DAEMON_PORT: "7070", IDLE_EXIT_SEC: "600", MAX_LIFETIME_SEC: "1500", SANDBOX_UID: "1000" },
     });
     this.taskDefinitionArn = task.taskDefinitionArn;
     if (egress) egress.grantPullThrough(this.agentExecRole);
 
-    // Same hardening as the code runner: no task identity, no capabilities.
+    // No task identity. Every capability is dropped except the three the daemon (root) needs to
+    // run agent commands as an unprivileged user and stop them: SETUID/SETGID to switch to it,
+    // KILL to signal its processes. Those processes start with no capabilities at all, and no
+    // setuid binary is left to regain them. Verified on Fargate (docs/security/README.md).
     const cfn = task.node.defaultChild as ecs.CfnTaskDefinition;
-    cfn.addPropertyOverride("ContainerDefinitions.0.LinuxParameters.Capabilities", { Drop: ["ALL"] });
+    cfn.addPropertyOverride("ContainerDefinitions.0.LinuxParameters.Capabilities", { Drop: ALL_CAPABILITIES.filter((c) => c !== "SETUID" && c !== "SETGID" && c !== "KILL") });
     cfn.addPropertyOverride("ContainerDefinitions.0.Privileged", false);
     cfn.addPropertyDeletionOverride("TaskRoleArn");
     task.taskRole.node.tryRemoveChild("DefaultPolicy");

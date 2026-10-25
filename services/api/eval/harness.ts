@@ -15,6 +15,8 @@ import { DeleteCommand, DynamoDBDocumentClient, PutCommand, QueryCommand, Update
 import { AuthenticationDetails, CognitoUser, CognitoUserPool } from "amazon-cognito-identity-js";
 import { TestLock } from "./test-lock.js";
 import { solvePow } from "@codaq/core";
+/** Cloudflare's documented dummy token: accepted only by Turnstile TEST secrets (test stages). */
+const TURNSTILE_TEST_TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
 import { deleteOwnerDatabases } from "../src/lib/app-db.js";
 
 export type FileMap = Record<string, string>;
@@ -159,10 +161,11 @@ export class Harness {
     });
     const out = { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, any> };
     // Sign-up proof-of-work check: solve it like the web and mobile apps do, then send again.
+    const CAPTCHA_ASKED = Boolean(out.body.details?.captcha);
     const challenge = out.status === 428 && out.body.error === "CHALLENGE_REQUIRED" ? out.body.details?.challenge : null;
     if (challenge && body && typeof body === "object" && !("challenge" in body)) {
       const nonce = await solvePow(challenge.token);
-      if (nonce) return this.api(method, path, { ...(body as object), challenge: { token: challenge.token, nonce } }, token);
+      if (nonce) return this.api(method, path, { ...(body as object), challenge: { token: challenge.token, nonce }, ...(CAPTCHA_ASKED ? { captchaToken: TURNSTILE_TEST_TOKEN } : {}) }, token);
     }
     return out;
   }
