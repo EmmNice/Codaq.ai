@@ -5,12 +5,14 @@ import { RESERVATION_TTL_SECONDS } from "../lib/ledger.js";
 import { settleOrphan, type ReservationItem } from "./orphans.js";
 import { pruneWafIpSet } from "../lib/waf.js";
 import { sweepExpiredCredits } from "../admin/credit-allocation.js";
+import { runSecurityAnalysis } from "../lib/security-ai.js";
 
 /**
  * Runs every 10 minutes:
  *  1. Settles reservations whose worker died (crash/timeout) at the last metered amount and
  *     refunds the rest — users are never left with credit stuck "in flight".
  *  2. Removes expired IP blocks from the WAF IP set.
+ *  3. Runs the optional, budgeted AI-assisted security analysis on a few queued cases.
  */
 export async function main() {
   const cutoff = new Date(Date.now() - RESERVATION_TTL_SECONDS * 1000).toISOString();
@@ -55,6 +57,11 @@ export async function main() {
     return { grantsExpired: 0, requestsExpired: 0 };
   });
 
-  console.log(JSON.stringify({ settled, pruned, credits }));
-  return { settled, pruned, credits };
+  const security = await runSecurityAnalysis().catch((e) => {
+    console.error("security analysis batch failed", e);
+    return [];
+  });
+
+  console.log(JSON.stringify({ settled, pruned, credits, securityAnalysed: security.length }));
+  return { settled, pruned, credits, securityAnalysed: security.length };
 }

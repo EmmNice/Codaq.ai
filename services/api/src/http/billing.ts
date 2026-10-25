@@ -6,7 +6,11 @@
 import { PAID_PLANS, PAYG_TOPUP, PLANS, purchasedCreditKept, type PaidPlanId } from "@codaq/core";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { z } from "zod";
-import { audit } from "../lib/audit.js";
+import { GetCommand } from "@aws-sdk/lib-dynamodb";
+import { audit, fraudAlert } from "../lib/audit.js";
+import { ddb } from "../lib/db.js";
+import { hit, HOUR } from "../lib/rate.js";
+import { securityAlert, securityPolicy, signal } from "../lib/security.js";
 import { env } from "../lib/env.js";
 import { handler, HttpError, json, liveCaller, parseBody, type AuthedEvent } from "../lib/http.js";
 import { metadataOf, verifyPaystackSignature, type PaystackTransaction } from "../lib/paystack.js";
@@ -62,6 +66,7 @@ export const main = handler(async (event: AuthedEvent) => {
     }
 
     case "POST /billing/checkout": {
+      await checkoutVelocity(me.sub);
       const body = parseBody(event, Checkout);
       return json(200, await startCheckout(me.sub, body.plan, body.interval, `${origin}/billing`));
     }
@@ -76,6 +81,7 @@ export const main = handler(async (event: AuthedEvent) => {
     }
 
     case "POST /billing/topup": {
+      await checkoutVelocity(me.sub);
       const { amountUsd } = parseBody(event, TopUp);
       return json(200, await startTopUp(me.sub, amountUsd, `${origin}/billing`));
     }
@@ -97,6 +103,25 @@ export const main = handler(async (event: AuthedEvent) => {
   }
 });
 
+/** Many checkouts in an hour from one account is the card-testing pattern: slow it down. */
+async function checkoutVelocity(sub: string) {
+  const [n, policy] = await Promise.all([hit("CHECKOUT", sub, HOUR), securityPolicy()]);
+  if (n > policy.usage.checkoutsPerHour) {
+    if (n === policy.usage.checkoutsPerHour + 1) await signal({ kind: "checkout_velocity", sub, note: `${n} checkouts/h`, action: "checkout" });
+    throw new HttpError(429, "RATE_LIMITED", "You've started a lot of payments in the last hour. Please wait a little before trying again, or contact support.");
+  }
+}
+
+/** The Codaq account a Paystack transaction belongs to (settled payments record it). */
+async function accountForReference(reference: string | undefined, metadata: unknown): Promise<string | null> {
+  if (reference) {
+    const done = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `PAYMENT#${reference}`, SK: "DONE" } }))).Item;
+    if (done?.sub) return String(done.sub);
+  }
+  const md = typeof metadata === "string" ? (() => { try { return JSON.parse(metadata); } catch { return {}; } })() : (metadata ?? {});
+  return typeof (md as { sub?: unknown }).sub === "string" ? (md as { sub: string }).sub : null;
+}
+
 /**
  * POST /billing/webhook (public). Paystack signs the raw body with the secret key. Only
  * charge.success matters: it settles first payments and renewals that weren't settled inline.
@@ -114,6 +139,19 @@ export const webhook = handler(async (event: APIGatewayProxyEventV2) => {
     const r = await settlePayment(tx);
     if (!r.applied && r.reason !== "already applied" && r.reason !== "not a Codaq subscription payment") {
       await audit({ actor: "paystack", action: "WEBHOOK_NOT_APPLIED", target: evt.data.reference, details: { reason: r.reason } });
+    }
+  }
+  // Disputes / chargebacks and refunds: record, alert staff, open a review case. No automatic
+  // action against the customer (a dispute can be a genuine mistake or a stolen card).
+  if (evt.event.startsWith("charge.dispute.") || evt.event.startsWith("refund.")) {
+    const d = evt.data as unknown as { transaction?: { reference?: string; metadata?: unknown }; transaction_reference?: string; reference?: string; status?: string; amount?: number; currency?: string; reason?: string; category?: string };
+    const ref = d.transaction?.reference ?? d.transaction_reference ?? d.reference;
+    const sub = await accountForReference(ref, d.transaction?.metadata);
+    await audit({ actor: "paystack", action: evt.event.startsWith("refund.") ? "PAYMENT_REFUND_EVENT" : "PAYMENT_DISPUTE_EVENT", target: sub ?? ref ?? "unknown", details: { event: evt.event, reference: ref, status: d.status, amount: d.amount, currency: d.currency, category: d.category } });
+    if (evt.event === "charge.dispute.create" && sub) {
+      await fraudAlert({ sub, kind: "PAYMENT_DISPUTE", details: { reference: ref, amount: d.amount, currency: d.currency, category: d.category, reason: d.reason } });
+      await signal({ kind: "payment_dispute", sub, note: `dispute on ${ref}`, recordOnly: true });
+      await securityAlert({ kind: "payment_dispute", severity: "high", subject: `user:${sub}`, sub, summary: `Paystack opened a dispute (chargeback) on payment ${ref} (${d.amount ?? "?"} ${d.currency ?? ""}). Review the account and respond in the Paystack dashboard before the deadline.`, force: true });
     }
   }
   return json(200, { received: true });

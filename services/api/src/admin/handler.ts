@@ -34,6 +34,7 @@ import {
   updateSettings,
 } from "./platform.js";
 import { requirePermission, staffFrom, type Staff } from "./rbac.js";
+import { addSecurityNote, analyseNow, clearSubjectScore, getPolicy, NoteBody, parseSubject, PolicyBody, RestrictionBody, restrictionDecision, securityEvents, securityOverview, subjectDetail, updatePolicy } from "./security.js";
 import type { Permission } from "@codaq/core";
 import { ADMIN_ROUTES as ADMIN_ROUTE_LIST, type ADMIN_ROUTES } from "./routes.js";
 import { changeStaffRole, inviteAdmin, InviteBody, listStaffAndInvites, revokeAdmin, RoleChangeBody, StaffActionBody } from "./staff-mgmt.js";
@@ -119,6 +120,15 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
       return { ok: true };
     },
   ],
+  "GET /v1/security/overview": ["fraud:read", () => securityOverview()],
+  "GET /v1/security/events": ["fraud:read", ({ q }) => securityEvents(q.day, q.cursor)],
+  "GET /v1/security/subjects/{subject}": ["fraud:read", ({ p }) => subjectDetail(parseSubject(p.subject!))],
+  "POST /v1/security/subjects/{subject}/clear": ["security:write", ({ staff, event, p }) => clearSubjectScore(staff, parseSubject(p.subject!), parseBody(event, ReasonBody).reason)],
+  "POST /v1/security/subjects/{subject}/analyse": ["security:write", ({ staff, event, p }) => analyseNow(staff, parseSubject(p.subject!), parseBody(event, ReasonBody).reason)],
+  "POST /v1/security/accounts/{sub}/restriction": ["fraud:write", ({ staff, event, p }) => restrictionDecision(staff, p.sub!, parseBody(event, RestrictionBody))],
+  "POST /v1/security/accounts/{sub}/notes": ["fraud:write", ({ staff, event, p }) => addSecurityNote(staff, p.sub!, parseBody(event, NoteBody).note)],
+  "GET /v1/security/policy": ["fraud:read", () => getPolicy()],
+  "PUT /v1/security/policy": ["security:write", ({ staff, event }) => updatePolicy(staff, parseBody(event, PolicyBody))],
   "POST /v1/security/unblock-ip": [
     "security:write",
     async ({ staff, event }) => {

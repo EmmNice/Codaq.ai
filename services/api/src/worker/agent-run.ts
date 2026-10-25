@@ -45,6 +45,7 @@ import {
   reserve,
   settle,
   TooManyConcurrentError,
+  SpendPausedError,
 } from "../lib/ledger.js";
 import { getFiles, getProject, LIMITS, renameProject, saveVersion, VersionConflictError, type FileMap } from "../lib/projects.js";
 import { isCancelled } from "../lib/cancel.js";
@@ -161,11 +162,12 @@ export async function runToolAgent(
   }
 
   try {
-    await reserve({ sub: job.sub, maxActive: limitsFor(config.plan).parallelTasks, amountMicro: reservedMicro, minBalanceMicro: freeTask ? 0 : MIN_BALANCE_TO_GENERATE, free: freeTask, generationId: job.generationId, projectId: job.projectId, modelId: model.id, rate });
+    await reserve({ sub: job.sub, plan: config.plan, maxActive: limitsFor(config.plan).parallelTasks, amountMicro: reservedMicro, minBalanceMicro: freeTask ? 0 : MIN_BALANCE_TO_GENERATE, free: freeTask, generationId: job.generationId, projectId: job.projectId, modelId: model.id, rate });
   } catch (e) {
     if (e instanceof InsufficientBalanceError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "INSUFFICIENT_BALANCE", message: "You're out of credits.", balanceMicro: e.balanceMicro }));
     if (e instanceof TooManyConcurrentError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "TOO_MANY_CONCURRENT", message: "Another generation is still running. Wait for it to finish." }));
     if (e instanceof AccountBlockedError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "ACCOUNT_BLOCKED", message: "Your account is paused." }));
+    if (e instanceof SpendPausedError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: e.code, message: e.userMessage }));
     throw e;
   }
 

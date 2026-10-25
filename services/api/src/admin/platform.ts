@@ -249,12 +249,15 @@ export async function security() {
     blockedIps: blocked.items.filter((b) => Number(b.ttl) > now).map((b) => ({ ip: b.ip, reason: b.reason, blockedAt: b.GSI1SK, expiresAt: new Date(Number(b.ttl) * 1000).toISOString(), blockedBy: b.blockedBy ?? "FraudShield" })),
     last30d: { highSeverityFindings: total.security_high ?? 0, unverifiedClaims: total.unverified_claims ?? 0 },
     protections: [
-      "Sign-up screening: disposable emails, one free credit per email, 3 sign-ups per IP per hour",
-      "Prompt rate limit: more than 10 prompts a minute pauses the account and opens an alert",
-      "Fix-loop breaker: the same error fixed 5 times in an hour is stopped",
-      "Static security scan and dependency vetting on every AI-written file",
+      "Central risk engine: signals from sign-up, sign-in, usage, payments and generated code feed a decaying score per account / network; responses are proportionate (monitor → challenge → throttle → temporary restriction + human review). Policy: Console → Security → Policy",
+      "Sign-up: disposable emails refused, one free credit per inbox, proof-of-work challenge when automation or many sign-ups from one network are detected (no automatic IP bans)",
+      "Sign-in: per-account attempt limit, password-reset email limit, platform-wide credential-stuffing alert",
+      "Usage: prompt-rate throttle (temporary, not a suspension), fix-loop breaker, per-account daily spend ceiling, atomic platform daily caps, emergency stop",
+      "Acceptable use: clear requests to build phishing, malware, credential stealers, miners, DDoS or carding tools are refused; publishing/deploying malicious code is blocked",
+      "Payments: checkout amount/currency checks, renewals bound to Codaq-issued references, dispute/chargeback alerts, checkout velocity limit",
+      "Cross-tenant probing detection; static security scan and dependency vetting on every AI-written file",
       "Code runs in isolated containers with no access to Codaq systems",
-      "Daily AI spend caps (global and free tier)",
+      "Optional AI-assisted analysis of ambiguous cases (budgeted, advisory only: can never restrict an account or change limits)",
     ],
   };
 }

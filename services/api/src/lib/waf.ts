@@ -6,6 +6,9 @@ import { env } from "./env.js";
 const waf = new WAFV2Client({});
 const BLOCK_DAYS = 7;
 
+/** The WAF IP set for this address family, and the CIDR form WAF expects. */
+const setFor = (ip: string) => (ip.includes(":") ? { set: env.wafIpSet6, cidr: `${ip.toLowerCase()}/128` } : { set: env.wafIpSet, cidr: `${ip}/32` });
+
 export async function isIpBlocked(ip: string): Promise<boolean> {
   const res = await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `BLOCKIP#${ip}`, SK: "BLOCK" } }));
   return Boolean(res.Item && Number(res.Item.ttl) > Date.now() / 1000);
@@ -13,7 +16,9 @@ export async function isIpBlocked(ip: string): Promise<boolean> {
 
 /**
  * Blocks an IP for 7 days: recorded in DynamoDB (enforced by our API immediately) and added
- * to the WAF IP set (enforced at the edge for every API). A scheduled job removes expired IPs.
+ * to the WAF IP set (enforced at the edge on the customer sign-in pool). A scheduled job removes
+ * expired IPs. Only staff block IPs (Console → Security): automated abuse handling challenges and
+ * throttles instead, because one IP is often shared by many real people.
  */
 export async function blockIp(ip: string, reason: string, blockedBy = "FraudShield") {
   await ddb.send(
@@ -22,9 +27,8 @@ export async function blockIp(ip: string, reason: string, blockedBy = "FraudShie
       Item: { PK: `BLOCKIP#${ip}`, SK: "BLOCK", GSI1PK: "BLOCKIP", GSI1SK: nowIso(), ip, reason, blockedBy, ttl: ttlIn(BLOCK_DAYS * 86400) },
     }),
   );
-  const set = env.wafIpSet;
+  const { set, cidr } = setFor(ip);
   if (!set) return;
-  const cidr = ip.includes(":") ? `${ip}/128` : `${ip}/32`;
   for (let attempt = 0; attempt < 3; attempt++) {
     const cur = await waf.send(new GetIPSetCommand({ Id: set.id, Name: set.name, Scope: set.scope }));
     const addresses = new Set(cur.IPSet?.Addresses ?? []);
@@ -49,15 +53,17 @@ export async function blockIp(ip: string, reason: string, blockedBy = "FraudShie
 
 /** Removes IPs whose DynamoDB block has expired from the WAF IP set. */
 export async function pruneWafIpSet(activeIps: Set<string>) {
-  const set = env.wafIpSet;
-  if (!set) return 0;
-  const cur = await waf.send(new GetIPSetCommand({ Id: set.id, Name: set.name, Scope: set.scope }));
-  const keep = (cur.IPSet?.Addresses ?? []).filter((c) => activeIps.has(c.replace(/\/(32|128)$/, "")));
-  const removed = (cur.IPSet?.Addresses?.length ?? 0) - keep.length;
-  if (removed > 0) {
-    await waf.send(
-      new UpdateIPSetCommand({ Id: set.id, Name: set.name, Scope: set.scope, Addresses: keep, LockToken: cur.LockToken! }),
-    );
+  const active = new Set([...activeIps].map((i) => i.toLowerCase()));
+  let removed = 0;
+  for (const set of [env.wafIpSet, env.wafIpSet6]) {
+    if (!set) continue;
+    const cur = await waf.send(new GetIPSetCommand({ Id: set.id, Name: set.name, Scope: set.scope }));
+    const keep = (cur.IPSet?.Addresses ?? []).filter((c) => active.has(c.replace(/\/(32|128)$/, "").toLowerCase()));
+    const n = (cur.IPSet?.Addresses?.length ?? 0) - keep.length;
+    if (n > 0) {
+      await waf.send(new UpdateIPSetCommand({ Id: set.id, Name: set.name, Scope: set.scope, Addresses: keep, LockToken: cur.LockToken! }));
+      removed += n;
+    }
   }
   return removed;
 }
@@ -65,9 +71,8 @@ export async function pruneWafIpSet(activeIps: Set<string>) {
 /** Lifts a block immediately: removed from DynamoDB (our API) and from the WAF IP set (the edge). */
 export async function unblockIp(ip: string) {
   await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: { PK: `BLOCKIP#${ip}`, SK: "BLOCK" } }));
-  const set = env.wafIpSet;
+  const { set, cidr } = setFor(ip);
   if (!set) return;
-  const cidr = ip.includes(":") ? `${ip}/128` : `${ip}/32`;
   for (let attempt = 0; attempt < 3; attempt++) {
     const cur = await waf.send(new GetIPSetCommand({ Id: set.id, Name: set.name, Scope: set.scope }));
     const addresses = (cur.IPSet?.Addresses ?? []).filter((a) => a !== cidr);
