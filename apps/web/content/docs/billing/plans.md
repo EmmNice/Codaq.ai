@@ -8,11 +8,11 @@ Yearly billing is <!-- facts:yearly-discount --> off: you pay for 12 months at o
 
 For trying Codaq. You get $5 of credit once and can chat with Codaq to ask questions and plan, edit code yourself, preview, import projects and publish up to 3 apps with the Codaq badge. Building and changing apps with the agent isn't included, and neither are Claude models.
 
-## Pro, Scale and Team
+## Plus, Scale and Team
 
 Your monthly fee becomes the same amount of AI credit, renewed each billing period. Higher plans add stronger models, more workspaces, collaborators, more tasks at once and help from a person.
 
-- **Pro**: the agent with Claude Sonnet 4.6 and Haiku 4.5, 5 extra workspaces, 2 tasks at once.
+- **Plus**: the agent with Claude Sonnet 4.6 and Haiku 4.5, 5 extra workspaces, 2 tasks at once.
 - **Scale**: adds Claude Opus 4.6 (and Opus 5.5 when it becomes available), 5 collaborators per workspace, the Boost agent and 4 tasks at once.
 - **Team**: adds every other newer model as it becomes available, 25 collaborators per workspace and 6 tasks at once.
 

@@ -10,7 +10,7 @@ The [documentation](/docs/billing/credits-and-usage) explains these rules in mor
 
 ## 2. Plans
 
-Codaq offers a Free plan and paid plans (currently Pro, Scale and Team), billed monthly or yearly. Each plan includes a set amount of AI credit for each billing period and its own features and limits, such as the AI models available, the building agent, workspaces, collaborators, tasks that can run at once and help from a person. The current plans, prices and limits are shown on our pricing page and in your account.
+Codaq offers a Free plan and paid plans (currently Plus, Scale and Team), billed monthly or yearly. Each plan includes a set amount of AI credit for each billing period and its own features and limits, such as the AI models available, the building agent, workspaces, collaborators, tasks that can run at once and help from a person. The current plans, prices and limits are shown on our pricing page and in your account.
 
 The Free plan includes a one-time AI credit for each email address. It does not refill.
 

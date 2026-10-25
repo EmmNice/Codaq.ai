@@ -220,7 +220,7 @@ function followUpIntent(intent: Intent, prompt: string, hasFiles: boolean, previ
   return null;
 }
 
-/** A Codaq mode the plan doesn't include (e.g. Max on Pro, or any mode on Free). */
+/** A Codaq mode the plan doesn't include (e.g. Max on Plus, or any mode on Free). */
 export class ModeNotInPlanError extends Error {
   constructor(
     public readonly codaqMode: CodaqMode,

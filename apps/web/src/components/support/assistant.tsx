@@ -26,8 +26,8 @@ const GREETING: Turn = { role: "assistant", text: "Hi! I'm Codaq's assistant. As
 /** Why a person can't take this one, in the customer's terms. */
 const NO_HANDOFF: Record<string, string> = {
   sign_in: "Sign in so we can look at your account.",
-  plan: "Our team handles requests from Scale and Team plans (and billing on Pro). On your plan, I'm your support.",
-  pro_billing_only: "On Pro, our team handles billing questions. For other questions I'm your support, or upgrade to Scale.",
+  plan: "Our team handles requests from Scale and Team plans (and billing on Plus). On your plan, I'm your support.",
+  pro_billing_only: "On Plus, our team handles billing questions. For other questions I'm your support, or upgrade to Scale.",
   busy: "",
 };
 

@@ -60,7 +60,7 @@ export function Pricing() {
 
         <div data-reveal className="mt-16 grid gap-5 md:grid-cols-2 xl:grid-cols-4">
           <PlanCard plan={PLANS.FREE} cta="Start free" href="/signup" />
-          <PlanCard plan={PLANS.PRO} cta="Get Pro" href="/signup?plan=PRO" />
+          <PlanCard plan={PLANS.PRO} cta="Get Plus" href="/signup?plan=PRO" />
           <PlanCard plan={PLANS.SCALE} cta="Get Scale" href="/signup?plan=SCALE" />
           <PlanCard plan={PLANS.TEAM} cta="Get Team" href="/signup?plan=TEAM" />
         </div>

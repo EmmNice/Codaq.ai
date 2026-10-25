@@ -36,6 +36,8 @@ export type ServerMessage =
     }
   | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number }
   | { type: "balance"; balanceMicro: number }
+  /** The customer's own API key (BYOK) was refused: out of credit, revoked, no permission. */
+  | { type: "byok_problem"; generationId: string; provider: string; code: string; message: string }
   /** Informational message shown above the conversation (e.g. a secret was masked). */
   | { type: "notice"; generationId: string; message: string; /** Set when it is about a pending request_secret box. */ requestId?: string }
   /** Mid-task messages the agent has now applied (client ids). */

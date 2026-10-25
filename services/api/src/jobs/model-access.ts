@@ -1,7 +1,7 @@
 /**
  * Hourly: checks whether AWS has enabled the newer models (Claude 5.5, GPT-6.x) for this account.
  * When one starts answering it becomes available automatically on the plans entitlements.ts
- * gives it (Opus 5.5 → Scale; the rest → Team; none to Pro or Free). Each check is one tiny call
+ * gives it (Opus 5.5 → Scale; the rest → Team; none to Plus or Free). Each check is one tiny call
  * per model (16 output tokens), a fraction of a cent per day.
  */
 import { checkModelAccess } from "../lib/model-access.js";

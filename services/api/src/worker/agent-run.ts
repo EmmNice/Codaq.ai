@@ -10,7 +10,7 @@
 import { ConverseCommand, type ConverseCommandInput, type ConverseCommandOutput } from "@aws-sdk/client-bedrock-runtime";
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { buildComplete, mayEmail, MODES, type CodaqMode,
+import { isByokModelId, type ByokProvider, buildComplete, mayEmail, MODES, type CodaqMode,
   AGENT_DEADLINE_MS,
   limitsFor,
   planAllowsModel,
@@ -64,6 +64,8 @@ import { runAgentLoop, summaryText, type LoopEvent, type Verification } from "..
 import { TOOL_AGENT_SYSTEM_PROMPT } from "../agent/tool-prompt.js";
 import { gitCredential } from "../lib/git-auth.js";
 import { recordActivity } from "../lib/activity.js";
+import { ByokError, byokConverse } from "../lib/byok-providers.js";
+import { clearKeyProblem, markKeyProblem } from "../lib/byok-store.js";
 import { notify } from "../lib/notifications.js";
 import { pushProjectToRepo } from "../lib/repo-link.js";
 import { deploymentStatusBlock, withStatus } from "../agent/deployment-status.js";
@@ -124,7 +126,16 @@ export async function runToolAgent(
   route: RouteDecision,
   model: ModelSpec,
   history: Message[],
-  config: { disabledModels: string[]; planModels?: PlanModels; rate: MarkupRate; plan: PlanId; codaqMode?: CodaqMode | null; router?: { chargeMicro: number; rawMicro: number } },
+  config: {
+    disabledModels: string[];
+    planModels?: PlanModels;
+    rate: MarkupRate;
+    plan: PlanId;
+    codaqMode?: CodaqMode | null;
+    /** The customer's own provider key (decrypted in memory for this task only). Zero Codaq AI charges. */
+    byok?: { provider: ByokProvider; apiKey: string; model: string };
+    router?: { chargeMicro: number; rawMicro: number };
+  },
 ): Promise<void> {
   const rate = config.rate;
   // Defence in depth: the worker already refuses agent work on plans without the agent.
@@ -166,7 +177,11 @@ export async function runToolAgent(
   const planOk = (m: string) => planAllowsModel(config.plan, m, config.planModels);
   // If the chosen model (picked or Auto) is unavailable, the task carries on with a cheaper one
   // and the customer is told which.
-  const models = [model, ...FALLBACK_MODELS.filter((m: string) => !config.disabledModels.includes(m) && m !== model.id && planOk(m)).map(getModel).filter(cheaper)];
+  const byok = config.byok;
+  let byokOk = false;
+  let byokReported = false;
+  // BYOK never falls back to Codaq's paid models.
+  const models = byok ? [model] : [model, ...FALLBACK_MODELS.filter((m: string) => !config.disabledModels.includes(m) && m !== model.id && planOk(m)).map(getModel).filter(cheaper)];
   const boost = limitsFor(config.plan).boost;
 
   // Lazily start one workspace container; stopped in the finally below.
@@ -203,7 +218,7 @@ export async function runToolAgent(
   const spentSoFar = () =>
     lastModelCharge + review.chargeMicro + media.chargeMicro + (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0);
   const imageTools =
-    capability("imageGeneration") && imageGenerationConfigured()
+    !byok && capability("imageGeneration") && imageGenerationConfigured()
       ? {
           imagesLeft: () => MAX_IMAGES_PER_TASK - media.images,
           generateImage: async (req: { prompt: string; negativePrompt?: string; aspectRatio: string }) => {
@@ -239,7 +254,7 @@ export async function runToolAgent(
       }
     : {};
   const logoTools =
-    capability("logoKit") && planOk(LOGO_MODEL)
+    !byok && capability("logoKit") && planOk(LOGO_MODEL)
       ? {
           createLogo: async (brief: LogoBrief) => {
             if (logos.count >= 3) throw new Error("Logo limit for this task reached (3). Refine the existing one in code.");
@@ -443,7 +458,8 @@ export async function runToolAgent(
   // The design reviewer is a Claude model: only on plans that include it.
   // Codaq Fast skips the screenshot review (speed and cost); Pro and Max keep it.
   const modeSpec = config.codaqMode ? MODES[config.codaqMode] : null;
-  const wantsDesignReview = (modeSpec ? modeSpec.designReview : true) && planOk(REVIEW_MODEL) && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
+  // BYOK tasks use no Codaq AI at all, so no Codaq-model design review either.
+  const wantsDesignReview = !byok && (modeSpec ? modeSpec.designReview : true) && planOk(REVIEW_MODEL) && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
 
   // Independent verification: build + real browser for web apps, security scan always.
   const verify = async (): Promise<Verification> => {
@@ -536,9 +552,30 @@ export async function runToolAgent(
           const stop = new AbortController();
           const poll = setInterval(() => void isCancelled(job.generationId, job.sub).then((c) => c && stop.abort()).catch(() => undefined), 2_000);
           try {
-            return (await bedrock.send(new ConverseCommand({ modelId: m.bedrockModelId, ...input }), {
-              abortSignal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal,
-            })) as ConverseCommandOutput;
+            const abortSignal = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
+            // The customer's own provider (BYOK): same agent, translated to their API, on their key.
+            if (byok && isByokModelId(m.id)) {
+              const { additionalModelRequestFields: _thinking, ...plain } = input;
+              void _thinking;
+              try {
+                const r = await byokConverse(byok.provider, byok.apiKey, byok.model, plain, abortSignal);
+                if (!byokOk) {
+                  byokOk = true;
+                  void clearKeyProblem(job.sub, byok.provider);
+                }
+                return r;
+              } catch (e) {
+                // A key problem the customer has to fix (out of credit, revoked): tell them straight
+                // away, with the way out (switch to Codaq's models), and remember it for Settings.
+                if (e instanceof ByokError && ["NO_CREDIT", "INVALID_KEY", "PERMISSION_DENIED", "MODEL_NOT_FOUND"].includes(e.code) && !byokReported) {
+                  byokReported = true;
+                  await markKeyProblem(job.sub, byok.provider, e.code, e.message);
+                  await send(job.connectionId, { type: "byok_problem", generationId: job.generationId, provider: byok.provider, code: e.code, message: e.message });
+                }
+                throw e;
+              }
+            }
+            return (await bedrock.send(new ConverseCommand({ modelId: m.bedrockModelId, ...input }), { abortSignal })) as ConverseCommandOutput;
           } finally {
             clearInterval(poll);
           }

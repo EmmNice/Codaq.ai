@@ -71,7 +71,7 @@ function Workspace() {
   const [secret, setSecret] = useState<PendingSecret | null>(null);
   const [autonomy, setAutonomy] = useAutonomy();
   const autonomyRef = useRef(autonomy);
-  const [model] = useModelChoice();
+  const [model, setModel] = useModelChoice();
   const modelRef = useRef(model);
   useEffect(() => {
     autonomyRef.current = autonomy;
@@ -79,6 +79,7 @@ function Workspace() {
   }, [autonomy, model]);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [repoPicker, setRepoPicker] = useState(false);
+  const byokNoticeRef = useRef(false);
   const [pushing, setPushing] = useState(false);
   /** The dashboard's first message while the project loads, so the chat never flashes empty. */
   const [starting, setStarting] = useState<string | null>(null);
@@ -173,6 +174,24 @@ function Workspace() {
         );
       }
       if (m.type === "done") desktopNotify("Codaq finished", (m.message || "Your changes are ready to look at.").replace(/<\/?summary>/g, "").trim(), `${location.pathname}${location.search}`);
+      // The customer's own API key was refused (out of credit, revoked): offer Codaq's models right here.
+      if (m.type === "byok_problem") {
+        byokNoticeRef.current = true;
+        const prompt = streamRef.current?.prompt;
+        setNotice({
+          kind: "error",
+          text: m.message,
+          action: {
+            label: prompt ? "Use Codaq's models and try again" : "Use Codaq's models",
+            onClick: () => {
+              setModel("auto");
+              setNotice(null);
+              if (prompt) setTimeout(() => void sendRef.current?.(prompt, "auto"), 0);
+            },
+          },
+        });
+        return;
+      }
       if (m.type === "permission_request") {
         setPermission({ requestId: m.requestId, kind: m.kind, title: m.title, detail: m.detail, expiresAt: m.expiresAt });
         return;
@@ -267,7 +286,8 @@ function Workspace() {
         updateSteers([]);
         streamText.current = "";
         setFiles(baseFiles.current);
-        setNotice({ kind: ERROR_MESSAGES[m.code] ?? "error", text: m.message });
+        // A refused own key was already explained, with the switch button: keep that message.
+        if (!byokNoticeRef.current) setNotice({ kind: ERROR_MESSAGES[m.code] ?? "error", text: m.message });
       }
     },
     [load, refreshProjects, setBalance, updateStream, updateSteers, flushSteers],
@@ -288,6 +308,7 @@ function Workspace() {
       if (streamRef.current) return;
       if (!auto) {
         autoFixUsed.current = false;
+        byokNoticeRef.current = false;
         setNotice(null);
       }
       if (me.balanceMicro < 100_000) {

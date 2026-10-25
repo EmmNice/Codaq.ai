@@ -4,8 +4,8 @@
  *
  *   Free   the agent on Claude Haiku 4.5 with a smaller step budget (paid from the $5 sign-up credit);
  *          chat models Amazon Nova Pro, Llama 4, OpenAI gpt-oss · badge on
- *   PAYG   same as Pro, no subscription: bought credit, usage at the PAYG markup
- *   Pro    the agent; one strong Claude (Sonnet 4.6) plus Haiku 4.5; more workspaces; badge removable
+ *   PAYG   same as Plus, no subscription: bought credit, usage at the PAYG markup
+ *   Plus   the agent; one strong Claude (Sonnet 4.6) plus Haiku 4.5; more workspaces; badge removable
  *   Scale  + Claude Opus 4.6 and, once AWS enables it, Claude Opus 5.5; team members; Boost agent
  *   Team   + every other newer model as AWS enables it (Sonnet 5.5, Fable 5.1, GPT-6.x); more seats
  */
@@ -14,7 +14,7 @@ import type { PlanId } from "./plans.js";
 
 /**
  * The cheapest plan for each model. Explicit for every model on purpose: a model missing here is
- * Team-only, never Free by accident. Newer models never go to Pro.
+ * Team-only, never Free by accident. Newer models never go to Plus.
  */
 export const MODEL_MIN_PLAN: Record<ModelId, PlanId> = {
   "nova-pro": "FREE",

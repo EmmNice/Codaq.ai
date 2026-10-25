@@ -5,7 +5,7 @@ Everything the AI does is paid from your **credit balance**, shown in dollars. T
 | Source | Amount | Expires |
 | --- | --- | --- |
 | Free credit | $5.00 once, when you verify your email (once per email address, ever) | It never refills, and whatever is left is replaced when you start a plan |
-| Plan credit (Pro, Scale, Team) | The plan's monthly amount, at each payment | Replaced at the next renewal; unused plan credit doesn't roll over |
+| Plan credit (Plus, Scale, Team) | The plan's monthly amount, at each payment | Replaced at the next renewal; unused plan credit doesn't roll over |
 | Pay-as-you-go credit (for accounts that have, or have had, a paid plan) | What you buy, $5 to $500 at a time | Never, while the account exists |
 | Credit from Codaq (goodwill, promotions) | Varies | Has an end date; whatever is unspent at that date is removed. Like free credit, it's replaced when a plan starts, renews or ends |
 
@@ -60,9 +60,9 @@ If a task crashes or is interrupted, it's settled at the cost metered so far and
 - **Yearly plans** get 12 months of credit at the start of the year, and it's replaced at the yearly renewal.
 - **Bought credit is never removed by a renewal.** Plan credit is always used first; at renewal, whatever is left on your balance, up to the amount you've bought and not used, is kept on top of the new plan credit.
 - **Switching plans** starts a new period: the new plan's credit plus this period's unused plan credit, which lasts until the new plan's first renewal. If your last renewal payment failed (past due), the unused credit doesn't come with you.
-- **When a plan ends** (cancelled, or payment failed), everything except bought credit is removed. Bought credit stays, and the account moves to Pay as you go, keeping the agent and the Pro models; with no bought credit it moves to Free with a $0 balance. You can buy more credit at any time after that.
+- **When a plan ends** (cancelled, or payment failed), everything except bought credit is removed. Bought credit stays, and the account moves to Pay as you go, keeping the agent and the Plus models; with no bought credit it moves to Free with a $0 balance. You can buy more credit at any time after that.
 
-Example: you're on Pro and bought $25 of credit. Your balance is $45. You use $30: the $20 of plan credit goes first, then $10 of bought credit. At renewal your balance becomes $20 (new plan credit) + $15 (bought credit left) = $35.
+Example: you're on Plus and bought $25 of credit. Your balance is $45. You use $30: the $20 of plan credit goes first, then $10 of bought credit. At renewal your balance becomes $20 (new plan credit) + $15 (bought credit left) = $35.
 
 ## When credit runs out
 

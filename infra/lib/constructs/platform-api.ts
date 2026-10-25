@@ -84,7 +84,7 @@ export class PlatformApi extends Construct {
       apiName: resourceName(config, "http"),
       corsPreflight: {
         allowOrigins: props.allowedOrigins,
-        allowMethods: [apigw.CorsHttpMethod.GET, apigw.CorsHttpMethod.POST, apigw.CorsHttpMethod.PUT, apigw.CorsHttpMethod.DELETE],
+        allowMethods: [apigw.CorsHttpMethod.GET, apigw.CorsHttpMethod.POST, apigw.CorsHttpMethod.PUT, apigw.CorsHttpMethod.PATCH, apigw.CorsHttpMethod.DELETE],
         allowHeaders: ["authorization", "content-type"],
         maxAge: Duration.hours(1),
       },
@@ -188,6 +188,16 @@ export class PlatformApi extends Construct {
     route("/projects/{projectId}/env", apigw.HttpMethod.GET, deployInt);
     route("/projects/{projectId}/env", apigw.HttpMethod.PUT, deployInt);
     route("/projects/{projectId}/deploy/{provider}", apigw.HttpMethod.POST, deployInt);
+
+    // Bring your own key (Settings → API integration). Keys are sealed with AES-256-GCM under a
+    // KMS data key; only this function and the worker can decrypt them.
+    const byokFn = fn("Byok", "http/byok.ts", "main", { timeout: Duration.seconds(29) }).addEnvironments({ SECRETS_KEY_ID: props.userSecretsKey.keyArn });
+    props.userSecretsKey.grantEncryptDecrypt(byokFn);
+    const byokInt = new integrations.HttpLambdaIntegration("ByokInt", byokFn);
+    route("/byok", apigw.HttpMethod.GET, byokInt);
+    route("/byok/{provider}", apigw.HttpMethod.PUT, byokInt);
+    route("/byok/{provider}", apigw.HttpMethod.PATCH, byokInt);
+    route("/byok/{provider}", apigw.HttpMethod.DELETE, byokInt);
 
     // Import from GitHub / GitLab (public repos, or private ones with a connected token).
     const importFn = fn("Import", "http/import.ts", "main", { timeout: Duration.seconds(29), memorySize: 1536 })

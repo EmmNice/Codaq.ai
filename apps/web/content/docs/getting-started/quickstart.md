@@ -8,7 +8,7 @@ A short welcome flow asks for your name, a username, how you heard about Codaq a
 
 ## 2. Choose a plan
 
-On **Plans & credits** (the billing page, also linked from the account menu at the bottom of the sidebar), choose Pro, Scale or Team. Each plan gives you monthly credit, the agent and more features, and you pay on a secure checkout page. See [Plans and what they include](/docs/billing/plans).
+On **Plans & credits** (the billing page, also linked from the account menu at the bottom of the sidebar), choose Plus, Scale or Team. Each plan gives you monthly credit, the agent and more features, and you pay on a secure checkout page. See [Plans and what they include](/docs/billing/plans).
 
 Once you're on a plan, Plans & credits also offers [Pay as you go](/docs/billing/pay-as-you-go): extra credit you can buy if the month's credit runs out before your plan renews.
 

@@ -2,7 +2,7 @@ You can close your account yourself at any time. Closing is immediate, but nothi
 
 ## Before you close it
 
-- **Download your projects**: Settings → Data & privacy → Export your projects downloads every project as a ZIP.
+- **Download your projects**: Settings → Data & privacy → Export apps sends you a link to all your projects as one ZIP.
 - **Cancel your plan if you have one.** Closing an account does **not** cancel a paid plan by itself. The close dialog shows your renewal date and has a **Cancel my plan's renewal too** box; tick it, or cancel first on Plans & credits. If you don't, the plan keeps renewing on its normal date until you or support cancel it. Codaq never cancels a plan on your behalf.
 
 ## Closing the account

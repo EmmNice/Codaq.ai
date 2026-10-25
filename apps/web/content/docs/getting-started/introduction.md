@@ -23,7 +23,7 @@ Every change the agent makes is saved as a new version, so you can always go bac
 | Next.js | No | No | Vercel builds it |
 | Django, Vue, Java, Kotlin, Rust | No | No | Download only |
 
-Not available yet: pushing changes back to GitHub or GitLab, custom domains for apps published on Codaq, and native mobile apps. A companion mobile app for iOS and Android covers the core build loop (chat, preview and publish) for your existing account.
+Not available yet: custom domains for apps published on Codaq, and native mobile apps. Codaq can work on your GitHub and GitLab repositories and open pull requests (see [Working on GitHub and GitLab repositories](/docs/publishing/github-and-gitlab)). A companion mobile app for iOS and Android covers the core build loop (chat, preview and publish) for your existing account.
 
 ## What it costs
 

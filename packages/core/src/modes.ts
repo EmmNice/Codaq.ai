@@ -11,7 +11,7 @@
  * (a quick edit gets a fast model, a build a stronger one), but never at Max level. Modes are a
  * manual choice for how hard Codaq should work.
  *
- * Plans: Free has Auto only (its fixed setup). Pro and Pay as you go add Fast and Pro. Scale and
+ * Plans: Free has Auto only (its fixed setup). Plus and Pay as you go add Fast and Pro. Scale and
  * Team get all three.
  */
 import type { ModelId } from "./models.js";
