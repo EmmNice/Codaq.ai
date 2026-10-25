@@ -27,7 +27,7 @@ Choose **Light**, **Dark** or **System** (follows your device). The choice is sa
 - **Default model**: Auto (recommended) or any model your plan includes. Saved on this device.
 - **Autonomous mode**: off means the agent asks before sensitive steps; on means it carries on without asking. See [Permissions and autonomous mode](/docs/building/permissions-and-autonomy).
 
-On Free this tab explains that the agent needs a paid plan.
+On Free the picker shows "Free" (Codaq's free setup); the Codaq modes come with a paid plan.
 
 ## Connected accounts
 

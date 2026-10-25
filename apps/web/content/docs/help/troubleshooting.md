@@ -10,7 +10,7 @@
 
 ## Building
 
-**Codaq answers but doesn't build.** On Free, Codaq only chats. Choose a paid plan to use the agent. On other plans, say plainly what to build or change ("add a contact form to the home page").
+**Codaq answers but doesn't build.** Say plainly what to build or change ("add a contact form to the home page").
 
 **"You're out of credits."** Your balance is below $0.10. See [Credits](/docs/billing/credits-and-usage#when-credit-runs-out).
 

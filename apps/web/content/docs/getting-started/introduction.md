@@ -29,7 +29,7 @@ Not available yet: custom domains for apps published on Codaq, and native mobile
 
 Every account starts with **$5 of free AI credit**, no card needed. AI work is paid from credit: each request is charged by the tokens it uses, plus workspace time when the agent builds. Paid plans add monthly credit and unlock the agent, stronger models and team features. Subscribers can top up with extra credit if a month's credit runs out. See [Plans and what they include](/docs/billing/plans) and [Credits and how usage is charged](/docs/billing/credits-and-usage).
 
-> **Note:** On the Free plan you can chat with Codaq to ask questions and plan your app, but building and changing apps uses the agent, which needs a paid plan.
+> **Note:** The agent is included on every plan. On Free it builds with Claude Haiku 4.5 and a smaller step budget per task, paid from your $5 of credit.
 
 ## Next steps
 
