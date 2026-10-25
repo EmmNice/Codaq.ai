@@ -177,13 +177,13 @@ export class Harness {
   }
 
   /** Sends one message the way the editor does and waits for the final result. */
-  async generate(projectId: string, prompt: string, opts: { model?: string; fixError?: string; timeoutMs?: number; stopAfterMs?: number } = {}) {
+  async generate(projectId: string, prompt: string, opts: { model?: string; fixError?: string; securityFix?: boolean; timeoutMs?: number; stopAfterMs?: number } = {}) {
     const wait = this.lastPrompt + MIN_GAP_MS - Date.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     this.lastPrompt = Date.now();
     const started = Date.now();
     const msgs = await this.ws(
-      [{ action: "generate", projectId, model: opts.model ?? "auto", prompt, ...(opts.fixError ? { fixError: opts.fixError } : {}) }],
+      [{ action: "generate", projectId, model: opts.model ?? "auto", prompt, ...(opts.fixError ? { fixError: opts.fixError } : {}), ...(opts.securityFix ? { securityFix: true } : {}) }],
       (m) => m.type === "done" || m.type === "error",
       opts.timeoutMs ?? 300_000,
       opts.stopAfterMs,
