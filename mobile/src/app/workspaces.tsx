@@ -5,6 +5,7 @@ import { Alert as RNAlert, Pressable, Share, View } from "react-native";
 import { Page, SectionLabel } from "@/components/page";
 import { Alert, Button, Card, Input, Spinner, Text } from "@/components/ui";
 import { workspacesApi, type WorkspaceMembers } from "@/lib/api";
+import { firstPlanWith, useAppConfig } from "@/lib/app-config";
 import { userMessage } from "@/lib/errors";
 import { PERSONAL, useMe, useSession } from "@/lib/session";
 import { radius, useTheme } from "@/lib/theme";
@@ -17,6 +18,7 @@ export default function WorkspaceScreen() {
   const t = useTheme();
   const { id = "" } = useLocalSearchParams<{ id?: string }>();
   const me = useMe();
+  const cfg = useAppConfig();
   const { refreshWorkspaces, setWorkspaceId, refreshProjects } = useSession();
   const [data, setData] = useState<WorkspaceMembers | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -193,7 +195,7 @@ export default function WorkspaceScreen() {
           ) : (
             <View style={{ marginTop: 12, flexDirection: "row", alignItems: "center", gap: 12, borderRadius: radius.xl, borderWidth: 1, borderStyle: "dashed", borderColor: t.line, padding: 14 }}>
               <Lock size={16} color={t.slate} />
-              <Text style={{ flex: 1, fontSize: 14 }}>Inviting collaborators is part of the Scale plan and higher.</Text>
+              <Text style={{ flex: 1, fontSize: 14 }}>{(() => { const p = firstPlanWith(cfg, (l) => l.membersPerWorkspace > 0); return p ? `Inviting collaborators is part of the ${p.name} plan and higher.` : "Inviting collaborators isn't included in your plan."; })()}</Text>
               <Button title="See plans" variant="outline" onPress={() => router.push("/plans")} style={{ minHeight: 34, paddingHorizontal: 12, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} />
             </View>
           )

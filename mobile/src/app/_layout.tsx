@@ -8,11 +8,12 @@ import { StatusBar } from "expo-status-bar";
 import * as Updates from "expo-updates";
 import { AlertTriangle } from "lucide-react-native";
 import { useEffect } from "react";
-import { View } from "react-native";
+import { Linking, Platform, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { LogoMark } from "@/components/logo";
 import { ShellProvider } from "@/components/sidebar";
 import { Button, Text } from "@/components/ui";
+import { appVersion, startAppConfig, useAppConfig, versionLess } from "@/lib/app-config";
 import { hardwareKind } from "@/lib/device";
 import { userMessage } from "@/lib/errors";
 import { SessionProvider, useSession } from "@/lib/session";
@@ -23,6 +24,8 @@ import { palettes, useAppScheme, useTheme } from "@/lib/theme";
 console.log(`[codaq] js=${Updates.isEmbeddedLaunch ? "embedded" : Updates.updateId} channel=${Updates.channel ?? "-"} runtime=${Updates.runtimeVersion ?? "-"}`);
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
+// Plans, limits, providers, switches and the minimum app version from the server (lib/app-config.ts).
+void startAppConfig();
 
 // Phones stay portrait; tablets and foldables rotate (the native config allows all orientations,
 // and Android 16 ignores orientation locks on large screens anyway). Every screen also adapts to
@@ -57,11 +60,30 @@ function Loading() {
   );
 }
 
+/** Shown when the server no longer supports this app version (GET /app-config mobile.minVersion). */
+function UpdateRequired() {
+  const t = palettes[useAppScheme()];
+  const store = Platform.OS === "android" ? "market://details?id=ai.codaq.app" : "itms-apps://itunes.apple.com/app/codaq";
+  const web = Platform.OS === "android" ? "https://play.google.com/store/apps/details?id=ai.codaq.app" : "https://apps.apple.com/search?term=codaq";
+  return (
+    <View style={{ flex: 1, justifyContent: "center", padding: 32, gap: 12, backgroundColor: t.obsidian }}>
+      <LogoMark size={40} />
+      <Text tone="white" weight="600" style={{ fontSize: 24, marginTop: 8 }}>Update Codaq to continue</Text>
+      <Text style={{ fontSize: 15, lineHeight: 22 }}>This version of the app is no longer supported. Install the latest version to keep building.</Text>
+      <View style={{ flexDirection: "row", marginTop: 8 }}>
+        <Button title="Update" onPress={() => void Linking.openURL(store).catch(() => Linking.openURL(web))} />
+      </View>
+    </View>
+  );
+}
+
 function RootStack() {
   const { status } = useSession();
+  const { mobile } = useAppConfig();
   const scheme = useAppScheme();
   const t = palettes[scheme];
   if (status === "loading") return <Loading />;
+  if (versionLess(appVersion, mobile.minVersion)) return <UpdateRequired />;
   const signedIn = status === "signedIn";
   return (
     <>

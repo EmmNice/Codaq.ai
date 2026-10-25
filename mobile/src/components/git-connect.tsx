@@ -2,6 +2,7 @@ import * as WebBrowser from "expo-web-browser";
 import { CheckCircle2, ExternalLink } from "lucide-react-native";
 import { useState } from "react";
 import { Alert as RNAlert, Pressable, View } from "react-native";
+import { config } from "@/lib/config";
 import { userMessage } from "@/lib/errors";
 import { integrationsApi, type Connected, type GitHost, type ProviderId } from "@/lib/integrations";
 import { radius, useTheme } from "@/lib/theme";
@@ -21,6 +22,7 @@ export function TokenConnect({
   onChange,
   icon,
   readOnlyNote,
+  method = "token",
 }: {
   provider: GitHost | ProviderId;
   label: string;
@@ -30,6 +32,8 @@ export function TokenConnect({
   onChange: () => Promise<void>;
   icon?: React.ReactNode;
   readOnlyNote?: boolean;
+  /** How the server says this account is connected (GET /app-config providers.*.connect). */
+  method?: string;
 }) {
   const t = useTheme();
   const [open, setOpen] = useState(false);
@@ -64,6 +68,11 @@ export function TokenConnect({
       </View>
     );
   }
+
+  // A connect flow this build doesn't know yet (e.g. "oauth" sign-in): finish it on the web, where
+  // it's already live. The connection then shows here on the next refresh.
+  if (method !== "token")
+    return <Button title={`Connect ${label}`} variant="outline" icon={icon ?? <ExternalLink size={14} color={t.white} />} onPress={() => void WebBrowser.openBrowserAsync(`${config.siteUrl}/integrations`).then(onChange)} style={{ alignSelf: "flex-start" }} />;
 
   if (!open) return <Button title={`Connect ${label}`} variant="outline" icon={icon} onPress={() => setOpen(true)} style={{ alignSelf: "flex-start" }} />;
 

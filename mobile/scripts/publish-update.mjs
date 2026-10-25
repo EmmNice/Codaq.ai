@@ -49,7 +49,9 @@ if (buildRuntime && buildRuntime !== fingerprint && !process.argv.includes("--fo
   process.exit(1);
 }
 console.log(`runtime ${fingerprint}${buildRuntime ? " (matches the latest build)" : " (no finished EAS build on this channel to compare)"}`);
-execFileSync("npx", ["--yes", "eas-cli@latest", "update", "--channel", p.channel, "--message", message, "--platform", "android", "--non-interactive"], {
+// eas-cli now requires --environment with --non-interactive. Our EXPO_PUBLIC_* values come from
+// eas.json (set in env above); the EAS environment only adds variables stored on expo.dev.
+execFileSync("npx", ["--yes", "eas-cli@latest", "update", "--channel", p.channel, "--environment", "preview", "--message", message, "--platform", "android", "--non-interactive"], {
   cwd: root,
   env,
   stdio: "inherit",

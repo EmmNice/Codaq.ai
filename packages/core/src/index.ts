@@ -23,3 +23,5 @@ export * from "./entitlements.js";
 export * from "./customer-id.js";
 export * from "./subscriptions.js";
 export * from "./support-knowledge.js";
+export * from "./integrations-info.js";
+export * from "./app-config.js";

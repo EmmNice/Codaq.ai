@@ -1,7 +1,8 @@
 import * as WebBrowser from "expo-web-browser";
 import { Check } from "lucide-react-native";
 import { View } from "react-native";
-import { formatUsd, PLANS, type PlanId } from "@codaq/core";
+import { formatUsd, type PlanId } from "@codaq/core";
+import { useAppConfig } from "@/lib/app-config";
 import { Badge, Page } from "@/components/page";
 import { Button, Card, Text } from "@/components/ui";
 import { config } from "@/lib/config";
@@ -10,26 +11,27 @@ import { useMe } from "@/lib/session";
 import { radius, useTheme } from "@/lib/theme";
 
 /**
- * Plans (web: billing page plan cards). Everyone sees what each plan includes and which one they
+ * Plans (web: billing page plan cards). The catalog (names, features, prices, order) comes from
+ * GET /app-config, so plan changes show up without an app release. Everyone sees what each plan includes and which one they
  * are on. Prices and "Choose" buttons appear only in builds with EXPO_PUBLIC_PURCHASE_LINKS=1:
  * App Store 3.1.1/3.1.3 and Google Play's Payments policy don't allow buying digital plans
  * outside the store's own billing, or pointing people to it, except where the storefront
  * permits (see config.ts / mobile/README.md).
  */
-const ORDER: PlanId[] = ["FREE", "PRO", "SCALE", "TEAM"];
-
 export default function Plans() {
   const t = useTheme();
   const me = useMe();
   const d = useDeviceLayout();
-  const ids = me.plan === "PAYG" ? (["PAYG", ...ORDER] as PlanId[]) : ORDER;
+  const cfg = useAppConfig();
+  // Pay as you go isn't a plan you pick: it shows only when it's yours.
+  const ids = cfg.planOrder.filter((id): id is PlanId => Boolean(cfg.plans[id]) && (id !== "PAYG" || me.plan === "PAYG"));
   const columns = d.width >= 1000 ? 3 : d.large ? 2 : 1;
 
   return (
-    <Page title="Plans" subtitle={`You're on the ${PLANS[me.plan].name} plan with ${formatUsd(me.balanceMicro)} credit left.`}>
+    <Page title="Plans" subtitle={`You're on the ${cfg.plans[me.plan]?.name ?? me.plan} plan with ${formatUsd(me.balanceMicro)} credit left.`}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
         {ids.map((id) => {
-          const p = PLANS[id];
+          const p = cfg.plans[id];
           const current = id === me.plan;
           return (
             <Card

@@ -2,7 +2,7 @@ import { Check, ChevronDown, Lock, Sparkles } from "lucide-react-native";
 import { useState } from "react";
 import { Modal, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { PLANS } from "@codaq/core";
+import { firstPlanWith, useAppConfig } from "@/lib/app-config";
 import { useSession } from "@/lib/session";
 import { radius, useTheme } from "@/lib/theme";
 import { Text } from "./ui";
@@ -18,11 +18,12 @@ export function ModelPicker({ value, onChange, disabled }: { value: string; onCh
   const insets = useSafeAreaInsets();
   const { me } = useSession();
   const [open, setOpen] = useState(false);
+  const cfg = useAppConfig();
   const models = me?.models ?? [];
   const options = [AUTO, ...models];
   const lockFor = (id: string) => {
     const m = models.find((x) => x.id === id);
-    return m && !m.available ? (m.minPlan ?? "PRO") : null;
+    return m && !m.available ? (m.minPlan ?? firstPlanWith(cfg, (l) => l.agent)?.id ?? "PRO") : null;
   };
   // A saved choice the plan no longer includes (or that is no longer offered) falls back to Auto.
   const current = (!lockFor(value) && options.find((o) => o.id === value)) || AUTO;
@@ -80,7 +81,7 @@ export function ModelPicker({ value, onChange, disabled }: { value: string; onCh
                   {lock ? (
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 4, borderRadius: radius.full, backgroundColor: t.pinkTint, paddingHorizontal: 8, paddingVertical: 2 }}>
                       <Lock size={12} color={t.pink} />
-                      <Text tone="pink" weight="600" style={{ fontSize: 10 }}>{(PLANS as Record<string, { shortName?: string; name: string }>)[lock]?.shortName ?? (PLANS as Record<string, { name: string }>)[lock]?.name ?? lock}</Text>
+                      <Text tone="pink" weight="600" style={{ fontSize: 10 }}>{cfg.plans[lock as keyof typeof cfg.plans]?.shortName ?? cfg.plans[lock as keyof typeof cfg.plans]?.name ?? lock}</Text>
                     </View>
                   ) : selected ? (
                     <Check size={16} color={t.pink} style={{ marginTop: 2 }} />
