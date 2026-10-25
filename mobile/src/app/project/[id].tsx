@@ -1,16 +1,19 @@
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { ArrowLeft, Check, Code2, Eye, FileCode2, Globe, MessageSquare, Rocket } from "lucide-react-native";
+import { ArrowLeft, Check, Code2, Eye, FileCode2, GitPullRequest, Globe, MessageSquare, Rocket, UploadCloud } from "lucide-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert as RNAlert, Pressable, ScrollView, Share, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { buildApp, previewDocument } from "@codaq/core/preview";
 import { Chat } from "@/components/chat";
+import { RepoPicker } from "@/components/repo-picker";
 import { validChoice } from "@/components/model-picker";
 import { OfflineBanner } from "@/components/offline-banner";
+import { GitHostIcon } from "@/components/git-icons";
 import { Preview } from "@/components/preview";
 import { Button, Center, Spinner, Text } from "@/components/ui";
 import { projectsApi, type Project } from "@/lib/api";
+import { importApi } from "@/lib/integrations";
 import { config } from "@/lib/config";
 import { useAppConfig } from "@/lib/app-config";
 import { useDeviceLayout } from "@/lib/device";
@@ -83,6 +86,8 @@ export default function ProjectScreen() {
   const appCfg = useAppConfig();
   const [openFile, setOpenFile] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
+  const [repoPicker, setRepoPicker] = useState(false);
+  const [pushing, setPushing] = useState(false);
   const autostarted = useRef(false);
   const { load, send, setLoadError } = agent;
 
@@ -129,6 +134,22 @@ export default function ProjectScreen() {
       RNAlert.alert("Couldn't publish", userMessage(e));
     } finally {
       setPublishing(false);
+    }
+  };
+
+  const push = async () => {
+    setPushing(true);
+    agent.setNotice(null);
+    try {
+      const r = await importApi.push(projectId);
+      const kind = r.host === "gitlab" ? "merge" : "pull";
+      const n = r.changed + r.removed;
+      agent.setNotice({ kind: "info", text: n ? `Pushed ${n} file${n === 1 ? "" : "s"} to ${r.branch}. ${r.createdPullRequest ? "Opened" : "Updated"} the ${kind} request: ${r.pullRequestUrl}` : `Nothing new to push. The ${kind} request: ${r.pullRequestUrl}` });
+      await agent.load();
+    } catch (e) {
+      agent.setNotice({ kind: "error", text: userMessage(e) });
+    } finally {
+      setPushing(false);
     }
   };
 
@@ -204,6 +225,38 @@ export default function ProjectScreen() {
           )}
         </View>
         <OfflineBanner />
+        {project.importedFrom?.repo ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, borderTopWidth: 1, borderTopColor: t.lineSoft, paddingHorizontal: 12, paddingVertical: 6 }}>
+            <GitHostIcon host={project.importedFrom.host} size={14} color={t.slate2} />
+            <Pressable accessibilityRole="link" accessibilityLabel={`Linked repository ${project.importedFrom.repo}`} disabled={!project.importedFrom.url} onPress={() => project.importedFrom?.url && void WebBrowser.openBrowserAsync(project.importedFrom.url)} style={{ flexShrink: 1 }}>
+              <Text mono numberOfLines={1} style={{ fontSize: 11 }}>{project.importedFrom.repo}</Text>
+            </Pressable>
+            {project.importedFrom.pullRequestUrl ? (
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel={`Codaq's ${project.importedFrom.host === "gitlab" ? "merge" : "pull"} request`}
+                onPress={() => void WebBrowser.openBrowserAsync(project.importedFrom!.pullRequestUrl!)}
+                style={{ flexDirection: "row", alignItems: "center", gap: 4, borderRadius: radius.full, backgroundColor: t.pinkTint, paddingHorizontal: 8, paddingVertical: 2 }}
+              >
+                <GitPullRequest size={11} color={t.pink} />
+                <Text tone="pink" style={{ fontSize: 11 }}>{project.importedFrom.host === "gitlab" ? "MR" : "PR"} #{project.importedFrom.pullRequestNumber}</Text>
+              </Pressable>
+            ) : null}
+            <View style={{ flex: 1 }} />
+            {project.role !== "editor" ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Push to ${project.importedFrom.repo}`}
+                disabled={pushing || busy}
+                onPress={() => void push()}
+                style={{ flexDirection: "row", alignItems: "center", gap: 6, borderRadius: radius.lg, paddingHorizontal: 10, paddingVertical: 4, opacity: pushing || busy ? 0.5 : 1 }}
+              >
+                {pushing ? <ActivityIndicator size={12} color={t.slate2} /> : <UploadCloud size={14} color={t.slate2} />}
+                <Text style={{ fontSize: 12 }}>Push</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
       </View>
 
       <View testID={busy ? "task-busy" : "task-idle"} accessible accessibilityLabel={`${busy ? "task-busy" : "task-idle"} turns-${agent.generations.length}`} style={{ height: 1 }} />
@@ -235,6 +288,7 @@ export default function ProjectScreen() {
             onDecide={agent.decide}
             onSecret={agent.answerSecret}
             pendingPrompt={params.prompt}
+            onPickRepo={project.role !== "editor" && !hasFiles && !project.importedFrom?.repo && !params.prompt ? () => setRepoPicker(true) : undefined}
             onOpenFile={(f) => {
               setOpenFile(f);
               setPane("code");
@@ -265,6 +319,7 @@ export default function ProjectScreen() {
         )}
       </View>
 
+      <RepoPicker projectId={projectId} open={repoPicker} onClose={() => setRepoPicker(false)} onLinked={async () => void (await agent.load())} />
       {/* Phone tab bar (web: grid-cols-4 nav; Console stays on the web) */}
       {wide ? <SafeAreaView edges={["bottom"]} /> : <SafeAreaView edges={["bottom"]} style={{ borderTopWidth: 1, borderTopColor: t.lineSoft, backgroundColor: t.charcoal }}>
         <View accessibilityRole="tablist" style={{ flexDirection: "row" }}>

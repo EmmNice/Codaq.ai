@@ -35,7 +35,12 @@ export interface AppConfig {
   features: Record<Feature, boolean>;
   maintenanceMessage: string;
   supportEmail: string;
-  mobile: { minVersion: string };
+  /**
+   * minVersion: oldest supported app version. gitSignIn: this API finishes GitHub/GitLab sign-ins
+   * started in the app (hands them back to codaq://oauth-return); older APIs don't, so the app
+   * sends people to the website instead.
+   */
+  mobile: { minVersion: string; gitSignIn?: boolean };
 }
 
 export function buildAppConfig(input: { features: Record<Feature, boolean>; maintenanceMessage: string; supportEmail: string }): AppConfig {
@@ -52,6 +57,6 @@ export function buildAppConfig(input: { features: Record<Feature, boolean>; main
     features: input.features,
     maintenanceMessage: input.maintenanceMessage,
     supportEmail: input.supportEmail,
-    mobile: { minVersion: MOBILE_MIN_VERSION },
+    mobile: { minVersion: MOBILE_MIN_VERSION, gitSignIn: true },
   };
 }

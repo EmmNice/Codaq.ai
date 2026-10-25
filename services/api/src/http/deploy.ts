@@ -34,7 +34,7 @@ import { buildPublishArtifact, PublishValidationError, showsBadge, withBadge } f
 
 const integrationKey = (sub: string, provider: ProviderId | GitHost) => ({ PK: `USER#${sub}`, SK: `INTEGRATION#${provider}` });
 
-const OAuthStart = z.object({ origin: z.string().url().max(200), install: z.boolean().optional() });
+const OAuthStart = z.object({ origin: z.string().url().max(200), install: z.boolean().optional(), client: z.enum(["web", "mobile"]).optional() });
 const OAuthCallback = z.object({ code: z.string().min(4).max(500), state: z.string().min(16).max(100) });
 const TokenBody = z.object({ token: z.string().trim().min(10).max(500) });
 const EnvBody = z.object({ vars: z.record(z.string(), z.string().max(MAX_VALUE).nullable()) });
@@ -93,7 +93,7 @@ export const main = handler(async (event: AuthedEvent) => {
       if (!gitHost) throw new HttpError(404, "UNKNOWN_PROVIDER");
       const body = parseBody(event, OAuthStart);
       if ((await hit("OAUTHSTART", me.sub, HOUR)) > 30) throw new HttpError(429, "RATE_LIMITED");
-      const r = await startAuthorization(me.sub, provider as GitHost, body.origin);
+      const r = await startAuthorization(me.sub, provider as GitHost, body.origin, body.client);
       // GitHub: the install page (choose repositories) carries the same one-time state.
       const url = body.install && r.installUrl ? `${r.installUrl}?state=${new URL(r.url).searchParams.get("state")}` : r.url;
       return json(200, { url });

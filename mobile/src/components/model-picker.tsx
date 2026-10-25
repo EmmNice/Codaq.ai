@@ -35,13 +35,15 @@ export function ModelPicker({ value, onChange, disabled }: { value: string; onCh
   const cfg = useAppConfig();
   const byModes = Boolean(me?.modes?.length);
   const models: { id: string; label: string; description: string; available: boolean; minPlan?: string }[] = (byModes ? me?.modes : me?.models) ?? [];
-  const options = [AUTO, ...models];
+  // On Free (no modes) the only choice is Codaq's free setup, so it's called "Free", not "Auto" (as on the web).
+  const auto = byModes && !models.some((m) => m.available) ? { ...AUTO, label: "Free", description: "Codaq's free setup. It picks the model for each task." } : AUTO;
+  const options = [auto, ...models];
   const lockFor = (id: string) => {
     const m = models.find((x) => x.id === id);
     return m && !m.available ? (m.minPlan ?? firstPlanWith(cfg, (l) => l.agent)?.id ?? "PRO") : null;
   };
   // A saved choice the plan no longer includes (or that is no longer offered) falls back to Auto.
-  const current = (!lockFor(value) && options.find((o) => o.id === value)) || AUTO;
+  const current = (!lockFor(value) && options.find((o) => o.id === value)) || auto;
 
   return (
     <>

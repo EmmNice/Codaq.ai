@@ -47,12 +47,20 @@ export function callbackUrl(host: GitHost, origin: string | undefined): string {
   return `${o}/integrations/${host}/callback`;
 }
 
+/**
+ * Sign-ins started in the mobile app: the provider still returns to the site's callback page (the
+ * only redirect registered with GitHub/GitLab), which sees this prefix and hands code + state to
+ * the app (codaq://oauth-return) instead of finishing in the browser. The state stays one-time and
+ * bound to the user, so a code that reaches another app can't be redeemed without their session.
+ */
+export const MOBILE_STATE_PREFIX = "m.";
+
 /** Starts a connection: a one-time state bound to this user, and the provider's sign-in URL. */
-export async function startAuthorization(sub: string, host: GitHost, origin: string | undefined): Promise<{ url: string; installUrl?: string }> {
+export async function startAuthorization(sub: string, host: GitHost, origin: string | undefined, client: "web" | "mobile" = "web"): Promise<{ url: string; installUrl?: string }> {
   const app = await oauthApp(host);
   if (!app) throw new HttpError(503, "NOT_CONFIGURED", `Connecting ${host === "github" ? "GitHub" : "GitLab"} isn't set up yet.`);
   const redirectUri = callbackUrl(host, origin);
-  const state = randomBytes(24).toString("base64url");
+  const state = `${client === "mobile" ? MOBILE_STATE_PREFIX : ""}${randomBytes(24).toString("base64url")}`;
   await ddb.send(
     new PutCommand({
       TableName: env.tableName,

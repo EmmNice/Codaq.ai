@@ -1,19 +1,4 @@
-import {
-  ArrowUp,
-  Check,
-  ChevronDown,
-  CircleCheck,
-  CircleStop,
-  CircleX,
-  FilePen,
-  FilePlus2,
-  KeyRound,
-  MessageCircleQuestion,
-  ShieldAlert,
-  ShieldCheck,
-  Wrench,
-  Zap,
-} from "lucide-react-native";
+import { ArrowUp, Check, ChevronDown, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, ShieldAlert, ShieldCheck, Wrench, Zap } from "lucide-react-native";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Linking, Pressable, ScrollView, TextInput, View, type ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -292,6 +277,7 @@ export function Chat({
   onSecret,
   onOpenFile,
   pendingPrompt,
+  onPickRepo,
 }: {
   generations: Generation[];
   stream: StreamState | null;
@@ -317,6 +303,8 @@ export function Chat({
    * has loaded; without this the empty "What should we build?" card flashed in between.
    */
   pendingPrompt?: string;
+  /** New, empty project: offer to work on a GitHub/GitLab repository instead. */
+  onPickRepo?: () => void;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -368,6 +356,16 @@ export function Chat({
                 ? "Describe the app or the change you want. You'll see the plan, each file as it's written, and the app running in Preview."
                 : "Your plan includes chat with Codaq: ask questions and plan your app. The Codaq agent, which writes and fixes the code, isn't included."}
             </Text>
+            {onPickRepo ? (
+              <Button
+                title="Work on a GitHub or GitLab repository"
+                variant="outline"
+                icon={<GitPullRequest size={14} color={t.white} />}
+                onPress={onPickRepo}
+                style={{ alignSelf: "flex-start", marginTop: 16, minHeight: 36, paddingVertical: 6, paddingHorizontal: 12 }}
+                textStyle={{ fontSize: 12 }}
+              />
+            ) : null}
           </View>
         ) : null}
 

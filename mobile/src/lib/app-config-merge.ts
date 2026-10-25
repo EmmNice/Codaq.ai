@@ -42,7 +42,10 @@ export function mergeAppConfig(base: AppConfig, raw: unknown): AppConfig {
   if (isObj(raw.features)) out.features = { ...base.features, ...Object.fromEntries(Object.entries(raw.features).filter(([, v]) => typeof v === "boolean")) };
   if (typeof raw.maintenanceMessage === "string" && raw.maintenanceMessage.length <= 300) out.maintenanceMessage = raw.maintenanceMessage;
   if (typeof raw.supportEmail === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw.supportEmail)) out.supportEmail = raw.supportEmail;
-  if (isObj(raw.mobile) && typeof raw.mobile.minVersion === "string" && /^\d+(\.\d+){0,2}$/.test(raw.mobile.minVersion)) out.mobile = { minVersion: raw.mobile.minVersion };
+  if (isObj(raw.mobile)) {
+    const minVersion = typeof raw.mobile.minVersion === "string" && /^\d+(\.\d+){0,2}$/.test(raw.mobile.minVersion) ? raw.mobile.minVersion : base.mobile.minVersion;
+    out.mobile = { minVersion, gitSignIn: raw.mobile.gitSignIn === true };
+  }
   return out;
 }
 

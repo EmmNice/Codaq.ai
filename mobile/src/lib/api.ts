@@ -122,7 +122,7 @@ export interface Project {
   publishedAt?: string;
   publishedVersion?: number;
   deployments?: Record<string, { url: string; dashboardUrl?: string; mode?: string; note?: string; deployedAt?: string }>;
-  importedFrom?: { host: "github" | "gitlab"; repo: string; ref: string; url?: string };
+  importedFrom?: { host: "github" | "gitlab"; repo: string; ref: string; url?: string; branch?: string; pullRequestUrl?: string; pullRequestNumber?: number; pushedAt?: string };
   workspaceId?: string;
   role?: "owner" | "editor";
   hideBadge?: boolean;

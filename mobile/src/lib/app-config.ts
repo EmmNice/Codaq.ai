@@ -30,6 +30,8 @@ const bundled: AppConfig = buildAppConfig({
   maintenanceMessage: "This feature is temporarily unavailable. Please try again soon.",
   supportEmail: "support@getcodaq.com",
 });
+// Not until the server says so (see AppConfig.mobile.gitSignIn).
+bundled.mobile = { minVersion: bundled.mobile.minVersion, gitSignIn: false };
 
 let current: AppConfig = bundled;
 let fetchedAt = 0;

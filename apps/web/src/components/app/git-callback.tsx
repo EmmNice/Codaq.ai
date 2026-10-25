@@ -13,6 +13,7 @@ import { GIT_INFO, integrationsApi, takeGitReturn, type GitHost } from "@/lib/in
 export function GitCallback({ host }: { host: GitHost }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [toApp, setToApp] = useState<string | null>(null);
   const ran = useRef(false);
   useEffect(() => {
     if (ran.current) return;
@@ -20,9 +21,17 @@ export function GitCallback({ host }: { host: GitHost }) {
     const q = new URLSearchParams(location.search);
     const code = q.get("code");
     const state = q.get("state");
+    // Started in the Codaq mobile app ("m." state, see services/api/src/lib/git-auth.ts): hand the
+    // result back to the app, which finishes the connection with its own session.
+    if (state?.startsWith("m.")) {
+      const back = `codaq://oauth-return?${new URLSearchParams({ host, ...Object.fromEntries(q) })}`;
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setToApp(back);
+      location.replace(back);
+      return;
+    }
     const back = takeGitReturn();
     if (q.get("error")) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setError(q.get("error_description") ?? `${GIT_INFO[host].label} sign-in was cancelled.`);
       return;
     }
@@ -36,7 +45,14 @@ export function GitCallback({ host }: { host: GitHost }) {
 
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-4 px-6 text-center">
-      {error ? (
+      {toApp ? (
+        <>
+          <p className="max-w-sm text-sm text-slate">Returning to the Codaq app…</p>
+          <a href={toApp} className="btn-primary">
+            Open Codaq
+          </a>
+        </>
+      ) : error ? (
         <>
           <p className="max-w-sm text-sm text-slate">{error}</p>
           <Link href="/import" className="btn-outline">
