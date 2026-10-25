@@ -7,7 +7,7 @@ Bring an existing project into Codaq from GitHub, GitLab or a ZIP file on the **
    - GitLab: a personal access token with the `read_api` and `read_repository` scopes.
 2. On **Import**, choose the repository (and optionally a branch or tag) and a project name.
 
-Bitbucket isn't supported. Pushing changes back to GitHub or GitLab isn't available yet; download a ZIP instead.
+Bitbucket isn't supported. A plain import is a copy; to have Codaq push changes back and open pull requests, see [Working on GitHub and GitLab repositories](/docs/publishing/github-and-gitlab).
 
 ## From a ZIP
 

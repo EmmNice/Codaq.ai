@@ -4,7 +4,7 @@ Yes. Download it any time as a ZIP and host it anywhere.
 
 ## Is there a free plan?
 
-Yes. Free includes $5 of credit once, AI chat, the editor, preview, import and up to 3 published apps. Building with the agent needs a paid plan.
+Yes. Free includes $5 of credit once, the agent (on Claude Haiku 4.5, with a smaller step budget), chat, the editor, preview, import and up to 3 published apps. Paid plans add the AI modes, stronger models, your own API keys and more.
 
 ## Does unused credit roll over?
 

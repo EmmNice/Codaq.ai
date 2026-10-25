@@ -45,7 +45,10 @@ Every error has a stable `error` code and a `message` written for people. This l
 | `ACCOUNT_CLOSED` | The account is closed. Support can restore it within 14 days. |
 | `ACCOUNT_BLOCKED` | The account is paused or banned. Contact support. |
 | `PLAN_REQUIRED` | Your plan doesn't include this; `details.requiredPlan` says which does. |
-| `AGENT_NOT_IN_PLAN` | Building uses the agent, which needs a paid plan. |
+| `AGENT_NOT_IN_PLAN` | Your plan doesn't include the agent (no plan is like this by default). |
+| `PLAN_REQUIRED` | The feature needs a paid plan (for example your own API keys). |
+| `BYOK_NOT_SET` / `BYOK_DISABLED` | You chose your own API key, but it isn't added or is turned off. Add or turn it on in Settings → API integration, or choose Auto. |
+| `NO_CREDIT` / `INVALID_KEY` | Your own API key is out of credit or was rejected by the provider. Fix it with the provider, or switch to Codaq's models. |
 | `PAYG_NOT_AVAILABLE` | Pay as you go is available once you've had a paid plan. Choose a plan first. |
 | `MODEL_NOT_IN_PLAN` | The model you chose isn't on your plan. Choose a mode or upgrade. |
 | `MODE_NOT_IN_PLAN` | The AI mode you chose isn't on your plan (for example Codaq Max needs Scale). Choose another mode or upgrade. |
