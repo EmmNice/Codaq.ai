@@ -1,7 +1,7 @@
 import { isModelId, MODELS, modelReachable, type ModelId } from "./models.js";
 import { planAllowsModel, purchasablePlanForModel, type PlanModels } from "./entitlements.js";
 import { PLANS, type PlanId } from "./plans.js";
-import { DEFAULT_MODE, isModeChoice, minPlanForMode, MODES, modeOf, modesForPlan, type CodaqMode } from "./modes.js";
+import { AUTO_CAP, isModeChoice, minPlanForMode, MODES, modeOf, modesForPlan, type CodaqMode } from "./modes.js";
 
 /**
  * Request routing: two independent decisions for every message.
@@ -264,15 +264,14 @@ export function decideRoute(input: {
 }): RouteDecision {
   const plan = input.plan ?? "SCALE";
   const approved = input.approvedModels ?? [];
-  // A Codaq mode: the plan must include it. "auto" means the default mode on plans that have modes.
+  // A Codaq mode is a manual choice and the plan must include it. Auto is separate: Codaq picks the
+  // best model for each task, capped below Max (Auto never runs at full capacity by default).
   const plansModes = modesForPlan(plan);
   let codaqMode: CodaqMode | null = null;
   if (isModeChoice(input.requestedModel)) {
     const m = modeOf(input.requestedModel);
     if (!plansModes.includes(m)) throw new ModeNotInPlanError(m, minPlanForMode(m));
     codaqMode = m;
-  } else if ((!input.requestedModel || input.requestedModel === "auto") && plansModes.length) {
-    codaqMode = plansModes.includes(DEFAULT_MODE) ? DEFAULT_MODE : plansModes[0]!;
   } else if (input.requestedModel && input.requestedModel !== "auto") {
     if (!isModelId(input.requestedModel) || !MODELS[input.requestedModel].selectable || !modelReachable(input.requestedModel, approved)) {
       throw new Error(`Model not available: ${input.requestedModel}`);
@@ -312,6 +311,11 @@ export function decideRoute(input: {
   const pinned = input.requestedModel && input.requestedModel !== "auto" && !isModeChoice(input.requestedModel);
   const model = pinned
     ? (input.requestedModel as ModelId)
-    : (codaqMode && modeModelFor(codaqMode, plan, mode, effComplexity, approved, input.planModels)) || autoModelFor(plan, mode, effComplexity, approved, input.planModels);
+    : codaqMode
+      ? modeModelFor(codaqMode, plan, mode, effComplexity, approved, input.planModels) || autoModelFor(plan, mode, effComplexity, approved, input.planModels)
+      : // Auto on plans with modes: the best model for the task from the balanced (Pro) lists, so a
+        // simple edit gets Haiku and a build gets Sonnet, never the Max models.
+        (plansModes.length ? modeModelFor(AUTO_CAP, plan, mode, effComplexity, approved, input.planModels) : null) ||
+        autoModelFor(plan, mode, effComplexity, approved, input.planModels);
   return { intent: finalIntent, mode, complexity: effComplexity, model, codaqMode, reason: classified ? "classifier" : "heuristic" };
 }

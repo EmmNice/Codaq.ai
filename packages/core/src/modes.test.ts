@@ -20,10 +20,12 @@ describe("Codaq modes", () => {
     expect(() => build("FREE", "codaq-pro")).toThrow(ModeNotInPlanError);
   });
 
-  it("Auto is Codaq Pro, never Max, even on Scale for a heavy build", () => {
+  it("Auto is not a mode: it picks per task and never uses the Max models, even on Scale", () => {
     const r = build("SCALE", "auto");
-    expect(r.codaqMode).toBe("pro");
+    expect(r.codaqMode).toBeNull();
     expect(r.model).toBe("claude-sonnet-4-6");
+    const tweak = decideRoute({ plan: "SCALE", requestedModel: "auto", prompt: "change the button label", fileCount: 3, classifierOutput: "change light" });
+    expect(tweak.model).toBe("claude-haiku-4-5");
   });
 
   it("Max uses Opus on Scale; Fast uses Haiku; Free has no mode", () => {

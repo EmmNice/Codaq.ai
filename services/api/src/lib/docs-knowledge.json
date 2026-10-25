@@ -686,69 +686,63 @@
  },
  {
   "id": "docs:building/ai-models",
-  "title": "AI models and Auto",
+  "title": "AI modes",
   "url": "/docs/building/ai-models",
   "tags": [
    "building with ai",
-   "models",
-   "auto"
+   "modes"
   ],
-  "body": "Codaq offers models from Anthropic, Amazon, Meta and OpenAI. You can leave the choice to **Auto** or pick a model yourself in the model picker next to the prompt box."
+  "body": "You choose how Codaq works with an **AI mode** in the picker next to the prompt box. Each mode is a set of rules Codaq applies on its servers: which models it uses, how many steps the agent may take, and how carefully it plans and checks its work."
+ },
+ {
+  "id": "docs:building/ai-models#the-three-modes",
+  "title": "AI modes: The three modes",
+  "url": "/docs/building/ai-models",
+  "tags": [
+   "building with ai",
+   "modes"
+  ],
+  "body": "|  | Codaq Fast | Codaq Pro | Codaq Max |\n| --- | --- | --- | --- |\n| Best for | Quickest and cheapest. Best for simple prompts and small edits. | Balanced speed, quality and cost. The default for building apps. | Strongest models with deeper reasoning, for complex apps and hard bugs. |\n| Builds use | Claude Haiku 4.5, then Claude Sonnet 4.6 | Claude Sonnet 5.5, then Claude Sonnet 4.6 | Claude Opus 5.5, then Claude Opus 4.6, then Claude Sonnet 5.5, then Claude Sonnet 4.6 |\n| Steps per task (model calls) | 25 | 60 | 100 |\n| Deeper reasoning before it starts | No | No | Yes |\n| Design review before it finishes | No | Yes | Yes |\n| Plans | Pay as you go, Pro, Scale, Team | Pay as you go, Pro, Scale, Team | Scale, Team |\n\n- **Codaq Fast** is the quickest and cheapest. Use it for small edits, questions and simple pages.\n- **Codaq Pro** is the default. It balances speed, quality and cost, and suits most apps.\n- **Codaq Max** uses the strongest models, plans with deeper reasoning before it starts, and can take more steps. Use it for complex apps, architecture changes, hard bugs and changes across many files. It costs more per task.\n\nIf you don't choose, Codaq uses **Codaq Pro**. Codaq never switches to Max on its own."
+ },
+ {
+  "id": "docs:building/ai-models#modes-by-plan",
+  "title": "AI modes: Modes by plan",
+  "url": "/docs/building/ai-models",
+  "tags": [
+   "building with ai",
+   "modes"
+  ],
+  "body": "- **Free** builds with Codaq's standard setup (Claude Haiku 4.5 with a smaller step budget). Modes aren't available on Free.\n- **Pro and Pay as you go** can use Codaq Fast and Codaq Pro.\n- **Scale and Team** can use all three, including Codaq Max.\n\nModes your plan doesn't include show a lock with the plan that has them. The rule is enforced on Codaq's servers: a request in a mode your plan doesn't include is refused with a message such as \"Codaq Max needs the Scale plan or higher.\""
+ },
+ {
+  "id": "docs:building/ai-models#how-a-mode-picks-its-model",
+  "title": "AI modes: How a mode picks its model",
+  "url": "/docs/building/ai-models",
+  "tags": [
+   "building with ai",
+   "modes"
+  ],
+  "body": "1. A small, fast model reads your message and decides whether it's a question or a build, and how big the job is (light, standard or heavy). If that fails, simple rules decide instead.\n2. Codaq takes the first model from the mode's list that your plan includes and that is available. Questions and planning use the mode's chat models.\n3. If a model is unavailable when the request starts, Codaq continues on another one and tells you.\n\nA new app is always at least \"standard\". It's \"heavy\" when it asks for something complex (a dashboard, SaaS, CRM, shop, sign-in, payments, a backend or database) or the project is already large. In Codaq Max, tasks are never treated as light.\n\nThe router call itself costs a tiny amount of credit and is added to the request it routed."
  },
  {
   "id": "docs:building/ai-models#models-by-plan",
-  "title": "AI models and Auto: Models by plan",
+  "title": "AI modes: Models by plan",
   "url": "/docs/building/ai-models",
   "tags": [
    "building with ai",
-   "models",
-   "auto"
+   "modes"
   ],
-  "body": "| Model | Provider | Free | Pay as you go | Pro | Scale | Team | Status |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| Claude Opus 4.6 | Anthropic |  |  |  | ✓ | ✓ | Available |\n| Claude Sonnet 4.6 | Anthropic |  | ✓ | ✓ | ✓ | ✓ | Available |\n| Claude Haiku 4.5 | Anthropic |  | ✓ | ✓ | ✓ | ✓ | Available |\n| Llama 4 Maverick | Meta | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| Amazon Nova Pro | Amazon | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| OpenAI gpt-oss-120b | OpenAI | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| Claude Opus 5.5 | Anthropic |  |  |  | ✓ | ✓ | Coming soon |\n| Claude Sonnet 5.5 | Anthropic |  |  |  |  | ✓ | Coming soon |\n| Claude Fable 5.1 | Anthropic |  |  |  |  | ✓ | Coming soon |\n| OpenAI GPT-6.1 Sol | OpenAI |  |  |  |  | ✓ | Coming soon |\n| OpenAI GPT-6 Astra | OpenAI |  |  |  |  | ✓ | Coming soon |\n| OpenAI GPT-6 Luna | OpenAI |  |  |  |  | ✓ | Coming soon |\n\nThe models on a plan can change over time; when they do, every customer gets an email about it. The model picker always shows what your account can use right now.\n\nSome newer models in the table aren't available yet. They don't appear in the picker until they are, and then they're added automatically."
+  "body": "These are the models behind the modes, and which plan includes each one.\n\n| Model | Provider | Free | Pay as you go | Pro | Scale | Team | Status |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| Claude Opus 4.6 | Anthropic |  |  |  | ✓ | ✓ | Available |\n| Claude Sonnet 4.6 | Anthropic |  | ✓ | ✓ | ✓ | ✓ | Available |\n| Claude Haiku 4.5 | Anthropic |  | ✓ | ✓ | ✓ | ✓ | Available |\n| Llama 4 Maverick | Meta | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| Amazon Nova Pro | Amazon | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| OpenAI gpt-oss-120b | OpenAI | ✓ | ✓ | ✓ | ✓ | ✓ | Available |\n| Claude Opus 5.5 | Anthropic |  |  |  | ✓ | ✓ | Coming soon |\n| Claude Sonnet 5.5 | Anthropic |  |  |  |  | ✓ | Coming soon |\n| Claude Fable 5.1 | Anthropic |  |  |  |  | ✓ | Coming soon |\n| OpenAI GPT-6.1 Sol | OpenAI |  |  |  |  | ✓ | Coming soon |\n| OpenAI GPT-6 Astra | OpenAI |  |  |  |  | ✓ | Coming soon |\n| OpenAI GPT-6 Luna | OpenAI |  |  |  |  | ✓ | Coming soon |\n\nSome newer models in the table aren't available yet. Modes start using them automatically once they are."
  },
  {
-  "id": "docs:building/ai-models#auto",
-  "title": "AI models and Auto: Auto",
+  "id": "docs:building/ai-models#which-mode-costs-what",
+  "title": "AI modes: Which mode costs what",
   "url": "/docs/building/ai-models",
   "tags": [
    "building with ai",
-   "models",
-   "auto"
+   "modes"
   ],
-  "body": "Auto picks a model for each message, so small requests don't pay top rates.\n\n1. A small, fast model (Amazon Nova Micro) reads your message and decides whether it's a question or a build, and how big the job is (light, standard or heavy). If that fails, simple rules decide instead.\n2. Codaq takes the first model from the list below that your plan includes and that is available.\n\n| Kind of request | Light | Standard | Heavy |\n| --- | --- | --- | --- |\n| Questions and planning (chat) | Haiku 4.5, then Nova Pro | Haiku 4.5, then Nova Pro | Sonnet 5.5, Sonnet 4.6, then Nova Pro |\n| Builds and changes (agent) | Haiku 4.5, then Sonnet 4.6 | Sonnet 5.5, then Sonnet 4.6 | Opus 5.5, Opus 4.6, Sonnet 5.5, then Sonnet 4.6 |\n\nA new app is always at least \"standard\". It's \"heavy\" when it asks for something complex (a dashboard, SaaS, CRM, shop, sign-in, payments, a backend or database) or the project is already large (a backend, more than 15 files or about 60,000 characters). Fixing a bug in an app with a backend is heavy.\n\nIf none of those models is on your plan, Auto falls back to the best one you have (Sonnet 4.6, Opus 4.6, Haiku 4.5, Nova Pro, gpt-oss-120b or Llama 4, in that order). On Free that means Nova Pro.\n\nThe router call itself costs a tiny amount of credit and is added to the request it routed."
- },
- {
-  "id": "docs:building/ai-models#choosing-a-model-yourself",
-  "title": "AI models and Auto: Choosing a model yourself",
-  "url": "/docs/building/ai-models",
-  "tags": [
-   "building with ai",
-   "models",
-   "auto"
-  ],
-  "body": "Open the picker and choose a model. Your choice is remembered on this device (change the default in **Settings → AI & agent**). Models your plan doesn't include show a lock with the plan that has them; selecting them does nothing. If a saved choice stops being available, the picker goes back to Auto.\n\nIf you pin a model that's no longer available or isn't on your plan, the request is refused with a message such as \"Claude Opus 4.6 needs the Scale plan or higher. Choose Auto or upgrade to use it.\""
- },
- {
-  "id": "docs:building/ai-models#which-model-costs-what",
-  "title": "AI models and Auto: Which model costs what",
-  "url": "/docs/building/ai-models",
-  "tags": [
-   "building with ai",
-   "models",
-   "auto"
-  ],
-  "body": "Each model has its own price per token, so the same request costs different amounts on different models. Opus models cost about five times as much as Haiku per token. See the rate table in Credits and how usage is charged (/docs/billing/credits-and-usage#rates-per-model)."
- },
- {
-  "id": "docs:building/ai-models#stronger-planning-on-big-builds",
-  "title": "AI models and Auto: Stronger planning on big builds",
-  "url": "/docs/building/ai-models",
-  "tags": [
-   "building with ai",
-   "models",
-   "auto"
-  ],
-  "body": "On Scale and Team, the **Boost** agent gives tasks more steps. Auto can also pick stronger models on these plans, because the plans include them."
+  "body": "Each model has its own price per token, and Max also takes more steps, so the same request costs more in Max than in Fast. See the rate table in Credits and how usage is charged (/docs/billing/credits-and-usage#rates-per-model)."
  },
  {
   "id": "docs:building/chat-and-agent",
@@ -1445,7 +1439,7 @@
    "they",
    "include"
   ],
-  "body": "Codaq has one free plan and three paid plans. Prices are in US dollars.\n\n|  | Free | Pay as you go | Pro | Scale | Team |\n| --- | --- | --- | --- | --- | --- |\n| Price | $0 | Extra credit, for accounts that have had a paid plan | $20/month or $216/year | $80/month or $864/year | $250/month or $2700/year |\n| Credit | $5.00 once | What you buy ($5–$500 at a time), never expires | $20 every month | $80 every month | $250 every month |\n| The building agent | Yes | Yes | Yes | Yes | Yes |\n| Tasks at the same time | 1 | 2 | 2 | 4 | 6 |\n| Boost agent (bigger step budget on large tasks) | No | No | No | Yes | Yes |\n| Extra workspaces | 0 | 5 | 5 | 20 | 100 |\n| Collaborators per workspace | None | None | None | 5 | 25 |\n| Remove \"Made with Codaq\" badge | No | Yes | Yes | Yes | Yes |\n| Console running time per day | 15 min | 180 min | 180 min | 600 min | 1440 min |\n| Help from a person | No (assistant only) | Billing questions | Billing questions | Everything | Everything |\n\nYearly billing is 10% off: you pay for 12 months at once and get 12 months of credit at once."
+  "body": "Codaq has one free plan and three paid plans. Prices are in US dollars.\n\n|  | Free | Pay as you go | Pro | Scale | Team |\n| --- | --- | --- | --- | --- | --- |\n| Price | $0 | Extra credit, for accounts that have had a paid plan | $20/month or $216/year | $80/month or $864/year | $250/month or $2700/year |\n| Credit | $5.00 once | What you buy ($5–$500 at a time), never expires | $20 every month | $80 every month | $250 every month |\n| The building agent | Yes | Yes | Yes | Yes | Yes |\n| AI modes | Standard setup | Fast, Pro | Fast, Pro | Fast, Pro, Max | Fast, Pro, Max |\n| Tasks at the same time | 1 | 2 | 2 | 4 | 6 |\n| Boost agent (bigger step budget on large tasks) | No | No | No | Yes | Yes |\n| Extra workspaces | 0 | 5 | 5 | 20 | 100 |\n| Collaborators per workspace | None | None | None | 5 | 25 |\n| Remove \"Made with Codaq\" badge | No | Yes | Yes | Yes | Yes |\n| Console running time per day | 15 min | 180 min | 180 min | 600 min | 1440 min |\n| Help from a person | No (assistant only) | Billing questions | Billing questions | Everything | Everything |\n\nYearly billing is 10% off: you pay for 12 months at once and get 12 months of credit at once."
  },
  {
   "id": "docs:billing/plans#free",
@@ -2284,7 +2278,7 @@
    "error",
    "codes"
   ],
-  "body": "| Code | Meaning |\n| --- | --- |\n| `ACCOUNT_CLOSED` | The account is closed. Support can restore it within 14 days. |\n| `ACCOUNT_BLOCKED` | The account is paused or banned. Contact support. |\n| `PLAN_REQUIRED` | Your plan doesn't include this; `details.requiredPlan` says which does. |\n| `AGENT_NOT_IN_PLAN` | Building uses the agent, which needs a paid plan. |\n| `PAYG_NOT_AVAILABLE` | Pay as you go is available once you've had a paid plan. Choose a plan first. |\n| `MODEL_NOT_IN_PLAN` | The model you chose isn't on your plan. Choose Auto or upgrade. |\n| `WORKSPACE_LIMIT`, `MEMBER_LIMIT`, `PROJECT_LIMIT`, `PUBLISH_LIMIT`, `RUN_LIMIT` | A plan limit is reached. |\n| `OWNER_ONLY` | Only the project's owner can do this. |\n| `INVITE_EMAIL_MISMATCH`, `INVITE_UNAVAILABLE` | The invitation is for another email, or the owner's plan no longer allows members. |\n| `SIGNUP_BLOCKED` | Sign-ups from your network are blocked for a while. |"
+  "body": "| Code | Meaning |\n| --- | --- |\n| `ACCOUNT_CLOSED` | The account is closed. Support can restore it within 14 days. |\n| `ACCOUNT_BLOCKED` | The account is paused or banned. Contact support. |\n| `PLAN_REQUIRED` | Your plan doesn't include this; `details.requiredPlan` says which does. |\n| `AGENT_NOT_IN_PLAN` | Building uses the agent, which needs a paid plan. |\n| `PAYG_NOT_AVAILABLE` | Pay as you go is available once you've had a paid plan. Choose a plan first. |\n| `MODEL_NOT_IN_PLAN` | The model you chose isn't on your plan. Choose a mode or upgrade. |\n| `MODE_NOT_IN_PLAN` | The AI mode you chose isn't on your plan (for example Codaq Max needs Scale). Choose another mode or upgrade. |\n| `WORKSPACE_LIMIT`, `MEMBER_LIMIT`, `PROJECT_LIMIT`, `PUBLISH_LIMIT`, `RUN_LIMIT` | A plan limit is reached. |\n| `OWNER_ONLY` | Only the project's owner can do this. |\n| `INVITE_EMAIL_MISMATCH`, `INVITE_UNAVAILABLE` | The invitation is for another email, or the owner's plan no longer allows members. |\n| `SIGNUP_BLOCKED` | Sign-ups from your network are blocked for a while. |"
  },
  {
   "id": "docs:developers/error-codes#404-not-found",
@@ -2348,7 +2342,7 @@
    "help",
    "troubleshooting"
   ],
-  "body": "**Codaq answers but doesn't build.** On Free, Codaq only chats. Choose a paid plan to use the agent. On other plans, say plainly what to build or change (\"add a contact form to the home page\").\n\n**\"You're out of credits.\"** Your balance is below $0.10. See Credits (/docs/billing/credits-and-usage#when-credit-runs-out).\n\n**\"Codaq is at capacity right now.\"** Codaq is very busy at the moment. Try again a little later; nothing was charged.\n\n**\"Another generation is still running.\"** Your plan's limit of tasks at once is reached. Wait or press Stop on the other task.\n\n**The task stopped before finishing.** It hit its credit budget, time or step limit. The files written so far are saved; send \"continue\" or a smaller next step.\n\n**\"The same step failed 5 times.\"** The agent was stuck on one error. Describe the problem in more detail, or try a stronger model.\n\n**A model I want is locked.** The lock shows the plan that includes it. Choose Auto, or upgrade."
+  "body": "**Codaq answers but doesn't build.** On Free, Codaq only chats. Choose a paid plan to use the agent. On other plans, say plainly what to build or change (\"add a contact form to the home page\").\n\n**\"You're out of credits.\"** Your balance is below $0.10. See Credits (/docs/billing/credits-and-usage#when-credit-runs-out).\n\n**\"Codaq is at capacity right now.\"** Codaq is very busy at the moment. Try again a little later; nothing was charged.\n\n**\"Another generation is still running.\"** Your plan's limit of tasks at once is reached. Wait or press Stop on the other task.\n\n**The task stopped before finishing.** It hit its credit budget, time or step limit. The files written so far are saved; send \"continue\" or a smaller next step.\n\n**\"The same step failed 5 times.\"** The agent was stuck on one error. Describe the problem in more detail, or try a stronger model.\n\n**A mode I want is locked.** The lock shows the plan that includes it. Choose another mode, or upgrade."
  },
  {
   "id": "docs:help/troubleshooting#preview",

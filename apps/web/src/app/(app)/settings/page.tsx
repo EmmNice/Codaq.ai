@@ -858,7 +858,7 @@ function AgentSection() {
   // Only the modes this plan includes (the server refuses the others).
   const modes = (me.modes ?? []).filter((m) => m.available);
   const options = [
-    { value: "auto" as ModelChoice, label: modes.length ? `Default (${modes.find((m) => m.id === me.defaultMode)?.label ?? "Codaq Pro"})` : "Codaq", description: modes.length ? "Codaq Pro unless you pick another mode" : "Free builds with Codaq's standard setup" },
+    { value: "auto" as ModelChoice, label: "Auto (recommended)", description: "Codaq picks the best model for each task" },
     ...modes.map((m) => ({ value: m.id as ModelChoice, label: m.label, description: m.description })),
   ];
   return (

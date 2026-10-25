@@ -7,8 +7,12 @@
  *   Codaq Pro   the default: balances speed, coding quality, reasoning and cost
  *   Codaq Max   strongest models and deeper reasoning: architecture, hard debugging, big multi-file work
  *
- * Plans: Free has no modes (it builds on its own fixed setup). Pro and Pay as you go get Fast and
- * Pro. Scale and Team get all three. Nothing defaults to Max.
+ * Auto is separate from the modes and is the default: Codaq picks the best model for each task
+ * (a quick edit gets a fast model, a build a stronger one), but never at Max level. Modes are a
+ * manual choice for how hard Codaq should work.
+ *
+ * Plans: Free has Auto only (its fixed setup). Pro and Pay as you go add Fast and Pro. Scale and
+ * Team get all three.
  */
 import type { ModelId } from "./models.js";
 import type { PlanId } from "./plans.js";
@@ -85,8 +89,8 @@ export const MODES: Record<CodaqMode, ModeSpec> = {
 };
 
 export const MODE_ORDER: CodaqMode[] = ["fast", "pro", "max"];
-/** The mode used when the customer hasn't chosen one ("auto"). Never Max. */
-export const DEFAULT_MODE: CodaqMode = "pro";
+/** Auto chooses within this mode's model lists, so it never reaches the Max models. */
+export const AUTO_CAP: CodaqMode = "pro";
 
 /** Which modes each plan may use. Enforced on the server. */
 export const PLAN_MODES: Record<PlanId, CodaqMode[]> = {

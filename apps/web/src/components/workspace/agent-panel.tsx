@@ -319,7 +319,7 @@ export function AgentPanel({
           />
           <div className="mt-1.5 flex items-center justify-between">
             <div className="flex items-center gap-1.5">
-              <ModelPicker value={model} onChange={setModel} direction="up" modes={me.modes} defaultMode={me.defaultMode} />
+              <ModelPicker value={model} onChange={setModel} direction="up" modes={me.modes} />
               {onAutonomyChange && canBuild && (
                 <button
                   type="button"

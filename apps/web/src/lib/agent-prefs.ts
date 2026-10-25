@@ -42,7 +42,7 @@ const write = (key: string, value: string) => {
 // Older saved raw-model picks fall back to Auto (the plan's default mode).
 const isModel = (v: string | null): v is ModelChoice => v === "auto" || isModeChoice(v);
 
-/** The mode picker's value. Defaults to Auto (the plan's default mode); anything unknown falls back to Auto. */
+/** The picker's value: Auto (default) or a Codaq mode. Anything unknown falls back to Auto. */
 export function useModelChoice(): [ModelChoice, (m: ModelChoice) => void] {
   const value = useSyncExternalStore(
     listeners,

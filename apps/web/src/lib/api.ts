@@ -50,8 +50,6 @@ export interface Me {
   purgeAfter?: string;
   models: { id: string; label: string; provider: string; description: string; tier: string; available: boolean; minPlan: Me["plan"] }[];
   modes?: { id: string; label: string; description: string; available: boolean; minPlan: Me["plan"] }[];
-  /** The mode used when nothing is chosen; null on plans without modes (Free). */
-  defaultMode?: string | null;
   limits: { agent: boolean; extraWorkspaces: number; membersPerWorkspace: number; removeBadge: boolean; parallelTasks: number; boost: boolean };
   onboardedAt?: string;
   onboardingStep?: OnboardingStep;
