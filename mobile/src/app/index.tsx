@@ -9,6 +9,7 @@ import { ModelPicker } from "@/components/model-picker";
 import { AppHeader } from "@/components/sidebar";
 import { Alert, Button, Center, Text } from "@/components/ui";
 import { projectsApi, type Project } from "@/lib/api";
+import { useDeviceLayout } from "@/lib/device";
 import { userMessage } from "@/lib/errors";
 import { useModelChoice } from "@/lib/prefs";
 import { useSession } from "@/lib/session";
@@ -78,7 +79,8 @@ function JumpBackIn({ project }: { project: Project }) {
 export default function Home() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { me, projects, error, refresh, refreshProjects } = useSession();
+  const d = useDeviceLayout();
+  const { me, projects, error, refresh, refreshProjects, workspace, workspaceId } = useSession();
   const [model, setModel] = useModelChoice();
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -104,7 +106,7 @@ export default function Home() {
     setStartError(null);
     try {
       const text = prompt.trim();
-      const { project } = await projectsApi.create(projectNameFromPrompt(text), text.slice(0, 500));
+      const { project } = await projectsApi.create(projectNameFromPrompt(text), text.slice(0, 500), workspace?.role === "owner" ? workspaceId : undefined);
       setPrompt("");
       void refreshProjects();
       router.push({ pathname: "/project/[id]", params: { id: project.projectId, prompt: text } });
@@ -121,7 +123,7 @@ export default function Home() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView
           style={{ flex: 1 }}
-          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 40, paddingBottom: 16, gap: 12 }}
+          contentContainerStyle={{ paddingHorizontal: d.gutter, paddingTop: d.large ? 64 : d.small ? 28 : 40, paddingBottom: 16, gap: 12, width: "100%", maxWidth: d.contentWidth, alignSelf: "center" }}
           keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl
@@ -136,7 +138,7 @@ export default function Home() {
             />
           }
         >
-          <Text tone="white" weight="600" accessibilityRole="header" style={{ fontSize: 32, lineHeight: 38, letterSpacing: -0.8, marginBottom: 20 }}>
+          <Text tone="white" weight="600" accessibilityRole="header" style={{ fontSize: d.small ? 26 : 32, lineHeight: d.small ? 32 : 38, letterSpacing: -0.8, marginBottom: 20 }}>
             {greetingName ? `${greetingName}, what` : "What"} are we working on today?
           </Text>
           {me.status !== "ACTIVE" ? <Alert>Your account is paused. Contact support for help.</Alert> : null}
@@ -157,7 +159,7 @@ export default function Home() {
           ))}
         </ScrollView>
         {/* Composer: sticky at the bottom like the web's. */}
-        <View style={{ paddingHorizontal: 20, paddingBottom: 16 + insets.bottom, paddingTop: 4 }}>
+        <View style={{ paddingHorizontal: d.gutter, paddingBottom: 16 + insets.bottom, paddingTop: 4, width: "100%", maxWidth: d.contentWidth, alignSelf: "center" }}>
           <View style={{ borderRadius: radius["2xl"], borderWidth: 1, borderColor: t.line, backgroundColor: t.charcoal, padding: 12, shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 20, elevation: 8 }}>
             <TextInput
               testID="home-prompt"

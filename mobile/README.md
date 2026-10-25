@@ -11,9 +11,35 @@ The app covers the core build-with-AI loop and nothing else:
 | Home (`src/app/index.tsx`) | Prompt box, model picker and your projects. **Build** creates the project and starts the agent. Pull to refresh; long-press a project to delete it. |
 | Project (`src/app/project/[id].tsx`) | **Chat**: history, the live plan and files being written, stop, steering messages, permission requests and questions. **Preview**: the app running in a WebView. **Publish / Update / Open**. |
 | Account | Plan and balance, sign out, delete account. A link to web billing appears only in builds with `EXPO_PUBLIC_PURCHASE_LINKS=1` (see below). |
+| Import (`src/app/import.tsx`) | GitHub / GitLab (your repo list once connected, or any public repo by URL + branch) and upload of a .zip or files, filtered by the same `selectImportFiles` rules as the web. |
+| Deployments / Integrations | Where each app is live (Codaq hosting, Vercel, Netlify, Railway) and connect/disconnect of Git and hosting tokens. |
+| Workspaces / Plans | Switch or create workspaces from the sidebar, rename, invite, remove members, delete. Plans shows what each plan includes; prices and "Choose" only with `EXPO_PUBLIC_PURCHASE_LINKS=1`. |
 
-These stay on the web: the code editor, billing checkout, workspaces and teams, support,
-integrations, deploy targets, import and onboarding.
+These stay on the web: the code editor, billing checkout, support, docs and onboarding.
+
+## Phones, tablets and foldables
+
+`src/lib/device.ts` detects the hardware (`expo-device`: phone / tablet / foldable) and picks the
+layout from the current window size, so it follows rotation, unfolding and split screen:
+
+- under 360dp wide: tighter padding and type (small phones);
+- 600dp and up on the shortest side: wider gutters, content capped at 760dp;
+- 900dp and up wide (tablet landscape, open foldable): the sidebar stays pinned, and a project
+  shows chat next to preview/code.
+
+Phones stay portrait. Tablets and foldables rotate. Android 16 ignores orientation locks on large
+screens, so every screen adapts to its size instead of relying on a lock. Diagnostics show the device
+line, e.g. `Google Pixel 8 · phone · Android 14 (API 34) · 411×914dp · 7 GB RAM`.
+
+## Weak or no connection
+
+- Reads (GET) retry up to 3 times with backoff on network errors, timeouts, 429 and 502–504.
+  Writes are never retried automatically, so nothing gets created or charged twice.
+- The last account and project list are saved per account (the key includes the Cognito sub) and
+  shown at once on the next start. When Codaq can't be reached, a banner says the data is saved,
+  not live. Log out deletes the saved copy, workspace choice and pins, so the next person on the
+  same phone never sees them.
+- An offline banner follows the OS's validated-internet signal.
 
 ## How it reuses the platform
 

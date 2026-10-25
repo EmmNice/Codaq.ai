@@ -1,20 +1,20 @@
 import { router } from "expo-router";
-import * as WebBrowser from "expo-web-browser";
 import { ChevronRight } from "lucide-react-native";
 import { Pressable, ScrollView, View } from "react-native";
 import { AppHeader } from "@/components/sidebar";
 import { Text } from "@/components/ui";
-import { config } from "@/lib/config";
+import { useDeviceLayout } from "@/lib/device";
 import { SECTIONS } from "@/lib/settings-sections";
 import { radius, useTheme } from "@/lib/theme";
 
 /** The web's Settings index (phone layout): grouped sections, each opening its own page. */
 export default function Settings() {
   const t = useTheme();
+  const d = useDeviceLayout();
   return (
     <View style={{ flex: 1, backgroundColor: t.obsidian }}>
       <AppHeader />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 32, paddingBottom: 64 }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: d.gutter, paddingTop: 32, paddingBottom: 64, width: "100%", maxWidth: d.contentWidth, alignSelf: "center" }}>
         <Text tone="white" weight="700" accessibilityRole="header" style={{ fontSize: 24 }}>Settings</Text>
         <Text tone="slate" style={{ marginTop: 4, fontSize: 14 }}>Manage your account, security and how Codaq works for you.</Text>
         {SECTIONS.map((s) => (
@@ -25,7 +25,7 @@ export default function Settings() {
                 <Pressable
                   key={item.id}
                   accessibilityRole="button"
-                  onPress={() => (item.id === "connections" ? void WebBrowser.openBrowserAsync(`${config.siteUrl}/settings?tab=connections`) : router.push(`/settings/${item.id}`))}
+                  onPress={() => router.push(item.id === "connections" ? "/integrations" : `/settings/${item.id}`)}
                   style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 14, borderTopWidth: i ? 1 : 0, borderTopColor: t.lineSoft, backgroundColor: pressed ? t.fill : "transparent" })}
                 >
                   <item.icon size={18} strokeWidth={1.75} color={t.slate} />

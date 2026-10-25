@@ -1,5 +1,5 @@
 import * as Clipboard from "expo-clipboard";
-import { Redirect, useLocalSearchParams } from "expo-router";
+import { Redirect, router, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { Check, Copy, ExternalLink, Monitor, Moon, Sun } from "lucide-react-native";
 import { useEffect, useState } from "react";
@@ -272,7 +272,7 @@ function UsageSection() {
     <>
       <Panel
         title="Credits"
-        footer={config.purchaseLinks ? <Button title={me.plan === "FREE" ? "Upgrade plan" : "Plans & billing"} onPress={() => void WebBrowser.openBrowserAsync(`${config.siteUrl}/billing`)} style={{ minHeight: 38, paddingVertical: 8 }} /> : undefined}
+        footer={<Button title={me.plan === "FREE" && config.purchaseLinks ? "Upgrade plan" : "See plans"} onPress={() => router.push("/plans")} style={{ minHeight: 38, paddingVertical: 8 }} />}
       >
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
           {stat("Remaining", formatUsd(me.balanceMicro))}
@@ -289,7 +289,6 @@ function UsageSection() {
             </Text>
           </View>
         ) : null}
-        {!config.purchaseLinks ? <Text tone="slate" style={{ fontSize: 12 }}>Plans are managed on the Codaq website.</Text> : null}
       </Panel>
       <Panel title="Recent activity">
         {error ? <Alert>{error}</Alert> : null}

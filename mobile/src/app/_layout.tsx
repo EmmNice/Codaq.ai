@@ -13,6 +13,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { LogoMark } from "@/components/logo";
 import { ShellProvider } from "@/components/sidebar";
 import { Button, Text } from "@/components/ui";
+import { hardwareKind } from "@/lib/device";
 import { userMessage } from "@/lib/errors";
 import { SessionProvider, useSession } from "@/lib/session";
 import { palettes, useAppScheme, useTheme } from "@/lib/theme";
@@ -22,6 +23,12 @@ import { palettes, useAppScheme, useTheme } from "@/lib/theme";
 console.log(`[codaq] js=${Updates.isEmbeddedLaunch ? "embedded" : Updates.updateId} channel=${Updates.channel ?? "-"} runtime=${Updates.runtimeVersion ?? "-"}`);
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
+// Phones stay portrait; tablets and foldables rotate (the native config allows all orientations,
+// and Android 16 ignores orientation locks on large screens anyway). Every screen also adapts to
+// its window size (lib/device.ts), so a refused lock still looks right.
+const ORIENTATION = hardwareKind() === "phone" ? "portrait_up" : "default";
+console.log(`[codaq] device=${hardwareKind()}`);
 
 /**
  * Any render error lands here instead of closing the app (release builds have no red screen).
@@ -60,13 +67,18 @@ function RootStack() {
     <>
       {/* Auth screens are always light (like the web's public pages); the app follows the theme. */}
       <StatusBar style={signedIn && scheme === "dark" ? "light" : "dark"} />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: signedIn ? t.obsidian : palettes.light.obsidian }, animation: "slide_from_right" }}>
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: signedIn ? t.obsidian : palettes.light.obsidian }, animation: "slide_from_right", orientation: ORIENTATION }}>
         <Stack.Protected guard={signedIn}>
           <Stack.Screen name="index" />
           <Stack.Screen name="projects" />
           <Stack.Screen name="project/[id]" />
           <Stack.Screen name="settings/index" />
           <Stack.Screen name="settings/[section]" />
+          <Stack.Screen name="import" />
+          <Stack.Screen name="deployments" />
+          <Stack.Screen name="integrations" />
+          <Stack.Screen name="workspaces" />
+          <Stack.Screen name="plans" />
         </Stack.Protected>
         <Stack.Screen name="diagnostics" options={{ headerShown: true, title: "Diagnostics" }} />
         <Stack.Protected guard={!signedIn}>

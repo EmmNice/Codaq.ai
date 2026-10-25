@@ -206,8 +206,15 @@ try {
     await test("offline-sign-in-message", async () => {
       try {
         await driver.execute("mobile: setConnectivity", { wifi: false, data: false });
-      } catch (e) {
-        return `skipped: can't switch connectivity on this device (${String(e.message).slice(0, 80)})`;
+      } catch {
+        // Wi-Fi-only tablets have no "phone" service: the data switch fails after Wi-Fi went off.
+        try {
+          await driver.execute("mobile: setConnectivity", { wifi: false });
+        } catch (e) {
+          await driver.execute("mobile: setConnectivity", { wifi: true }).catch(() => undefined);
+          await driver.pause(10000);
+          return `skipped: can't switch connectivity on this device (${String(e.message).slice(0, 80)})`;
+        }
       }
       try {
         await driver.pause(3000);
@@ -223,7 +230,7 @@ try {
         if (await raw.isExisting()) throw new Error(`raw error shown: ${await raw.getText()}`);
         return text;
       } finally {
-        await driver.execute("mobile: setConnectivity", { wifi: true, data: true }).catch(() => undefined);
+        await driver.execute("mobile: setConnectivity", { wifi: true, data: true }).catch(() => driver.execute("mobile: setConnectivity", { wifi: true }).catch(() => undefined));
         await driver.pause(15000);
       }
     });
@@ -284,6 +291,58 @@ try {
       await link("codaq://");
       await waitFor(byId("home-prompt"), 15_000, "home");
       return "home, menu, library, settings, billing, dark theme";
+    });
+
+    // Import / Deployments / Integrations / Plans / workspaces open inside the app (not the browser).
+    await test("in-app-screens", async () => {
+      const inApp = async (label) => {
+        const pkg = await driver.getCurrentPackage();
+        if (pkg !== PKG) throw new Error(`${label} left the app (now in ${pkg})`);
+      };
+      const viaMenu = async (item, until, name) => {
+        await link("codaq://");
+        await waitFor(byId("home-prompt"), 15_000, "home");
+        const pinned = await (await driver.$(byId("workspace-switcher"))).isExisting();
+        if (!pinned) await tapUntil(byDesc("Open menu"), byDesc("Close menu"), "menu");
+        await tap(`android=new UiSelector().text("${item}")`, item, 10_000);
+        await waitFor(until, 20_000, name);
+        await driver.pause(800);
+        await inApp(item);
+        await shot(`ui-${name}`);
+      };
+      await viaMenu("Import", byText("Import by URL"), "import");
+      await tap(byDesc("Upload"), "Upload tab");
+      await waitFor(byText("Choose a .zip or files"), 10_000, "upload tab");
+      await shot("ui-import-upload");
+      await viaMenu("Deployments", `android=new UiSelector().textContains("Where your apps are live")`, "deployments");
+      await viaMenu("Integrations", `android=new UiSelector().textContains("Connect your Git and hosting accounts")`, "integrations");
+      await link("codaq://plans");
+      await waitFor(byText("Plans"), 15_000, "plans");
+      await driver.pause(500);
+      await shot("ui-plans");
+      await link("codaq://");
+      await waitFor(byId("home-prompt"), 15_000, "home");
+      if (!(await (await driver.$(byId("workspace-switcher"))).isExisting())) await tapUntil(byDesc("Open menu"), byDesc("Close menu"), "menu");
+      await tap(byId("workspace-switcher"), "workspace switcher", 10_000);
+      await waitFor(byText("Personal workspace"), 10_000, "workspace list");
+      await shot("ui-workspaces");
+      await link("codaq://");
+      // Tablets: landscape is ≥ 900dp wide, so the sidebar is pinned (no menu button).
+      const info = await driver.execute("mobile: deviceInfo").catch(() => ({}));
+      if (/tablet|SM-X|SM-T/i.test(`${info.model ?? ""}`)) {
+        await driver.setOrientation("LANDSCAPE");
+        await driver.pause(2500);
+        await waitFor(byId("workspace-switcher"), 15_000, "pinned sidebar in landscape");
+        await shot("ui-home-landscape");
+        await link("codaq://deployments");
+        await driver.pause(1500);
+        await shot("ui-deployments-landscape");
+        await driver.setOrientation("PORTRAIT");
+        await driver.pause(1500);
+        await link("codaq://");
+      }
+      const { width, height } = await driver.getWindowSize();
+      return `import, upload, deployments, integrations, plans, workspaces · window ${width}×${height}px`;
     });
 
     if (!cfg.skipBuild) await test("build-with-drop-and-background", async () => {

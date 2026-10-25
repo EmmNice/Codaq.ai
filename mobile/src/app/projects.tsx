@@ -5,6 +5,7 @@ import { Alert as RNAlert, FlatList, Pressable, RefreshControl, TextInput, View 
 import { AppHeader } from "@/components/sidebar";
 import { Text } from "@/components/ui";
 import { projectsApi, type Project } from "@/lib/api";
+import { useDeviceLayout } from "@/lib/device";
 import { userMessage } from "@/lib/errors";
 import { useSession } from "@/lib/session";
 import { fonts, radius, useTheme } from "@/lib/theme";
@@ -13,6 +14,7 @@ import { timeAgo } from "@/lib/time";
 /** Port of apps/web/src/app/(app)/projects/page.tsx (Library). */
 export default function Library() {
   const t = useTheme();
+  const d = useDeviceLayout();
   const { projects, refreshProjects } = useSession();
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
@@ -33,7 +35,7 @@ export default function Library() {
       <FlatList
         data={list}
         keyExtractor={(p) => p.projectId}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 32, paddingBottom: 64 }}
+        contentContainerStyle={{ paddingHorizontal: d.gutter, paddingTop: 32, paddingBottom: 64, width: "100%", maxWidth: d.contentWidth, alignSelf: "center" }}
         refreshControl={
           <RefreshControl
             tintColor={t.pink}

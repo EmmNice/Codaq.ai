@@ -6,17 +6,23 @@ import { ActivityIndicator, Alert as RNAlert, Pressable, ScrollView, Share, View
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { buildApp, previewDocument } from "@codaq/core/preview";
 import { Chat } from "@/components/chat";
+import { OfflineBanner } from "@/components/offline-banner";
 import { Preview } from "@/components/preview";
 import { Button, Center, Spinner, Text } from "@/components/ui";
 import { projectsApi } from "@/lib/api";
 import { config } from "@/lib/config";
+import { useDeviceLayout } from "@/lib/device";
 import { userMessage } from "@/lib/errors";
 import { useAutonomy, useModelChoice } from "@/lib/prefs";
 import { useMe, useSession } from "@/lib/session";
 import { radius, useTheme } from "@/lib/theme";
 import { useAgent } from "@/lib/use-agent";
 
-/** Port of apps/web/src/app/(app)/workspace/page.tsx in its phone layout. */
+/**
+ * Port of apps/web/src/app/(app)/workspace/page.tsx. Phones: Chat / Preview / Code tabs at the
+ * bottom (web phone layout). Wide windows (tablet, open foldable, landscape ≥ 900dp): chat on the
+ * left and preview or code on the right, like the web's desktop workspace.
+ */
 type Pane = "chat" | "preview" | "code";
 const TABS: { id: Pane; label: string; icon: typeof Eye }[] = [
   { id: "chat", label: "Chat", icon: MessageSquare },
@@ -71,6 +77,7 @@ export default function ProjectScreen() {
   const [autonomy, setAutonomy] = useAutonomy();
   const agent = useAgent(projectId, model, autonomy);
   const [pane, setPane] = useState<Pane>("chat");
+  const { wide, width } = useDeviceLayout();
   const [openFile, setOpenFile] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
   const autostarted = useRef(false);
@@ -140,7 +147,7 @@ export default function ProjectScreen() {
   const hasFiles = Object.keys(agent.files).length > 0;
   const project = agent.project;
   const fix = (problems: string[]) => {
-    setPane("chat");
+    if (!wide) setPane("chat");
     void send("Fix these problems so the app runs. Find the root cause and don't change unrelated code.", { fixError: problems.slice(0, 8).join("\n") });
   };
 
@@ -188,6 +195,7 @@ export default function ProjectScreen() {
             </Pressable>
           )}
         </View>
+        <OfflineBanner />
       </View>
 
       <View testID={busy ? "task-busy" : "task-idle"} accessible accessibilityLabel={`${busy ? "task-busy" : "task-idle"} turns-${agent.generations.length}`} style={{ height: 1 }} />
@@ -197,38 +205,59 @@ export default function ProjectScreen() {
         </Pressable>
       ) : null}
 
-      <View style={{ flex: 1, display: pane === "chat" ? "flex" : "none", backgroundColor: t.charcoal }}>
-        <Chat
-          generations={agent.generations}
-          stream={agent.stream}
-          steers={agent.steers}
-          notice={agent.notice}
-          permission={agent.permission}
-          question={agent.question}
-          secret={agent.secret}
-          canBuild={me.limits?.agent ?? me.plan !== "FREE"}
-          disabled={me.status !== "ACTIVE"}
-          model={model}
-          onModelChange={setModel}
-          autonomy={autonomy}
-          onAutonomyChange={setAutonomy}
-          onSend={(p) => void send(p)}
-          onSteer={agent.steer}
-          onStop={agent.stop}
-          onDecide={agent.decide}
-          onSecret={agent.answerSecret}
-          onOpenFile={(f) => {
-            setOpenFile(f);
-            setPane("code");
-          }}
-        />
+      <View style={{ flex: 1, flexDirection: wide ? "row" : "column" }}>
+        <View style={{ display: wide || pane === "chat" ? "flex" : "none", flex: wide ? undefined : 1, width: wide ? Math.min(440, Math.round(width * 0.4)) : undefined, backgroundColor: t.charcoal, borderRightWidth: wide ? 1 : 0, borderRightColor: t.lineSoft }}>
+          <Chat
+            generations={agent.generations}
+            stream={agent.stream}
+            steers={agent.steers}
+            notice={agent.notice}
+            permission={agent.permission}
+            question={agent.question}
+            secret={agent.secret}
+            canBuild={me.limits?.agent ?? me.plan !== "FREE"}
+            disabled={me.status !== "ACTIVE"}
+            model={model}
+            onModelChange={setModel}
+            autonomy={autonomy}
+            onAutonomyChange={setAutonomy}
+            onSend={(p) => void send(p)}
+            onSteer={agent.steer}
+            onStop={agent.stop}
+            onDecide={agent.decide}
+            onSecret={agent.answerSecret}
+            onOpenFile={(f) => {
+              setOpenFile(f);
+              setPane("code");
+            }}
+          />
+        </View>
+        {wide ? (
+          <View style={{ flex: 1 }}>
+            <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: 4, padding: 6, borderBottomWidth: 1, borderBottomColor: t.lineSoft }}>
+              {TABS.filter((x) => x.id !== "chat").map(({ id, label, icon: Icon }) => {
+                const active = (pane === "chat" ? "preview" : pane) === id;
+                return (
+                  <Pressable key={id} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: active }} onPress={() => setPane(id)} style={{ flexDirection: "row", alignItems: "center", gap: 6, borderRadius: radius.lg, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: active ? t.fillActive : "transparent" }}>
+                    <Icon size={16} strokeWidth={1.75} color={active ? t.pink : t.slate} />
+                    <Text style={{ fontSize: 13, color: active ? t.white : t.slate }}>{label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {pane === "code" ? <CodePane files={agent.files} active={openFile} onOpen={setOpenFile} /> : <Preview files={agent.files} streaming={busy} onProblems={agent.onPreviewProblems} onFix={fix} badge={!(me.limits?.removeBadge && project.hideBadge === true)} />}
+          </View>
+        ) : (
+          <>
+            {/* Mounted only when visible: a WebView per rebuild is expensive while hidden. */}
+            {pane === "preview" ? <Preview files={agent.files} streaming={busy} onProblems={agent.onPreviewProblems} onFix={fix} badge={!(me.limits?.removeBadge && project.hideBadge === true)} /> : null}
+            {pane === "code" ? <CodePane files={agent.files} active={openFile} onOpen={setOpenFile} /> : null}
+          </>
+        )}
       </View>
-      {/* Mounted only when visible: a WebView per rebuild is expensive while hidden. */}
-      {pane === "preview" ? <Preview files={agent.files} streaming={busy} onProblems={agent.onPreviewProblems} onFix={fix} badge={!(me.limits?.removeBadge && project.hideBadge === true)} /> : null}
-      {pane === "code" ? <CodePane files={agent.files} active={openFile} onOpen={setOpenFile} /> : null}
 
       {/* Phone tab bar (web: grid-cols-4 nav; Console stays on the web) */}
-      <SafeAreaView edges={["bottom"]} style={{ borderTopWidth: 1, borderTopColor: t.lineSoft, backgroundColor: t.charcoal }}>
+      {wide ? <SafeAreaView edges={["bottom"]} /> : <SafeAreaView edges={["bottom"]} style={{ borderTopWidth: 1, borderTopColor: t.lineSoft, backgroundColor: t.charcoal }}>
         <View accessibilityRole="tablist" style={{ flexDirection: "row" }}>
           {TABS.map(({ id, label, icon: Icon }) => {
             const active = pane === id;
@@ -243,7 +272,7 @@ export default function ProjectScreen() {
             );
           })}
         </View>
-      </SafeAreaView>
+      </SafeAreaView>}
     </View>
   );
 }

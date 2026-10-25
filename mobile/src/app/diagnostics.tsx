@@ -2,14 +2,16 @@ import * as SecureStore from "expo-secure-store";
 import * as Updates from "expo-updates";
 import * as Cognito from "amazon-cognito-identity-js";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Platform, ScrollView, View } from "react-native";
+import { Dimensions, Platform, ScrollView, View } from "react-native";
+import { strToU8, unzipSync, zipSync } from "fflate";
 import { WebView } from "react-native-webview";
-import { formatUsd } from "@codaq/core";
+import { formatUsd, selectImportFiles } from "@codaq/core";
 import { buildApp, previewDocument } from "@codaq/core/preview";
 import { neutralUpgradeText } from "@/components/chat";
 import { BRIDGE } from "@/components/preview";
 import { Center, Text } from "@/components/ui";
 import { config } from "@/lib/config";
+import { deviceSummary, layoutFor } from "@/lib/device";
 import { useTheme } from "@/lib/theme";
 
 /**
@@ -39,6 +41,17 @@ async function runChecks(): Promise<Result[]> {
 
   await check("engine", () => `${(globalThis as { HermesInternal?: unknown }).HermesInternal ? "Hermes" : "not Hermes"} · ${Platform.OS} ${Platform.Version}`);
   // "embedded" = the JS shipped in the APK; otherwise the id of the OTA update now running.
+  await check("device (info)", () => {
+    const { width, height } = Dimensions.get("window");
+    return `${deviceSummary(width, height)} · layout ${layoutFor(width, height).layout}`;
+  });
+  await check("zip import", () => {
+    const zip = zipSync({ "app/package.json": strToU8('{"name":"x"}'), "app/src/main.jsx": strToU8("export {}"), "app/node_modules/a/index.js": strToU8("x"), "app/logo.png": new Uint8Array([0x89, 0, 1, 2]) });
+    const out = unzipSync(zip, { filter: (f) => !/node_modules\//.test(f.name) });
+    const r = selectImportFiles(Object.entries(out).map(([path, bytes]) => ({ path, bytes })));
+    const got = Object.keys(r.files).sort().join(",");
+    return got === "package.json,src/main.jsx" || got;
+  });
   await check("ota (info)", () => `${Updates.isEmbeddedLaunch ? "embedded" : `update ${Updates.updateId}`} · channel ${Updates.channel ?? "-"} · runtime ${Updates.runtimeVersion ?? "-"}`);
   await check("intl (info)", () => `Intl ${typeof Intl}; toLocaleString → ${(20).toLocaleString("en-US", { minimumFractionDigits: 2 })}`);
   await check("formatUsd", () => {
