@@ -173,7 +173,7 @@ export default function HomePage() {
                 <Plus className="size-5" />
               </button>
               <div className="flex items-center gap-2">
-                <ModelPicker value={model} onChange={setModel} align="right" direction="up" access={me.models} />
+                <ModelPicker value={model} onChange={setModel} align="right" direction="up" modes={me.modes} defaultMode={me.defaultMode} />
                 <button
                   type="submit"
                   disabled={!canSend}

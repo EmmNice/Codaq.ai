@@ -61,7 +61,9 @@ describe("routing respects the plan", () => {
     for (const mode of ["chat", "agent"] as const)
       for (const c of ["light", "standard", "heavy"] as const) expect(planAllowsModel("PRO", autoModelFor("PRO", mode, c, ALL_PENDING))).toBe(true);
     expect(decideRoute({ ...base, plan: "PRO" }).model).toBe("claude-sonnet-4-6");
-    expect(decideRoute({ ...base, plan: "SCALE" }).model).toBe("claude-opus-4-6");
+    // Auto is Codaq Pro on every plan: Opus only when Scale/Team choose Codaq Max.
+    expect(decideRoute({ ...base, plan: "SCALE" }).model).toBe("claude-sonnet-4-6");
+    expect(decideRoute({ ...base, plan: "SCALE", requestedModel: "codaq-max" }).model).toBe("claude-opus-4-6");
   });
   it("requesting a locked model is refused with the plan it needs", () => {
     expect(() => decideRoute({ ...base, plan: "FREE", requestedModel: "claude-sonnet-4-6" })).toThrow(PlanModelError);

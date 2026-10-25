@@ -11,7 +11,7 @@ import {
   WORKER_TIMEOUT_SECONDS,
   computeCharge,
   rateForPlan,
-  PlanModelError,
+  PlanModelError, ModeNotInPlanError, isModeChoice,
   limitsFor,
   planAllowsModel,
   decideRoute,
@@ -276,6 +276,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     },
   });
   } catch (e) {
+    if (e instanceof ModeNotInPlanError) return void (await fail(job, "MODE_NOT_IN_PLAN", `${e.message} Upgrade to use it, or choose another mode.`));
     if (e instanceof PlanModelError) return void (await fail(job, "MODEL_NOT_IN_PLAN", `${e.message} Choose Auto or upgrade to use it.`));
     throw e;
   }
@@ -295,12 +296,12 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   const agentModel = limitsFor(profile.plan).agentModel;
   if (!chat && agentModel && !config.disabledModels.includes(agentModel)) model = getModel(agentModel);
   // Auto never routes to a model staff switched off; it steps down to the next enabled one.
-  if (job.model === "auto" && config.disabledModels.includes(model.id)) {
+  if ((job.model === "auto" || isModeChoice(job.model)) && config.disabledModels.includes(model.id)) {
     const alt = FALLBACK_MODELS.find((m) => !config.disabledModels.includes(m) && planAllowsModel(profile.plan, m, config.planModels ?? undefined) && (chat || limitsFor(profile.plan).agent));
     if (!alt) return void (await fail(job, "MODEL_UNAVAILABLE", "No AI model is available right now. Please try again soon."));
     model = getModel(alt);
   }
-  console.log(JSON.stringify({ generationId: job.generationId, intent: route.intent, mode: route.mode, model: model.id, reason: route.reason, classifier: c.text }));
+  console.log(JSON.stringify({ generationId: job.generationId, intent: route.intent, mode: route.mode, codaqMode: route.codaqMode, model: model.id, reason: route.reason, classifier: c.text }));
 
   // Agent-mode intents (build/change/debug/test/deploy) use the tool-using agent: it works in a
   // real sandbox and the platform verifies the result before reporting done. Chat stays streaming.
@@ -312,7 +313,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
       model,
       priorMessages,
       // The intent classification is part of the task: settled (charged and counted) with it.
-      { disabledModels: config.disabledModels, planModels: config.planModels ?? undefined, rate, plan: profile.plan, router: routerCharge ? { chargeMicro: routerCharge.userChargeMicro, rawMicro: routerCharge.rawCostMicro } : undefined },
+      { disabledModels: config.disabledModels, planModels: config.planModels ?? undefined, rate, plan: profile.plan, codaqMode: route.codaqMode, router: routerCharge ? { chargeMicro: routerCharge.userChargeMicro, rawMicro: routerCharge.rawCostMicro } : undefined },
     );
   }
 

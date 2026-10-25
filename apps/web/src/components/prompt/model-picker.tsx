@@ -1,49 +1,56 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Lock, Sparkles } from "lucide-react";
+import { Check, ChevronDown, Gauge, Lock, Rocket, Zap } from "lucide-react";
 import Link from "next/link";
-import { PLANS, SELECTABLE_MODELS, type PlanId } from "@codaq/core";
+import { MODE_ORDER, MODES, PLANS, type ModeChoiceId, type PlanId } from "@codaq/core";
 import { cn } from "@codaq/ui";
 
-export type ModelChoice = "auto" | (typeof SELECTABLE_MODELS)[number]["id"];
+/**
+ * What the customer picks: a Codaq mode, or "auto" (the plan's default mode, Codaq Pro). Raw model
+ * ids are still accepted from older saved choices and the API, but the picker only offers modes.
+ */
+export type ModeChoice = "auto" | ModeChoiceId;
+export type ModelChoice = ModeChoice;
 
-const AUTO_OPTION = { id: "auto" as ModelChoice, label: "Auto", hint: "Codaq picks the best model per task" };
-const ALL_OPTIONS: { id: ModelChoice; label: string; hint: string }[] = [
-  AUTO_OPTION,
-  ...SELECTABLE_MODELS.map((m) => ({ id: m.id as ModelChoice, label: m.label, hint: m.description })),
-];
-/** Signed out (no /me yet): only models AWS has enabled; newer ones appear once the server lists them. */
-const DEFAULT_IDS = new Set<string>(SELECTABLE_MODELS.filter((m) => m.access !== "pending").map((m) => m.id));
+export interface ModeAccess {
+  id: string;
+  label: string;
+  description: string;
+  available: boolean;
+  minPlan: string;
+}
+
+const ICONS: Record<string, typeof Zap> = { "codaq-fast": Zap, "codaq-pro": Gauge, "codaq-max": Rocket };
+/** Signed out: show the modes without locks (people choose after signing in). */
+const PUBLIC: ModeAccess[] = MODE_ORDER.map((m) => ({ id: MODES[m].id, label: MODES[m].label, description: MODES[m].description, available: true, minPlan: "PRO" }));
 
 export function ModelPicker({
   value,
   onChange,
   align = "left",
   direction = "down",
-  access,
+  modes,
+  defaultMode,
 }: {
   value: ModelChoice;
   onChange: (v: ModelChoice) => void;
   align?: "left" | "right";
   direction?: "up" | "down";
-  /** What the account's plan includes (from /me). Locked models show the plan they need. */
-  access?: { id: string; available: boolean; minPlan: string }[];
+  /** From /me: every mode with whether this plan may use it. The server enforces the same rule. */
+  modes?: ModeAccess[];
+  /** The plan's default mode (what "auto" means); null on Free. */
+  defaultMode?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLUListElement>(null);
-  // Horizontal nudge so the menu never runs off a narrow screen (the trigger can sit anywhere).
   const [shift, setShift] = useState(0);
-  // The server's list is the truth: it leaves out models staff switched off and models AWS
-  // hasn't enabled yet. Anything not on it is never offered.
-  const OPTIONS = ALL_OPTIONS.filter((o) => o.id === "auto" || (access ? access.some((m) => m.id === o.id) : DEFAULT_IDS.has(o.id)));
-  const lockFor = (id: string) => {
-    const a = access?.find((m) => m.id === id);
-    return a && !a.available ? a.minPlan : null;
-  };
-  // A saved choice the plan no longer includes (or that is no longer offered) falls back to Auto.
-  const current = (!lockFor(value) && OPTIONS.find((o) => o.id === value)) || AUTO_OPTION;
+  const options = modes ?? PUBLIC;
+  const fallback = defaultMode === undefined ? "codaq-pro" : defaultMode;
+  // A saved mode the plan doesn't include falls back to the default (the server would refuse it).
+  const chosen = options.find((o) => o.id === value && o.available) ?? options.find((o) => o.id === fallback) ?? null;
+  const noModes = !options.some((o) => o.available);
 
   useLayoutEffect(() => {
     if (!open || !menu.current) return;
@@ -52,7 +59,6 @@ export function ModelPicker({
     const left = box.left - shift;
     const right = left + box.width;
     const next = left < gap ? gap - left : right > window.innerWidth - gap ? window.innerWidth - gap - right : 0;
-    // Measured after layout; one extra render at most.
     if (next !== shift) setShift(next);
   }, [open, shift]);
 
@@ -83,7 +89,7 @@ export function ModelPicker({
           <span className="absolute inline-flex size-full animate-ping rounded-full bg-pink opacity-60" />
           <span className="relative inline-flex size-2 rounded-full bg-pink" />
         </span>
-        {current.label}
+        {chosen?.label ?? "Codaq"}
         <ChevronDown className={cn("size-3.5 text-slate transition", open && "rotate-180")} />
       </button>
 
@@ -91,60 +97,60 @@ export function ModelPicker({
         <ul
           ref={menu}
           role="listbox"
-          aria-label="AI model"
+          aria-label="AI mode"
           style={{ transform: shift ? `translateX(${shift}px)` : undefined }}
           className={cn(
-            "absolute z-30 max-h-[min(28rem,70vh)] w-[min(20rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-line bg-charcoal p-1 shadow-2xl shadow-black/60",
+            "absolute z-30 w-[min(20rem,calc(100vw-1.5rem))] rounded-xl border border-line bg-charcoal p-1 shadow-2xl shadow-black/60",
             align === "right" ? "right-0" : "left-0",
             direction === "up" ? "bottom-full mb-2" : "top-full mt-2",
           )}
         >
-          {OPTIONS.map((o) => {
-            const lock = lockFor(o.id);
+          {noModes && (
+            <li className="px-3 pt-2 pb-1.5 text-xs text-slate">Free builds with Codaq&apos;s standard setup. Modes come with a paid plan.</li>
+          )}
+          {options.map((o) => {
+            const Icon = ICONS[o.id] ?? Gauge;
+            const lock = o.available ? null : o.minPlan;
+            const selected = o.id === chosen?.id;
             return (
-            <li key={o.id}>
-              <button
-                type="button"
-                role="option"
-                aria-selected={o.id === current.id}
-                aria-disabled={Boolean(lock)}
-                onClick={() => {
-                  if (lock) return;
-                  onChange(o.id);
-                  setOpen(false);
-                }}
-                className={cn(
-                  "flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition",
-                  lock ? "cursor-not-allowed opacity-60" : "hover:bg-white/5",
-                  o.id === current.id && "bg-pink/10",
-                )}
-              >
-                {o.id === "auto" ? (
-                  <Sparkles className="mt-0.5 size-4 shrink-0 text-pink" />
-                ) : (
-                  <span className="mt-1.5 size-2 shrink-0 rounded-full bg-slate/60" />
-                )}
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-white">{o.label}</span>
-                  <span className="line-clamp-2 block text-xs leading-snug text-slate">{o.hint}</span>
-                </span>
-                {lock ? (
-                  <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-pink/15 px-2 py-0.5 text-[10px] font-semibold text-pink">
-                    <Lock className="size-3" /> {PLANS[lock as PlanId]?.shortName ?? lock}
+              <li key={o.id}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  aria-disabled={Boolean(lock)}
+                  onClick={() => {
+                    if (lock) return;
+                    onChange(o.id as ModeChoice);
+                    setOpen(false);
+                  }}
+                  className={cn("flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition", lock ? "cursor-not-allowed opacity-60" : "hover:bg-white/5", selected && "bg-pink/10")}
+                >
+                  <Icon className="mt-0.5 size-4 shrink-0 text-pink" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-white">
+                      {o.label}
+                      {o.id === fallback && <span className="ml-1.5 text-[10px] font-normal text-slate">default</span>}
+                    </span>
+                    <span className="line-clamp-2 block text-xs leading-snug text-slate">{o.description}</span>
                   </span>
-                ) : (
-                  o.id === current.id && <Check className="mt-0.5 size-4 shrink-0 text-pink" />
-                )}
-              </button>
-            </li>
+                  {lock ? (
+                    <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-pink/15 px-2 py-0.5 text-[10px] font-semibold text-pink">
+                      <Lock className="size-3" /> {PLANS[lock as PlanId]?.shortName ?? lock}
+                    </span>
+                  ) : (
+                    selected && <Check className="mt-0.5 size-4 shrink-0 text-pink" />
+                  )}
+                </button>
+              </li>
             );
           })}
-          {access?.some((m) => !m.available) && (
+          {modes?.some((m) => !m.available) && (
             <li className="border-t border-line-soft px-3 pt-2 pb-1.5 text-xs text-slate">
               <Link href="/billing" className="text-pink hover:underline" onClick={() => setOpen(false)}>
                 Upgrade
               </Link>{" "}
-              to use locked models.
+              to unlock {noModes ? "Codaq modes" : "more modes"}.
             </li>
           )}
         </ul>

@@ -5,7 +5,7 @@
  * Stored in localStorage and shared live between every component (and tab) that uses them.
  */
 import { useCallback, useSyncExternalStore } from "react";
-import { SELECTABLE_MODELS } from "@codaq/core";
+import { isModeChoice } from "@codaq/core";
 import type { ModelChoice } from "@/components/prompt/model-picker";
 
 const MODEL_KEY = "codaq:model";
@@ -39,9 +39,10 @@ const write = (key: string, value: string) => {
   window.dispatchEvent(new Event(EVENT));
 };
 
-const isModel = (v: string | null): v is ModelChoice => v === "auto" || SELECTABLE_MODELS.some((m) => m.id === v);
+// Older saved raw-model picks fall back to Auto (the plan's default mode).
+const isModel = (v: string | null): v is ModelChoice => v === "auto" || isModeChoice(v);
 
-/** The model picker's value. Defaults to Auto; an unknown or retired model falls back to Auto. */
+/** The mode picker's value. Defaults to Auto (the plan's default mode); anything unknown falls back to Auto. */
 export function useModelChoice(): [ModelChoice, (m: ModelChoice) => void] {
   const value = useSyncExternalStore(
     listeners,
