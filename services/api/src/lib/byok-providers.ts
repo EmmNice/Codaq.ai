@@ -112,6 +112,29 @@ export async function validateKey(provider: ByokProvider, key: string): Promise<
   return { models: [...new Set(ids)].sort().reverse().slice(0, 200) };
 }
 
+/**
+ * Finds a model the key can really use: the requested one, or the provider's preferred models in
+ * order. Providers list models some accounts can't call (retired for new users, no access), so each
+ * candidate gets one tiny call. Returns null when none answers.
+ */
+export async function pickWorkingModel(provider: ByokProvider, key: string, listed: string[], requested?: string): Promise<{ model: string | null; lastError?: ByokError }> {
+  const pref = BYOK_INFO[provider].preferred;
+  const candidates = requested ? [requested] : [...pref.filter((m) => !listed.length || listed.includes(m) || provider === "openrouter"), ...listed.filter((m) => !pref.includes(m)).slice(0, 2)].slice(0, 5);
+  let lastError: ByokError | undefined;
+  for (const model of candidates) {
+    try {
+      await byokConverse(provider, key, model, { messages: [{ role: "user", content: [{ text: "Reply with the word ok." }] }], inferenceConfig: { maxTokens: 256 } });
+      return { model };
+    } catch (e) {
+      if (!(e instanceof ByokError)) throw e;
+      // A key problem (not a model problem) won't get better with another model.
+      if (["INVALID_KEY", "NO_CREDIT", "RATE_LIMITED", "PROVIDER_UNAVAILABLE"].includes(e.code)) return { model: null, lastError: e };
+      lastError = e;
+    }
+  }
+  return { model: null, lastError };
+}
+
 // ───────────────────────── Model calls ─────────────────────────
 
 type Input = Omit<ConverseCommandInput, "modelId">;

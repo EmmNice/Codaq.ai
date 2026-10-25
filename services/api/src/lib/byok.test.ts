@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { byokAllowed, byokModelSpec, computeChargeDetailed, parseByokChoice, rateFromMultiplier } from "@codaq/core";
 import { openKey, sealKey } from "./byok-crypto.js";
-import { byokConverse, ByokError, redact, validateKey } from "./byok-providers.js";
+import { byokConverse, ByokError, pickWorkingModel, redact, validateKey } from "./byok-providers.js";
 
 // A stand-in for KMS: the data key "wrapped" by a fixed master key (XOR), so tests run offline.
 const master = randomBytes(32);
@@ -121,6 +121,29 @@ describe("providers", () => {
   it("network failures are reported as the provider being unreachable", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed"));
     expect(((await validateKey("gemini", "AIzaSyA1234567890123456789012345").catch((x) => x)) as ByokError).code).toBe("PROVIDER_UNAVAILABLE");
+  });
+  it("saving picks a model the key can really call, skipping ones the provider refuses", async () => {
+    let n = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      n++;
+      return n === 1
+        ? new Response(JSON.stringify({ error: { message: "models/gemini-pro-latest is no longer available to new users" } }), { status: 404 })
+        : new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: "ok" } }], usage: {} }), { status: 200 });
+    });
+    const r = await pickWorkingModel("gemini", "AQ.Ab8RN6L_1Nrwwfakefakefakefake", ["gemini-pro-latest", "gemini-flash-latest"]);
+    expect(r.model).toBe("gemini-flash-latest");
+  });
+  it("a key problem stops the search at once", async () => {
+    reply(401, { error: { message: "bad" } });
+    const r = await pickWorkingModel("openai", KEY, ["gpt-5", "gpt-4.1"]);
+    expect(r.model).toBeNull();
+    expect(r.lastError?.code).toBe("INVALID_KEY");
+  });
+  it("accepts Google's newer AQ. key format", async () => {
+    const { BYOK_INFO } = await import("@codaq/core");
+    expect(BYOK_INFO.gemini.keyPattern.test("AQ.Ab8RN6L_1NrwwGxEc_vY4q8JP6V9wuL-qF8gn6Fa")).toBe(true);
+    expect(BYOK_INFO.gemini.keyPattern.test("AIzaSyA1234567890123456789012345678")).toBe(true);
+    expect(BYOK_INFO.gemini.keyPattern.test("hello world")).toBe(false);
   });
   it("rate limits are retried by the agent like Bedrock throttling", () => {
     expect(new ByokError("RATE_LIMITED", "x").name).toBe("ThrottlingException");
