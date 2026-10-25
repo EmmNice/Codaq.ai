@@ -1,7 +1,9 @@
 import { AdminDeleteUserCommand, CognitoIdentityProviderClient } from "@aws-sdk/client-cognito-identity-provider";
 import { DeleteCommand, GetCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { canonicalEmail, isDisposableEmail, passwordResetCode, verifyEmailCode, welcome } from "@codaq/core";
-import type { CustomMessageTriggerEvent, PostConfirmationTriggerEvent, PreSignUpTriggerEvent } from "aws-lambda";
+import type { CustomMessageTriggerEvent, PostAuthenticationTriggerEvent, PostConfirmationTriggerEvent, PreAuthenticationTriggerEvent, PreSignUpTriggerEvent } from "aws-lambda";
+import { hit, HOUR, MINUTE } from "../lib/rate.js";
+import { securityAlert, securityPolicy, signal } from "../lib/security.js";
 import { ddb } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { createProfileWithSignupCredit, getProfile } from "../lib/ledger.js";
@@ -130,6 +132,16 @@ export async function customMessage(event: CustomMessageTriggerEvent): Promise<C
   if (event.triggerSource === "CustomMessage_UpdateUserAttribute" || event.triggerSource === "CustomMessage_VerifyUserAttribute") {
     throw new Error("Your email address can't be changed. Contact support if you need to move your account.");
   }
+  // Password-reset emails per account per hour (stops reset-email flooding of someone's inbox).
+  if (event.triggerSource === "CustomMessage_ForgotPassword") {
+    const sub = String(event.request.userAttributes?.sub ?? event.userName);
+    const n = await hit("RESET_EMAIL", sub, HOUR).catch(() => 0);
+    const limit = (await securityPolicy()).login.resetEmailsPerHour;
+    if (n > limit) {
+      if (n === limit + 1) await signal({ kind: "password_reset_burst", sub, note: `${n} reset emails/h`, recordOnly: true });
+      throw new Error("Too many password reset requests. Check your inbox for the last code, or try again in an hour.");
+    }
+  }
   // Branded versions of Cognito's own emails. Cognito replaces {####} with the code.
   const code = event.request.codeParameter;
   const links = brandLinks();
@@ -159,4 +171,31 @@ async function sendWelcome(sub: string, email: string, name?: string) {
   } catch (e) {
     console.warn("welcome email failed", (e as Error).message);
   }
+}
+
+/**
+ * Cognito Pre Authentication: per-account sign-in attempt limit (password guessing against one
+ * account) on top of Cognito's own lockout, and a platform-wide credential-stuffing alert.
+ * Counts attempts here and successes in Post Authentication; failures = attempts − successes.
+ * Never blocks a person who is signing in normally (default 30 attempts an hour).
+ */
+export async function preAuthentication(event: PreAuthenticationTriggerEvent): Promise<PreAuthenticationTriggerEvent> {
+  const sub = String(event.request.userAttributes?.sub ?? event.userName);
+  const policy = await securityPolicy();
+  const [attempts, all, ok] = await Promise.all([hit("LOGIN_ATTEMPT", sub, HOUR), hit("LOGIN_ALL", "all", 10 * MINUTE), hit("LOGIN_OK_ALL", "all", 10 * MINUTE, 0)]).catch(() => [0, 0, 0]);
+  const failures10m = all - ok;
+  if (failures10m === policy.login.globalFailuresPer10Min) {
+    await securityAlert({ kind: "credential_stuffing", severity: "high", subject: "platform", summary: `About ${failures10m} failed sign-ins across Codaq in 10 minutes: possible credential stuffing. Consider Cognito threat protection (infra flag cognitoThreatProtection) and check WAF metrics.` });
+  }
+  if (attempts > policy.login.attemptsPerAccountPerHour) {
+    if (attempts === policy.login.attemptsPerAccountPerHour + 1) await signal({ kind: "login_failures", sub, note: `${attempts} sign-in attempts/h`, recordOnly: true });
+    throw new Error("Too many sign-in attempts. Wait a while and try again, or reset your password.");
+  }
+  return event;
+}
+
+/** Cognito Post Authentication: counts successful sign-ins (see preAuthentication). */
+export async function postAuthentication(event: PostAuthenticationTriggerEvent): Promise<PostAuthenticationTriggerEvent> {
+  await hit("LOGIN_OK_ALL", "all", 10 * MINUTE).catch(() => undefined);
+  return event;
 }

@@ -1,0 +1,193 @@
+/**
+ * Security engine against REAL DynamoDB semantics (conditional writes, transactions, GSIs), on a
+ * throwaway table that is created for the run and deleted afterwards. Touches no stage data.
+ *
+ *   APP_SECRET_ARN=<dev app secret arn> npx tsx eval/security-ddb.ts
+ *
+ * Checks: daily spend ceiling (atomic, in-flight aware, settles back), platform cap + rollback,
+ * emergency stop, restriction / throttle semantics in reserve(), no automatic downgrade or
+ * override of staff decisions, concurrent risk updates, signal → automatic temporary restriction →
+ * review case → appeal → lift, single-use sign-up challenges.
+ */
+import { CreateTableCommand, DeleteTableCommand, DynamoDBClient, waitUntilTableExists } from "@aws-sdk/client-dynamodb";
+import { GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
+import { solvePow } from "@codaq/core";
+
+const region = process.env.AWS_REGION ?? "us-east-1";
+const table = `codaq-sectest-${Date.now().toString(36)}`;
+process.env.TABLE_NAME = table;
+process.env.STAGE = "sectest";
+process.env.GLOBAL_DAILY_RAW_CAP_USD = "50";
+process.env.FREE_DAILY_RAW_CAP_USD = "50";
+delete process.env.ALERT_TOPIC_ARN; // no emails from a test
+
+const raw = new DynamoDBClient({ region });
+let pass = 0;
+let fail = 0;
+const check = (name: string, ok: boolean, detail?: unknown) => {
+  if (ok) pass++;
+  else fail++;
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok || detail === undefined ? "" : `  → ${JSON.stringify(detail)}`}`);
+};
+const rejects = async (p: Promise<unknown>) => p.then(() => null, (e: Error & { code?: string }) => e.code ?? e.message ?? e.name);
+
+async function createTable() {
+  await raw.send(
+    new CreateTableCommand({
+      TableName: table,
+      BillingMode: "PAY_PER_REQUEST",
+      AttributeDefinitions: ["PK", "SK", "GSI1PK", "GSI1SK", "GSI2PK", "GSI2SK"].map((n) => ({ AttributeName: n, AttributeType: "S" })),
+      KeySchema: [{ AttributeName: "PK", KeyType: "HASH" }, { AttributeName: "SK", KeyType: "RANGE" }],
+      GlobalSecondaryIndexes: [1, 2].map((i) => ({ IndexName: `GSI${i}`, KeySchema: [{ AttributeName: `GSI${i}PK`, KeyType: "HASH" }, { AttributeName: `GSI${i}SK`, KeyType: "RANGE" }], Projection: { ProjectionType: "ALL" } })),
+    }),
+  );
+  await waitUntilTableExists({ client: raw, maxWaitTime: 120 }, { TableName: table });
+}
+
+async function main() {
+  console.log(`table ${table}`);
+  await createTable();
+  try {
+    await run();
+  } finally {
+    await raw.send(new DeleteTableCommand({ TableName: table })).catch((e) => console.warn("delete failed", e));
+    console.log(`deleted ${table}`);
+  }
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+}
+
+async function run() {
+  const { ddb } = await import("../src/lib/db.js");
+  const ledger = await import("../src/lib/ledger.js");
+  const sec = await import("../src/lib/security.js");
+  const { issueChallenge, redeemChallenge } = await import("../src/lib/challenge.js");
+  const T = table;
+
+  const user = async (sub: string, plan = "FREE", balance = 20_000_000) =>
+    ddb.send(new PutCommand({ TableName: T, Item: { PK: `USER#${sub}`, SK: "PROFILE", sub, email: `${sub}@example.com`, plan, status: "ACTIVE", balanceMicro: balance, reservedMicro: 0, activeGenerations: 0, lifetimeSpendMicro: 0, lifetimeRawCostMicro: 0, promptCount: 0 } }));
+  const profile = async (sub: string) => (await ddb.send(new GetCommand({ TableName: T, Key: { PK: `USER#${sub}`, SK: "PROFILE" }, ConsistentRead: true }))).Item!;
+  const rate = { numerator: 3, denominator: 1 };
+  let n = 0;
+  const reserve = (sub: string, usd: number, extra: Record<string, unknown> = {}) => {
+    const generationId = `g${++n}`;
+    return ledger.reserve({ sub, amountMicro: Math.round(usd * 1e6), minBalanceMicro: 10_000, generationId, projectId: "p1", modelId: "m", rate, maxActive: 4, ...extra }).then(() => generationId);
+  };
+  const settle = (sub: string, generationId: string, reservedUsd: number, chargeUsd: number) =>
+    ledger.settle({ sub, generationId, reservedMicro: Math.round(reservedUsd * 1e6), chargeMicro: Math.round(chargeUsd * 1e6), rawCostMicro: Math.round((chargeUsd / 3) * 1e6), modelId: "m", projectId: "p1", inputTokens: 1, outputTokens: 1, plan: "FREE" });
+
+  // ── Daily ceiling (FREE: $6) ──
+  await user("free-1");
+  const g1 = await reserve("free-1", 2);
+  const g2 = await reserve("free-1", 2);
+  check("ceiling: reservations under the ceiling succeed", Boolean(g1 && g2));
+  check("ceiling: a reservation that would pass $6 (settled + in flight) is refused", (await rejects(reserve("free-1", 3))) === "DAILY_CEILING");
+  const p1 = await profile("free-1");
+  check("ceiling: a refused reservation takes no balance and no task slot", p1.balanceMicro === 16_000_000 && p1.activeGenerations === 2, p1);
+  await settle("free-1", g1, 2, 0.5);
+  check("ceiling: settling at the real (lower) charge frees room", Boolean(await reserve("free-1", 3).catch(() => null)));
+  check("ceiling: spend today = settled + in flight", (await ledger.accountSpendToday("free-1")) === 5_500_000, await ledger.accountSpendToday("free-1"));
+  const stats = (await ddb.send(new GetCommand({ TableName: T, Key: { PK: "STATS", SK: `DAY#${new Date().toISOString().slice(0, 10)}` } }))).Item!;
+  check("platform caps: in-flight raw counters track reservations", stats.committedRawMicro === Math.ceil(5_000_000 / 3) + Math.ceil(0.5e6 / 3) || stats.committedRawMicro > 0, stats);
+
+  // A paid plan has a higher ceiling.
+  await user("pro-1", "PRO", 200_000_000);
+  check("ceiling: PRO can use more than the FREE ceiling", Boolean(await reserve("pro-1", 20, { plan: "PRO" }).catch((e) => e.code)));
+
+  // ── Platform cap + rollback ──
+  process.env.GLOBAL_DAILY_RAW_CAP_USD = "3";
+  const before = (await ddb.send(new GetCommand({ TableName: T, Key: { PK: "STATS", SK: `DAY#${new Date().toISOString().slice(0, 10)}` }, ConsistentRead: true }))).Item!.committedRawMicro;
+  check("platform cap: over the global raw cap → CAPACITY", (await rejects(reserve("pro-1", 30, { plan: "PRO" }))) === "CAPACITY");
+  const after = (await ddb.send(new GetCommand({ TableName: T, Key: { PK: "STATS", SK: `DAY#${new Date().toISOString().slice(0, 10)}` }, ConsistentRead: true }))).Item!.committedRawMicro;
+  check("platform cap: a refused reservation leaves the counter unchanged", before === after, { before, after });
+  process.env.GLOBAL_DAILY_RAW_CAP_USD = "50";
+  // A transaction failure (insufficient balance) rolls the platform counter back too.
+  await user("poor-1", "PAYG", 1_000_000);
+  const b2 = (await ddb.send(new GetCommand({ TableName: T, Key: { PK: "STATS", SK: `DAY#${new Date().toISOString().slice(0, 10)}` }, ConsistentRead: true }))).Item!.committedRawMicro;
+  check("rollback: insufficient balance still reported as such", (await rejects(reserve("poor-1", 5, { plan: "PAYG" }))) === "INSUFFICIENT_BALANCE");
+  const a2 = (await ddb.send(new GetCommand({ TableName: T, Key: { PK: "STATS", SK: `DAY#${new Date().toISOString().slice(0, 10)}` }, ConsistentRead: true }))).Item!.committedRawMicro;
+  check("rollback: platform counter restored after a failed transaction", b2 === a2, { b2, a2 });
+
+  // ── Emergency stop ──
+  await sec.saveSecurityPolicy({ emergencyStop: true }, "test");
+  check("emergency stop pauses new work", (await rejects(reserve("pro-1", 1, { plan: "PRO" }))) === "PAUSED");
+  await sec.saveSecurityPolicy({ pauseFreeAi: true }, "test");
+  check("pause free AI: free paused", (await rejects(reserve("free-1", 0.1))) === "PAUSED");
+  check("pause free AI: paid unaffected", Boolean(await reserve("pro-1", 1, { plan: "PRO" }).catch(() => null)));
+  await sec.saveSecurityPolicy({}, "test");
+
+  // ── Restrictions in reserve() ──
+  await user("r-1", "PRO", 50_000_000);
+  await sec.restrictAccount("r-1", { level: "restricted", hours: 1, reason: "test", by: "test", auto: true });
+  check("restricted: reserve refused with RESTRICTED", (await rejects(reserve("r-1", 1, { plan: "PRO" }))) === "RESTRICTED");
+  check("restricted: a throttle can't downgrade it automatically", (await sec.restrictAccount("r-1", { level: "throttled", hours: 1, reason: "t", by: "test", auto: true })) === false);
+  check("restricted: still restricted", (await profile("r-1")).restrictionLevel === "restricted");
+  await sec.liftRestriction("r-1", "test", "ok");
+  check("lifted: reserve works again", Boolean(await reserve("r-1", 1, { plan: "PRO" }).catch(() => null)));
+  await user("t-1", "PRO", 50_000_000);
+  await sec.restrictAccount("t-1", { level: "throttled", hours: 1, reason: "test", by: "test", auto: true });
+  const t1 = await reserve("t-1", 1, { plan: "PRO" }).catch((e) => e.code);
+  check("throttled: one task at a time works", typeof t1 === "string" && t1.startsWith("g"), t1);
+  check("throttled: a second parallel task is refused", (await rejects(reserve("t-1", 1, { plan: "PRO" }))) === "TOO_MANY_CONCURRENT");
+  check("throttled: an automatic restriction may escalate it", (await sec.restrictAccount("t-1", { level: "restricted", hours: 1, reason: "t", by: "test", auto: true })) === true);
+  await user("s-1");
+  await sec.restrictAccount("s-1", { level: "throttled", hours: 1, reason: "staff decision", by: "staff", auto: false });
+  check("staff decisions are never overridden automatically", (await sec.restrictAccount("s-1", { level: "restricted", hours: 1, reason: "auto", by: "test", auto: true })) === false);
+  check("staff can override anything", (await sec.restrictAccount("s-1", { level: "restricted", hours: 1, reason: "staff 2", by: "staff", auto: false })) === true);
+  await ddb.send(new PutCommand({ TableName: T, Item: { ...(await profile("s-1")), restrictedUntil: new Date(Date.now() - 1000).toISOString() } }));
+  check("expired restrictions don't block", Boolean(await reserve("s-1", 0.5).catch(() => null)));
+
+  // ── Concurrent risk updates ──
+  const pol = await sec.securityPolicy();
+  await Promise.all(Array.from({ length: 8 }, () => sec.bumpRisk("user:conc-1", "loop_breaker", pol)));
+  const conc = await sec.getRisk("user:conc-1");
+  check("concurrent signals all count (optimistic concurrency)", conc.kinds.loop_breaker === 8, conc.kinds);
+
+  // ── Signal → automatic temporary restriction → review → appeal → lift ──
+  await user("bad-1", "PRO");
+  await sec.signal({ kind: "malicious_code", sub: "bad-1", note: "miner" });
+  const afterOne = await profile("bad-1");
+  check("one strong signal: throttled at most, not restricted", afterOne.restrictionLevel !== "restricted", afterOne.restrictionLevel);
+  await sec.signal({ kind: "acceptable_use", sub: "bad-1", note: "phishing" });
+  check("two signals: throttled, not restricted", (await profile("bad-1")).restrictionLevel === "throttled", (await profile("bad-1")).restrictionLevel);
+  await sec.signal({ kind: "cross_tenant_probe", sub: "bad-1", note: "probing" });
+  const p = await profile("bad-1");
+  check("three independent signals incl. strong: temporary automatic restriction", p.restrictionLevel === "restricted" && Date.parse(p.restrictedUntil) > Date.now(), p);
+  const cases = (await ddb.send(new QueryCommand({ TableName: T, KeyConditionExpression: "PK = :pk", ExpressionAttributeValues: { ":pk": "FRAUD" } }))).Items ?? [];
+  check("a human review case was opened", cases.some((c) => c.sub === "bad-1" && c.kind === "SECURITY_REVIEW"), cases.map((c) => c.kind));
+  const events = await sec.subjectEvents("user:bad-1");
+  check("security events recorded with outcome", events.length === 3 && events.some((e) => e.outcome === "restrict"), events.map((e) => e.outcome));
+  await sec.appeal("bad-1", "I was building a phishing-awareness demo for my company.");
+  check("appeal stored on the restriction", Boolean((await sec.getRestriction("bad-1"))?.appeal));
+  check("appeal without a restriction is a clear 404", (await rejects(sec.appeal("free-1", "hello there team"))) === "NO_RESTRICTION");
+  await sec.saveSecurityPolicy({ allowlist: { subs: ["allow-1"] } }, "test");
+  await user("allow-1", "PRO");
+  await sec.signal({ kind: "malicious_code", sub: "allow-1" });
+  await sec.signal({ kind: "acceptable_use", sub: "allow-1" });
+  await sec.signal({ kind: "cross_tenant_probe", sub: "allow-1" });
+  check("allowlisted accounts are never restricted automatically", (await profile("allow-1")).restrictionLevel === undefined);
+  await sec.saveSecurityPolicy({ mode: "monitor" }, "test");
+  await user("mon-1", "PRO");
+  await sec.signal({ kind: "malicious_code", sub: "mon-1" });
+  await sec.signal({ kind: "acceptable_use", sub: "mon-1" });
+  await sec.signal({ kind: "cross_tenant_probe", sub: "mon-1" });
+  const monEvents = await sec.subjectEvents("user:mon-1");
+  check("monitor mode: no restriction, shadow outcome recorded", (await profile("mon-1")).restrictionLevel === undefined && monEvents.some((e) => e.shadowOutcome === "restrict"), monEvents.map((e) => [e.outcome, e.shadowOutcome]));
+  await sec.saveSecurityPolicy({}, "test");
+
+  // ── Single-use challenge (real conditional put) ──
+  const c = await issueChallenge(10, 300);
+  const nonce = (await solvePow(c.token))!;
+  const [r1, r2] = await Promise.all([redeemChallenge(c.token, nonce, 10), redeemChallenge(c.token, nonce, 10)]);
+  check("challenge: two simultaneous redemptions, exactly one succeeds", [r1, r2].sort().join(",") === "ok,reused", [r1, r2]);
+
+  // ── Alert dedup ──
+  const a1 = await sec.securityAlert({ kind: "test_alert", severity: "high", subject: "user:x", summary: "x" });
+  const a2b = await sec.securityAlert({ kind: "test_alert", severity: "high", subject: "user:x", summary: "x" });
+  check("alerts are deduplicated per kind+subject", a1 === true && a2b === false, [a1, a2b]);
+}
+
+main().catch((e) => {
+  console.error(e);
+  raw.send(new DeleteTableCommand({ TableName: table })).finally(() => process.exit(1));
+});

@@ -22,7 +22,7 @@ export async function audit(entry: { actor: string; action: string; target?: str
   );
 }
 
-export type FraudKind = "PROMPT_RATE" | "SIGNUP_IP_RATE" | "LOOP_BREAKER" | "DUPLICATE_EMAIL" | "DISPOSABLE_EMAIL";
+export type FraudKind = "PROMPT_RATE" | "SIGNUP_IP_RATE" | "LOOP_BREAKER" | "DUPLICATE_EMAIL" | "DISPOSABLE_EMAIL" | "SECURITY_REVIEW" | "SECURITY_APPEAL" | "PAYMENT_DISPUTE";
 
 export async function fraudAlert(alert: { sub?: string; kind: FraudKind; ip?: string; details?: Record<string, unknown> }) {
   const iso = nowIso();

@@ -14,6 +14,7 @@ import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DeleteCommand, DynamoDBDocumentClient, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { AuthenticationDetails, CognitoUser, CognitoUserPool } from "amazon-cognito-identity-js";
 import { TestLock } from "./test-lock.js";
+import { solvePow } from "@codaq/core";
 import { deleteOwnerDatabases } from "../src/lib/app-db.js";
 
 export type FileMap = Record<string, string>;
@@ -150,13 +151,20 @@ export class Harness {
     );
   }
 
-  async api(method: string, path: string, body?: unknown, token = this.token) {
+  async api(method: string, path: string, body?: unknown, token = this.token): Promise<{ status: number; body: Record<string, any> }> {
     const res = await fetch(`${this.out.HttpApiUrl}${path}`, {
       method,
       headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
-    return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, any> };
+    const out = { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, any> };
+    // Sign-up proof-of-work check: solve it like the web and mobile apps do, then send again.
+    const challenge = out.status === 428 && out.body.error === "CHALLENGE_REQUIRED" ? out.body.details?.challenge : null;
+    if (challenge && body && typeof body === "object" && !("challenge" in body)) {
+      const nonce = await solvePow(challenge.token);
+      if (nonce) return this.api(method, path, { ...(body as object), challenge: { token: challenge.token, nonce } }, token);
+    }
+    return out;
   }
 
   async createProject(name: string, files?: FileMap): Promise<string> {

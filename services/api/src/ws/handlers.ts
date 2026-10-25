@@ -1,6 +1,6 @@
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { DeleteCommand, GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { errorSignature, FRAUD_LIMITS, isModeChoice, isModelId, parseByokChoice, keys, modelReachable, MODELS, shouldBreakLoop } from "@codaq/core";
+import { activeRestriction, AUP_BLOCK_MESSAGE, errorSignature, isModeChoice, promptInjection, screenPrompt, isModelId, parseByokChoice, keys, modelReachable, MODELS, shouldBreakLoop } from "@codaq/core";
 import type { APIGatewayProxyResultV2, APIGatewayProxyWebsocketEventV2 } from "aws-lambda";
 import { CognitoJwtVerifier } from "aws-jwt-verify";
 import { z } from "zod";
@@ -17,6 +17,8 @@ import { MAX_VALUE, ProjectEnvError, setProjectVar } from "../lib/project-env.js
 import { cancelKey, type GenerateJob } from "../worker/generate.js";
 import { isModelEnabled, platformConfig } from "../lib/platform-config.js";
 import { approvedModels } from "../lib/model-access.js";
+import { securityPolicy, signal } from "../lib/security.js";
+import { countDenial } from "../lib/http.js";
 
 const lambda = new LambdaClient({});
 let verifier: ReturnType<typeof CognitoJwtVerifier.create<{ userPoolId: string; tokenUse: "id"; clientId: string }>> | null = null;
@@ -91,24 +93,6 @@ export const Secret = z.object({
   requestId: z.string().regex(/^[\w-]{4,64}$/),
   value: z.string().min(1).max(MAX_VALUE).nullable(),
 });
-
-/** Pauses an account flagged by FraudShield (only if still ACTIVE) and raises an admin alert. */
-async function flagAccount(sub: string, reason: string, details: Record<string, unknown>) {
-  await ddb
-    .send(
-      new UpdateCommand({
-        TableName: env.tableName,
-        Key: keys.user(sub),
-        UpdateExpression: "SET #s = :flag, flaggedReason = :r, flaggedAt = :now",
-        ConditionExpression: "#s = :active",
-        ExpressionAttributeNames: { "#s": "status" },
-        ExpressionAttributeValues: { ":flag": "FLAGGED_FOR_FRAUD", ":active": "ACTIVE", ":r": reason, ":now": nowIso() },
-      }),
-    )
-    .catch(() => undefined);
-  await fraudAlert({ sub, kind: "PROMPT_RATE", details });
-  await audit({ actor: "system:fraudshield", action: "FLAG_ACCOUNT", target: sub, details: { reason, ...details } });
-}
 
 /**
  * Stores the value straight into the project's encrypted environment (the owner's, for a
@@ -210,23 +194,51 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     return ok;
   }
 
-  // FraudShield: >10 prompts/minute pauses the account and alerts admins.
+  // Prompt rate: a burst gets a short "slow down" and, once per minute, a temporary throttle
+  // (1 task at a time for a few minutes). It never suspends the account: fast typists and
+  // retries happen; automation is what the risk engine is for.
+  const [policy, profile] = await Promise.all([securityPolicy(), getProfile(sub)]);
+  if (!profile || profile.status !== "ACTIVE") {
+    await send(connectionId, { type: "error", code: "ACCOUNT_BLOCKED", message: `Your account is paused. Contact ${env.supportEmail}.` });
+    return ok;
+  }
+  const restriction = activeRestriction(profile);
+  if (restriction === "restricted") {
+    await send(connectionId, { type: "error", code: "ACCOUNT_RESTRICTED", message: "New tasks are paused on your account while our team reviews some recent activity. You can still view and export your work, or appeal from Settings." });
+    return ok;
+  }
+  const limit = restriction === "throttled" ? policy.usage.throttledPromptsPerMinute : policy.usage.promptsPerMinute;
   const perMinute = await slidingHit("PROMPT", sub, MINUTE);
-  if (perMinute > FRAUD_LIMITS.promptsPerMinute) {
-    await flagAccount(sub, "Prompt rate exceeded", { perMinute });
+  if (perMinute > limit) {
+    if (perMinute === limit + 1 || perMinute % 10 === 0) {
+      await signal({ kind: "prompt_rate", sub, note: `${perMinute} prompts/min (limit ${limit})`, floor: "throttle", action: "ai_task" });
+      if (perMinute === limit + 1) await fraudAlert({ sub, kind: "PROMPT_RATE", details: { perMinute, limit, response: `throttled ${policy.throttleMinutes} min` } }).catch(() => undefined);
+    }
     await send(connectionId, {
       type: "error",
-      code: "ACCOUNT_FLAGGED",
-      message: `Unusual activity detected. Your account is paused while we review it — contact ${env.supportEmail}.`,
+      code: "RATE_LIMITED",
+      message: "You're sending prompts very quickly, so we've slowed things down for a few minutes. Wait a moment and try again.",
     });
     return ok;
   }
+
+  // Acceptable use: only clear requests to build something harmful are refused (no account
+  // action from one refusal); borderline wording is allowed and recorded as a weak signal.
+  const aup = screenPrompt(req.prompt);
+  if (aup.verdict === "block") {
+    await signal({ kind: "acceptable_use", sub, note: aup.categories.join(","), details: { projectId: req.projectId, categories: aup.categories }, action: "ai_task" });
+    await send(connectionId, { type: "error", code: "CONTENT_BLOCKED", message: AUP_BLOCK_MESSAGE });
+    return ok;
+  }
+  if (aup.verdict === "review") void signal({ kind: "acceptable_use_review", sub, note: aup.categories.join(","), details: { projectId: req.projectId, categories: aup.categories }, action: "ai_task" });
+  if (promptInjection(req.prompt)) void signal({ kind: "prompt_injection", sub, details: { projectId: req.projectId }, action: "ai_task" });
 
   // Loop breaker: the same error auto-fixed 5 times stops and asks the user to step in.
   if (req.fixError) {
     const attempts = await hit("FIXSIG", `${req.projectId}#${errorSignature(req.fixError)}`, HOUR);
     if (shouldBreakLoop(attempts)) {
       await fraudAlert({ sub, kind: "LOOP_BREAKER", details: { projectId: req.projectId, attempts } });
+      if (attempts === 5) void signal({ kind: "loop_breaker", sub, details: { projectId: req.projectId }, recordOnly: true });
       await send(connectionId, {
         type: "error",
         code: "LOOP_DETECTED",
@@ -237,16 +249,12 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     }
   }
 
-  const profile = await getProfile(sub);
-  if (!profile || profile.status !== "ACTIVE") {
-    await send(connectionId, { type: "error", code: "ACCOUNT_BLOCKED", message: "Your account is paused." });
-    return ok;
-  }
   // Owner or collaborator (workspace member); anything else is "not found".
   let access: Awaited<ReturnType<typeof projectAccess>>;
   try {
     access = await projectAccess(sub, req.projectId);
   } catch {
+    await countDenial(sub, `/projects/${req.projectId}`).catch(() => undefined);
     await send(connectionId, { type: "error", code: "PROJECT_NOT_FOUND", message: "Project not found." });
     return ok;
   }

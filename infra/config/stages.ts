@@ -55,6 +55,13 @@ export interface StageConfig {
    * migration that breaks dependency installs if misconfigured. Enable with -c egressLockdown=true.
    */
   egressLockdown: boolean;
+  /**
+   * Cognito threat protection (compromised-credential detection and adaptive sign-in risk).
+   * Needs the Cognito PLUS feature plan (billed per monthly active user), so it is off by default;
+   * Codaq's own sign-in throttling (auth/triggers.ts) works without it. "audit" logs risk only,
+   * "enforce" blocks high-risk sign-ins. Enable with -c cognitoThreatProtection=audit|enforce.
+   */
+  cognitoThreatProtection: "off" | "audit" | "enforce";
 }
 
 export interface Capabilities {
@@ -96,6 +103,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
     capabilities: { ...OFF, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true }, // enabled one at a time after live checks
     egressLockdown: true, // C1: untrusted code runs with no direct internet (verified on dev)
+    cognitoThreatProtection: "off",
   },
   prod: {
     stage: "prod",
@@ -119,6 +127,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
     capabilities: { ...OFF, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true }, // enabled one at a time after live checks
     egressLockdown: true, // C1, verified on dev (eval/egress.ts)
+    cognitoThreatProtection: "off",
   },
   // Isolated stage for agent-quality/feature work and live evals, so that work never redeploys
   // CodaqDev under another session. Every resource is named codaq-lab-*; nothing is shared with
@@ -142,6 +151,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     emailEnabled: false,
     capabilities: ALL,
     egressLockdown: false,
+    cognitoThreatProtection: "off",
   },
 };
 
@@ -167,5 +177,6 @@ export function resolveStage(stage: StageConfig["stage"], context: (key: string)
     // Enable verified capabilities on a stage, e.g. -c capabilities=imageGeneration,logoKit
     capabilities: list(context("capabilities")) ? { ...base.capabilities, ...Object.fromEntries(list(context("capabilities"))!.map((k) => [k, true])) } : base.capabilities,
     egressLockdown: context("egressLockdown") === "true" || context("egressLockdown") === true || base.egressLockdown,
+    cognitoThreatProtection: (["off", "audit", "enforce"] as const).find((m) => m === context("cognitoThreatProtection")) ?? base.cognitoThreatProtection,
   };
 }

@@ -40,6 +40,16 @@ export const ADMIN_ROUTES = [
   ["GET", "/v1/security"],
   ["POST", "/v1/security/block-ip"],
   ["POST", "/v1/security/unblock-ip"],
+  // Security & abuse prevention (admin/security.ts)
+  ["GET", "/v1/security/overview"],
+  ["GET", "/v1/security/events"],
+  ["GET", "/v1/security/subjects/{subject}"],
+  ["POST", "/v1/security/subjects/{subject}/clear"],
+  ["POST", "/v1/security/subjects/{subject}/analyse"],
+  ["POST", "/v1/security/accounts/{sub}/restriction"],
+  ["POST", "/v1/security/accounts/{sub}/notes"],
+  ["GET", "/v1/security/policy"],
+  ["PUT", "/v1/security/policy"],
   // Credit allocation (Four-Eyes dual approval)
   ["GET", "/v1/credit-requests"],
   ["POST", "/v1/credit-requests"],
