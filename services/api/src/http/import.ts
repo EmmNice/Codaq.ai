@@ -1,8 +1,10 @@
 /**
  * Import a project from GitHub or GitLab.
  *
- *   GET  /import/git/{provider}/repos    the connected account's repositories
- *   POST /import/git                     { provider, repo, ref?, name? } → new project
+ *   GET  /import/git/{provider}/repos    repositories the connected account allowed Codaq to use
+ *   POST /import/git                     { provider, repo, ref?, name?, projectId? } → new project, or
+ *                                        into an empty project (picking a repo in the chat)
+ *   POST /projects/{projectId}/repo/push { title?, description? } → push to Codaq's branch + PR
  *
  * Public repositories import without connecting an account. Private ones use the token the
  * user connected on the Integrations page (stored encrypted; see http/deploy.ts). The repo is
@@ -21,6 +23,11 @@ import { caller, liveCaller, handler, HttpError, json, parseBody, type AuthedEve
 import { getProfile } from "../lib/ledger.js";
 import { createProject, LIMITS, saveVersion, validateFiles } from "../lib/projects.js";
 import { hit, HOUR, MINUTE } from "../lib/rate.js";
+import { gitCredential } from "../lib/git-auth.js";
+import { pushProjectToRepo } from "../lib/repo-link.js";
+import { listAllowedRepos } from "../git/push.js";
+import { getFiles, getProject } from "../lib/projects.js";
+import { oauthApp } from "../lib/git-auth.js";
 import { downloadArchive, gitlabFilesViaApi, GIT_HOST_LABEL, GitHostError, isGitHost, listRepos, repoInfo, type GitHost } from "../git/hosts.js";
 
 const ImportBody = z.object({
@@ -28,15 +35,16 @@ const ImportBody = z.object({
   repo: z.string().trim().min(3).max(300),
   ref: z.string().trim().min(1).max(200).regex(/^[\w./-]+$/, "Invalid branch or tag name").optional(),
   name: z.string().trim().min(1).max(80).optional(),
+  /** Import into this (empty) project instead of creating one. */
+  projectId: z.string().min(1).max(64).optional(),
 });
+const PushBody = z.object({ title: z.string().trim().min(3).max(200).optional(), description: z.string().trim().max(6000).optional() });
 
 const MAX_ZIP_ENTRIES = 20_000;
 const SKIP_DIR = /(^|\/)(node_modules|\.git|dist|build|\.next|vendor|__pycache__|\.venv|venv|target|coverage)\//;
 
 async function connectedToken(sub: string, host: GitHost): Promise<string | undefined> {
-  const item = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `USER#${sub}`, SK: `INTEGRATION#${host}` } }))).Item;
-  if (!item?.token) return undefined;
-  return decryptSecret(String(item.token), { sub, provider: host });
+  return (await gitCredential(sub, host))?.token;
 }
 
 function toHttp(e: unknown): never {
@@ -83,9 +91,19 @@ export const main = handler(async (event: AuthedEvent) => {
     case "GET /import/git/{provider}/repos": {
       const host = event.pathParameters?.provider;
       if (!isGitHost(host)) throw new HttpError(404, "UNKNOWN_PROVIDER");
-      const token = await connectedToken(me.sub, host);
-      if (!token) throw new HttpError(400, "NOT_CONNECTED", `Connect your ${GIT_HOST_LABEL[host]} account to list your repositories.`);
-      return json(200, { repos: await listRepos(host, token).catch(toHttp) });
+      const cred = await gitCredential(me.sub, host);
+      if (!cred) throw new HttpError(400, "NOT_CONNECTED", `Connect your ${GIT_HOST_LABEL[host]} account to list your repositories.`);
+      if (cred.kind === "token") return json(200, { repos: await listRepos(host, cred.token).catch(toHttp), connectedWith: "token" });
+      // Signed in through Codaq's app: only the repositories the customer gave Codaq access to.
+      const allowed = await listAllowedRepos(host, cred.token).catch(toHttp);
+      const app = host === "github" ? await oauthApp("github") : null;
+      return json(200, {
+        repos: allowed.repos,
+        connectedWith: "oauth",
+        // GitHub: where to choose (or add) repositories for Codaq.
+        manageUrl: app?.slug ? `https://github.com/apps/${app.slug}/installations/new` : undefined,
+        needsInstall: host === "github" && allowed.installations === 0,
+      });
     }
 
     case "POST /import/git": {
@@ -118,14 +136,24 @@ export const main = handler(async (event: AuthedEvent) => {
 
       const max = isPaidPlan(profile.plan) ? LIMITS.maxProjectsPaid : LIMITS.maxProjectsFree;
       const name = body.name ?? info.fullName.split("/").pop()!;
-      const project = await createProject(me.sub, name.slice(0, 80), info.description?.slice(0, 500), max);
-      const version = await saveVersion(me.sub, project.projectId, validateFiles(result.files), { expectedVersion: 0 });
+      let project: { projectId: string; name: string };
+      let expectedVersion = 0;
+      if (body.projectId) {
+        // Picking a repository in the chat of a new project: only into an empty project the caller owns.
+        const p = await getProject(me.sub, body.projectId);
+        if (Object.keys(await getFiles(me.sub, body.projectId)).length) throw new HttpError(409, "PROJECT_NOT_EMPTY", "This project already has files. Import the repository as a new project instead.");
+        project = { projectId: p.projectId, name: p.name };
+        expectedVersion = Number((p as { version?: number }).version ?? 0);
+      } else {
+        project = await createProject(me.sub, name.slice(0, 80), info.description?.slice(0, 500), max);
+      }
+      const version = await saveVersion(me.sub, project.projectId, validateFiles(result.files), { expectedVersion });
       await ddb.send(
         new UpdateCommand({
           TableName: env.tableName,
           Key: keys.project(me.sub, project.projectId),
           UpdateExpression: "SET importedFrom = :src",
-          ExpressionAttributeValues: { ":src": { host, repo: info.fullName, ref, url: info.webUrl, private: info.private, at: nowIso() } },
+          ExpressionAttributeValues: { ":src": { host, repo: info.fullName, ref, url: info.webUrl, private: info.private, at: nowIso(), paths: Object.keys(result.files) } },
         }),
       );
       await audit({ actor: me.sub, action: "PROJECT_IMPORT", target: project.projectId, details: { host, repo: info.fullName, ref, files: Object.keys(result.files).length } });
@@ -136,6 +164,16 @@ export const main = handler(async (event: AuthedEvent) => {
         skippedSummary: describeSkipped(skipped),
         source: { host, repo: info.fullName, ref },
       });
+    }
+
+    case "POST /projects/{projectId}/repo/push": {
+      const body = parseBody(event, PushBody);
+      if ((await hit("GITPUSH", me.sub, HOUR)) > 30) throw new HttpError(429, "RATE_LIMITED", "Too many pushes. Try again in an hour.");
+      const projectId = event.pathParameters!.projectId!;
+      await getProject(me.sub, projectId); // owner only
+      const r = await pushProjectToRepo({ ownerSub: me.sub, projectId, title: body.title, description: body.description });
+      await audit({ actor: me.sub, action: "REPO_PUSH", target: projectId, details: { host: r.host, repo: r.repo, branch: r.branch, changed: r.changed, removed: r.removed, pr: r.pullRequestNumber } });
+      return json(200, r);
     }
 
     default:

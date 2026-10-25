@@ -20,7 +20,7 @@ interface ProjectState {
   publishedAt?: string;
   publishedVersion?: number;
   deployments?: Record<string, { url?: string; mode?: string; deployedAt?: string; note?: string }>;
-  importedFrom?: { host?: string; repo?: string; ref?: string };
+  importedFrom?: { host?: string; repo?: string; ref?: string; pullRequestUrl?: string };
 }
 
 const LABEL: Record<string, string> = { vercel: "Vercel", netlify: "Netlify", railway: "Railway", github: "GitHub", gitlab: "GitLab" };
@@ -95,7 +95,10 @@ export async function deploymentStatusBlock(sub: string, projectId: string, proj
       lines.push(`- Connected hosting accounts: ${clouds.length ? clouds.map((i) => `${LABEL[i.provider]} (${i.account})`).join(", ") : "none (connect them on the Integrations page)"}.`);
       if (git.length) lines.push(`- Connected Git accounts: ${git.map((i) => `${LABEL[i.provider]} (${i.account})`).join(", ")}.`);
     }
-    if (p.importedFrom?.repo) lines.push(`- Imported from ${LABEL[p.importedFrom.host ?? ""] ?? p.importedFrom.host} ${p.importedFrom.repo}@${p.importedFrom.ref ?? "default branch"} (one-time import; changes are not pushed back).`);
+    if (p.importedFrom?.repo)
+      lines.push(
+        `- Linked to ${LABEL[p.importedFrom.host ?? ""] ?? p.importedFrom.host} ${p.importedFrom.repo} (base branch ${p.importedFrom.ref ?? "default"}). If a push_to_repo tool is available, push your finished, checked changes with it (Codaq's own branch + a pull request); if it isn't, the owner hasn't connected the account with sign-in, so say they can connect it on the Integrations page.`,
+      );
 
     // Production readiness
     const required = requiredEnvVars(files).map((r) => r.key);

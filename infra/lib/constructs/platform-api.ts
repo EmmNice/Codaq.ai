@@ -151,26 +151,34 @@ export class PlatformApi extends Construct {
     route("/projects/{projectId}/publish", apigw.HttpMethod.POST, new integrations.HttpLambdaIntegration("PublishInt", publish));
 
     // Bring-your-own-cloud deploys (Vercel, Netlify, Railway).
+    // GitHub/GitLab sign-in: the OAuth app credentials are in the app secret; callbacks go to the site.
+    const gitEnv = { APP_SECRET_ARN: props.appSecret.secretArn, ALLOWED_ORIGINS: props.allowedOrigins.join(",") };
     const deploy = fn("Deploy", "http/deploy.ts", "main", { timeout: Duration.seconds(29), memorySize: 1024 })
-      .addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName, SECRETS_KEY_ID: props.userSecretsKey.keyArn });
+      .addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName, SECRETS_KEY_ID: props.userSecretsKey.keyArn, ...gitEnv });
+    props.appSecret.grantRead(deploy);
     props.projectsBucket.grantRead(deploy);
     props.userSecretsKey.grantEncryptDecrypt(deploy);
     const deployInt = new integrations.HttpLambdaIntegration("DeployInt", deploy);
     route("/integrations", apigw.HttpMethod.GET, deployInt);
     route("/integrations/{provider}", apigw.HttpMethod.PUT, deployInt);
     route("/integrations/{provider}", apigw.HttpMethod.DELETE, deployInt);
+    route("/integrations/{provider}/oauth/start", apigw.HttpMethod.POST, deployInt);
+    route("/integrations/{provider}/oauth/callback", apigw.HttpMethod.POST, deployInt);
     route("/projects/{projectId}/env", apigw.HttpMethod.GET, deployInt);
     route("/projects/{projectId}/env", apigw.HttpMethod.PUT, deployInt);
     route("/projects/{projectId}/deploy/{provider}", apigw.HttpMethod.POST, deployInt);
 
     // Import from GitHub / GitLab (public repos, or private ones with a connected token).
     const importFn = fn("Import", "http/import.ts", "main", { timeout: Duration.seconds(29), memorySize: 1536 })
-      .addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName, SECRETS_KEY_ID: props.userSecretsKey.keyArn });
+      .addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName, SECRETS_KEY_ID: props.userSecretsKey.keyArn, ...gitEnv });
     props.projectsBucket.grantReadWrite(importFn);
-    props.userSecretsKey.grantDecrypt(importFn);
+    // Encrypt too: refreshed sign-in tokens are stored again.
+    props.userSecretsKey.grantEncryptDecrypt(importFn);
+    props.appSecret.grantRead(importFn);
     const importInt = new integrations.HttpLambdaIntegration("ImportInt", importFn);
     route("/import/git", apigw.HttpMethod.POST, importInt);
     route("/import/git/{provider}/repos", apigw.HttpMethod.GET, importInt);
+    route("/projects/{projectId}/repo/push", apigw.HttpMethod.POST, importInt);
 
     // Billing (Paystack, card on file). Off until paystackSecretKey is in the app secret.
     const billingEnv = { APP_SECRET_ARN: props.appSecret.secretArn, ALLOWED_ORIGINS: props.allowedOrigins.join(",") };
@@ -210,10 +218,12 @@ export class PlatformApi extends Construct {
     // ── Generation worker ─────────────────────────────────────────────────────
     // Timeout and agent deadlines both come from @codaq/core (limits.ts), so they can't drift apart.
     const worker = fn("Worker", "worker/generate.ts", "main", { timeout: Duration.seconds(WORKER_TIMEOUT_SECONDS), memorySize: 1024 })
-      .addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName, SECRETS_KEY_ID: props.userSecretsKey.keyArn });
+      .addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName, SECRETS_KEY_ID: props.userSecretsKey.keyArn, ...gitEnv });
     props.projectsBucket.grantReadWrite(worker);
     // request_secret: the worker reads a key the user just saved back into the workspace env.
-    props.userSecretsKey.grantDecrypt(worker);
+    // push_to_repo refreshes the owner's GitHub/GitLab sign-in (encrypt) with the app secret.
+    props.userSecretsKey.grantEncryptDecrypt(worker);
+    props.appSecret.grantRead(worker);
     // Never retry async generations: a retry would re-run (and re-bill) a model call.
     // A worker stopped by its timeout (or a crash outside its own error handling) can't report
     // anything itself: the failure handler settles its reservation and tells the user.

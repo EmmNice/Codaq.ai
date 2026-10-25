@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Bug, Check, Code2, Download, Eye, Loader2, MessageSquare, Rocket, TerminalSquare, Wrench } from "lucide-react";
+import { ArrowLeft, Bug, Check, Code2, Download, Eye, GitPullRequest, Loader2, MessageSquare, Rocket, TerminalSquare, UploadCloud, Wrench } from "lucide-react";
+import { RepoPicker } from "@/components/workspace/repo-picker";
+import { importApi } from "@/lib/integrations";
 import { zipSync, strToU8 } from "fflate";
 import { cn, LogoMark, Select, Spinner } from "@codaq/ui";
 import { CreditBadge } from "@/components/app/credit-badge";
@@ -75,6 +77,8 @@ function Workspace() {
     modelRef.current = model;
   }, [autonomy, model]);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [repoPicker, setRepoPicker] = useState(false);
+  const [pushing, setPushing] = useState(false);
   /** The dashboard's first message while the project loads, so the chat never flashes empty. */
   const [starting, setStarting] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -475,6 +479,18 @@ function Workspace() {
           <h1 className="truncate text-sm font-medium text-white">{project.name}</h1>
           <p className="text-[11px] text-slate">{status}</p>
         </div>
+        {project.importedFrom?.repo && (
+          <div className="hidden min-w-0 items-center gap-1.5 md:flex">
+            <a href={project.importedFrom.url} target="_blank" rel="noreferrer noopener" className="truncate rounded-full bg-white/[0.06] px-2.5 py-1 font-mono text-[11px] text-slate-2 hover:text-white" title="Linked repository">
+              {project.importedFrom.repo}
+            </a>
+            {project.importedFrom.pullRequestUrl && (
+              <a href={project.importedFrom.pullRequestUrl} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 rounded-full bg-pink/10 px-2.5 py-1 text-[11px] text-pink hover:bg-pink/15" title="Codaq's pull request">
+                <GitPullRequest className="size-3" /> {project.importedFrom.host === "gitlab" ? "MR" : "PR"} #{project.importedFrom.pullRequestNumber}
+              </a>
+            )}
+          </div>
+        )}
         <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
           <CreditBadge balanceMicro={liveBalance} totalMicro={me.periodCreditsMicro} live={Boolean(stream)} className="hidden sm:inline-flex" />
           <button type="button" onClick={download} disabled={paths.length === 0} className="btn-ghost p-2" title="Download as ZIP" aria-label="Download as ZIP">
@@ -487,6 +503,30 @@ function Workspace() {
             <span className="rounded-full bg-white/[0.06] px-2.5 py-1 text-xs text-slate-2" title="Shared with you: the owner publishes and deploys">Shared</span>
           ) : (
           <>
+          {project.importedFrom?.repo && (
+            <button
+              type="button"
+              disabled={pushing || Boolean(stream)}
+              onClick={async () => {
+                setPushing(true);
+                setNotice(null);
+                try {
+                  const r = await importApi.push(projectId!);
+                  setNotice({ kind: "info", text: r.changed || r.removed ? `Pushed ${r.changed + r.removed} file${r.changed + r.removed === 1 ? "" : "s"} to ${r.branch}. ${r.createdPullRequest ? "Opened" : "Updated"} the ${r.host === "gitlab" ? "merge" : "pull"} request: ${r.pullRequestUrl}` : `Nothing new to push. The ${r.host === "gitlab" ? "merge" : "pull"} request: ${r.pullRequestUrl}` });
+                  await load();
+                } catch (e) {
+                  setNotice({ kind: "error", text: (e as Error).message });
+                } finally {
+                  setPushing(false);
+                }
+              }}
+              className="btn-ghost px-3 py-2 text-sm"
+              title={`Push to ${project.importedFrom.repo}`}
+              aria-label="Push to repository"
+            >
+              {pushing ? <Loader2 className="size-4 animate-spin" /> : <UploadCloud className="size-4" />} <span className="hidden lg:inline">Push</span>
+            </button>
+          )}
           <button type="button" onClick={() => setCloudOpen(true)} className="btn-ghost px-3 py-2 text-sm" aria-label="Tools">
             <Wrench className="size-4" /> <span className="hidden sm:inline">Tools</span>
           </button>
@@ -497,6 +537,7 @@ function Workspace() {
           )}
         </div>
       </header>
+      {repoPicker && projectId && <RepoPicker projectId={projectId} onClose={() => setRepoPicker(false)} onLinked={async () => void (await load())} />}
 
       <div className="flex min-h-0 flex-1">
         <aside
@@ -512,6 +553,7 @@ function Workspace() {
             disabled={me.status !== "ACTIVE"}
             onSend={(p, m) => void send(p, m)}
             starting={starting}
+            onPickRepo={project.role !== "editor" && paths.length === 0 && !project.importedFrom?.repo ? () => setRepoPicker(true) : undefined}
             onStop={() => {
               const id = streamRef.current?.generationId;
               if (id) void socket.current?.send({ action: "stop", generationId: id });

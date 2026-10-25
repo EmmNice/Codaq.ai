@@ -62,6 +62,8 @@ import { vetDependencies, weeklyDownloads } from "../agent/packages.js";
 import type { BrowserReport, BrowserRequest } from "../agent/browser-check.js";
 import { runAgentLoop, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
 import { TOOL_AGENT_SYSTEM_PROMPT } from "../agent/tool-prompt.js";
+import { gitCredential } from "../lib/git-auth.js";
+import { pushProjectToRepo } from "../lib/repo-link.js";
 import { deploymentStatusBlock, withStatus } from "../agent/deployment-status.js";
 import { clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext } from "../agent/tools.js";
 import { appDatabaseEnv, countAppDatabases, DB_HELPER_JS, DSQL_RULES, provisionAppDatabase, sandboxDbVars } from "../lib/app-db.js";
@@ -255,7 +257,17 @@ export async function runToolAgent(
           },
         }
       : {};
-  const mediaTools = imageTools || capability("logoKit") || capability("appDatabases") ? { ...(imageTools ?? {}), ...logoTools, ...dbTools } : undefined;
+  // A project linked to a repository the owner connected by signing in: the agent can push.
+  const link = (project as { importedFrom?: { host?: string; repo?: string; ref?: string } }).importedFrom;
+  const repoTools =
+    link?.repo && (link.host === "github" || link.host === "gitlab") && (await gitCredential(owner, link.host).catch(() => undefined))?.kind === "oauth"
+      ? {
+          linkedRepo: { host: link.host, repo: link.repo, ref: link.ref ?? "main" },
+          pushToRepo: (req: { title: string; description: string; files: FileMap }) => pushProjectToRepo({ ownerSub: owner, projectId: job.projectId, title: req.title, description: req.description, files: req.files }),
+        }
+      : {};
+  const mediaTools =
+    imageTools || capability("logoKit") || capability("appDatabases") || "pushToRepo" in repoTools ? { ...(imageTools ?? {}), ...logoTools, ...dbTools, ...repoTools } : undefined;
 
   // ── Talking to the user mid-task: live steering, permissions, questions ─────────────────────
   const autonomous = job.autonomy === "auto";

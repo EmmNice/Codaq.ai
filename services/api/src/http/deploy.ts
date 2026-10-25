@@ -5,6 +5,8 @@
  *   GET    /integrations                        connected providers (never the token)
  *   PUT    /integrations/{provider}             { token } → verified with the provider, stored encrypted
  *   DELETE /integrations/{provider}
+ *   POST   /integrations/{provider}/oauth/start     { origin, install? } → GitHub/GitLab sign-in URL
+ *   POST   /integrations/{provider}/oauth/callback  { code, state } → connected (tokens stored encrypted)
  *   GET    /projects/{projectId}/env            required variables + which are set (values masked)
  *   PUT    /projects/{projectId}/env            { vars: { KEY: "value" | null } }  (null deletes)
  *   POST   /projects/{projectId}/deploy/{provider}   { html } → deploys, returns URL
@@ -26,10 +28,13 @@ import { isValidEnvKey, requiredEnvVars } from "../deploy/env-vars.js";
 import { isProviderId, PROVIDERS, ProviderError, type ProviderId, type VerifyResult } from "../deploy/providers.js";
 import { requireFeature } from "../lib/platform-config.js";
 import { GIT_HOST_LABEL, GitHostError, isGitHost, verifyGitToken, type GitHost } from "../git/hosts.js";
+import { completeAuthorization, startAuthorization } from "../lib/git-auth.js";
 import { buildPublishArtifact, PublishValidationError, showsBadge, withBadge } from "./publish-build.js";
 
 const integrationKey = (sub: string, provider: ProviderId | GitHost) => ({ PK: `USER#${sub}`, SK: `INTEGRATION#${provider}` });
 
+const OAuthStart = z.object({ origin: z.string().url().max(200), install: z.boolean().optional() });
+const OAuthCallback = z.object({ code: z.string().min(4).max(500), state: z.string().min(16).max(100) });
 const TokenBody = z.object({ token: z.string().trim().min(10).max(500) });
 const EnvBody = z.object({ vars: z.record(z.string(), z.string().max(MAX_VALUE).nullable()) });
 
@@ -52,7 +57,7 @@ export const main = handler(async (event: AuthedEvent) => {
         }),
       );
       return json(200, {
-        connected: (res.Items ?? []).map((i) => ({ provider: i.provider, account: i.account, tokenHint: i.tokenHint, connectedAt: i.connectedAt })),
+        connected: (res.Items ?? []).map((i) => ({ provider: i.provider, account: i.account, tokenHint: i.tokenHint, connectedAt: i.connectedAt, authType: i.authType ?? "token" })),
         available: [...Object.values(PROVIDERS).map((p) => ({ id: p.id, label: p.label })), ...(["github", "gitlab"] as const).map((id) => ({ id, label: GIT_HOST_LABEL[id] }))],
       });
     }
@@ -81,6 +86,24 @@ export const main = handler(async (event: AuthedEvent) => {
       );
       await audit({ actor: me.sub, action: "INTEGRATION_CONNECT", target: p.id, details: { account } });
       return json(200, { provider: p.id, account, tokenHint: maskSecret(token) });
+    }
+
+    case "POST /integrations/{provider}/oauth/start": {
+      if (!gitHost) throw new HttpError(404, "UNKNOWN_PROVIDER");
+      const body = parseBody(event, OAuthStart);
+      if ((await hit("OAUTHSTART", me.sub, HOUR)) > 30) throw new HttpError(429, "RATE_LIMITED");
+      const r = await startAuthorization(me.sub, provider as GitHost, body.origin);
+      // GitHub: the install page (choose repositories) carries the same one-time state.
+      const url = body.install && r.installUrl ? `${r.installUrl}?state=${new URL(r.url).searchParams.get("state")}` : r.url;
+      return json(200, { url });
+    }
+
+    case "POST /integrations/{provider}/oauth/callback": {
+      if (!gitHost) throw new HttpError(404, "UNKNOWN_PROVIDER");
+      const body = parseBody(event, OAuthCallback);
+      const { account } = await completeAuthorization(me.sub, provider as GitHost, body.code, body.state);
+      await audit({ actor: me.sub, action: "INTEGRATION_CONNECT", target: provider, details: { account, method: "oauth" } });
+      return json(200, { provider, account, authType: "oauth" });
     }
 
     case "DELETE /integrations/{provider}": {

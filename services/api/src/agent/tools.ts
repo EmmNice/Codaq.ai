@@ -124,6 +124,13 @@ export interface MediaTools {
   /** Images still allowed in this task. */
   imagesLeft?: () => number;
   /** Creates/returns the project's managed Postgres database (capability "appDatabases"). */
+  /**
+   * The project is linked to a GitHub/GitLab repository the owner connected: push the current files
+   * to Codaq's branch and open (or update) a pull/merge request.
+   */
+  pushToRepo?: (req: { title: string; description: string; files: FileMap }) => Promise<{ repo: string; host: string; branch: string; pullRequestUrl: string; createdPullRequest: boolean; changed: number; removed: number }>;
+  /** Shown to the model: which repository and base branch the project is linked to. */
+  linkedRepo?: { host: string; repo: string; ref: string };
   provisionDatabase?: () => Promise<{ created: boolean; host: string; envVars: string[]; rules: string[]; helper: string }>;
   /** Designs, renders and reviews an SVG logo kit (capability "logoKit"). */
   createLogo?: (brief: { brand: string; description: string; style?: string; colors?: string; tagline?: string }) => Promise<{
@@ -807,6 +814,37 @@ export const TOOLS = [
         rules: db.rules,
         usage: `import { query } from "./db.js"; const rows = await query("SELECT * FROM todos WHERE done = $1", [false]); The variables are already set in the workspace: run your server/migrations with run_command/start_server to test against the real database. Never print or log the environment variables.`,
       };
+    },
+  }),
+
+  define({
+    name: "push_to_repo",
+    description:
+      "Push this project's current files to the linked GitHub/GitLab repository, on Codaq's own branch (never the main branch), and open or update a pull request (GitLab: merge request) for the user to review and merge. Use it after your changes pass their checks, when the project is linked to a repository, unless the user said not to push. Write a clear title (what changed) and a description (what and why, how you checked it).",
+    schema: z.object({ title: z.string().trim().min(5).max(120), description: z.string().trim().min(10).max(4000) }),
+    jsonSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Pull request title, e.g. 'Add a contact form to the landing page'" },
+        description: { type: "string", description: "What changed and why, and how it was checked (markdown)" },
+      },
+      required: ["title", "description"],
+    },
+    summary: (i) => `push to repository: ${String((i as { title?: string }).title ?? "").slice(0, 60)}`,
+    available: (ctx) => Boolean(ctx.media?.pushToRepo),
+    handler: async (input, ctx) => {
+      if (!ctx.media?.pushToRepo) return { ok: false, error: "This project isn't linked to a repository Codaq can push to." };
+      const where = ctx.media.linkedRepo ? `${ctx.media.linkedRepo.repo}` : "the linked repository";
+      if (ctx.approve) {
+        const d = await ctx.approve({ key: "git-push", kind: "git-push", title: `Push to ${where}`, detail: `Codaq will push its changes to its own branch in ${where} and open a pull request for you to review. Nothing is merged without you.` });
+        if (d !== "approved") return { ok: false, error: d === "denied" ? "The user declined the push. Tell them the changes are saved in Codaq and they can push later." : "No answer to the push request, so nothing was pushed." };
+      }
+      try {
+        const r = await ctx.media.pushToRepo({ title: input.title, description: input.description, files: ctx.files });
+        return { ok: true, ...r, note: r.createdPullRequest ? "Opened a new pull request. Give the user its link." : "Updated the existing pull request. Give the user its link." };
+      } catch (e) {
+        return { ok: false, error: (e as Error).message };
+      }
     },
   }),
 

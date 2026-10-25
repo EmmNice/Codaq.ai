@@ -44,10 +44,12 @@ export function ModelPicker({
   const ref = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLUListElement>(null);
   const [shift, setShift] = useState(0);
-  const options = [AUTO, ...(modes ?? PUBLIC)];
-  // A saved mode the plan doesn't include falls back to Auto (the server would refuse it).
-  const chosen = options.find((o) => o.id === value && o.available) ?? AUTO;
   const noModes = !(modes ?? PUBLIC).some((o) => o.available);
+  // On Free (no modes) the only choice is Codaq's free setup, so it's called "Free", not "Auto".
+  const auto: ModeAccess = noModes ? { ...AUTO, label: "Free", description: "Codaq's free setup. It picks the model for each task." } : AUTO;
+  const options = [auto, ...(modes ?? PUBLIC)];
+  // A saved mode the plan doesn't include falls back to Auto (the server would refuse it).
+  const chosen = options.find((o) => o.id === value && o.available) ?? auto;
 
   useLayoutEffect(() => {
     if (!open || !menu.current) return;
