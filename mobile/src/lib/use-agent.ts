@@ -5,6 +5,7 @@ import type { FileMap } from "@codaq/core/preview";
 import { accountApi, projectsApi, type Generation, type Project } from "./api";
 import { userMessage } from "./errors";
 import { liveParse } from "./live-parse";
+import { buzzForAttention } from "./notifications";
 import { useSession } from "./session";
 import { taskOutcome, type TaskSnapshot } from "./task-status";
 import { CodaqSocket, type ServerMessage } from "./ws";
@@ -244,12 +245,14 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
           return;
         case "permission_request":
           setPermission({ requestId: m.requestId, kind: m.kind, title: m.title, detail: m.detail });
+          buzzForAttention();
           return;
         case "permission_resolved":
           setPermission((p) => (p?.requestId === m.requestId ? null : p));
           return;
         case "question":
           setQuestion({ requestId: m.requestId, question: m.question, options: m.options });
+          buzzForAttention();
           return;
         case "question_resolved":
           setQuestion((q) => (q?.requestId === m.requestId ? null : q));

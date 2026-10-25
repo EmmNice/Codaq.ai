@@ -16,6 +16,7 @@ import { fonts, radius, useTheme, useThemeChoice, type ThemeChoice } from "@/lib
 import { timeAgo } from "@/lib/time";
 import { LogoMark } from "./logo";
 import { NewProjectSheet } from "./new-project";
+import { NotificationBell } from "./notification-bell";
 import { OfflineBanner } from "./offline-banner";
 import { Button, Text } from "./ui";
 
@@ -461,6 +462,9 @@ export function AppHeader() {
   if (persistent)
     return (
       <View style={{ paddingTop: insets.top, backgroundColor: t.obsidian }}>
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingHorizontal: 10 }}>
+          <NotificationBell />
+        </View>
         <OfflineBanner />
       </View>
     );
@@ -474,6 +478,7 @@ export function AppHeader() {
           <LogoMark size={26} />
         </Pressable>
         <View style={{ flex: 1 }} />
+        <NotificationBell />
         <Pressable accessibilityRole="button" accessibilityLabel="New project" onPress={openNewProject} style={{ padding: 10 }}>
           <Plus size={20} color={t.slate2} />
         </Pressable>
