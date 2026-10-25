@@ -286,6 +286,10 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
       if (await resendIfUnconfirmed(email)) return json(200, { userConfirmed: false, delivery: "EMAIL", resent: true });
       throw new HttpError(409, "EMAIL_EXISTS", "An account with this email already exists. Try logging in.");
     }
+    // Cognito threat protection: the password is in a known breach.
+    if (/compromised|breach|leaked/i.test((err as Error).message ?? "")) {
+      throw new HttpError(400, "PASSWORD_COMPROMISED", "That password has appeared in a data breach elsewhere, so it can't be used. Please choose a different one.");
+    }
     if (n === "InvalidPasswordException") {
       throw new HttpError(400, "WEAK_PASSWORD", "Password needs 10+ characters with upper, lower case and a number.");
     }

@@ -74,6 +74,27 @@ export class CustomerAuth extends Construct {
       lambdaTriggers: { preSignUp, postConfirmation, customMessage, preAuthentication, postAuthentication },
     });
 
+    // Threat protection actions, chosen so real people are never locked out:
+    //  - leaked passwords can't be chosen at sign-up or on a password change (they pick another);
+    //    existing sign-ins with one aren't blocked, they're recorded for staff,
+    //  - a medium/high-risk sign-in (unusual IP, device or location) asks for the account's MFA
+    //    code when the customer has MFA; otherwise it's allowed and recorded.
+    // In "audit" mode Cognito records the risk but takes none of these actions.
+    if (config.cognitoThreatProtection !== "off") {
+      new cognito.CfnUserPoolRiskConfigurationAttachment(this, "ThreatProtection", {
+        userPoolId: this.userPool.userPoolId,
+        clientId: "ALL",
+        compromisedCredentialsRiskConfiguration: { eventFilter: ["SIGN_UP", "PASSWORD_CHANGE"], actions: { eventAction: "BLOCK" } },
+        accountTakeoverRiskConfiguration: {
+          actions: {
+            lowAction: { eventAction: "NO_ACTION", notify: false },
+            mediumAction: { eventAction: "MFA_IF_CONFIGURED", notify: false },
+            highAction: { eventAction: "MFA_IF_CONFIGURED", notify: false },
+          },
+        },
+      });
+    }
+
     this.webClient = this.userPool.addClient("WebClient", {
       userPoolClientName: resourceName(config, "web"),
       authFlows: { userSrp: true },
