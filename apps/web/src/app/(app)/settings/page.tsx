@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { RestrictionNotice } from "@/components/app/restriction-notice";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
@@ -173,6 +174,9 @@ export default function SettingsPage() {
         </p>
       </div>
 
+      <div className="mt-6">
+        <RestrictionNotice />
+      </div>
       <div className="mt-8 flex gap-10">
         {/* Desktop: persistent left navigation. Phone: this list is the first screen. */}
         <nav

@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { ChevronRight } from "lucide-react-native";
 import { Pressable, ScrollView, View } from "react-native";
 import { AppHeader } from "@/components/sidebar";
+import { RestrictionNotice } from "@/components/restriction-notice";
 import { Text } from "@/components/ui";
 import { useDeviceLayout } from "@/lib/device";
 import { SECTIONS } from "@/lib/settings-sections";
@@ -17,6 +18,7 @@ export default function Settings() {
       <ScrollView contentContainerStyle={{ paddingHorizontal: d.gutter, paddingTop: 32, paddingBottom: 64, width: "100%", maxWidth: d.contentWidth, alignSelf: "center" }}>
         <Text tone="white" weight="700" accessibilityRole="header" style={{ fontSize: 24 }}>Settings</Text>
         <Text tone="slate" style={{ marginTop: 4, fontSize: 14 }}>Manage your account, security and how Codaq works for you.</Text>
+        <RestrictionNotice />
         {SECTIONS.map((s) => (
           <View key={s.title} style={{ marginTop: 28 }}>
             <Text tone="slate" weight="600" style={{ fontSize: 12, letterSpacing: 1.2, textTransform: "uppercase", paddingHorizontal: 12, marginBottom: 8 }}>{s.title}</Text>
