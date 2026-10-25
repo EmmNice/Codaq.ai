@@ -95,7 +95,7 @@ try {
     for (const id of (process.env.SAMPLES ?? "sql-injection,missing-auth-admin,unsafe-webhook,vulnerable-deps").split(",")) {
       const s = SAMPLES.find((x) => x.id === id)!;
       const pid = await h.createProject(`fix ${id}`, { ...FRONT, ...s.files });
-      const r = await h.generate(pid, "", { securityFix: true, timeoutMs: 900_000 });
+      const r = await h.generate(pid, "Fix the security problems found by the security check.", { securityFix: true, timeoutMs: 900_000 });
       const sec = r.done?.security;
       check(`${id}: Fix with Codaq finished`, Boolean(r.done) && !r.error, r.error ?? sec?.text);
       check(`${id}: blocking findings fixed`, sec && !sec.blocked, { counts: sec?.counts, left: sec?.findings?.filter((f: { severity: string }) => /critical|high/.test(f.severity)).map((f: { rule: string; file: string; line: number }) => `${f.rule} ${f.file}:${f.line}`), autoFix: sec?.autoFix });
@@ -103,7 +103,8 @@ try {
       check(`${id}: rounds within the limit`, (sec?.autoFix?.rounds ?? 1) <= 5, sec?.autoFix);
       const { files } = await h.project(pid);
       const after = await securityGate(files, "deploy");
-      check(`${id}: independent rescan agrees`, !after.blocked, after.findings.filter(isBlocking).map((f) => f.rule));
+      check(`${id}: independent rescan agrees`, !after.blocked, after.findings.filter(isBlocking).map((f) => `${f.rule} ${f.package ? `${f.package.name}@${f.package.version}` : `${f.file}:${f.line}`}`));
+      if (after.blocked) console.log(`  ${id} manifests:`, Object.entries(files).filter(([p]) => /package\.json$|requirements\.txt$/.test(p)).map(([p, c]) => `${p}: ${c.replace(/\s+/g, " ").slice(0, 300)}`));
       check(`${id}: no rule was silenced without a reason`, after.suppressed.every((x) => x.justification.length >= 20), after.suppressed);
       if (!after.blocked) {
         const pub = await h.api("POST", `/projects/${pid}/publish`, {});
@@ -116,7 +117,7 @@ try {
     check("the customer's balance did not change", after === before, { before, after });
 
     const clean = await h.createProject("already clean", { ...FRONT });
-    const nothing = await h.generate(clean, "", { securityFix: true, timeoutMs: 120_000 });
+    const nothing = await h.generate(clean, "Fix the security problems found by the security check.", { securityFix: true, timeoutMs: 120_000 });
     check("nothing to fix on a clean app (no model call)", nothing.error?.code === "NOTHING_TO_FIX", nothing.error ?? nothing.done?.message);
   }
 } finally {

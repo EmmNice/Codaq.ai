@@ -46,15 +46,10 @@ export function buildPublishArtifact(files: FileMap, opts: { badge?: boolean } =
       build.errors.map((e) => `${e.file}: ${e.message}`),
     );
   }
+  // Security is decided by the security gate (assertDeployable), which runs right after this on
+  // the same files, saves a report for the version and explains each finding with its fix. The
+  // simple line scan only supplies warnings here.
   const findings = scanFiles(files);
-  const high = findings.filter((f) => f.severity === "HIGH");
-  if (high.length) {
-    throw new PublishValidationError(
-      "INSECURE",
-      "The app has security issues that must be fixed before it can go live.",
-      high.map((f) => `${f.file}:${f.line} ${f.message}`),
-    );
-  }
   const html = previewDocument(build, { reportErrors: false });
   return { html: opts.badge === false ? html : withBadge(html), warnings: findings.filter((f) => f.severity !== "HIGH") };
 }

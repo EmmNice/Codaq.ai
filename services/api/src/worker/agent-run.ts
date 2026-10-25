@@ -72,7 +72,7 @@ import { pushProjectToRepo } from "../lib/repo-link.js";
 import { deploymentStatusBlock, withStatus } from "../agent/deployment-status.js";
 import { matchTemplate } from "@codaq/kits";
 import { gateView, repairBrief, isBlocking, type GateFinding, type GateReport } from "@codaq/core";
-import { securityGate } from "../security/gate.js";
+import { cachedInspector, securityGate } from "../security/gate.js";
 import { saveSecurityReport } from "../lib/security-reports.js";
 import { clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext } from "../agent/tools.js";
 import { appDatabaseEnv, countAppDatabases, DB_HELPER_JS, DSQL_RULES, provisionAppDatabase, sandboxDbVars } from "../lib/app-db.js";
@@ -475,6 +475,9 @@ export async function runToolAgent(
   // BYOK tasks use no Codaq AI at all, so no Codaq-model design review either.
   const wantsDesignReview = !freeTask && !byok && (modeSpec ? modeSpec.designReview : true) && planOk(REVIEW_MODEL) && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
 
+  // Amazon Inspector in the agent's own checks too, so the free fix rounds see everything that
+  // would block publishing (it knows advisories OSV may rate lower). Once per dependency set.
+  const inspectOnce = cachedInspector();
   // Every security gate run in this task (the last one describes the final files).
   const gateRuns: GateReport[] = [];
   // Independent verification: build + real browser for web apps, security scan always.
@@ -553,7 +556,7 @@ export async function runToolAgent(
     // Blocking findings go to their own free fix rounds in the loop.
     let security: Verification["security"];
     try {
-      const gate = await securityGate(ctx.files, "build");
+      const gate = await securityGate(ctx.files, "build", { withInspector: true, inspector: inspectOnce });
       gateRuns.push(gate);
       report.security = { counts: gate.counts, blocked: gate.blocked, tools: gate.tools.map((t) => `${t.tool}:${t.ok ? "ok" : "not run"}`) };
       const blocking = gate.findings.filter(isBlocking);
@@ -569,7 +572,7 @@ export async function runToolAgent(
   let userText = withStatus(await deploymentStatusBlock(owner, job.projectId, project, files), withTemplateHint(job.prompt, files, route.intent));
   if (freeTask) {
     await onEvent({ kind: "verify", text: "Scanning for security problems" });
-    const first = await securityGate(ctx.files, "build").catch(() => null);
+    const first = await securityGate(ctx.files, "build", { withInspector: true, inspector: inspectOnce }).catch(() => null);
     const blocking = first?.findings.filter(isBlocking) ?? [];
     if (!first || !blocking.length) {
       const settled = await settle({ sub: job.sub, generationId: job.generationId, reservedMicro: 0, chargeMicro: 0, rawCostMicro: 0, modelId: model.id, projectId: job.projectId, inputTokens: 0, outputTokens: 0, plan: config.plan, reason: "security-fix-nothing" }).catch(() => ({ balanceMicro: undefined as number | undefined }));
@@ -754,7 +757,7 @@ export async function runToolAgent(
   // The report saved with this version describes the final files: rescan if anything changed since
   // the last gate run (dependency pins, or the loop ended before verifying).
   let gate = gateRuns.at(-1) ?? null;
-  if (!gate || Object.keys(deps.patched).length) gate = await securityGate(ctx.files, "build").catch(() => gate);
+  if (!gate || Object.keys(deps.patched).length) gate = await securityGate(ctx.files, "build", { withInspector: true, inspector: inspectOnce }).catch(() => gate);
   const supplyChain: GateFinding[] = deps.findings.map((f) => ({
     fingerprint: `deps:${f.rule}:${f.file}:${f.message}`.slice(0, 120),
     tool: "codaq",

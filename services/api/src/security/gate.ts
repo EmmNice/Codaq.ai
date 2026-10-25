@@ -9,10 +9,13 @@
  * check passed when it didn't run.
  */
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
-import { buildReport, codaqChecks, type GateFinding, type GateReport, type GateStage, type GateTool, type ToolRun } from "@codaq/core";
+import { GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
+import { buildReport, codaqChecks, hash, type GateFinding, type GateReport, type GateStage, type GateTool, type ToolRun } from "@codaq/core";
 
 export type { GateStage };
 import { inspectSbom } from "./inspector.js";
+import { ddb, ttlIn } from "../lib/db.js";
+import { env } from "../lib/env.js";
 import { resolveDependencies } from "./scanners.js";
 import { devOnlyPackages, dependencies } from "./sbom.js";
 
@@ -22,6 +25,33 @@ export interface GateDeps {
   /** Runs scanners (the scanner Lambda in production; local binaries in tests). */
   scan?: (input: { files: Record<string, string>; tools: GateTool[] }, which: "core" | "iac") => Promise<{ findings: GateFinding[]; tools: ToolRun[] }>;
   inspector?: (files: Record<string, string>) => Promise<GateFinding[]>;
+  /** Also ask Amazon Inspector at the build stage (the agent's checks: what will block publishing). */
+  withInspector?: boolean;
+}
+
+/**
+ * Inspector, cached per distinct dependency set for 24 hours (in memory for the task, and in
+ * DynamoDB across tasks): agent tasks verify several times and most edits don't change
+ * dependencies, while each ScanSbom call is billed (about $0.03). The weekly rescan bypasses this.
+ */
+export function cachedInspector(): (files: Record<string, string>) => Promise<GateFinding[]> {
+  const seen = new Map<string, Promise<GateFinding[]>>();
+  return async (files) => {
+    const deps = await resolveDependencies(dependencies(files), files);
+    if (!deps.length) return [];
+    const key = hash(deps.map((d) => `${d.ecosystem}:${d.name}@${d.version}`).sort().join("|"));
+    if (!seen.has(key)) seen.set(key, inspectCached(key, deps).catch((e) => (seen.delete(key), Promise.reject(e))));
+    return seen.get(key)!;
+  };
+}
+
+async function inspectCached(key: string, deps: Awaited<ReturnType<typeof resolveDependencies>>): Promise<GateFinding[]> {
+  const Key = { PK: `INSPECTOR#${key}`, SK: "RESULT" };
+  const hit = await ddb.send(new GetCommand({ TableName: env.tableName, Key })).then((r) => r.Item, () => undefined);
+  if (hit?.findings && Number(hit.ttl) > Date.now() / 1000) return JSON.parse(String(hit.findings)) as GateFinding[];
+  const findings = await inspectSbom(deps);
+  await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...Key, findings: JSON.stringify(findings).slice(0, 350_000), ttl: ttlIn(86_400) } })).catch(() => undefined);
+  return findings;
 }
 
 const IAC = /(^|\/)(Dockerfile|Containerfile|docker-compose\.ya?ml|[\w.-]+\.tf)$/i;
@@ -38,6 +68,7 @@ async function invokeScanner(input: { files: Record<string, string>; tools: Gate
 async function defaultInspector(files: Record<string, string>) {
   return inspectSbom(await resolveDependencies(dependencies(files), files));
 }
+let deployInspector: ReturnType<typeof cachedInspector> | null = null;
 
 /** Files worth scanning: code and config, not images or the kit's own manifest. */
 function scannable(files: Record<string, string>): Record<string, string> {
@@ -74,10 +105,10 @@ export async function securityGate(allFiles: Record<string, string>, stage: Gate
     );
   runScan("core", ["gitleaks", "opengrep", "osv"]);
   if (Object.keys(files).some((p) => IAC.test(p))) runScan("iac", ["trivy"]);
-  if (stage !== "build") {
+  if (stage !== "build" || deps.withInspector) {
     const t1 = Date.now();
     jobs.push(
-      (deps.inspector ?? defaultInspector)(files).then(
+      (deps.inspector ?? (stage === "deploy" ? (deployInspector ??= cachedInspector()) : defaultInspector))(files).then(
         (r) => {
           findings.push(...r);
           tools.push({ tool: "inspector", ok: true, findings: r.length, ms: Date.now() - t1 });
