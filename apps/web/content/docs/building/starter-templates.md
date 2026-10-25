@@ -19,7 +19,7 @@ Each template includes its own server, phone sign-in, SMS/WhatsApp messages and 
 
 For other apps, the agent adds the parts you need in one step:
 
-- **Payments**: Paystack and Flutterwave. Naira by default, plus cedi, shilling, rand and US dollar.
+- **Payments**: Bachs (card, bank transfer and mobile money). Naira by default, plus cedi, shilling and US dollar.
 - **Phone sign-in**: one-time codes by SMS, with email as a fallback.
 - **SMS and WhatsApp**: Termii, Twilio or Africa's Talking, with ready message templates for orders, bookings and payments.
 - **Money and validation**: exact amounts in kobo, correct ₦ formatting, Nigerian phone numbers and bank account numbers (NUBAN) checked.
@@ -29,11 +29,11 @@ The project's `codaq.kit.json` file lists the modules and their versions. When a
 ## How payments are kept safe
 
 - The server works out every amount from its own data. Prices sent from the browser are ignored.
-- A payment counts only after Codaq's server code checks it with Paystack or Flutterwave and the amount and currency match exactly.
+- A payment counts only after Codaq's server code checks it with Bachs and the amount and currency match exactly.
 - Payment notifications (webhooks) are signature-checked and processed once, even if they arrive twice.
 - Refunds need an admin, can't add up to more than was paid, and are safe to retry.
 - **Test mode is the default.** With no keys, a labelled test checkout stands in for the payment page. Live mode refuses test keys, and test mode refuses live keys.
 
 ## Going live
 
-When you're ready, the agent asks for your keys in a secure box (for example your Paystack secret key). Keys are stored encrypted with your project and never shown in chat or code. See [API keys and environment variables](/docs/building/secrets-and-env). Then follow the checklist in your app's README: set the webhook address in your Paystack or Flutterwave dashboard, add your phone number as the owner, connect an SMS provider, and switch payments to live.
+When you're ready, the agent asks for your keys in a secure box (for example your Bachs secret key). Keys are stored encrypted with your project and never shown in chat or code. See [API keys and environment variables](/docs/building/secrets-and-env). Then follow the checklist in your app's README: add the webhook address in your Bachs dashboard, add your phone number as the owner, connect an SMS provider, and switch payments to live.

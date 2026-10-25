@@ -1,6 +1,6 @@
 {
   "id": "pos-inventory",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "title": "Point of sale and inventory",
   "summary": "Counter sales for shops and kiosks: fast product search, cart, cash with change, transfer or POS terminal, receipts by SMS, and sales that keep working offline and sync later without duplicates. Stock levels, restocks and adjustments with a movement history, low-stock alerts, cashier and owner roles, and a daily sales report.",
   "modules": ["mobile-web", "server-core", "auth-otp", "notifications"],

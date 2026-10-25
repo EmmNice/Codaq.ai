@@ -37,7 +37,7 @@ try {
 
   if (!part || part === "store") {
     const pid = await h.createProject("fabric store");
-    const r = await h.generate(pid, "Build an online store for Ada's Fabrics in Aba. We sell ankara, lace and aso-oke by the yard, deliver across Abia and accept Paystack.", { timeoutMs: 900_000 });
+    const r = await h.generate(pid, "Build an online store for Ada's Fabrics in Aba. We sell ankara, lace and aso-oke by the yard, deliver across Abia and take card and bank transfer payments.", { timeoutMs: 900_000 });
     const { files } = await h.project(pid);
     const kit = files["codaq.kit.json"] ? JSON.parse(files["codaq.kit.json"]) : {};
     check("the store request was built", Boolean(r.done) && !r.error, r.error ?? r.done?.message?.slice(0, 200));
@@ -57,7 +57,7 @@ try {
       "src/main.jsx": 'import { createRoot } from "react-dom/client";\nimport App from "./App.jsx";\ncreateRoot(document.getElementById("root")).render(<App />);\n',
       "src/App.jsx": 'export default function App() {\n  return <main className="p-8"><h1 className="text-3xl font-bold">Lagos Jazz Night</h1><p>Saturday 6 December, Muri Okunola Park. Tickets ₦15,000.</p></main>;\n}\n',
     });
-    const r = await h.generate(pid, "Let people buy tickets here and pay with Paystack. Text them a confirmation by SMS.", { timeoutMs: 900_000 });
+    const r = await h.generate(pid, "Let people buy tickets here and pay online. Text them a confirmation by SMS.", { timeoutMs: 900_000 });
     const { files } = await h.project(pid);
     const kit = files["codaq.kit.json"] ? JSON.parse(files["codaq.kit.json"]) : {};
     check("the change was made", Boolean(r.done) && !r.error, r.error);

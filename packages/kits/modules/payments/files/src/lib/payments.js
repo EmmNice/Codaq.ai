@@ -24,11 +24,11 @@ export async function startCheckout({ purpose, purposeId, provider, navigate }) 
   return r;
 }
 
-/** The payment reference after returning from the provider (?reference= or ?trxref= or ?tx_ref=). */
+/** The payment reference after returning from the payment page (?reference=). */
 export function returnedReference(routerSearch = "") {
   for (const qs of [routerSearch, window.location.search, window.location.hash.split("?")[1] ?? ""]) {
     const p = new URLSearchParams(qs);
-    const ref = p.get("reference") || p.get("trxref") || p.get("tx_ref");
+    const ref = p.get("reference");
     if (ref) return ref;
   }
   try {

@@ -48,6 +48,6 @@ Set `API_URL` in `src/config.js` and `CORS_ORIGINS` on the server.
 
 1. Put the real classes, students and parents' numbers in `src/data/school.js` before the first start, or add them with `POST /api/admin/students`.
 2. `ADMIN_PHONES` (proprietor, bursar), `OTP_SECRET`.
-3. `PAYSTACK_SECRET_KEY` (test key first), webhook `https://<api>/api/payments/webhooks/paystack`, then the live key and `PAYMENTS_MODE=live`.
+3. `BACHS_SECRET_KEY` (your `sk_sandbox_` key first). In Bachs, add the webhook `https://<api>/api/payments/webhooks/bachs` and store its signing secret as `BACHS_WEBHOOK_SECRET`. Then the `sk_live_` key and `PAYMENTS_MODE=live`.
 4. SMS: `NOTIFY_PROVIDER=termii`, `TERMII_API_KEY`, `TERMII_SENDER_ID`, `APP_NAME`.
 5. A managed database (Codaq's, or `DATABASE_URL`) with backups: this is children's personal data. Only collect what the school needs.

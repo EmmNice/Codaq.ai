@@ -8,8 +8,8 @@ import { PLANS, yearlyPriceMicro, type PaidPlanId } from "./plans.js";
 export type BillingInterval = "month" | "year";
 export type SubscriptionStatus = "active" | "past_due" | "canceled" | "ended";
 
-/** Billing currencies. Plans need a card Bachs can save (USD, NGN); top-ups can be any of these. Prices are set in USD; other currencies use the console's rate. */
-export const BILLING_CURRENCIES = ["USD", "NGN", "GHS", "KES", "ZAR"] as const;
+/** Billing currencies (ones Bachs can price a checkout in). Plans need a card Bachs can save (USD, NGN); top-ups can be any of these. Prices are set in USD; other currencies use the console's rate. */
+export const BILLING_CURRENCIES = ["USD", "NGN", "GHS", "KES"] as const;
 export type BillingCurrency = (typeof BILLING_CURRENCIES)[number];
 
 /** Hours to wait after a failed renewal before trying again. After the last one the plan ends. */

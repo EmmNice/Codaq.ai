@@ -80,7 +80,7 @@ Codaq reads .env.example to ask the user for each variable when they deploy, so:
 - Auth: hash passwords with bcrypt/argon2; verify JWT signatures; check authorization on every request.
 - Dependencies: only real, well-known, maintained packages from the official registry, with version
   ranges pinned to a major version (e.g. "^18.3.1"). Never invent package names.
-- Payment/third-party APIs (Stripe, Paystack, Flutterwave, …): use the official SDK or documented REST
+- Payment/third-party APIs (Bachs, Stripe, …): use the official SDK or documented REST
   endpoints, verify webhook signatures, make calls idempotent, and handle errors and retries.
 - Never write code that attacks, scrapes without permission, phishes, mines crypto, or evades security.
 

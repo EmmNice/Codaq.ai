@@ -199,7 +199,7 @@ function webhookChecks(path: string, content: string): GateFinding[] {
   const re = /\.(post|all)\(\s*["'`]([^"'`]*webhook[^"'`]*)["'`]/gi;
   for (const m of content.matchAll(re)) {
     const body = content.slice(m.index!, m.index! + 2500);
-    const verifies = /createHmac|timingSafeEqual|safeEqual|verifyWebhook|constructEvent|verif-hash|x-paystack-signature|flutterwave-signature|stripe-signature|verifySignature|handleWebhook\(/i.test(body) || /handleWebhook\(|verifyWebhook\(/.test(content);
+    const verifies = /createHmac|timingSafeEqual|safeEqual|verifyWebhook|constructEvent|x-bachs-signature|stripe-signature|verifySignature|handleWebhook\(/i.test(body) || /handleWebhook\(|verifyWebhook\(/.test(content);
     if (verifies) continue;
     const line = lineOf(content, m.index!);
     out.push(
@@ -211,7 +211,7 @@ function webhookChecks(path: string, content: string): GateFinding[] {
         line,
         title: `Webhook ${m[2]} doesn't check the signature`,
         explanation: "Anyone can send a fake 'payment successful' event to this URL and get orders marked as paid.",
-        fix: "Verify the provider's signature over the raw body (e.g. HMAC-SHA512 x-paystack-signature), process each event once, and confirm the payment with the provider's API. The payments module does all of this (add_module payments).",
+        fix: "Verify the provider's signature over the raw body (e.g. HMAC-SHA256 X-Bachs-Signature-V2), process each event once, and confirm the payment with the provider's API. The payments module does all of this (add_module payments).",
         snippet: lineText(content, line),
       }),
     );
@@ -223,7 +223,7 @@ function paymentChecks(path: string, content: string, browser: boolean): GateFin
   const out: GateFinding[] = [];
   // Amount taken from the client and sent to a payment provider.
   const m = /(amount|amount_minor|amountMinor|price|total)\s*:\s*(Number\()?\s*req\.body\.(amount|price|total)\b/.exec(content);
-  if (m && /paystack|flutterwave|stripe|initialize|checkout|transaction/i.test(content)) {
+  if (m && /bachs|stripe|payment|initialize|checkout|transaction|charge/i.test(content)) {
     const line = lineOf(content, m.index);
     out.push(
       finding({

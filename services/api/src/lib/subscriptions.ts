@@ -184,7 +184,12 @@ function toHttp(e: unknown): never {
   if (e instanceof BachsError) {
     console.error("bachs error", { status: e.status, code: e.code, message: e.message });
     if (e.code === "EMAIL_NOT_DELIVERABLE") throw new HttpError(400, "EMAIL_NOT_DELIVERABLE", "Payments need an email address that can receive receipts. Contact support to update yours.");
-    if (e.code === "DEPOSIT_LIMIT_EXCEEDED") throw new HttpError(400, "AMOUNT_TOO_LARGE", "That amount is above the payment limit. Choose a smaller amount.");
+    // Bachs caps a single payment per method (USD cards start at USD 500): sometimes as
+    // DEPOSIT_LIMIT_EXCEEDED, sometimes as a 400 naming the limit.
+    if (e.code === "DEPOSIT_LIMIT_EXCEEDED" || (e.status === 400 && /\blimit\b/i.test(e.message))) {
+      console.error("PAYMENT_LIMIT", { message: e.message });
+      throw new HttpError(400, "AMOUNT_TOO_LARGE", "This payment is above the card limit we can take right now. Choose monthly billing, or contact support and we'll help you pay.");
+    }
     throw new HttpError(503, "PAYMENTS_UNAVAILABLE", "Payments are temporarily unavailable. Please try again in a few minutes.");
   }
   throw e;

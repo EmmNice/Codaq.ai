@@ -42,8 +42,15 @@ async function open(id: string, hash = "/") {
 }
 
 async function noOverflow(page: Page) {
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(overflow, "horizontal overflow at 390px").toBeLessThanOrEqual(1);
+  // Measured once fonts and images have loaded and layout has settled (under a busy test run the
+  // first frame can be laid out before the stylesheet applies).
+  const overflow = () => page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all([...document.images].map((i) => (i.complete ? null : new Promise((r) => i.addEventListener("load", r, { once: true }) && i.addEventListener("error", r, { once: true })))));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    return document.documentElement.scrollWidth - document.documentElement.clientWidth;
+  });
+  await expect.poll(overflow, { message: "horizontal overflow at 390px", timeout: 5_000 }).toBeLessThanOrEqual(1);
 }
 
 /** Taps at least 44px tall for the main buttons (thumb-friendly). */
