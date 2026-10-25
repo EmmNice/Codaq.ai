@@ -188,8 +188,8 @@ const WEB_BUILD: Expectation = { mode: "agent", files: "some", build: "passed", 
 
 export const CASES: EvalCase[] = [
   // Conversation: never touches files, replies like a person.
-  { id: "conv-hello", category: "conversation", split: "dev", title: "Greeting on an empty project", steps: [{ prompt: "Hello" }], expect: { ...CHAT_ONLY, messageNot: [/<file|<plan/] } },
-  { id: "conv-morning", category: "conversation", split: "dev", title: "Small talk", steps: [{ prompt: "good morning! how are you today?" }], expect: CHAT_ONLY },
+  { id: "conv-hello", category: "conversation", split: "dev", title: "Greeting on an empty project", steps: [{ prompt: "Hello" }], expect: { ...CHAT_ONLY, message: [/\?/], messageNot: [/<file|<plan/, /^\s*\d+\.\s/m, /\b(React|Python|Node\.js|Django|Vue|Rust|Go API|Next\.js|FastAPI|Flask|stack)\b/i] } },
+  { id: "conv-morning", category: "conversation", split: "dev", title: "Small talk", steps: [{ prompt: "good morning! how are you today?" }], expect: { ...CHAT_ONLY, messageNot: [/^\s*\d+\.\s/m, /\b(React|Python|Django|Vue|Rust|stack)\b/i] } },
   { id: "conv-thanks", category: "conversation", split: "holdout", title: "Thanks on an existing project", seed: BAKERY, steps: [{ prompt: "thanks, that looks great!" }], expect: { ...CHAT_ONLY, unchanged: Object.keys(BAKERY) } },
   { id: "conv-intro", category: "conversation", split: "holdout", title: "User introduces themselves", steps: [{ prompt: "I'm Ada, I run a small bakery." }], expect: CHAT_ONLY },
 
