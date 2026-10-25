@@ -91,6 +91,12 @@ export interface SecurityPolicy {
     challengeTtlSeconds: number;
     /** Always challenge every sign-up (emergency control). */
     challengeAll: boolean;
+    /**
+     * CAPTCHA (Cloudflare Turnstile) on top of the proof-of-work check, when keys are configured:
+     * "high_risk" = only when the sign-up looks automated (hidden field filled, high risk score,
+     * or 3+ warning signs), "always", or "off".
+     */
+    captcha: "off" | "high_risk" | "always";
   };
   login: {
     /** Sign-in attempts per account per hour before a temporary pause (brute force). */
@@ -207,6 +213,7 @@ export const DEFAULT_SECURITY_POLICY: SecurityPolicy = {
     challengeMaxBits: 18,
     challengeTtlSeconds: 600,
     challengeAll: false,
+    captcha: "high_risk",
   },
   login: { attemptsPerAccountPerHour: 30, resetEmailsPerHour: 5, globalFailuresPer10Min: 300 },
   usage: { promptsPerMinute: 10, throttledPromptsPerMinute: 4, checkoutsPerHour: 10, crossTenantDenialsPerHour: 20 },
@@ -283,6 +290,7 @@ export function normalizeSecurityPolicy(stored: unknown): SecurityPolicy {
       challengeMaxBits: num(su.challengeMaxBits, d.signup.challengeMaxBits, challengeBits, 26),
       challengeTtlSeconds: num(su.challengeTtlSeconds, d.signup.challengeTtlSeconds, 60, 3600),
       challengeAll: bool(su.challengeAll, d.signup.challengeAll),
+      captcha: su.captcha === "off" || su.captcha === "always" ? su.captcha : "high_risk",
     },
     login: {
       attemptsPerAccountPerHour: Math.round(num(lo.attemptsPerAccountPerHour, d.login.attemptsPerAccountPerHour, 5, 1000)),

@@ -60,13 +60,14 @@ export class CodaqStack extends Stack {
       siteName: "web",
       contentSecurityPolicy: [
         "default-src 'self'",
-        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://esm.sh https://cdn.tailwindcss.com data: blob:",
+        // challenges.cloudflare.com: the optional Turnstile check on high-risk sign-ups.
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://esm.sh https://cdn.tailwindcss.com https://challenges.cloudflare.com data: blob:",
         "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://esm.sh https://fonts.googleapis.com",
         "font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com",
         "img-src 'self' data: blob: https:",
         "connect-src 'self' https: wss:",
         "worker-src 'self' blob: https://cdn.jsdelivr.net",
-        "frame-src 'self' data: blob: https://*.lambda-url.us-east-1.on.aws",
+        "frame-src 'self' data: blob: https://*.lambda-url.us-east-1.on.aws https://challenges.cloudflare.com",
         "frame-ancestors 'self'",
         "form-action 'self'",
         "base-uri 'self'",

@@ -12,6 +12,12 @@ export interface AppSecret {
   paystackSecretKey?: string;
   githubClientId?: string;
   githubClientSecret?: string;
+  /**
+   * Cloudflare Turnstile (optional CAPTCHA for high-risk sign-ups, on top of the proof-of-work
+   * check). Both empty = off. The site key is public; it is sent to clients in the 428 response.
+   */
+  turnstileSiteKey?: string;
+  turnstileSecretKey?: string;
 }
 
 const sm = new SecretsManagerClient({});

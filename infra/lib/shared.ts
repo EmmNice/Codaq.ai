@@ -149,3 +149,13 @@ export function grantDeletion(
     }),
   );
 }
+
+/** Every Linux capability (for explicit drop lists: Fargate can only ADD SYS_PTRACE back). */
+export const ALL_CAPABILITIES = [
+  "AUDIT_CONTROL", "AUDIT_WRITE", "BLOCK_SUSPEND", "CHOWN", "DAC_OVERRIDE", "DAC_READ_SEARCH", "FOWNER", "FSETID", "IPC_LOCK", "IPC_OWNER", "KILL", "LEASE",
+  "LINUX_IMMUTABLE", "MAC_ADMIN", "MAC_OVERRIDE", "MKNOD", "NET_ADMIN", "NET_BIND_SERVICE", "NET_BROADCAST", "NET_RAW", "SETFCAP", "SETGID", "SETPCAP", "SETUID",
+  "SYS_ADMIN", "SYS_BOOT", "SYS_CHROOT", "SYS_MODULE", "SYS_NICE", "SYS_PACCT", "SYS_PTRACE", "SYS_RAWIO", "SYS_RESOURCE", "SYS_TIME", "SYS_TTY_CONFIG", "SYSLOG", "WAKE_ALARM",
+] as const;
+
+/** Removes the setuid bit from every binary in the image (so an unprivileged user can't become root via su & co). */
+export const STRIP_SETUID = "find / -xdev -perm -4000 -type f -exec chmod u-s {} + 2>/dev/null || true";

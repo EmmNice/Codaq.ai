@@ -9,7 +9,7 @@ import { QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { RUNNER_LIMITS } from "@codaq/core";
 import { ddb } from "../lib/db.js";
 import { env } from "../lib/env.js";
-import { ACTIVE_RUNS, describeTask, finishRun, type RunRecord } from "./runs.js";
+import { ACTIVE_RUNS, describeTask, finishRun, type RunRecord, appContainer } from "./runs.js";
 
 export async function main() {
   const res = await ddb.send(
@@ -28,7 +28,7 @@ export async function main() {
     const task = await describeTask(run.taskArn).catch(() => undefined);
     const idleMs = now - new Date(run.lastActivityAt).getTime();
     let reason: string | null = null;
-    if (!task || task.lastStatus === "STOPPED") reason = task?.containers?.[0]?.exitCode === 0 ? "exited" : "crashed";
+    if (!task || task.lastStatus === "STOPPED") reason = appContainer(task)?.exitCode === 0 ? "exited" : "crashed";
     else if (now >= new Date(run.maxEndsAt).getTime()) reason = "time limit";
     else if (idleMs > RUNNER_LIMITS.idleMinutes * 60_000) reason = "idle";
     if (reason) {

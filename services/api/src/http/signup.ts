@@ -17,6 +17,7 @@ import { hit, HOUR, MINUTE } from "../lib/rate.js";
 import { appSecret, signSignup } from "../lib/secrets.js";
 import { isIpBlocked } from "../lib/waf.js";
 import { issueChallenge, redeemChallenge } from "../lib/challenge.js";
+import { verifyTurnstile } from "../lib/turnstile.js";
 import { bumpRisk, evaluate, netSubject, securityPolicy, signal } from "../lib/security.js";
 
 // SignUp is not idempotent: an automatic retry after a slow-but-successful call fails with
@@ -49,6 +50,8 @@ const Body = z.object({
   challenge: z.object({ token: z.string().max(300), nonce: z.string().max(16) }).optional(),
   /** Hidden form field real people never see (bots fill every field). */
   website: z.string().max(200).optional(),
+  /** Cloudflare Turnstile token, when the previous answer asked for a CAPTCHA. */
+  captchaToken: z.string().max(2048).optional(),
 });
 
 export interface GateInput {
@@ -69,10 +72,10 @@ export interface GateInput {
  * sign-ups come from one place, and makes it harder as evidence adds up. Only a hard per-IP limit
  * (default 30 attempts an hour) makes a network wait.
  */
-export function signupGate(g: GateInput): { hardLimit: boolean; challengeBits: number | null; reasons: string[] } {
+export function signupGate(g: GateInput): { hardLimit: boolean; challengeBits: number | null; reasons: string[]; captcha: boolean } {
   const s = g.policy.signup;
   const allow = ipAllowed(g.ip, g.policy.allowlist.ips);
-  if (!allow && g.ipAttempts > s.ipHardLimitPerHour) return { hardLimit: true, challengeBits: null, reasons: ["ip_hard_limit"] };
+  if (!allow && g.ipAttempts > s.ipHardLimitPerHour) return { hardLimit: true, challengeBits: null, reasons: ["ip_hard_limit"], captcha: false };
   const reasons: string[] = [];
   if (s.challengeAll) reasons.push("challenge_all");
   if (!allow) {
@@ -84,9 +87,13 @@ export function signupGate(g: GateInput): { hardLimit: boolean; challengeBits: n
   if (g.honeypot) reasons.push("honeypot", "honeypot"); // counts double for difficulty
   if (g.automation) reasons.push("automation_client");
   if (g.farmed) reasons.push("email_pattern");
-  if (!reasons.length) return { hardLimit: false, challengeBits: null, reasons };
+  const always = s.captcha === "always";
+  if (!reasons.length) return always ? { hardLimit: false, challengeBits: s.challengeBits, reasons: ["captcha_always"], captcha: true } : { hardLimit: false, challengeBits: null, reasons, captcha: false };
   const bits = Math.min(s.challengeMaxBits, s.challengeBits + 2 * (reasons.length - 1));
-  return { hardLimit: false, challengeBits: bits, reasons: [...new Set(reasons)] };
+  const distinct = [...new Set(reasons)];
+  // A CAPTCHA only when it clearly looks automated: proof-of-work alone is enough for busy networks.
+  const highRisk = g.honeypot || reasons.includes("risk") || distinct.length >= 3;
+  return { hardLimit: false, challengeBits: bits, reasons: distinct, captcha: always || (s.captcha === "high_risk" && highRisk) };
 }
 
 /** Recent sign-up local parts from one network (for the account-farming pattern), last 24 h. */
@@ -160,7 +167,7 @@ async function emailOwners(email: string): Promise<{ sub: string; status: string
 }
 
 export const main = handler(async (event: APIGatewayProxyEventV2) => {
-  const { email, password, name, replaceDeleted, termsVersion, challenge, website } = parseBody(event, Body);
+  const { email, password, name, replaceDeleted, termsVersion, challenge, website, captchaToken } = parseBody(event, Body);
   await requireFeature("signups");
   const ip = clientIp(event);
   const net = subnetOf(ip);
@@ -219,12 +226,23 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
     throw new HttpError(429, "TOO_MANY_SIGNUPS", "Too many sign-up attempts from your network in the last hour. Please try again a little later.");
   }
   if (gate.challengeBits !== null) {
-    const fresh = () => issueChallenge(gate.challengeBits!, policy.signup.challengeTtlSeconds);
-    if (!challenge) throw new HttpError(428, "CHALLENGE_REQUIRED", "Confirming you're not a robot…", { challenge: await fresh() });
+    const keys = gate.captcha ? await appSecret() : null;
+    const captcha = keys?.turnstileSiteKey && keys.turnstileSecretKey ? { provider: "turnstile" as const, siteKey: keys.turnstileSiteKey } : null;
+    const ask = async (message: string) => new HttpError(428, "CHALLENGE_REQUIRED", message, { challenge: await issueChallenge(gate.challengeBits!, policy.signup.challengeTtlSeconds), ...(captcha ? { captcha } : {}) });
+    if (!challenge || (captcha && !captchaToken)) throw await ask("Confirming you're not a robot…");
+    // CAPTCHA first (cheap to check, and the proof-of-work stays unspent if it fails). An outage
+    // at Cloudflare never blocks a sign-up: the proof-of-work still has to be valid.
+    if (captcha) {
+      const v = await verifyTurnstile(captchaToken!, keys!.turnstileSecretKey!, ip);
+      if (v === "invalid") {
+        void signal({ kind: "signup_challenge_failed", ip, note: "captcha", action: "signup" });
+        throw await ask("That check didn't work. Please try again.");
+      }
+    }
     const result = await redeemChallenge(challenge.token, challenge.nonce, gate.challengeBits);
     if (result !== "ok") {
       if (result === "invalid" || result === "unsolved" || result === "reused") void signal({ kind: "signup_challenge_failed", ip, note: result, action: "signup" });
-      throw new HttpError(428, "CHALLENGE_REQUIRED", result === "expired" ? "That check expired. Trying again…" : "Confirming you're not a robot…", { challenge: await fresh() });
+      throw await ask(result === "expired" ? "That check expired. Trying again…" : "Confirming you're not a robot…");
     }
   }
   void rememberLocalPart(net, locals, local);

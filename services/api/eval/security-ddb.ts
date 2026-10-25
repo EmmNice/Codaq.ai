@@ -181,6 +181,25 @@ async function run() {
   const [r1, r2] = await Promise.all([redeemChallenge(c.token, nonce, 10), redeemChallenge(c.token, nonce, 10)]);
   check("challenge: two simultaneous redemptions, exactly one succeeds", [r1, r2].sort().join(",") === "ok,reused", [r1, r2]);
 
+  // ── Refund clawback ──
+  await user("refund-1", "PAYG", 30_000_000);
+  await ddb.send(new PutCommand({ TableName: T, Item: { ...(await profile("refund-1")), purchasedMicro: 20_000_000 } }));
+  await ddb.send(new PutCommand({ TableName: T, Item: { PK: "PAYMENT#ref-topup-1", SK: "DONE", sub: "refund-1", grantedMicro: 20_000_000, amountMinor: 3_000_000, currency: "NGN", kind: "topup" } }));
+  const half = await ledger.clawbackRefund({ reference: "ref-topup-1", refundId: "rf-1", refundedMinor: 1_500_000, actor: "test" });
+  const pr1 = await profile("refund-1");
+  check("refund: half refunded → half the bought credit removed (balance and bought credit)", half.applied && half.takenMicro === 10_000_000 && pr1.balanceMicro === 20_000_000 && pr1.purchasedMicro === 10_000_000, { half, b: pr1.balanceMicro, p: pr1.purchasedMicro });
+  const again = await ledger.clawbackRefund({ reference: "ref-topup-1", refundId: "rf-1", refundedMinor: 1_500_000, actor: "test" });
+  check("refund: the same refund applied twice takes credit once", !again.applied && (await profile("refund-1")).balanceMicro === 20_000_000, again);
+  await ddb.send(new PutCommand({ TableName: T, Item: { ...(await profile("refund-1")), balanceMicro: 4_000_000 } }));
+  const rest = await ledger.clawbackRefund({ reference: "ref-topup-1", refundId: "rf-2", refundedMinor: 3_000_000, actor: "test" });
+  check("refund: credit already spent → balance to zero, shortfall recorded, capped at what was bought", rest.applied && rest.takenMicro === 4_000_000 && rest.shortfallMicro === 6_000_000 && (await profile("refund-1")).balanceMicro === 0, rest);
+  const over = await ledger.clawbackRefund({ reference: "ref-topup-1", refundId: "rf-3", refundedMinor: 3_000_000, actor: "test" });
+  check("refund: nothing more once the full grant is taken back", !over.applied && over.reason === "nothing left to take back", over);
+  const unknown = await ledger.clawbackRefund({ reference: "nope", refundId: "rf-4", refundedMinor: 1, actor: "test" });
+  check("refund: unknown payment is reported, not guessed", !unknown.applied && unknown.reason === "unknown payment", unknown);
+  const ledgerRows = (await ddb.send(new QueryCommand({ TableName: T, KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)", ExpressionAttributeValues: { ":pk": "USER#refund-1", ":p": "LEDGER#" } }))).Items ?? [];
+  check("refund: each clawback is on the customer's ledger", ledgerRows.filter((r) => r.kind === "REFUND").length === 2, ledgerRows.map((r) => [r.kind, r.amountMicro]));
+
   // ── Alert dedup ──
   const a1 = await sec.securityAlert({ kind: "test_alert", severity: "high", subject: "user:x", summary: "x" });
   const a2b = await sec.securityAlert({ kind: "test_alert", severity: "high", subject: "user:x", summary: "x" });

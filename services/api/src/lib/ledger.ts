@@ -743,3 +743,71 @@ export async function addPurchasedCredit(input: { sub: string; creditMicro: numb
   );
   return { plan };
 }
+
+/** Credit a refund takes back: the refunded share of what the payment granted (pure, tested). */
+export function clawbackAmount(p: { grantedMicro: number; paidMinor: number; refundedMinor: number; alreadyClawedMicro: number }): number {
+  if (!(p.grantedMicro > 0) || !(p.paidMinor > 0) || !(p.refundedMinor > 0)) return 0;
+  const share = Math.min(1, p.refundedMinor / p.paidMinor);
+  return Math.max(0, Math.min(p.grantedMicro - p.alreadyClawedMicro, Math.round(p.grantedMicro * share)));
+}
+
+/**
+ * Takes back the credit a refunded payment granted, once per refund (`refundId`), in proportion
+ * to the amount refunded, and never more than the payment granted in total. The balance never
+ * goes below zero: credit the customer already used is recorded as a shortfall for staff.
+ * Bought pay-as-you-go credit is reduced with it.
+ */
+export async function clawbackRefund(input: { reference: string; refundId: string; refundedMinor: number; actor: string }): Promise<{ applied: boolean; reason?: string; sub?: string; takenMicro?: number; shortfallMicro?: number }> {
+  const pay = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `PAYMENT#${input.reference}`, SK: "DONE" }, ConsistentRead: true }))).Item;
+  if (!pay?.sub) return { applied: false, reason: "unknown payment" };
+  const sub = String(pay.sub);
+  if (!(Number(pay.grantedMicro) > 0) || !(Number(pay.amountMinor) > 0)) return { applied: false, reason: "payment predates refund tracking", sub };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const [profile, cur] = await Promise.all([
+      getProfile(sub),
+      ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `PAYMENT#${input.reference}`, SK: "DONE" }, ConsistentRead: true })).then((r) => r.Item!),
+    ]);
+    if (!profile) return { applied: false, reason: "account not found", sub };
+    const clawed = Number(cur.clawedMicro ?? 0);
+    const target = clawbackAmount({ grantedMicro: Number(cur.grantedMicro), paidMinor: Number(cur.amountMinor), refundedMinor: input.refundedMinor, alreadyClawedMicro: clawed });
+    if (target === 0) return { applied: false, reason: "nothing left to take back", sub };
+    const take = Math.min(profile.balanceMicro, target);
+    const shortfall = target - take;
+    const purchasedAfter = cur.kind === "topup" ? Math.max(0, Number(profile.purchasedMicro ?? 0) - take) : Number(profile.purchasedMicro ?? 0);
+    try {
+      await ddb.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            { Put: { TableName: env.tableName, Item: { PK: `CLAWBACK#${input.refundId}`, SK: "DONE", sub, reference: input.reference, createdAt: nowIso(), ttl: ttlIn(400 * 86400) }, ConditionExpression: "attribute_not_exists(PK)" } },
+            {
+              Update: {
+                TableName: env.tableName,
+                Key: { PK: `PAYMENT#${input.reference}`, SK: "DONE" },
+                UpdateExpression: "SET clawedMicro = :after",
+                ConditionExpression: clawed ? "clawedMicro = :before" : "attribute_not_exists(clawedMicro)",
+                ExpressionAttributeValues: { ":after": clawed + target, ...(clawed ? { ":before": clawed } : {}) },
+              },
+            },
+            {
+              Update: {
+                TableName: env.tableName,
+                Key: keys.user(sub),
+                UpdateExpression: "SET balanceMicro = balanceMicro - :take, purchasedMicro = :p, updatedAt = :now",
+                ConditionExpression: "balanceMicro >= :take",
+                ExpressionAttributeValues: { ":take": take, ":p": purchasedAfter, ":now": nowIso() },
+              },
+            },
+            { Put: { TableName: env.tableName, Item: ledgerItem(sub, "REFUND", -take, { source: `paystack:${input.reference}`, refundId: input.refundId, refundedMinor: input.refundedMinor, shortfallMicro: shortfall || undefined, note: "Credit removed for a refunded payment" }) } },
+          ],
+        }),
+      );
+      return { applied: true, sub, takenMicro: take, shortfallMicro: shortfall };
+    } catch (err) {
+      const reasons = (err as { CancellationReasons?: { Code?: string }[] }).CancellationReasons;
+      if (reasons?.[0]?.Code === "ConditionalCheckFailed") return { applied: false, reason: "already applied", sub };
+      if (!isConditionalFailure(err)) throw err;
+      // Balance or clawed total moved concurrently: re-read and retry.
+    }
+  }
+  throw new Error("Could not apply the refund clawback: the balance kept changing.");
+}

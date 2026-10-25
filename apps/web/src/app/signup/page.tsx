@@ -9,6 +9,7 @@ import { Alert, cn, Input, PasswordInput, SubmitButton } from "@codaq/ui";
 import { api, ApiError } from "@/lib/api";
 import { confirmSignUp, resendCode, signIn } from "@/lib/auth";
 import { powChallengeFromError, withPowChallenge } from "@codaq/core";
+import { TurnstileBox } from "@/components/auth/turnstile";
 
 const DRAFT_KEY = "codaq-signup-draft";
 interface SignupDraft {
@@ -21,6 +22,8 @@ interface SignupDraft {
 function SignupForm() {
   // Hidden from people (and from autofill): only bots fill it in.
   const [honeypot, setHoneypot] = useState("");
+  // Turnstile, only when the server asks for it (high-risk sign-ups with keys configured).
+  const [captcha, setCaptcha] = useState<{ siteKey: string; resolve: (t: string | null) => void } | null>(null);
   const router = useRouter();
   const params = useSearchParams();
   const [step, setStep] = useState<"options" | "form" | "verify">("options");
@@ -70,9 +73,10 @@ function SignupForm() {
       // When the network looks busy or automated, the server asks for a quick proof-of-work check
       // (428 CHALLENGE_REQUIRED); the browser solves it in a second or two and sends again.
       await withPowChallenge(
-        (challenge) => api("/auth/signup", { auth: false, body: { email, password, name: name || undefined, termsVersion: TERMS_VERSION, ...(replaceDeleted ? { replaceDeleted: true } : {}), ...(challenge ? { challenge } : {}), ...(honeypot ? { website: honeypot } : {}) } }),
+        (proofs) => api("/auth/signup", { auth: false, body: { email, password, name: name || undefined, termsVersion: TERMS_VERSION, ...(replaceDeleted ? { replaceDeleted: true } : {}), ...proofs, ...(honeypot ? { website: honeypot } : {}) } }),
         powChallengeFromError,
         () => setInfo("Checking your connection, one moment…"),
+        (siteKey) => new Promise<string | null>((resolve) => setCaptcha({ siteKey, resolve })),
       );
       setClosedAccount(null);
       setStep("verify");
@@ -223,6 +227,13 @@ function SignupForm() {
         </>
       }
     >
+      {captcha && (
+        <TurnstileBox
+          siteKey={captcha.siteKey}
+          onToken={(t) => (captcha.resolve(t), setCaptcha(null))}
+          onClose={() => (captcha.resolve(null), setCaptcha(null))}
+        />
+      )}
       <form onSubmit={onSignup} className="space-y-4">
         {error && (
           <Alert>
