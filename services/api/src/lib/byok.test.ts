@@ -132,7 +132,7 @@ describe("providers", () => {
         : new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: "ok" } }], usage: {} }), { status: 200 });
     });
     // Preferred order is Flash, then Pro: the first is refused, so the second is chosen.
-    const r = await pickWorkingModel("gemini", "AQ.Ab8RN6L_1Nrwwfakefakefakefake", ["gemini-pro-latest", "gemini-flash-latest"]);
+    const r = await pickWorkingModel("gemini", "AQ.Xy7test_00000fakefakefakefake", ["gemini-pro-latest", "gemini-flash-latest"]);
     expect(r.model).toBe("gemini-pro-latest");
   });
   it("a model the free tier doesn't include is skipped, not treated as no credit", async () => {
@@ -142,7 +142,7 @@ describe("providers", () => {
         ? new Response(JSON.stringify([{ error: { code: 429, message: "Quota exceeded for metric: generate_content_free_tier_input_token_count, limit: 0, model: gemini-3.1-pro" } }]), { status: 429 })
         : new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: "ok" } }], usage: {} }), { status: 200 }),
     );
-    const r = await pickWorkingModel("gemini", "AQ.Ab8RN6L_1Nrwwfakefakefakefake", ["gemini-pro-latest", "gemini-flash-latest"]);
+    const r = await pickWorkingModel("gemini", "AQ.Xy7test_00000fakefakefakefake", ["gemini-pro-latest", "gemini-flash-latest"]);
     expect(r.model).toBe("gemini-pro-latest");
   });
   it("Gemini's real free-tier reply (limit: 0 after a long preamble) means this model, not no credit", async () => {
@@ -151,7 +151,7 @@ describe("providers", () => {
       "You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_input_token_count, limit: 0, model: gemini-3.1-pro, description: Generate content input tokens per day limit exceeded on Free Tier.";
     // Google pretty-prints its errors, which pushes "limit: 0" past the first 400 characters.
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ error: { code: 429, message, status: "RESOURCE_EXHAUSTED" } }, null, 2), { status: 429 }));
-    const r = await pickWorkingModel("gemini", "AQ.Ab8RN6L_1Nrwwfakefakefakefake", [], "gemini-3.1-pro");
+    const r = await pickWorkingModel("gemini", "AQ.Xy7test_00000fakefakefakefake", [], "gemini-3.1-pro");
     expect(r.model).toBeNull();
     expect(r.lastError?.code).toBe("MODEL_NOT_ALLOWED");
   });
@@ -163,7 +163,7 @@ describe("providers", () => {
   });
   it("key format: any provider's current or future key shape is accepted, the provider decides", async () => {
     const { API_KEY_SHAPE } = await import("@codaq/core");
-    for (const k of ["AQ.Ab8RN6L_1NrwwGxEc_vY4q8JP6V9wuL-qF8gn6Fa", "AIzaSyA1234567890123456789012345678", "sk-proj-abcDEF123_-xyz7890abcdef", "sk-svcacct-abcdefghijklmnop1234", "sk-ant-api03-aaaaaaaaaaaaaaaaaaaaaaaa", "sk-or-v1-0123456789abcdef0123", "newvendorformat.v9:abc/def+ghi=="])
+    for (const k of ["AQ.Xy7test_000000000000fakeFAKEfake000000", "AIzaSyA1234567890123456789012345678", "sk-proj-abcDEF123_-xyz7890abcdef", "sk-svcacct-abcdefghijklmnop1234", "sk-ant-api03-aaaaaaaaaaaaaaaaaaaaaaaa", "sk-or-v1-0123456789abcdef0123", "newvendorformat.v9:abc/def+ghi=="])
       expect(API_KEY_SHAPE.test(k), k).toBe(true);
     for (const k of ["hello world", "short", "sk-proj-abc def ghi jkl mno", "x".repeat(600), "abcdefghijklmnopqr\n"])
       expect(API_KEY_SHAPE.test(k), k).toBe(false);
@@ -189,7 +189,7 @@ describe("providers", () => {
       { name: "models/gemini-3-flash-preview", displayName: "Gemini 3 Flash Preview", inputTokenLimit: 1048576, supportedGenerationMethods: ["generateContent"] },
       { name: "models/text-embedding-004", displayName: "Embedding", supportedGenerationMethods: ["embedContent"] },
     ] });
-    const r = await validateKey("gemini", "AQ.Ab8RN6L_1Nrwwfakefakefakefake");
+    const r = await validateKey("gemini", "AQ.Xy7test_00000fakefakefakefake");
     expect(r.models).toEqual([{ id: "gemini-3-flash-preview", name: "Gemini 3 Flash Preview", context: 1048576 }]);
   });
   it("rate limits are retried by the agent like Bedrock throttling", () => {
