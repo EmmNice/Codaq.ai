@@ -11,6 +11,7 @@
 import type { Tool } from "@aws-sdk/client-bedrock-runtime";
 import { findImages, scanFiles } from "@codaq/core";
 import { buildApp, resolveLocal } from "@codaq/core/preview";
+import { applyModules, getTemplate, KIT_FILE, listTemplates, templateFiles } from "@codaq/kits";
 import { requiredEnvVars } from "../deploy/env-vars.js";
 import { hasBuildScript } from "../deploy/providers.js";
 import { z } from "zod";
@@ -813,6 +814,73 @@ export const TOOLS = [
         dependencyAdded: dependencyAdded ?? (pkgPath ? "pg already present" : "no package.json found: create one with the pg dependency"),
         rules: db.rules,
         usage: `import { query } from "./db.js"; const rows = await query("SELECT * FROM todos WHERE done = $1", [false]); The variables are already set in the workspace: run your server/migrations with run_command/start_server to test against the real database. Never print or log the environment variables.`,
+      };
+    },
+  }),
+
+  define({
+    name: "add_module",
+    description:
+      "Add tested, versioned Codaq modules to the project in one call (their dependencies come too): payments (Paystack and Flutterwave checkout, server-side verification, signed idempotent webhooks, refunds, payment tables), auth-otp (phone OTP sign-in with email fallback, rate limits, sessions, roles), notifications (SMS/WhatsApp via Termii, Twilio or Africa's Talking, order/booking/payment templates), money (integer minor units, NGN/GHS/KES/ZAR/USD formatting), validation (Nigerian phone and NUBAN bank-account checks), server-core (Node server, PostgreSQL, migrations, rate limits) and mobile-web (light mobile-first UI, API client with retries, offline banner, in-browser demo backend). Use these instead of writing your own payment, OTP or SMS code. Files the user changed are never overwritten (reported as conflicts). Returns how to wire each module and the secrets it needs (ask for them with request_secret).",
+    schema: z.object({ modules: z.array(z.string().regex(/^[a-z][a-z0-9-]{1,40}$/)).min(1).max(7), overwrite: z.boolean().optional() }),
+    jsonSchema: {
+      type: "object",
+      properties: {
+        modules: { type: "array", items: { type: "string" }, description: "Module ids, e.g. [\"payments\", \"auth-otp\"]" },
+        overwrite: { type: "boolean", description: "Replace module files the user edited (only when they asked for it)" },
+      },
+      required: ["modules"],
+    },
+    summary: (i) => `add modules ${i.modules.join(", ")}`,
+    handler: async ({ modules, overwrite }, ctx) => {
+      let r;
+      try {
+        r = applyModules(ctx.files, modules, { overwrite });
+      } catch (e) {
+        return { ok: false, error: (e as Error).message };
+      }
+      for (const p of [...r.added, ...r.updated, KIT_FILE]) putFile(ctx, p, r.files[p]!);
+      return {
+        ok: true,
+        installed: r.modules,
+        added: r.added.length,
+        updated: r.updated,
+        conflicts: r.conflicts.length ? { files: r.conflicts, note: "These files were changed in this project, so they were left as they are." } : undefined,
+        howToUse: Object.fromEntries(r.usage.map((u) => [u.id, u.lines])),
+        secrets: r.env.filter((e) => e.secret).map((e) => ({ name: e.name, description: e.description, link: e.link })),
+        settings: r.env.filter((e) => !e.secret).map((e) => `${e.name}: ${e.description}`),
+      };
+    },
+  }),
+
+  define({
+    name: "use_template",
+    description:
+      "Start the project from a complete, tested Codaq starter app, then customize it to the request (business name, products/services, prices in minor units, colours, copy). Templates: online-store, service-booking (salon/clinic/any appointments), school-portal (results, fees, parents, teachers), pos-inventory (counter sales, stock, offline sales), ajo-savings (ajo/esusu/chama rotating savings), delivery-orders (restaurant/food vendor ordering with kitchen board and riders). Each has a working server, payments, phone sign-in, SMS/WhatsApp, an in-browser demo mode for the preview, tests and a README. Only for new or nearly empty projects.",
+    schema: z.object({ template: z.string().regex(/^[a-z][a-z0-9-]{1,40}$/), appName: z.string().min(1).max(60).optional() }),
+    jsonSchema: {
+      type: "object",
+      properties: {
+        template: { type: "string", description: "Template id, e.g. online-store" },
+        appName: { type: "string", description: "The business or app name to put in the template" },
+      },
+      required: ["template"],
+    },
+    summary: (i) => `use template ${i.template}`,
+    handler: async ({ template, appName }, ctx) => {
+      const t = getTemplate(template);
+      if (!t) return { ok: false, error: `Unknown template "${template}". Available: ${listTemplates().map((x) => x.id).join(", ")}` };
+      const substantial = Object.entries(ctx.files).filter(([p, c]) => c.trim().length > 200 && !/^(README\.md|\.gitignore|\.env\.example)$/.test(p));
+      if (substantial.length > 2) return { ok: false, error: "This project already has code. Templates are for new projects: add the modules you need with add_module instead." };
+      const files = templateFiles(template, { appName });
+      for (const [p, c] of Object.entries(files)) putFile(ctx, p, c);
+      return {
+        ok: true,
+        template: `${t.id}@${t.version}`,
+        files: Object.keys(files).length,
+        modules: t.modules,
+        customizeNext: t.customize,
+        note: "Read README.md and src/config.js, then customize for the user's business. Keep the security rules (server-side prices, payment verification, role checks). The preview runs in demo mode; check it with check_build and check_in_browser.",
       };
     },
   }),

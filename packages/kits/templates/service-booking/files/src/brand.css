@@ -1,0 +1,2 @@
+/* Glow Studio colours (overrides the defaults in styles.css). */
+:root { --brand: #9d174d; --brand-soft: rgba(157, 23, 77, 0.1); }

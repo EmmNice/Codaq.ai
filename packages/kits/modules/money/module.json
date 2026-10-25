@@ -1,0 +1,12 @@
+{
+  "id": "money",
+  "version": "1.0.0",
+  "title": "Money and currencies",
+  "summary": "Integer minor units (kobo, pesewas, cents) with exact parsing, formatting and splitting for NGN (default), GHS, KES, ZAR and USD.",
+  "requires": [],
+  "usage": [
+    "import { formatMoney, parseAmount, lineTotal, allocate, percent } from \"<relative path>/shared/money.js\" (from src/: \"../shared/money.js\", from src/pages/: \"../../shared/money.js\", from server/x/: \"../../shared/money.js\").",
+    "Store and send every amount as an integer of minor units (₦1,500.50 = 150050). Never use floats for money or store formatted strings.",
+    "formatMoney(150050, \"NGN\") → \"₦1,500.50\"; parseAmount(\"₦1,500.50\") → 150050; allocate(1000, 3) → [334, 333, 333]."
+  ]
+}

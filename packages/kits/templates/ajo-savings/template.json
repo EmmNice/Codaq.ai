@@ -1,0 +1,18 @@
+{
+  "id": "ajo-savings",
+  "version": "1.0.0",
+  "title": "Ajo / esusu savings group",
+  "summary": "Rotating savings groups (ajo, esusu, adashe, susu, chama, stokvel): an organizer sets the amount and schedule, members join with an invite code, the payout order is drawn fairly, members pay contributions online or the organizer records cash, each payout is released only when the round is fully paid, and everyone sees the same ledger. SMS reminders before due dates.",
+  "modules": ["mobile-web", "server-core", "payments", "auth-otp", "notifications"],
+  "keywords": {
+    "ajo": 4, "esusu": 4, "adashe": 4, "susu": 3, "chama": 4, "stokvel": 4, "thrift": 3, "contribution group": 4, "savings group": 4, "rotating savings": 4,
+    "cooperative": 2, "contributions": 2, "payout": 1, "rotation": 2, "daily contribution": 3, "group savings": 4
+  },
+  "customize": [
+    "src/config.js: APP_NAME, CURRENCY, FREQUENCIES, MAX_MEMBERS, ORGANIZER_FEE_BP (basis points: 100 = 1%).",
+    "Copy on src/pages/Home.jsx for the community (market women, church group, staff cooperative).",
+    "Payouts are sent by the organizer by bank transfer and recorded with the transfer reference; automatic transfers need Paystack Transfers approval and are not switched on.",
+    "Secrets: PAYSTACK_SECRET_KEY (test first), OTP_SECRET and SMS keys for reminders."
+  ],
+  "demo": { "path": "/", "expectText": ["Sign in"] }
+}

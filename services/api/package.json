@@ -36,7 +36,8 @@
     "fflate": "^0.8.3",
     "pg": "^8.23.1",
     "puppeteer-core": "^25.16.0",
-    "zod": "^4.1.0"
+    "zod": "^4.1.0",
+    "@codaq/kits": "1.0.0"
   },
   "devDependencies": {
     "@aws-sdk/client-cloudformation": "^3.1156.0",

@@ -69,6 +69,7 @@ import { clearKeyProblem, markKeyProblem } from "../lib/byok-store.js";
 import { notify } from "../lib/notifications.js";
 import { pushProjectToRepo } from "../lib/repo-link.js";
 import { deploymentStatusBlock, withStatus } from "../agent/deployment-status.js";
+import { matchTemplate } from "@codaq/kits";
 import { clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext } from "../agent/tools.js";
 import { appDatabaseEnv, countAppDatabases, DB_HELPER_JS, DSQL_RULES, provisionAppDatabase, sandboxDbVars } from "../lib/app-db.js";
 import { Workspace } from "../agent/sandbox.js";
@@ -426,7 +427,7 @@ export async function runToolAgent(
     list_files: "Looking at the project", read_file: "Reading", search_files: "Searching the code", write_file: "Writing", edit_file: "Editing", delete_file: "Deleting",
     run_command: "Running", start_server: "Starting the server", http_request: "Testing an endpoint", server_logs: "Reading server logs",
     check_build: "Checking the build", check_in_browser: "Opening it in a browser", prepare_deployment: "Checking deployment readiness", git_status: "Reviewing changes",
-    find_images: "Choosing images", generate_image: "Creating an image", create_logo: "Designing your logo", rename_file: "Renaming", look_at_page: "Looking at the page", ask_user: "Asking you", request_permission: "Asking for permission", provision_database: "Setting up your database", request_secret: "Asking for a key",
+    find_images: "Choosing images", generate_image: "Creating an image", create_logo: "Designing your logo", rename_file: "Renaming", look_at_page: "Looking at the page", ask_user: "Asking you", request_permission: "Asking for permission", provision_database: "Setting up your database", request_secret: "Asking for a key", add_module: "Adding a tested module", use_template: "Starting from a tested template",
   };
   const onEvent = async (e: LoopEvent) => {
     if (e.kind === "text" && e.text && !planStreamed) {
@@ -545,7 +546,7 @@ export async function runToolAgent(
   try {
    try {
     result = await runAgentLoop(
-      { system: TOOL_AGENT_SYSTEM_PROMPT, history, userText: withStatus(await deploymentStatusBlock(owner, job.projectId, project, files), job.prompt) },
+      { system: TOOL_AGENT_SYSTEM_PROMPT, history, userText: withStatus(await deploymentStatusBlock(owner, job.projectId, project, files), withTemplateHint(job.prompt, files, route.intent)) },
       {
         converse: async (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => {
           // E6: Stop also aborts the in-flight model call (a call can run for a minute), not just the next turn.
@@ -865,4 +866,16 @@ export async function runToolAgent(
       }
     }
   }
+}
+
+/**
+ * A new project whose request fits a tested starter app: tell the agent which one, so it customizes
+ * that instead of starting from scratch. (Kept out of the user's visible message.)
+ */
+export function withTemplateHint(prompt: string, files: Record<string, string>, intent: string): string {
+  const substantial = Object.values(files).filter((c) => c.trim().length > 200).length;
+  if (intent !== "build" || substantial > 2) return prompt;
+  const t = matchTemplate(prompt);
+  if (!t) return prompt;
+  return `${prompt}\n\n[Codaq note: this request fits the tested "${t.title}" starter (template id ${t.id}). Start with use_template("${t.id}") and customize it to this request, rather than writing it from scratch.]`;
 }
