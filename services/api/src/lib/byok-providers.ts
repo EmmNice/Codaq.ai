@@ -18,7 +18,7 @@ const TIMEOUT_MS = 15_000;
 
 export class ByokError extends Error {
   constructor(
-    /** INVALID_KEY | NO_CREDIT | PERMISSION_DENIED | RATE_LIMITED | PROVIDER_UNAVAILABLE | BAD_REQUEST | MODEL_NOT_FOUND */
+    /** INVALID_KEY | NO_CREDIT | MODEL_NOT_ALLOWED | PERMISSION_DENIED | RATE_LIMITED | PROVIDER_UNAVAILABLE | BAD_REQUEST | MODEL_NOT_FOUND */
     readonly code: string,
     message: string,
     readonly status?: number,
@@ -76,6 +76,11 @@ async function call(provider: ByokProvider, key: string, path: string, init: { m
       return "";
     }
   })();
+  // The account has no allowance at all for this one model (Gemini free tier: "limit: 0, model: …"):
+  // another model on the same key may work.
+  if (/limit:\s*0\b[^\n]*model:|not available on (the )?free tier|requires a paid (tier|plan)/i.test(body)) {
+    throw new ByokError("MODEL_NOT_ALLOWED", `Your ${label} plan doesn't include this model. Choose another model for the key in Settings → API integration.`, res.status);
+  }
   // Out of credit / quota on the customer's own account. Providers say it differently: OpenRouter 402,
   // OpenAI 429 "insufficient_quota", Anthropic 400 "credit balance is too low", Gemini 429 quota.
   if (res.status === 402 || /insufficient_quota|credit balance|out of credits?|billing (hard )?limit|exceeded your current quota|quota exceeded|payment required/i.test(body)) {

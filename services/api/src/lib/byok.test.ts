@@ -130,8 +130,19 @@ describe("providers", () => {
         ? new Response(JSON.stringify({ error: { message: "models/gemini-pro-latest is no longer available to new users" } }), { status: 404 })
         : new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: "ok" } }], usage: {} }), { status: 200 });
     });
+    // Preferred order is Flash, then Pro: the first is refused, so the second is chosen.
     const r = await pickWorkingModel("gemini", "AQ.Ab8RN6L_1Nrwwfakefakefakefake", ["gemini-pro-latest", "gemini-flash-latest"]);
-    expect(r.model).toBe("gemini-flash-latest");
+    expect(r.model).toBe("gemini-pro-latest");
+  });
+  it("a model the free tier doesn't include is skipped, not treated as no credit", async () => {
+    let n = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      ++n === 1
+        ? new Response(JSON.stringify([{ error: { code: 429, message: "Quota exceeded for metric: generate_content_free_tier_input_token_count, limit: 0, model: gemini-3.1-pro" } }]), { status: 429 })
+        : new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: "ok" } }], usage: {} }), { status: 200 }),
+    );
+    const r = await pickWorkingModel("gemini", "AQ.Ab8RN6L_1Nrwwfakefakefakefake", ["gemini-pro-latest", "gemini-flash-latest"]);
+    expect(r.model).toBe("gemini-pro-latest");
   });
   it("a key problem stops the search at once", async () => {
     reply(401, { error: { message: "bad" } });

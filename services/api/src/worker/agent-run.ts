@@ -567,7 +567,7 @@ export async function runToolAgent(
               } catch (e) {
                 // A key problem the customer has to fix (out of credit, revoked): tell them straight
                 // away, with the way out (switch to Codaq's models), and remember it for Settings.
-                if (e instanceof ByokError && ["NO_CREDIT", "INVALID_KEY", "PERMISSION_DENIED", "MODEL_NOT_FOUND"].includes(e.code) && !byokReported) {
+                if (e instanceof ByokError && ["NO_CREDIT", "INVALID_KEY", "PERMISSION_DENIED", "MODEL_NOT_FOUND", "MODEL_NOT_ALLOWED"].includes(e.code) && !byokReported) {
                   byokReported = true;
                   await markKeyProblem(job.sub, byok.provider, e.code, e.message);
                   await send(job.connectionId, { type: "byok_problem", generationId: job.generationId, provider: byok.provider, code: e.code, message: e.message });
