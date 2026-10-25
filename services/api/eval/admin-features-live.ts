@@ -68,7 +68,7 @@ try {
   // ── Assistant, signed in ────────────────────────────────────────────────
   const ask = (text: string) => h.api("POST", "/assistant/chat", { sessionId: `eval-${Date.now().toString(36)}`, turns: [{ role: "user", text }] });
   const mine = (await ask("What plan am I on and what is my customer ID?")).body;
-  check("signed in, the assistant knows the account's plan and customer ID", mine.reply?.includes(me.customerId) && /pro/i.test(mine.reply), mine.reply);
+  check("signed in, the assistant knows the account's plan and customer ID", mine.reply?.includes(me.customerId) && /\bplus\b/i.test(mine.reply), mine.reply);
 
   const human = "I want to talk to a person about a refund for a charge.";
   await setPlan("FREE");
