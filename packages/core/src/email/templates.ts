@@ -184,13 +184,14 @@ export function welcome(data: { name?: string }, links?: EmailLinks): EmailConte
 
 // ───────────────────────── Build / deploy ─────────────────────────
 
-export function buildComplete(data: { projectName: string; projectUrl: string; previewUrl?: string; summary?: string }, links?: EmailLinks): EmailContent {
+export function buildComplete(data: { projectName: string; projectUrl: string; previewUrl?: string; summary?: string; preferencesUrl?: string }, links?: EmailLinks): EmailContent {
   return render({
     subject: `Your build is ready: ${data.projectName}`,
     preheader: `${data.projectName} finished building.`,
     heading: "Your build is ready",
     links,
-    reason: "You received this because a build you started on Codaq finished.",
+    unsubscribeUrl: data.preferencesUrl,
+    reason: "You received this because a build you started on Codaq finished. You can turn these emails off in your notification settings.",
     blocks: [
       { p: `<strong>${escapeHtml(data.projectName)}</strong> finished building and passed Codaq's checks.` },
       ...(data.summary ? [{ p: escapeHtml(data.summary) } as Block] : []),
@@ -456,6 +457,46 @@ export function contactMessage(data: { ref: string; name: string; email: string;
       { details: [["From", `${data.name} <${data.email}>`], ...(data.company ? ([["Company", data.company]] as [string, string][]) : []), ["Topic", data.topic], ["Account", data.signedIn ? "Signed in" : "Not signed in"], ["Reference", `#${data.ref}`]] },
       { p: escapeHtml(data.message).replace(/\n/g, "<br>") },
       { muted: `Answer the sender at ${escapeHtml(data.email)}. The message is also in the console's support inbox.` },
+    ],
+  });
+}
+
+/** Weekly recap: what the customer built and what to try next (written by a small AI model). */
+export function weeklyRecap(
+  data: { name?: string; weekLabel: string; highlights: string[]; nextSteps: string[]; stats: [string, string][]; appUrl: string; preferencesUrl: string },
+  links?: EmailLinks,
+): EmailContent {
+  const list = (items: string[]) => `<ul style="margin:0;padding-left:20px">${items.map((i) => `<li style="margin:0 0 6px">${escapeHtml(i)}</li>`).join("")}</ul>`;
+  return render({
+    subject: `Your week on Codaq: ${data.weekLabel}`,
+    preheader: data.highlights[0] ?? "What you built this week.",
+    heading: data.name ? `Your week, ${data.name}` : "Your week on Codaq",
+    links,
+    unsubscribeUrl: data.preferencesUrl,
+    reason: "You received this weekly recap because you used Codaq this week. You can turn it off in your notification settings.",
+    blocks: [
+      { p: "<strong>What you built</strong>" },
+      { p: list(data.highlights) },
+      { p: "<strong>Ideas for next week</strong>" },
+      { p: list(data.nextSteps) },
+      ...(data.stats.length ? [{ details: data.stats } as Block] : []),
+      { button: { href: data.appUrl, label: "Keep building" } },
+    ],
+  });
+}
+
+/** A bulk export of the customer's apps is ready to download. */
+export function exportReady(data: { count: number; url: string; expiresOn: string }, links?: EmailLinks): EmailContent {
+  return render({
+    subject: "Your Codaq apps are ready to download",
+    preheader: `${data.count} app${data.count === 1 ? "" : "s"}, available until ${data.expiresOn}.`,
+    heading: "Your export is ready",
+    links,
+    reason: "You received this because you asked Codaq to export your apps.",
+    blocks: [
+      { p: `We put ${data.count} app${data.count === 1 ? "" : "s"} in one folder for you.` },
+      { button: { href: data.url, label: "Download your apps" } },
+      { muted: `The link works until ${escapeHtml(data.expiresOn)}. You'll need to be signed in to Codaq.` },
     ],
   });
 }

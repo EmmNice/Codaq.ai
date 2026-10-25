@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { formatUsd, PLANS } from "@codaq/core";
 import { cn, LogoMark } from "@codaq/ui";
+import { NotificationBell } from "./notification-bell";
 import { useSession } from "@/components/app/session";
 import { useNavTracker } from "@/lib/nav";
 import { useTheme } from "@/lib/theme";
@@ -194,6 +195,9 @@ function SidebarContent({ onClose, onCollapse, onNew }: { onClose: () => void; o
           <button type="button" className="btn-ghost p-2" aria-label="Search projects" aria-pressed={query !== null} onClick={() => setQuery((q) => (q === null ? "" : null))}>
             <Search className="size-[18px]" strokeWidth={1.75} />
           </button>
+          <span className="hidden lg:block">
+            <NotificationBell />
+          </span>
           <button type="button" className="btn-ghost hidden p-2 lg:inline-flex" aria-label="Collapse sidebar" onClick={onCollapse}>
             <PanelLeftClose className="size-[18px]" strokeWidth={1.75} />
           </button>
@@ -374,7 +378,10 @@ function Shell({ children }: { children: React.ReactNode }) {
           <Link href="/home" aria-label="Codaq home">
             <LogoMark className="size-6" glow={false} />
           </Link>
-          <button type="button" onClick={() => setNewOpen(true)} className="btn-ghost ml-auto p-2" aria-label="New project">
+          <span className="ml-auto">
+            <NotificationBell align="right" />
+          </span>
+          <button type="button" onClick={() => setNewOpen(true)} className="btn-ghost p-2" aria-label="New project">
             <Plus className="size-5" />
           </button>
         </div>

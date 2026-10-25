@@ -68,7 +68,7 @@ export class PlatformApi extends Construct {
   readonly wsUrl: string;
   /** CDN for agent-generated images, when the stage has image generation. */
   assetsBaseUrl?: string;
-  readonly functions: Record<"app" | "worker" | "support" | "workerFailure" | "sweeper" | "publish" | "deploy" | "billing" | "webhook" | "renewals" | "assistant", ServiceFunction>;
+  readonly functions: Record<"app" | "worker" | "support" | "workerFailure" | "sweeper" | "publish" | "deploy" | "billing" | "webhook" | "renewals" | "assistant" | "export" | "recap", ServiceFunction>;
   readonly http: apigw.HttpApi;
   readonly authorizer: authorizers.HttpUserPoolAuthorizer;
 
@@ -133,6 +133,27 @@ export class PlatformApi extends Construct {
     route("/projects/{projectId}/files", apigw.HttpMethod.PUT, appInt);
     route("/projects/{projectId}/generations", apigw.HttpMethod.GET, appInt);
     route("/projects/{projectId}/restore/{version}", apigw.HttpMethod.POST, appInt);
+    // Notification center and bulk exports.
+    route("/notifications", apigw.HttpMethod.GET, appInt);
+    route("/notifications/read", apigw.HttpMethod.POST, appInt);
+    route("/me/exports", apigw.HttpMethod.POST, appInt);
+    route("/me/exports/{exportId}", apigw.HttpMethod.GET, appInt);
+    // Builds the zip of all a user's apps (started by POST /me/exports).
+    const exportFn = fn("Export", "jobs/export.ts", "main", { timeout: Duration.minutes(5), memorySize: 2048 }).addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName });
+    props.projectsBucket.grantReadWrite(exportFn);
+    exportFn.grantInvoke(app);
+    app.addEnvironment("EXPORT_FUNCTION", exportFn.functionName);
+    // Weekly recap: Sundays 09:00 UTC. Claude Haiku writes it, SES sends it.
+    const recap = fn("WeeklyRecap", "jobs/weekly-recap.ts", "main", { timeout: Duration.minutes(15) });
+    recap.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["bedrock:InvokeModel"],
+        resources: [`arn:aws:bedrock:*::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0`, `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0`],
+      }),
+    );
+    // Continues itself when a week has more people than one run can handle.
+    recap.addToRolePolicy(new iam.PolicyStatement({ actions: ["lambda:InvokeFunction"], resources: [`arn:aws:lambda:${Aws.REGION}:${Aws.ACCOUNT_ID}:function:${resourceName(config, "weeklyrecap")}`] }));
+    new events.Rule(this, "WeeklyRecapSchedule", { schedule: events.Schedule.cron({ weekDay: "SUN", hour: "9", minute: "0" }), targets: [new targets.LambdaFunction(recap, { retryAttempts: 0 })] });
 
     // Customer support (bug reports, questions) → staff console Support inbox.
     const support = fn("Support", "http/support.ts", "main");
@@ -365,7 +386,7 @@ export class PlatformApi extends Construct {
       targets: [new targets.LambdaFunction(dbUsage, { retryAttempts: 2 })],
     });
 
-    this.functions = { app, worker, support, workerFailure, sweeper, publish, deploy, billing, webhook, renewals, assistant };
+    this.functions = { app, worker, support, workerFailure, sweeper, publish, deploy, billing, webhook, renewals, assistant, export: exportFn, recap };
     this.http = http;
     this.authorizer = jwt;
   }

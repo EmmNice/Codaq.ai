@@ -6,6 +6,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { ArrowLeft, Bug, Check, Code2, Download, Eye, GitPullRequest, Loader2, MessageSquare, Rocket, TerminalSquare, UploadCloud, Wrench } from "lucide-react";
 import { RepoPicker } from "@/components/workspace/repo-picker";
 import { importApi } from "@/lib/integrations";
+import { desktopNotify, playChime } from "@/lib/notify-prefs";
 import { zipSync, strToU8 } from "fflate";
 import { cn, LogoMark, Select, Spinner } from "@codaq/ui";
 import { CreditBadge } from "@/components/app/credit-badge";
@@ -162,6 +163,16 @@ function Workspace() {
         updateSteers(steersRef.current.map((x) => (m.ids.includes(x.id) ? { ...x, status: "applied" } : x)));
         return;
       }
+      // The agent needs the person: a chime (if on) and a browser notification when the tab is hidden.
+      if (m.type === "permission_request" || m.type === "question" || m.type === "secret_request") {
+        playChime();
+        desktopNotify(
+          m.type === "question" ? "Codaq has a question" : m.type === "secret_request" ? "Codaq needs a key" : "Codaq needs your permission",
+          "Open Codaq to answer so the agent can keep working.",
+          `${location.pathname}${location.search}`,
+        );
+      }
+      if (m.type === "done") desktopNotify("Codaq finished", (m.message || "Your changes are ready to look at.").replace(/<\/?summary>/g, "").trim(), `${location.pathname}${location.search}`);
       if (m.type === "permission_request") {
         setPermission({ requestId: m.requestId, kind: m.kind, title: m.title, detail: m.detail, expiresAt: m.expiresAt });
         return;

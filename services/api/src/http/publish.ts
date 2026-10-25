@@ -3,6 +3,7 @@ import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { isPaidPlan, keys } from "@codaq/core";
 import { audit } from "../lib/audit.js";
+import { recordActivity } from "../lib/activity.js";
 import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { caller, liveCaller, handler, HttpError, json, type AuthedEvent } from "../lib/http.js";
@@ -106,5 +107,6 @@ export const main = handler(async (event: AuthedEvent) => {
     }),
   );
   await audit({ actor: me.sub, action: "PUBLISH", target: projectId, details: { slug, bytes: html.length, version: project.version } });
+  await recordActivity({ sub: me.sub, kind: "published", projectId, projectName: project.name, workspaceId: (project as { workspaceId?: string }).workspaceId });
   return json(200, { url, slug });
 });

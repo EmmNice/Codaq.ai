@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
+  Bell,
   Bot,
   Check,
   ChevronLeft,
@@ -25,7 +26,6 @@ import {
   User,
   UserCog,
 } from "lucide-react";
-import { zipSync, strToU8 } from "fflate";
 import { formatUsd, PLANS } from "@codaq/core";
 import {
   Alert,
@@ -39,6 +39,7 @@ import {
 import { useSession } from "@/components/app/session";
 import { GitHostIcon } from "@/components/app/git-icons";
 import { useAutonomy, useModelChoice } from "@/lib/agent-prefs";
+import { notificationsApi, useAgentSound, useDesktopNotify } from "@/lib/notify-prefs";
 import { account, api, onboardingApi, type Project } from "@/lib/api";
 import {
   changePassword,
@@ -63,6 +64,7 @@ type Tab =
   | "security"
   | "appearance"
   | "agent"
+  | "notifications"
   | "connections"
   | "usage"
   | "data";
@@ -110,6 +112,12 @@ const GROUPS: {
         description: "Default model and autonomy",
       },
       {
+        id: "notifications",
+        label: "Notifications",
+        icon: Bell,
+        description: "Agent alerts and email",
+      },
+      {
         id: "connections",
         label: "Connected accounts",
         icon: Link2,
@@ -130,7 +138,7 @@ const GROUPS: {
         id: "data",
         label: "Data & privacy",
         icon: Database,
-        description: "Export your projects, delete your account",
+        description: "Export your apps, delete your account",
       },
     ],
   },
@@ -235,6 +243,7 @@ export default function SettingsPage() {
             {current.id === "security" && <SecuritySection />}
             {current.id === "appearance" && <AppearanceSection />}
             {current.id === "agent" && <AgentSection />}
+            {current.id === "notifications" && <NotificationsSection />}
             {current.id === "connections" && <ConnectionsSection />}
             {current.id === "usage" && <UsageSection />}
             {current.id === "data" && <DataSection />}
@@ -1108,64 +1117,148 @@ function UsageSection() {
 }
 
 function DataSection() {
-  const { projects } = useSession();
-  const [progress, setProgress] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  return (
+    <>
+      <ExportAppsPanel />
+      <DeleteAccountPanel />
+    </>
+  );
+}
 
-  const exportAll = async () => {
+/**
+ * Bulk export: Codaq prepares one folder with all your apps on its servers, then emails a link and
+ * adds it to your notifications. The link works for 7 days.
+ */
+function ExportAppsPanel() {
+  const { projects } = useSession();
+  const params = useSearchParams();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const exportId = params.get("export");
+
+  // Opened from the email or a notification: fetch a fresh download link and start the download.
+  useEffect(() => {
+    if (!exportId) return;
+    let alive = true;
+    notificationsApi
+      .exportStatus(exportId)
+      .then((r) => {
+        if (!alive) return;
+        if (r.status === "ready" && r.url) {
+          setNotice(`Downloading ${r.count ?? ""} app${r.count === 1 ? "" : "s"}. The link works until ${new Date(r.expiresAt).toLocaleDateString()}.`);
+          location.assign(r.url);
+        } else if (r.status === "pending") setNotice("Your export is still being prepared. We'll email you when it's ready.");
+        else setError("That export didn't finish. Start a new one.");
+      })
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [exportId]);
+
+  const start = async () => {
+    setBusy(true);
     setError(null);
     try {
-      const tree: Record<string, Uint8Array> = {};
-      let i = 0;
-      for (const p of projects) {
-        setProgress(`Exporting ${++i} of ${projects.length}…`);
-        const { files } = await api<{
-          project: Project;
-          files: Record<string, string>;
-        }>(`/projects/${p.projectId}`);
-        const folder = `${p.name.replace(/[^\w.-]+/g, "-").slice(0, 60) || "project"}-${p.projectId.slice(0, 6)}`;
-        for (const [path, content] of Object.entries(files))
-          tree[`${folder}/${path}`] = strToU8(content);
-      }
-      const blob = new Blob([zipSync(tree, { level: 6 }) as BlobPart], {
-        type: "application/zip",
-      });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `codaq-projects-${new Date().toISOString().slice(0, 10)}.zip`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-      setProgress(null);
+      await notificationsApi.startExport();
+      setOpen(false);
+      setNotice("We're preparing your apps. You'll get an email and a notification with the download link, usually within a few minutes.");
     } catch (e) {
       setError((e as Error).message);
-      setProgress(null);
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
+    <Panel
+      title="Export apps"
+      description="Bulk export your personal apps. We'll send you a download link when it's ready."
+      footer={
+        <button type="button" disabled={projects.length === 0} onClick={() => setOpen(true)} className="btn-outline px-4 py-2">
+          <Download className="size-4" /> Start export
+        </button>
+      }
+    >
+      {notice && <Alert kind="success">{notice}</Alert>}
+      {error && <Alert>{error}</Alert>}
+      {open && (
+        <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label="Export apps">
+          <button type="button" aria-label="Close" className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => !busy && setOpen(false)} />
+          <div className="relative w-full max-w-md rounded-t-2xl border border-line bg-charcoal p-6 sm:rounded-2xl">
+            <h2 className="text-xl font-semibold text-white">Export apps</h2>
+            <p className="mt-3 text-sm text-slate-2">We&apos;ll prepare a folder with your apps and send it to your email address and your notifications.</p>
+            <p className="mt-2 text-sm text-slate-2">Your export link will be available for 7 days.</p>
+            <div className="mt-6 flex justify-end gap-2">
+              <button type="button" className="btn-ghost px-4 py-2" disabled={busy} onClick={() => setOpen(false)}>
+                Cancel
+              </button>
+              <button type="button" className="btn-primary px-4 py-2" disabled={busy} onClick={() => void start()}>
+                {busy ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />} Start export
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function NotificationsSection() {
+  const { me, refresh } = useSession();
+  const [sound, setSound] = useAgentSound();
+  const [desktop, setDesktop] = useDesktopNotify();
+  const [prefs, setPrefs] = useState(me.notificationPrefs ?? { productEmails: true, agentRunEmail: true, recapEmail: true });
+  const [error, setError] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState(false);
+  const save = async (next: typeof prefs) => {
+    const before = prefs;
+    setPrefs(next);
+    setError(null);
+    try {
+      await notificationsApi.savePrefs(next);
+      await refresh();
+    } catch (e) {
+      setPrefs(before);
+      setError((e as Error).message);
+    }
+  };
+  const row = (title: string, description: string, checked: boolean, onChange: (v: boolean) => void, opts: { disabled?: boolean; indent?: boolean } = {}) => (
+    <div className={cn("flex items-start justify-between gap-4 rounded-xl border border-line-soft p-4", opts.indent && "ml-4 sm:ml-6")}>
+      <div>
+        <p className="text-sm font-medium text-white">{title}</p>
+        <p className="mt-0.5 text-xs text-slate">{description}</p>
+      </div>
+      <Switch checked={checked} onChange={onChange} label={title} disabled={opts.disabled} />
+    </div>
+  );
+  return (
     <>
-      <Panel
-        title="Export your projects"
-        description={`Download the latest version of all ${projects.length} project${projects.length === 1 ? "" : "s"} as one zip file. Your code is always yours.`}
-        footer={
-          <button
-            type="button"
-            disabled={progress !== null || projects.length === 0}
-            onClick={() => void exportAll()}
-            className="btn-outline px-4 py-2"
-          >
-            {progress ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <Download className="size-4" />
-            )}{" "}
-            {progress ?? "Download all projects"}
-          </button>
-        }
-      >
-        {error ? <Alert>{error}</Alert> : null}
+      <Panel title="Agent notifications" description="On this device. Useful when you switch tabs while the agent works.">
+        <div className="space-y-3">
+          {row("Agent sound", "Play a sound when the agent needs your response.", sound, setSound)}
+          {row("Browser notification", "Show a notification when the agent finishes or needs your response while Codaq is in the background.", desktop, async (v) => {
+            if (!v) return setDesktop(false);
+            if (typeof Notification === "undefined") return setBlocked(true);
+            const p = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
+            if (p === "granted") {
+              setBlocked(false);
+              setDesktop(true);
+            } else setBlocked(true);
+          })}
+          {blocked && <p className="text-xs text-warning">Your browser is blocking notifications for Codaq. Allow them in the browser&apos;s site settings, then turn this on again.</p>}
+        </div>
       </Panel>
-      <DeleteAccountPanel />
+      <Panel title="Email notifications" description={`Sent to ${me.email}. Security, sign-in and billing emails are always sent.`}>
+        {error && <Alert>{error}</Alert>}
+        <div className="space-y-3">
+          {row("Product emails", "Your app's build status, recaps and other product updates.", prefs.productEmails, (v) => void save({ ...prefs, productEmails: v }))}
+          {row("Agent run complete", "Email me when the agent finishes working on my app, so I can come back and see what was built.", prefs.productEmails && prefs.agentRunEmail, (v) => void save({ ...prefs, agentRunEmail: v }), { disabled: !prefs.productEmails, indent: true })}
+          {row("Recap of recent work", "A short email every Sunday with what you built and ideas for next steps.", prefs.productEmails && prefs.recapEmail, (v) => void save({ ...prefs, recapEmail: v }), { disabled: !prefs.productEmails, indent: true })}
+        </div>
+      </Panel>
     </>
   );
 }

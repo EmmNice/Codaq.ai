@@ -10,7 +10,7 @@
 import { ConverseCommand, type ConverseCommandInput, type ConverseCommandOutput } from "@aws-sdk/client-bedrock-runtime";
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { MODES, type CodaqMode,
+import { buildComplete, mayEmail, MODES, type CodaqMode,
   AGENT_DEADLINE_MS,
   limitsFor,
   planAllowsModel,
@@ -63,6 +63,8 @@ import type { BrowserReport, BrowserRequest } from "../agent/browser-check.js";
 import { runAgentLoop, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
 import { TOOL_AGENT_SYSTEM_PROMPT } from "../agent/tool-prompt.js";
 import { gitCredential } from "../lib/git-auth.js";
+import { recordActivity } from "../lib/activity.js";
+import { notify } from "../lib/notifications.js";
 import { pushProjectToRepo } from "../lib/repo-link.js";
 import { deploymentStatusBlock, withStatus } from "../agent/deployment-status.js";
 import { clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext } from "../agent/tools.js";
@@ -229,6 +231,7 @@ export async function runToolAgent(
             deadline: Math.min(hard - 60_000, Date.now() + 120_000),
           });
           registerSecret(r.vars.CODAQ_DB_SECRET!);
+          if (r.created) await recordActivity({ sub: job.sub, kind: "database_created", projectId: job.projectId, projectName: project.name });
           dbEnv = r.vars;
           if (workspace) await workspace.setEnv(await sandboxDbVars(r.vars, job.projectId));
           return { created: r.created, host: r.host, envVars: Object.keys(r.vars), rules: DSQL_RULES, helper: DB_HELPER_JS };
@@ -804,4 +807,25 @@ export async function runToolAgent(
     checks,
     intent: route.intent,
   });
+
+  // What happened, for the weekly recap; the in-app notification; and the "agent run complete" email
+  // (only for real build work that took a while, so a quick question doesn't send an email).
+  const changedCount = changed.length + ctx.deleted.size;
+  if (!userStopped && route.mode === "agent") {
+    await recordActivity({ sub: job.sub, kind: "agent_task", projectId: job.projectId, projectName: project.name, workspaceId: (project as { workspaceId?: string }).workspaceId, detail: job.prompt.slice(0, 200), count: changedCount });
+    if (changedCount > 0) {
+      const url = `/workspace?p=${job.projectId}`;
+      await notify(job.sub, { kind: "agent_run", title: `Codaq finished: ${project.name}`, body: (result.finalText || job.prompt).replace(/<\/?summary>/g, "").trim().slice(0, 300), url });
+      const runSeconds = (Date.now() - startedAt) / 1000;
+      if (runSeconds >= 60 && profile?.email && mayEmail((profile as { notificationPrefs?: object }).notificationPrefs, "agentRun")) {
+        const links = emailLinks();
+        await sendEmail({
+          to: profile.email,
+          content: buildComplete({ projectName: project.name, projectUrl: `${links.appUrl}${url}`, summary: (result.finalText || "").replace(/<\/?summary>/g, "").trim().slice(0, 600) || undefined, preferencesUrl: `${links.appUrl}/settings?tab=notifications` }, links),
+          category: "noreply",
+          idempotencyKey: `run#${job.generationId}`,
+        }).catch((e) => console.warn("run-complete email failed", e));
+      }
+    }
+  }
 }
