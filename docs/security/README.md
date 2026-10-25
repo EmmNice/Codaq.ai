@@ -56,7 +56,7 @@ signal(kind, account | IP)  ─► event log (TTL) ─► decaying risk score pe
 | Area | Protection |
 |---|---|
 | Fake sign-ups | <ul><li>Disposable emails refused</li><li>One free credit per canonical inbox (existing)</li><li>Per-IP, per-/24 (or /64) and platform-wide attempt counters</li><li>Hidden honeypot field</li><li>Scripted-client and look-alike-email signals</li><li>Proof-of-work challenge (HTTP `428 CHALLENGE_REQUIRED`) that gets harder as evidence grows (14 to 18 bits, about 1 s on a phone at 14)</li><li>Each challenge is single-use</li><li>Optional Cloudflare Turnstile CAPTCHA on top, only for sign-ups that clearly look automated (hidden field filled, high risk score, or 3+ warning signs), in web and mobile. Off until keys are added (see Configuration). A Cloudflare outage never blocks sign-ups.</li></ul> |
-| Sign-in | <ul><li>Cognito PreAuthentication: limit of 30 attempts per account per hour</li><li>Platform-wide failed sign-ins in 10 minutes trigger a credential-stuffing alert</li><li>Password-reset emails: 5 per account per hour</li><li>Cognito lockout and WAF on the pool still apply (the WAF also has an IPv6 set now)</li></ul> |
+| Sign-in | <ul><li>Cognito PreAuthentication: limit of 30 attempts per account per hour</li><li>Platform-wide failed sign-ins in 10 minutes trigger a credential-stuffing alert</li><li>Password-reset emails: 5 per account per hour</li><li>Cognito lockout and WAF on the pool still apply (the WAF also has an IPv6 set now)</li><li>Cognito threat protection (prod `enforce`, dev `audit`): passwords known from data breaches can't be chosen at sign-up or on a change; a risky sign-in (unusual IP, device or location, scored per IP by Cognito) asks for the MFA code when the customer has MFA, otherwise it's allowed and recorded. Nobody is locked out by it</li></ul> |
 | AuthN / AuthZ / tenant isolation | <ul><li>`liveCaller` checks the account on every request: suspended, under review or restricted accounts are read-only</li><li>Cross-tenant probing (many 404/403 on resource paths in an hour) raises a strong signal</li><li>Existing isolation tests: `eval/tenant-isolation.ts`</li></ul> |
 | AI / compute cost | <ul><li>Per-account daily safety ceiling in the ledger transaction (customer USD, counting settled and in-flight spend): FREE $6, PAYG $150, PRO $75, SCALE $250, TEAM $750. In-app warning at 80%</li><li>Platform daily raw caps enforced atomically and in-flight aware, rolled back on failure</li><li>Emergency stop and "pause Free AI" switches</li><li>Prompt-rate throttle instead of the old indefinite suspension</li><li>Fix-loop breaker (existing)</li></ul> |
 | Malicious use | <ul><li>Acceptable-use screen on every prompt: phishing, credential theft, malware, ransomware, cryptojacking, DDoS, carding, spam/fake accounts, CSAM. Defensive and educational requests are allowed; borderline requests run with a weak signal</li><li>The Bedrock Guardrail now also screens fix-jobs (only the customer's own text)</li><li>Publish and deploy are blocked when the generated code contains a miner, credential exfiltration to chat webhooks, a reverse shell, or obfuscated eval</li><li>Agent prompt: tool/file/web content is data, not instructions</li></ul> |
@@ -91,7 +91,7 @@ No prompt text is stored in security events. IPs are stored only for sign-up eve
 | Setting | Where | Default |
 |---|---|---|
 | Thresholds, weights, limits, ceilings, allowlists, AI budget, retention, mode, emergency switches | Console → Security → Policy (`PUT /v1/security/policy`, `security:write`) | Safe defaults in code |
-| Cognito threat protection (PLUS plan, billed per MAU) | `-c cognitoThreatProtection=audit\|enforce` at deploy | `off` |
+| Cognito threat protection (PLUS plan, billed per MAU; covered by the account's AWS Activate credits) | `cognitoThreatProtection` in `infra/config/stages.ts`, or `-c cognitoThreatProtection=off\|audit\|enforce` | dev `audit`, prod `enforce`, lab `off` |
 | WAF on the user pool | `enableWaf` in `infra/config/stages.ts` | prod on, dev off |
 | Staff alert emails | `alertEmails` per stage (each address confirms once) | — |
 | CAPTCHA on high-risk sign-ups | `signup.captcha` in the policy: `high_risk`, `always` or `off` | `high_risk` (active only once keys exist) |
@@ -129,7 +129,7 @@ The proof-of-work challenge already applies automatically. If the flood continue
 **Credential stuffing alert**
 
 1. Check the WAF metrics if WAF is enabled.
-2. Consider deploying with `-c cognitoThreatProtection=audit` (then `enforce`).
+2. Look at Cognito → User pool → Threat protection → the risky sign-in events (prod enforces, dev only records).
 3. Tell affected users to reset their password.
 
 **Compromised staff account or API key**
@@ -170,7 +170,7 @@ Use Runtime → Stop run (existing).
 ## Remaining risks
 
 - **Keyword screening** can still be wrong. It is deliberately narrow: borderline requests run and are logged, never refused. It's checked against a corpus of real customer requests (`abuse-corpus.test.ts`); add any false positive you find there. The coding model's own refusals and the publish-time code scan are the backstops.
-- **Distributed credential stuffing:** sign-in triggers don't see IPs on the Cognito ESSENTIALS plan. Per-account limits, Cognito's lockout, the WAF per-IP rate limit (prod) and the platform-wide failure alert are in place. Detecting leaked passwords and risky sign-ins needs Cognito threat protection, which is one flag (`cognitoThreatProtection`) but billed per monthly active user, so it's a cost decision.
+- **Credential stuffing on accounts without MFA:** threat protection scores every sign-in, but for customers without MFA a risky sign-in is recorded rather than blocked, so that real people on new devices aren't locked out. Encourage MFA; to block high-risk sign-ins outright, change `highAction` to `BLOCK` in `customer-auth.ts`.
 - **Sign-up bots** that pay for compute and CAPTCHA-solving services can still get through. Proof-of-work and Turnstile raise the cost, and the per-account ceilings, one free credit per inbox and the risk engine limit what each fake account can do.
 - **Allowed registries:** the egress proxy filters by hostname without inspecting TLS. Code that is allowed to reach a package registry (e.g. npm) could also publish to it. The only data in a workspace is that customer's own project and the variables they set.
 - **Older payments:** refunds of payments settled before this change can't be clawed back automatically (they didn't record what they granted). Staff get a review case instead.

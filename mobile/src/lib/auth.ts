@@ -49,6 +49,13 @@ function friendly(err: unknown): AuthError {
     NO_SESSION: "Please log in again.",
   };
   let message = userMessage(err, map);
+  // Cognito threat protection: a leaked password at sign-up / password change, or a sign-in it
+  // considers unsafe. Say so plainly instead of "incorrect password".
+  if (/compromised|found in a (data )?breach|leaked/i.test(e.message ?? "")) {
+    message = "That password has appeared in a data breach elsewhere, so it can't be used. Please choose a different one.";
+  } else if (code === "NotAuthorizedException" && /security reasons/i.test(e.message ?? "")) {
+    message = "We couldn't sign you in from this device for security reasons. Reset your password with \"Forgot password?\", or contact support.";
+  }
   if (code === "NotAuthorizedException" && /disabled/i.test(e.message ?? "")) {
     message = `This account has been suspended. Contact ${getAppConfig().supportEmail}.`;
   }
