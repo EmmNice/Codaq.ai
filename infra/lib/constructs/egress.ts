@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import * as path from "node:path";
 import {
   Duration,
+  Fn,
   aws_ec2 as ec2,
   aws_ecr as ecr,
   aws_ecs as ecs,
@@ -18,6 +19,10 @@ export interface EgressProps {
   vpc: ec2.Vpc;
   cluster: ecs.Cluster;
   logGroup: logs.LogGroup;
+  /** Codaq's own hosts untrusted code may call through the proxy (the app-database token broker on the HTTP API). */
+  extraAllowedHosts?: string[];
+  /** The only S3 bucket untrusted tasks may read through the gateway endpoint (daemon + project downloads). */
+  projectsBucketArn: string;
 }
 
 /**
@@ -74,8 +79,25 @@ export class Egress extends Construct {
       ["EcrDkr", ec2.InterfaceVpcEndpointAwsService.ECR_DOCKER],
       ["Logs", ec2.InterfaceVpcEndpointAwsService.CLOUDWATCH_LOGS],
     ] as const) {
-      vpc.addInterfaceEndpoint(id, { service: svc, subnets: oneAz, securityGroups: [endpointSg], privateDnsEnabled: true });
+      const ep = vpc.addInterfaceEndpoint(id, { service: svc, subnets: oneAz, securityGroups: [endpointSg], privateDnsEnabled: true });
+      // Only identities of THIS account (the task execution roles pulling images / shipping logs).
+      // Without it, code in a task could use an attacker's own AWS keys through the endpoint (e.g.
+      // PutLogEvents or an image push to the attacker's account) to move data out.
+      ep.addToPolicy(new iam.PolicyStatement({ principals: [new iam.AnyPrincipal()], actions: ["*"], resources: ["*"], conditions: { StringEquals: { "aws:PrincipalAccount": this.account } } }));
     }
+
+    // ── Gateway endpoint policies (S3, DynamoDB) ─────────────────────────────
+    // Same reason: by default a gateway endpoint lets anyone's credentials reach any bucket/table.
+    //  - S3: Codaq's projects bucket (presigned daemon/project downloads, signed by Codaq roles)
+    //    and the regional ECR layer bucket (image layers for Fargate pulls). Nothing else.
+    //  - DynamoDB: this account only (the preview proxy Lambda in this VPC reads run records).
+    const s3Endpoint = vpc.node.tryFindChild("s3") as ec2.GatewayVpcEndpoint | undefined;
+    if (s3Endpoint) {
+      s3Endpoint.addToPolicy(new iam.PolicyStatement({ principals: [new iam.AnyPrincipal()], actions: ["s3:GetObject"], resources: [`${props.projectsBucketArn}/*`], conditions: { StringEquals: { "aws:PrincipalAccount": this.account } } }));
+      s3Endpoint.addToPolicy(new iam.PolicyStatement({ principals: [new iam.AnyPrincipal()], actions: ["s3:GetObject"], resources: [`arn:aws:s3:::prod-${this.region}-starport-layer-bucket/*`] }));
+    }
+    const ddbEndpoint = vpc.node.tryFindChild("dynamodb") as ec2.GatewayVpcEndpoint | undefined;
+    ddbEndpoint?.addToPolicy(new iam.PolicyStatement({ principals: [new iam.AnyPrincipal()], actions: ["dynamodb:*"], resources: ["*"], conditions: { StringEquals: { "aws:PrincipalAccount": this.account } } }));
 
     // ── App databases (capability "appDatabases") ─────────────────────────────
     // Aurora DSQL clusters are reached over PrivateLink: the cluster connection endpoint
@@ -115,7 +137,7 @@ export class Egress extends Construct {
       image: ecs.ContainerImage.fromRegistry("public.ecr.aws/docker/library/node:22-slim"),
       // The source is embedded (base64, no shell-special chars) so no image build or S3 fetch is needed.
       command: ["sh", "-c", `echo ${proxyB64} | base64 -d > /proxy.mjs && exec node /proxy.mjs`],
-      environment: { PROXY_PORT: "3128" },
+      environment: { PROXY_PORT: "3128", ...(props.extraAllowedHosts?.length ? { EXTRA_ALLOWED_HOSTS: Fn.join(",", props.extraAllowedHosts) } : {}) },
       portMappings: [{ containerPort: 3128 }],
       logging: ecs.LogDrivers.awsLogs({ streamPrefix: "egress-proxy", logGroup: props.logGroup }),
       healthCheck: { command: ["CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:3128/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\""], interval: Duration.seconds(30), timeout: Duration.seconds(5), retries: 3, startPeriod: Duration.seconds(20) },

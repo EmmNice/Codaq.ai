@@ -9,6 +9,8 @@
  */
 import {
 import { solvePow } from "@codaq/core";
+/** Cloudflare's documented dummy token: accepted only by Turnstile TEST secrets (test stages). */
+const TURNSTILE_TEST_TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
   AdminConfirmSignUpCommand,
   AdminDeleteUserCommand,
   AdminSetUserPasswordCommand,
@@ -95,10 +97,11 @@ async function api(method: string, path: string, body?: unknown, token = idToken
   });
   const r = { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, any> };
   // Sign-up proof-of-work check (scripted clients are always asked): solve and resend.
+  const CAPTCHA_ASKED = Boolean(r.body.details?.captcha);
   const challenge = r.status === 428 && r.body.error === "CHALLENGE_REQUIRED" ? r.body.details?.challenge : null;
   if (challenge && body && typeof body === "object" && !("challenge" in body)) {
     const nonce = await solvePow(challenge.token);
-    if (nonce) return api(method, path, { ...(body as object), challenge: { token: challenge.token, nonce } }, token);
+    if (nonce) return api(method, path, { ...(body as object), challenge: { token: challenge.token, nonce }, ...(CAPTCHA_ASKED ? { captchaToken: TURNSTILE_TEST_TOKEN } : {}) }, token);
   }
   return r;
 }

@@ -15,7 +15,7 @@ import { env } from "../lib/env.js";
 import { handler, HttpError, json, liveCaller, parseBody, type AuthedEvent } from "../lib/http.js";
 import { metadataOf, verifyPaystackSignature, type PaystackTransaction } from "../lib/paystack.js";
 import { appSecret } from "../lib/secrets.js";
-import { getProfile } from "../lib/ledger.js";
+import { clawbackRefund, getProfile } from "../lib/ledger.js";
 import { platformConfig } from "../lib/platform-config.js";
 import { getSubscription, paymentsEnabled, paystack, quote, removeCard, setCancelAtPeriodEnd, settlePayment, startCheckout, startTopUp } from "../lib/subscriptions.js";
 
@@ -148,6 +148,19 @@ export const webhook = handler(async (event: APIGatewayProxyEventV2) => {
     const ref = d.transaction?.reference ?? d.transaction_reference ?? d.reference;
     const sub = await accountForReference(ref, d.transaction?.metadata);
     await audit({ actor: "paystack", action: evt.event.startsWith("refund.") ? "PAYMENT_REFUND_EVENT" : "PAYMENT_DISPUTE_EVENT", target: sub ?? ref ?? "unknown", details: { event: evt.event, reference: ref, status: d.status, amount: d.amount, currency: d.currency, category: d.category } });
+    // A completed refund (from the console or the Paystack dashboard) takes back the refunded
+    // share of the credit that payment bought. Once per refund; never below a zero balance.
+    if (evt.event === "refund.processed" && ref) {
+      const r = d as unknown as { id?: number | string; refund_reference?: string; amount?: number };
+      const refundId = String(r.id ?? r.refund_reference ?? `${ref}:${r.amount ?? "full"}`);
+      const cb = await clawbackRefund({ reference: ref, refundId, refundedMinor: Number(r.amount ?? 0) || Number.MAX_SAFE_INTEGER, actor: "paystack" });
+      await audit({ actor: "paystack", action: cb.applied ? "REFUND_CREDIT_REMOVED" : "REFUND_CREDIT_NOT_REMOVED", target: cb.sub ?? sub ?? ref, details: { reference: ref, refundId, ...cb } });
+      if (cb.applied && cb.shortfallMicro) {
+        await securityAlert({ kind: "refund_after_use", severity: "medium", subject: `user:${cb.sub}`, sub: cb.sub, review: true, summary: `A refund on ${ref} was processed after the customer had already used $${(cb.shortfallMicro / 1e6).toFixed(2)} of the credit it bought. The rest was removed. Decide whether to recover it.` });
+      } else if (!cb.applied && cb.reason !== "already applied" && cb.reason !== "nothing left to take back") {
+        await securityAlert({ kind: "refund_not_clawed", severity: "medium", subject: cb.sub ? `user:${cb.sub}` : `payment:${ref}`, sub: cb.sub, review: true, summary: `Refund on ${ref} processed, but its credit couldn't be removed automatically (${cb.reason}). Adjust the customer's credit in Users if needed.` });
+      }
+    }
     if (evt.event === "charge.dispute.create" && sub) {
       await fraudAlert({ sub, kind: "PAYMENT_DISPUTE", details: { reference: ref, amount: d.amount, currency: d.currency, category: d.category, reason: d.reason } });
       await signal({ kind: "payment_dispute", sub, note: `dispute on ${ref}`, recordOnly: true });

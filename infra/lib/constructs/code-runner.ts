@@ -1,5 +1,6 @@
 import {
   Duration,
+  Fn,
   RemovalPolicy,
   Stack,
   aws_apigatewayv2 as apigw,
@@ -19,6 +20,11 @@ import {
 import { Construct } from "constructs";
 import type { StageConfig } from "../../config/stages.js";
 import { resourceName, ServiceFunction } from "../shared.js";
+
+/** Unprivileged user the customer's code runs as in a Console run (any uid works; images need no passwd entry). */
+const RUN_USER = "1000:1000";
+/** Writable task-storage volumes; everything else in the container is read-only. */
+const RUN_VOLUMES = { tmp: "/tmp", app: "/app", home: "/home/codaq" } as const;
 import { Egress } from "./egress.js";
 
 /** Base images from the AWS-hosted mirror of Docker Official Images (no Docker Hub rate limits). */
@@ -108,7 +114,17 @@ export class CodeRunner extends Construct {
 
     // Egress lockdown (C1): when on, untrusted tasks run in isolated subnets and reach the outside
     // world only through the allowlisting proxy. Off → tasks keep their public-subnet behaviour.
-    const egress = (this.egress = config.egressLockdown ? new Egress(this, "Egress", { config, vpc, cluster, logGroup }) : null);
+    const egress = (this.egress = config.egressLockdown
+      ? new Egress(this, "Egress", {
+          config,
+          vpc,
+          cluster,
+          logGroup,
+          projectsBucketArn: props.projectsBucket.bucketArn,
+          // "https://<id>.execute-api.<region>.amazonaws.com" → host (the app-database token broker).
+          extraAllowedHosts: [Fn.select(2, Fn.split("/", props.httpApi.apiEndpoint))],
+        })
+      : null);
     if (egress) egress.taskSg.addIngressRule(proxySg, ec2.Port.tcp(8080), "preview proxy");
     const runnerImage = (ref: string) => (egress ? egress.image(ref) : ref);
 
@@ -121,15 +137,47 @@ export class CodeRunner extends Construct {
           runtimePlatform: { cpuArchitecture: ecs.CpuArchitecture.ARM64, operatingSystemFamily: ecs.OperatingSystemFamily.LINUX },
           // No taskRole: user code gets no AWS credentials at all.
         });
-        def.addContainer("app", {
+        for (const name of Object.keys(RUN_VOLUMES)) def.addVolume({ name });
+        const mounts = Object.entries(RUN_VOLUMES).map(([sourceVolume, containerPath]) => ({ sourceVolume, containerPath, readOnly: false }));
+        // The customer's code runs as an unprivileged user on a read-only root filesystem; only
+        // /tmp, /app (the project) and its home directory are writable. Installs go to the user
+        // (pip falls back to ~/.local, npm/go caches live in $HOME). Verified on Fargate for npm,
+        // pip and go module installs (docs/security/README.md).
+        const app = def.addContainer("app", {
           containerName: "app",
           image: ecs.ContainerImage.fromRegistry(runnerImage(IMAGES[language])),
           portMappings: [{ containerPort: 8080 }],
           logging: ecs.LogDrivers.awsLogs({ streamPrefix: language, logGroup }),
           linuxParameters: new ecs.LinuxParameters(this, `Linux-${language}`, { initProcessEnabled: true }),
           stopTimeout: Duration.seconds(10),
-          environment: { PYTHONUNBUFFERED: "1", PIP_DISABLE_PIP_VERSION_CHECK: "1", NPM_CONFIG_UPDATE_NOTIFIER: "false" },
+          user: RUN_USER,
+          readonlyRootFilesystem: true,
+          environment: {
+            PYTHONUNBUFFERED: "1",
+            PIP_DISABLE_PIP_VERSION_CHECK: "1",
+            NPM_CONFIG_UPDATE_NOTIFIER: "false",
+            HOME: RUN_VOLUMES.home,
+            PYTHONUSERBASE: `${RUN_VOLUMES.home}/.local`,
+            GOPATH: `${RUN_VOLUMES.home}/go`,
+            GOCACHE: "/tmp/go-build",
+            GOFLAGS: "-modcacherw",
+            PATH: `${RUN_VOLUMES.home}/.local/bin:${RUN_VOLUMES.home}/go/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,
+          },
         });
+        app.addMountPoints(...mounts);
+        // Fresh task-storage volumes are root-owned 0755: a one-shot init container (also read-only,
+        // no capabilities) opens them up for the unprivileged user before the app starts.
+        const init = def.addContainer("init", {
+          containerName: "init",
+          image: ecs.ContainerImage.fromRegistry(runnerImage(IMAGES[language])),
+          essential: false,
+          user: "0:0",
+          readonlyRootFilesystem: true,
+          command: ["sh", "-c", `chmod 1777 ${Object.values(RUN_VOLUMES).join(" ")}`],
+          logging: ecs.LogDrivers.awsLogs({ streamPrefix: `${language}-init`, logGroup }),
+        });
+        init.addMountPoints(...mounts);
+        app.addContainerDependencies({ container: init, condition: ecs.ContainerDependencyCondition.SUCCESS });
         return [language, def] as const;
       }),
     );
@@ -211,8 +259,10 @@ export class CodeRunner extends Construct {
     // Drop every Linux capability from user containers (the escape hatch CDK doesn't expose).
     for (const def of Object.values(taskDefinitions)) {
       const cfn = def.node.defaultChild as ecs.CfnTaskDefinition;
-      cfn.addPropertyOverride("ContainerDefinitions.0.LinuxParameters.Capabilities", { Drop: ["ALL"] });
-      cfn.addPropertyOverride("ContainerDefinitions.0.Privileged", false);
+      for (const i of [0, 1]) {
+        cfn.addPropertyOverride(`ContainerDefinitions.${i}.LinuxParameters.Capabilities`, { Drop: ["ALL"] });
+        cfn.addPropertyOverride(`ContainerDefinitions.${i}.Privileged`, false);
+      }
       // CDK always creates a task role; remove it so user code has no AWS identity at all
       // (no credentials endpoint is exposed inside the container).
       cfn.addPropertyDeletionOverride("TaskRoleArn");

@@ -28,7 +28,7 @@ import { DAY, hit, MINUTE } from "../lib/rate.js";
 import { bootstrapCommand } from "./bootstrap.js";
 import { detectRunPlan, RUN_PORT } from "./detect.js";
 import { addStats } from "../lib/ledger.js";
-import { ACTIVE_RUNS, describeTask, finishRun, getRun, privateIpOf, RUNNER_MODEL_ID, runKey, tokenKey, touch, type RunRecord } from "./runs.js";
+import { ACTIVE_RUNS, describeTask, finishRun, getRun, privateIpOf, RUNNER_MODEL_ID, runKey, tokenKey, touch, type RunRecord, appContainer } from "./runs.js";
 import { tarGz } from "./tar.js";
 import { platformConfig, requireFeature } from "../lib/platform-config.js";
 
@@ -90,7 +90,7 @@ export const main = handler(async (event: AuthedEvent) => {
       const task = run.status === "STARTING" || run.status === "RUNNING" ? await describeTask(run.taskArn) : undefined;
       if (task) {
         if (task.lastStatus === "STOPPED") {
-          run = await finishRun(run, task.containers?.[0]?.exitCode === 0 ? "exited" : "crashed", task);
+          run = await finishRun(run, appContainer(task)?.exitCode === 0 ? "exited" : "crashed", task);
         } else if (task.lastStatus === "RUNNING" && run.status === "STARTING") {
           const ip = privateIpOf(task);
           await ddb.send(

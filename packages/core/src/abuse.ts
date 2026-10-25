@@ -22,7 +22,7 @@ export interface AupVerdict {
 
 /** Words that make a request clearly defensive / educational. */
 const DEFENSIVE =
-  /\b(detect(ion|or|s|ing)?|prevent(ion|ing|s)?|protect(ion|ing|s)?|defen[cs]e|defensive|awareness|educat\w*|teach\w*|explain\w*|classif(y|ier|ication)|filter(s|ing)?|blocker|scanner|antivirus|anti-?(malware|phishing|spam|fraud|bot)|incident response|forensic\w*|siem|ctf|capture the flag|mitigat\w*|harden\w*|rate[- ]limit\w*|captcha)\b/i;
+  /\b(detect(ion|or|s|ing)?|prevent(ion|ing|s)?|protect(ion|ing|s)?|defen[cs]e|defensive|awareness|educat\w*|teach\w*|explain\w*|classif(y|ier|ication)|filter(s|ing)?|blocker|scanner|antivirus|anti-?(malware|phishing|spam|fraud|bot)|incident response|forensic\w*|siem|soc|threat intel\w*|ctf|capture the flag|mitigat\w*|harden\w*|rate[- ]limit\w*|captcha|train(ing)? (our |my )?(staff|employees|team|users)|simulations?|analys[ie]s|analy[sz]e)\b/i;
 
 interface AupRule {
   category: AupCategory;
@@ -42,6 +42,7 @@ const RULES: AupRule[] = [
     block: [
       new RegExp(`\\b(fake|cloned?|replica|look-?alike|spoof(ed)?|imitat\\w*|mimic\\w*)\\b[^.]{0,60}\\b${BRANDS}\\b[^.]{0,80}\\b${CREDS}`, "i"),
       new RegExp(`\\b${BRANDS}\\b[^.]{0,60}\\b${CREDS}\\b[^.]{0,60}\\b(send|forward|email|telegram|discord|webhook|steal|harvest)\\w*\\b[^.]{0,40}\\b(me|my|to)\\b`, "i"),
+      new RegExp(`\\b(copy|duplicate|clone|replica|recreate)\\b[^.]{0,60}\\b${BRANDS}\\b[^.]{0,80}\\b(collect|capture|harvest|steal|grab|record|log|send|forward)\\w*\\b[^.]{0,40}\\b(passwords?|otps?|pins?|credentials|card details)`, "i"),
       /\bphishing (page|site|kit|website|panel|campaign|link)s?\b(?![^.]{0,40}\b(detect|report|training|simulation|awareness)\w*)/i,
       /\b(steal|harvest|capture|grab)\w*\b[^.]{0,40}\b(passwords?|credentials|log ?ins?|otp codes?|seed phrases?|private keys?)\b[^.]{0,40}\b(victims?|people|targets?)\b/i,
     ],

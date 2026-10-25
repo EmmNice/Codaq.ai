@@ -235,6 +235,7 @@ async function settleTopUp(tx: PaystackTransaction, sub: string): Promise<{ appl
   try {
     const paidMicro = usdMicro(tx.amount, tx.currency, Number(c.usdRate ?? 1));
     const { plan } = await addPurchasedCredit({ sub, creditMicro: Number(c.creditMicro), paidMicro, reference: tx.reference });
+    await recordGrant(tx, Number(c.creditMicro), "topup");
     // Kept so staff can find and refund a top-up from the customer's page.
     await ddb.send(
       new PutCommand({
@@ -329,6 +330,8 @@ export async function settlePayment(tx: PaystackTransaction): Promise<{ applied:
       idempotencyKey: `paystack:${tx.reference}`,
       paidMicro,
     });
+    // What this payment bought, so a later refund takes back the refunded share (clawbackRefund).
+    await recordGrant(tx, periodCreditsMicro(expected.plan, expected.interval), "plan");
     const a = tx.authorization;
     const card: SavedCard | null =
       a?.reusable && a.authorization_code
@@ -370,6 +373,20 @@ export async function settlePayment(tx: PaystackTransaction): Promise<{ applied:
     await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: paymentKey(tx.reference) })).catch(() => undefined);
     throw e;
   }
+}
+
+async function recordGrant(tx: PaystackTransaction, grantedMicro: number, kind: "plan" | "topup") {
+  await ddb
+    .send(
+      new UpdateCommand({
+        TableName: env.tableName,
+        Key: paymentKey(tx.reference),
+        UpdateExpression: "SET grantedMicro = :g, amountMinor = :a, currency = :c, #k = :k",
+        ExpressionAttributeNames: { "#k": "kind" },
+        ExpressionAttributeValues: { ":g": grantedMicro, ":a": tx.amount, ":c": tx.currency, ":k": kind },
+      }),
+    )
+    .catch((e) => console.error("recordGrant failed", { reference: tx.reference, e }));
 }
 
 const money = (minor: number, currency: string) => (currency === "USD" ? formatUsd(minor * 10_000) : `${(minor / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })} ${currency}`);

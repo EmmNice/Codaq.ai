@@ -135,34 +135,55 @@ export async function solvePow(token: string, opts: { chunk?: number; maxMs?: nu
   }
 }
 
+/** What a 428 CHALLENGE_REQUIRED sign-up response asks for. */
+export interface SignupChecks {
+  challenge: PowChallenge;
+  /** Present only for high-risk sign-ups when the platform has Turnstile configured. */
+  captcha?: { provider: "turnstile"; siteKey: string };
+}
+
+/** The proofs a client sends back. */
+export interface SignupProofs {
+  challenge?: { token: string; nonce: string };
+  captchaToken?: string;
+}
+
 /**
- * Client helper: runs `send()`, and when the server answers 428 CHALLENGE_REQUIRED with a
- * challenge, solves it and sends again (up to 3 times). `challengeOf` extracts the challenge from
- * the thrown error (each client has its own error class). `onSolving` lets the UI say "Checking…".
+ * Client helper: runs `send()`, and when the server answers 428 CHALLENGE_REQUIRED, solves the
+ * proof-of-work (and shows the CAPTCHA when asked, via `captcha`), then sends again (up to 3
+ * times). `checksOf` reads the request from the thrown error (each client has its own error class).
  */
 export async function withPowChallenge<T>(
-  send: (challenge?: { token: string; nonce: string }) => Promise<T>,
-  challengeOf: (err: unknown) => PowChallenge | null,
+  send: (proofs: SignupProofs) => Promise<T>,
+  checksOf: (err: unknown) => SignupChecks | null,
   onSolving?: () => void,
+  captcha?: (siteKey: string) => Promise<string | null>,
 ): Promise<T> {
-  let solved: { token: string; nonce: string } | undefined;
+  let proofs: SignupProofs = {};
   for (let attempt = 0; ; attempt++) {
     try {
-      return await send(solved);
+      return await send(proofs);
     } catch (err) {
-      const c = challengeOf(err);
+      const c = checksOf(err);
       if (!c || attempt >= 3) throw err;
       onSolving?.();
-      const nonce = await solvePow(c.token, { maxMs: 90_000 });
+      let captchaToken: string | undefined;
+      if (c.captcha && captcha) {
+        captchaToken = (await captcha(c.captcha.siteKey)) ?? undefined;
+        if (!captchaToken) throw err; // the person closed the check
+      }
+      const nonce = await solvePow(c.challenge.token, { maxMs: 90_000 });
       if (!nonce) throw err;
-      solved = { token: c.token, nonce };
+      proofs = { challenge: { token: c.challenge.token, nonce }, ...(captchaToken ? { captchaToken } : {}) };
     }
   }
 }
 
-/** Reads `details.challenge` from a `{ code: "CHALLENGE_REQUIRED", details }` API error. */
-export function powChallengeFromError(err: unknown): PowChallenge | null {
-  const e = err as { code?: string; details?: { challenge?: PowChallenge } } | null;
+/** Reads `details` from a `{ code: "CHALLENGE_REQUIRED", details }` API error. */
+export function powChallengeFromError(err: unknown): SignupChecks | null {
+  const e = err as { code?: string; details?: { challenge?: PowChallenge; captcha?: SignupChecks["captcha"] } } | null;
   const c = e?.code === "CHALLENGE_REQUIRED" ? e.details?.challenge : undefined;
-  return c && typeof c.token === "string" && typeof c.bits === "number" ? c : null;
+  if (!c || typeof c.token !== "string" || typeof c.bits !== "number") return null;
+  const cap = e!.details!.captcha;
+  return { challenge: c, ...(cap && cap.provider === "turnstile" && typeof cap.siteKey === "string" ? { captcha: cap } : {}) };
 }

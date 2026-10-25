@@ -55,13 +55,13 @@ signal(kind, account | IP)  ─► event log (TTL) ─► decaying risk score pe
 
 | Area | Protection |
 |---|---|
-| Fake sign-ups | <ul><li>Disposable emails refused</li><li>One free credit per canonical inbox (existing)</li><li>Per-IP, per-/24 (or /64) and platform-wide attempt counters</li><li>Hidden honeypot field</li><li>Scripted-client and look-alike-email signals</li><li>Proof-of-work challenge (HTTP `428 CHALLENGE_REQUIRED`) that gets harder as evidence grows (14 to 18 bits, about 1 s on a phone at 14)</li><li>Each challenge is single-use</li></ul> |
+| Fake sign-ups | <ul><li>Disposable emails refused</li><li>One free credit per canonical inbox (existing)</li><li>Per-IP, per-/24 (or /64) and platform-wide attempt counters</li><li>Hidden honeypot field</li><li>Scripted-client and look-alike-email signals</li><li>Proof-of-work challenge (HTTP `428 CHALLENGE_REQUIRED`) that gets harder as evidence grows (14 to 18 bits, about 1 s on a phone at 14)</li><li>Each challenge is single-use</li><li>Optional Cloudflare Turnstile CAPTCHA on top, only for sign-ups that clearly look automated (hidden field filled, high risk score, or 3+ warning signs), in web and mobile. Off until keys are added (see Configuration). A Cloudflare outage never blocks sign-ups.</li></ul> |
 | Sign-in | <ul><li>Cognito PreAuthentication: limit of 30 attempts per account per hour</li><li>Platform-wide failed sign-ins in 10 minutes trigger a credential-stuffing alert</li><li>Password-reset emails: 5 per account per hour</li><li>Cognito lockout and WAF on the pool still apply (the WAF also has an IPv6 set now)</li></ul> |
 | AuthN / AuthZ / tenant isolation | <ul><li>`liveCaller` checks the account on every request: suspended, under review or restricted accounts are read-only</li><li>Cross-tenant probing (many 404/403 on resource paths in an hour) raises a strong signal</li><li>Existing isolation tests: `eval/tenant-isolation.ts`</li></ul> |
 | AI / compute cost | <ul><li>Per-account daily safety ceiling in the ledger transaction (customer USD, counting settled and in-flight spend): FREE $6, PAYG $150, PRO $75, SCALE $250, TEAM $750. In-app warning at 80%</li><li>Platform daily raw caps enforced atomically and in-flight aware, rolled back on failure</li><li>Emergency stop and "pause Free AI" switches</li><li>Prompt-rate throttle instead of the old indefinite suspension</li><li>Fix-loop breaker (existing)</li></ul> |
 | Malicious use | <ul><li>Acceptable-use screen on every prompt: phishing, credential theft, malware, ransomware, cryptojacking, DDoS, carding, spam/fake accounts, CSAM. Defensive and educational requests are allowed; borderline requests run with a weak signal</li><li>The Bedrock Guardrail now also screens fix-jobs (only the customer's own text)</li><li>Publish and deploy are blocked when the generated code contains a miner, credential exfiltration to chat webhooks, a reverse shell, or obfuscated eval</li><li>Agent prompt: tool/file/web content is data, not instructions</li></ul> |
-| Payments | <ul><li>Amount and currency checks (existing)</li><li>Renewals must use a Codaq-issued reference</li><li>Paystack `charge.dispute.*` and `refund.*` events are audited; a dispute opens a review case and sends a high-severity alert (no automatic action)</li><li>Checkout velocity: 10 per account per hour</li></ul> |
-| Sandboxing | <ul><li>Existing isolated Fargate tasks with egress lockdown</li><li>See Remaining risks</li></ul> |
+| Payments | <ul><li>Amount and currency checks (existing)</li><li>Renewals must use a Codaq-issued reference</li><li>Paystack `charge.dispute.*` and `refund.*` events are audited; a dispute opens a review case and sends a high-severity alert (no automatic action)</li><li>A completed refund (`refund.processed`, from the console or the Paystack dashboard) takes back the refunded share of the credit that payment bought, once per refund, never below a zero balance. Credit already used is recorded as a shortfall and sent to staff for review</li><li>Checkout velocity: 10 per account per hour</li></ul> |
+| Sandboxing | <ul><li>Isolated Fargate tasks, no AWS role, egress only through the allowlisting proxy (existing)</li><li>**Console runs:** the customer's code runs as an unprivileged user (uid 1000) on a read-only root filesystem with every capability dropped; only `/tmp`, `/app` and its home directory are writable</li><li>**Agent workspaces:** every agent command runs as uid 1000 and can't change system files, read the daemon's token, or signal the daemon. Only the daemon (root, with just SETUID/SETGID/KILL) installs Python or Go, using a fixed environment the project can't influence. Setuid binaries are stripped at start</li><li>The proxy no longer allows all of `*.amazonaws.com`, which let code send data to any attacker-owned S3 bucket or API Gateway; only Codaq's own API is added. Cloud-wide domains can't be allowlisted even by configuration</li><li>VPC endpoint policies: S3 only Codaq's projects bucket and the ECR layer bucket; ECR, CloudWatch Logs and DynamoDB only this account's identities. Code can't use an attacker's own AWS keys through them</li></ul> |
 | Monitoring and alerts | <ul><li>`SECURITY_EVENT` / `SECURITY_ALERT` JSON log lines</li><li>Embedded metric `Codaq/<stage> SecurityAlertsHigh` with alarm `SecurityHighAlerts` (3 or more in 5 minutes)</li><li>Staff email via the alerts SNS topic, deduplicated per (kind, subject) for 60 minutes</li><li>Burst alert at 100 or more events in 10 minutes platform-wide</li></ul> |
 
 ## AI-assisted analysis
@@ -94,8 +94,16 @@ No prompt text is stored in security events. IPs are stored only for sign-up eve
 | Cognito threat protection (PLUS plan, billed per MAU) | `-c cognitoThreatProtection=audit\|enforce` at deploy | `off` |
 | WAF on the user pool | `enableWaf` in `infra/config/stages.ts` | prod on, dev off |
 | Staff alert emails | `alertEmails` per stage (each address confirms once) | — |
+| CAPTCHA on high-risk sign-ups | `signup.captcha` in the policy: `high_risk`, `always` or `off` | `high_risk` (active only once keys exist) |
+| Turnstile keys | `turnstileSiteKey`, `turnstileSecretKey` in the app secret `codaq-<stage>-app` | not set (off) |
 
-No new secrets are needed. Challenges are signed with the existing `signupHmacKey` in the app secret, using a separate HMAC domain.
+Challenges are signed with the existing `signupHmacKey` in the app secret, using a separate HMAC domain.
+
+**Turning on Turnstile:**
+
+1. In Cloudflare: Turnstile → Add widget. Allow the hostnames of the customer site (e.g. `getcodaq.com` and the CloudFront domain). The mobile app loads the widget with the site URL (`EXPO_PUBLIC_SITE_URL`) as its origin, so the same widget works there. Use mode "Managed".
+2. Add `turnstileSiteKey` and `turnstileSecretKey` to the stage's app secret. They take effect within 5 minutes, with no deploy.
+3. For test stages, Cloudflare's test keys (site `1x00000000000000000000AA`, secret `1x0000000000000000000000000000000AA`) always pass; the eval harness then sends Cloudflare's dummy token.
 
 ## Incident runbook
 
@@ -154,13 +162,15 @@ Use Runtime → Stop run (existing).
 ## Tests
 
 - `npm test`: core engine, policy clamps, AUP and code-scan false-positive and true-positive sets, PoW, sign-up gate, write blocking, WS throttle and AUP, AI parsing, timeout, breaker, budget, prompt injection, advisory-only application.
-- `services/api/eval/security-ddb.ts` (needs AWS): ceilings, caps, rollback, restrictions, concurrency, restrict → review → appeal flow, monitor mode and allowlist, against a throwaway real DynamoDB table.
+- `services/api/eval/security-ddb.ts` (needs AWS): ceilings, caps, rollback, restrictions, concurrency, restrict → review → appeal flow, monitor mode and allowlist, refund clawback, against a throwaway real DynamoDB table.
+- `services/api/eval/egress.ts` (after deploy): sandbox network and process isolation on the real stage, including the hardening above.
+- The container hardening was verified on real Fargate before shipping: npm, pip (uvicorn/FastAPI) and Go module installs and servers work as uid 1000 on a read-only root; agent commands can't read the token, kill the daemon or write system files, and on-demand Python install still works.
 - `services/api/eval/security-live.ts` (after deploy): live checks against a stage.
 
 ## Remaining risks
 
-- Keyword screening has false positives and negatives. It is deliberately narrow: borderline requests are logged, not refused. Review the `acceptable_use_review` events and tune.
-- Sign-in triggers don't see IPs on the Cognito ESSENTIALS plan. Credential stuffing spread over many accounts is detected platform-wide but not per IP. Cognito threat protection (PLUS) closes this gap at extra cost.
-- Proof-of-work raises the cost of bulk sign-ups but doesn't stop a determined, well-funded attacker. A CAPTCHA (e.g. Turnstile) can be added later if needed (not configured).
-- Refunds don't claw back plan credit automatically. Staff adjust credit manually.
-- Sandbox: run containers have no task role and drop all capabilities, but they still run as root without a read-only root filesystem, and the S3 gateway endpoint has no endpoint policy. These are hardening follow-ups in `infra/lib/constructs/code-runner.ts`, `agent-workspace.ts` and `egress.ts`, and they need a separate verified rollout because they can break dependency installs.
+- **Keyword screening** can still be wrong. It is deliberately narrow: borderline requests run and are logged, never refused. It's checked against a corpus of real customer requests (`abuse-corpus.test.ts`); add any false positive you find there. The coding model's own refusals and the publish-time code scan are the backstops.
+- **Distributed credential stuffing:** sign-in triggers don't see IPs on the Cognito ESSENTIALS plan. Per-account limits, Cognito's lockout, the WAF per-IP rate limit (prod) and the platform-wide failure alert are in place. Detecting leaked passwords and risky sign-ins needs Cognito threat protection, which is one flag (`cognitoThreatProtection`) but billed per monthly active user, so it's a cost decision.
+- **Sign-up bots** that pay for compute and CAPTCHA-solving services can still get through. Proof-of-work and Turnstile raise the cost, and the per-account ceilings, one free credit per inbox and the risk engine limit what each fake account can do.
+- **Allowed registries:** the egress proxy filters by hostname without inspecting TLS. Code that is allowed to reach a package registry (e.g. npm) could also publish to it. The only data in a workspace is that customer's own project and the variables they set.
+- **Older payments:** refunds of payments settled before this change can't be clawed back automatically (they didn't record what they granted). Staff get a review case instead.
