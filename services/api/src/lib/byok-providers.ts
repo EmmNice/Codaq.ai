@@ -126,9 +126,13 @@ export async function pickWorkingModel(provider: ByokProvider, key: string, list
   const pref = BYOK_INFO[provider].preferred;
   const candidates = requested ? [requested] : [...pref.filter((m) => !listed.length || listed.includes(m) || provider === "openrouter"), ...listed.filter((m) => !pref.includes(m)).slice(0, 2)].slice(0, 5);
   let lastError: ByokError | undefined;
+  // Saving must answer within the API's time limit: 10 s per model, about 22 s in all.
+  const deadline = Date.now() + 22_000;
   for (const model of candidates) {
+    const left = deadline - Date.now();
+    if (left < 3_000) break;
     try {
-      await byokConverse(provider, key, model, { messages: [{ role: "user", content: [{ text: "Reply with the word ok." }] }], inferenceConfig: { maxTokens: 256 } });
+      await byokConverse(provider, key, model, { messages: [{ role: "user", content: [{ text: "Reply with the word ok." }] }], inferenceConfig: { maxTokens: 256 } }, undefined, Math.min(10_000, left));
       return { model };
     } catch (e) {
       if (!(e instanceof ByokError)) throw e;
@@ -152,11 +156,11 @@ const textOfResult = (content: unknown[]) =>
   content.map((c) => ((c as { text?: string }).text ?? ((c as { json?: unknown }).json !== undefined ? JSON.stringify((c as { json?: unknown }).json) : ""))).filter(Boolean).join("\n");
 
 /** One model turn on the customer's key, returned in Converse shape. */
-export async function byokConverse(provider: ByokProvider, key: string, model: string, input: Input, signal?: AbortSignal): Promise<ConverseCommandOutput> {
-  return provider === "anthropic" ? anthropicTurn(key, model, input, signal) : openaiTurn(provider, key, model, input, signal);
+export async function byokConverse(provider: ByokProvider, key: string, model: string, input: Input, signal?: AbortSignal, timeoutMs = 600_000): Promise<ConverseCommandOutput> {
+  return provider === "anthropic" ? anthropicTurn(key, model, input, signal, timeoutMs) : openaiTurn(provider, key, model, input, signal, timeoutMs);
 }
 
-async function anthropicTurn(key: string, model: string, input: Input, signal?: AbortSignal): Promise<ConverseCommandOutput> {
+async function anthropicTurn(key: string, model: string, input: Input, signal?: AbortSignal, timeoutMs = 600_000): Promise<ConverseCommandOutput> {
   const messages = (input.messages ?? []).map((m: Message) => ({
     role: m.role,
     content: (m.content ?? []).flatMap((b): unknown[] => {
@@ -179,7 +183,7 @@ async function anthropicTurn(key: string, model: string, input: Input, signal?: 
   const tools = toolsOf(input);
   const r = await call("anthropic", key, "/messages", {
     method: "POST",
-    timeoutMs: 600_000,
+    timeoutMs,
     signal,
     body: {
       model,
@@ -202,7 +206,7 @@ async function anthropicTurn(key: string, model: string, input: Input, signal?: 
   } as ConverseCommandOutput;
 }
 
-async function openaiTurn(provider: ByokProvider, key: string, model: string, input: Input, signal?: AbortSignal): Promise<ConverseCommandOutput> {
+async function openaiTurn(provider: ByokProvider, key: string, model: string, input: Input, signal?: AbortSignal, timeoutMs = 600_000): Promise<ConverseCommandOutput> {
   const out: unknown[] = [];
   const sys = systemText(input);
   if (sys) out.push({ role: "system", content: sys });
@@ -239,7 +243,7 @@ async function openaiTurn(provider: ByokProvider, key: string, model: string, in
   const maxTokens = input.inferenceConfig?.maxTokens ?? 4096;
   const r = await call(provider, key, "/chat/completions", {
     method: "POST",
-    timeoutMs: 600_000,
+    timeoutMs,
     signal,
     body: {
       model,
