@@ -217,7 +217,7 @@ function AgentSection() {
   const me = useMe();
   const [model, setModel] = useModelChoice();
   const [autonomy, setAutonomy] = useAutonomy();
-  const canBuild = me.limits?.agent ?? me.plan !== "FREE";
+  const canBuild = me.limits?.agent !== false;
   return (
     <>
       <Panel title="Default model" description="Used for new requests. Auto lets Codaq pick the best model for each task.">
@@ -233,7 +233,7 @@ function AgentSection() {
           </View>
         </Panel>
       ) : (
-        <Panel title="Codaq agent" description="The Free plan includes AI chat only. The agent is on the paid plans." />
+        <Panel title="Codaq agent" description="Your plan includes AI chat only." />
       )}
     </>
   );
