@@ -1,5 +1,5 @@
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { notificationPrefs, buildAppConfig, MODE_ORDER, MODES, minPlanForMode, modesForPlan, isPaidPlan, keys, USERNAME_PATTERN, USERNAME_RULE, purchasablePlanForModel, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
+import { activeRestriction, notificationPrefs, buildAppConfig, MODE_ORDER, MODES, minPlanForMode, modesForPlan, isPaidPlan, keys, USERNAME_PATTERN, USERNAME_RULE, purchasablePlanForModel, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
 import { z } from "zod";
 import { getSecurityReport, listSecurityReports } from "../lib/security-reports.js";
 import { recordActivity } from "../lib/activity.js";
@@ -20,7 +20,8 @@ import {
   VersionConflictError,
   validateFiles,
 } from "../lib/projects.js";
-import { hit, HOUR, MINUTE } from "../lib/rate.js";
+import { DAY, hit, HOUR, MINUTE } from "../lib/rate.js";
+import { appeal, getRestriction } from "../lib/security.js";
 import { platformConfig } from "../lib/platform-config.js";
 import { approvedModels } from "../lib/model-access.js";
 import { deleteProject, requestAccountDeletion } from "../lib/deletion.js";
@@ -52,6 +53,9 @@ const CreateProject = z.object({
   /** Create the project in one of the caller's own workspaces. */
   workspaceId: z.string().min(1).max(40).optional(),
 });
+/** A customer's appeal against a temporary security restriction. */
+const Appeal = z.object({ message: z.string().trim().min(10).max(2000) });
+
 const UpdateMe = z
   .object({
     name: z.string().trim().min(1).max(80).optional(),
@@ -153,7 +157,15 @@ export const main = handler(async (event: AuthedEvent) => {
         firstName: (p as { firstName?: string }).firstName,
         lastName: (p as { lastName?: string }).lastName,
         username: (p as { username?: string }).username,
+        // A temporary security restriction (null when none): clients explain it and offer an appeal.
+        restriction: activeRestriction(p) ? await getRestriction(p.sub).then((r) => r && { level: r.level, until: r.until, appealed: Boolean(r.appeal) }).catch(() => null) : null,
       });
+    }
+    case "POST /me/appeal": {
+      const { message } = parseBody(event, Appeal);
+      if ((await hit("APPEAL", me.sub, DAY)) > 3) throw new HttpError(429, "RATE_LIMITED", "You've already sent an appeal today. Our team will reply by email.");
+      await appeal(me.sub, message);
+      return json(200, { ok: true, message: "Thanks. Our team will review this and reply by email, usually within one business day." });
     }
     case "PUT /me": {
       // Name and username. The email is the sign-in identity and can't be changed here.

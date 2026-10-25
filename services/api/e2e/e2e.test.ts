@@ -8,6 +8,7 @@
  * and cleans up after itself. Costs < $0.05 of Bedrock usage per run.
  */
 import {
+import { solvePow } from "@codaq/core";
   AdminConfirmSignUpCommand,
   AdminDeleteUserCommand,
   AdminSetUserPasswordCommand,
@@ -86,13 +87,20 @@ function login(): Promise<string> {
   );
 }
 
-async function api(method: string, path: string, body?: unknown, token = idToken) {
+async function api(method: string, path: string, body?: unknown, token = idToken): Promise<{ status: number; body: Record<string, any> }> {
   const res = await fetch(`${out.HttpApiUrl}${path}`, {
     method,
     headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
-  return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, any> };
+  const r = { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, any> };
+  // Sign-up proof-of-work check (scripted clients are always asked): solve and resend.
+  const challenge = r.status === 428 && r.body.error === "CHALLENGE_REQUIRED" ? r.body.details?.challenge : null;
+  if (challenge && body && typeof body === "object" && !("challenge" in body)) {
+    const nonce = await solvePow(challenge.token);
+    if (nonce) return api(method, path, { ...(body as object), challenge: { token: challenge.token, nonce } }, token);
+  }
+  return r;
 }
 
 const setBalance = (micro: number) =>
@@ -458,12 +466,15 @@ describe(`Codaq E2E (${STACK})`, () => {
     expect((await adminApi("GET", "/v1/audit", viewer.idToken)).status).toBe(403);
   }, 120_000);
 
-  it("FraudShield flags >10 prompts/minute, pauses the account, and staff can resolve it", async () => {
+  it("a prompt flood (>10/minute) is slowed down with a temporary throttle, never a suspension, and staff see an alert", async () => {
     await setBalance(0); // workers exit before any model call — this test costs nothing
     const burst = Array.from({ length: 12 }, () => ({ action: "generate", projectId, model: "claude-haiku-4-5", prompt: "hi" }));
-    const msgs = await ws(burst, (m) => m.code === "ACCOUNT_FLAGGED", 60_000);
-    expect(msgs.some((m) => m.code === "ACCOUNT_FLAGGED")).toBe(true);
-    expect((await profile()).status).toBe("FLAGGED_FOR_FRAUD");
+    const msgs = await ws(burst, (m) => m.code === "RATE_LIMITED", 60_000);
+    expect(msgs.some((m) => m.code === "RATE_LIMITED")).toBe(true);
+    const p = await profile();
+    expect(p.status).toBe("ACTIVE");
+    expect(p.restrictionLevel).toBe("throttled");
+    expect(Date.parse(p.restrictedUntil)).toBeGreaterThan(Date.now());
 
     const supportToken = await staffToken(SUPPORT_EMAIL);
     const alerts = await adminApi("GET", "/v1/fraud", supportToken);

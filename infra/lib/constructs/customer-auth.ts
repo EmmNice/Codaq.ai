@@ -18,6 +18,7 @@ export class CustomerAuth extends Construct {
   readonly webClient: cognito.UserPoolClient;
   /** Sign-up triggers that send branded email (welcome, codes); wired to SES by the stack. */
   readonly emailTriggers: ServiceFunction[];
+  readonly securityTriggers: ServiceFunction[];
   /** Env vars + IAM statement for code that updates the WAF block list (null when WAF is off). */
   readonly wafEnvironment: Record<string, string>;
   readonly wafPolicy: iam.PolicyStatement | null;
@@ -29,7 +30,13 @@ export class CustomerAuth extends Construct {
     const preSignUp = new ServiceFunction(this, "PreSignUp", { config, table, entry: "auth/triggers.ts", handler: "preSignUp" });
     const postConfirmation = new ServiceFunction(this, "PostConfirmation", { config, table, entry: "auth/triggers.ts", handler: "postConfirmation" });
     const customMessage = new ServiceFunction(this, "CustomMessage", { config, table, entry: "auth/triggers.ts", handler: "customMessage" });
+    // Sign-in protection without IPs (Cognito doesn't pass them to triggers on ESSENTIALS):
+    // per-account attempt throttling and a platform-wide credential-stuffing alert.
+    const preAuthentication = new ServiceFunction(this, "PreAuthentication", { config, table, entry: "auth/triggers.ts", handler: "preAuthentication" });
+    const postAuthentication = new ServiceFunction(this, "PostAuthentication", { config, table, entry: "auth/triggers.ts", handler: "postAuthentication" });
     this.emailTriggers = [postConfirmation, customMessage];
+    /** Triggers that publish security alerts (wired to the alert topic by the stack). */
+    this.securityTriggers = [preAuthentication, customMessage];
     preSignUp.addEnvironment("APP_SECRET_ARN", appSecret.secretArn);
     // Post-confirmation deletes a just-confirmed duplicate account (one account per email). A
     // pool-ARN reference here would be circular (the pool references this function), so the
@@ -50,7 +57,10 @@ export class CustomerAuth extends Construct {
       mfa: cognito.Mfa.OPTIONAL,
       mfaSecondFactor: { otp: true, sms: false },
       accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
-      featurePlan: cognito.FeaturePlan.ESSENTIALS,
+      featurePlan: config.cognitoThreatProtection === "off" ? cognito.FeaturePlan.ESSENTIALS : cognito.FeaturePlan.PLUS,
+      ...(config.cognitoThreatProtection === "off"
+        ? {}
+        : { standardThreatProtectionMode: config.cognitoThreatProtection === "enforce" ? cognito.StandardThreatProtectionMode.FULL_FUNCTION : cognito.StandardThreatProtectionMode.AUDIT_ONLY }),
       deletionProtection: config.retainData,
       removalPolicy: config.retainData ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
       userVerification: {
@@ -61,7 +71,7 @@ export class CustomerAuth extends Construct {
       // The email is the account identity: a change would only apply after it is verified, and
       // the custom-message trigger refuses to send that verification (see auth/triggers.ts).
       keepOriginal: { email: true },
-      lambdaTriggers: { preSignUp, postConfirmation, customMessage },
+      lambdaTriggers: { preSignUp, postConfirmation, customMessage, preAuthentication, postAuthentication },
     });
 
     this.webClient = this.userPool.addClient("WebClient", {
@@ -89,6 +99,13 @@ export class CustomerAuth extends Construct {
       ipAddressVersion: "IPV4",
       addresses: [],
     });
+    // IPv6 addresses need their own set (an IPV4 set rejects "/128" entries).
+    const blockedIps6 = new waf.CfnIPSet(this, "BlockedIps6", {
+      name: resourceName(config, "blocked-ips6"),
+      scope: "REGIONAL",
+      ipAddressVersion: "IPV6",
+      addresses: [],
+    });
     const rule = (name: string, priority: number, rest: Omit<waf.CfnWebACL.RuleProperty, "name" | "priority" | "visibilityConfig">) => ({
       name,
       priority,
@@ -110,11 +127,12 @@ export class CustomerAuth extends Construct {
           action: { block: {} },
           statement: { rateBasedStatement: { limit: 300, aggregateKeyType: "IP", evaluationWindowSec: 300 } },
         }),
+        rule("BlockedIps6", 3, { action: { block: {} }, statement: { ipSetReferenceStatement: { arn: blockedIps6.attrArn } } }),
       ],
     });
     new waf.CfnWebACLAssociation(this, "WafAssociation", { resourceArn: this.userPool.userPoolArn, webAclArn: acl.attrArn });
 
-    this.wafEnvironment = { WAF_IPSET_ID: blockedIps.attrId, WAF_IPSET_NAME: blockedIps.name! };
-    this.wafPolicy = new iam.PolicyStatement({ actions: ["wafv2:GetIPSet", "wafv2:UpdateIPSet"], resources: [blockedIps.attrArn] });
+    this.wafEnvironment = { WAF_IPSET_ID: blockedIps.attrId, WAF_IPSET_NAME: blockedIps.name!, WAF_IPSET6_ID: blockedIps6.attrId, WAF_IPSET6_NAME: blockedIps6.name! };
+    this.wafPolicy = new iam.PolicyStatement({ actions: ["wafv2:GetIPSet", "wafv2:UpdateIPSet"], resources: [blockedIps.attrArn, blockedIps6.attrArn] });
   }
 }

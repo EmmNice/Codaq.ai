@@ -135,7 +135,7 @@ export class CodaqStack extends Stack {
     // New support tickets notify on-call staff.
     // New support tickets (and assistant hand-offs) notify on-call staff.
     // Functions that record AI spend also alert at 80% / 100% of the daily caps.
-    for (const fn of [platform.functions.support, platform.functions.assistant, platform.functions.worker, platform.functions.sweeper, runner.functions.api, runner.functions.reaper]) {
+    for (const fn of new Set([platform.functions.support, platform.functions.assistant, platform.functions.worker, platform.functions.sweeper, runner.functions.api, runner.functions.reaper, ...platform.securityFunctions, ...customers.securityTriggers])) {
       alerts.grantPublish(fn);
       fn.addEnvironment("ALERT_TOPIC_ARN", alerts.topicArn);
     }
@@ -270,6 +270,10 @@ export class CodaqStack extends Stack {
         Sweeper: platform.functions.sweeper,
         WorkerFailure: platform.functions.workerFailure,
       },
+      // High-severity security alerts (account restrictions, malicious code, disputes, credential
+      // stuffing), published as an Embedded Metric by lib/security.ts from any function. Each alert
+      // is also emailed (deduplicated); this alarm is the backstop if that publish ever fails.
+      metricAlarms: [{ id: "SecurityHighAlerts", metricName: "SecurityAlertsHigh", threshold: 3, description: "3+ high-severity security alerts in 5 minutes. Console → Security; runbook in docs/security/README.md." }],
       logAlarms: [
         { id: "AgentCrashes", logGroup: workerLogs, pattern: logs.FilterPattern.anyTerm("agent run crashed", "generation crashed"), description: "A generation crashed and the user saw an error." },
         { id: "SpendCapHit", logGroup: workerLogs, pattern: logs.FilterPattern.literal('"GLOBAL DAILY SPEND CAP HIT"'), description: "The global daily AI spend cap was reached; generation is paused until 00:00 UTC." },

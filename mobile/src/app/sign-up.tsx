@@ -81,7 +81,7 @@ export default function SignUp() {
     setError(null);
     try {
       const address = email.trim().toLowerCase();
-      await accountApi.signUp({ email: address, password, termsVersion: appCfg.termsVersion, ...(replaceDeleted ? { replaceDeleted: true } : {}) });
+      await accountApi.signUp({ email: address, password, termsVersion: appCfg.termsVersion, ...(replaceDeleted ? { replaceDeleted: true } : {}) }, () => setInfo("Checking your connection, one moment…"));
       setClosedAccount(null);
       setStep("verify");
       setInfo(replaceDeleted ? `We sent a 6-digit code to ${address}. When you verify it, your old account is permanently deleted.` : `We sent a 6-digit code to ${address}.`);
