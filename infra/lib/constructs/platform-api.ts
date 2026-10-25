@@ -222,10 +222,10 @@ export class PlatformApi extends Construct {
     route("/import/git/{provider}/repos", apigw.HttpMethod.GET, importInt);
     route("/projects/{projectId}/repo/push", apigw.HttpMethod.POST, importInt);
 
-    // Billing (Paystack, card on file). Off until paystackSecretKey is in the app secret.
+    // Billing (Bachs, card on file). Off until bachsSecretKey is in the app secret.
     const billingEnv = { APP_SECRET_ARN: props.appSecret.secretArn, ALLOWED_ORIGINS: props.allowedOrigins.join(",") };
     const billing = fn("Billing", "http/billing.ts", "main", { timeout: Duration.seconds(29) }).addEnvironments(billingEnv);
-    const webhook = fn("PaystackWebhook", "http/billing.ts", "webhook", { timeout: Duration.seconds(29) }).addEnvironments(billingEnv);
+    const webhook = fn("BillingWebhook", "http/billing.ts", "webhook", { timeout: Duration.seconds(29) }).addEnvironments(billingEnv);
     // Renewals: charges saved cards when a period ends (hourly).
     const renewals = fn("Renewals", "jobs/renewals.ts", "main", { timeout: Duration.minutes(10) }).addEnvironments(billingEnv);
     for (const f of [billing, webhook, renewals]) props.appSecret.grantRead(f);

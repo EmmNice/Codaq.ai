@@ -139,7 +139,7 @@ export function grantDeletion(
       resources: [props.userPool.userPoolArn],
     }),
   );
-  // Paystack key, to forget the saved card when an account is deleted.
+  // Bachs key, to remove the saved card when an account is deleted.
   props.appSecret.grantRead(fn);
   fn.addEnvironment("APP_SECRET_ARN", props.appSecret.secretArn);
   fn.addToRolePolicy(

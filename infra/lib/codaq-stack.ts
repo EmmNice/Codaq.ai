@@ -291,7 +291,7 @@ export class CodaqStack extends Stack {
     output("HttpApiUrl", platform.httpUrl);
     output("WsUrl", platform.wsUrl);
     output("AdminApiUrl", admin.url, "Admin API for the staff console");
-    output("PaystackWebhookUrl", `${platform.httpUrl}/billing/webhook`, "Paste into Paystack → Settings → API Keys & Webhooks");
+    output("BillingWebhookUrl", `${platform.httpUrl}/billing/webhook`, "Bachs webhook endpoint (registered by services/api/scripts/bachs-webhook.ts)");
     output("UserPoolId", customers.userPool.userPoolId);
     output("UserPoolClientId", customers.webClient.userPoolClientId);
     output("StaffPoolId", staff.userPool.userPoolId);

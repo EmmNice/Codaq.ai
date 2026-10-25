@@ -9,7 +9,7 @@ describe("refund clawback amount", () => {
     expect(clawbackAmount({ grantedMicro: 20_000_000, paidMinor: 1_000_000, refundedMinor: 250_000, alreadyClawedMicro: 0 })).toBe(5_000_000);
   });
   it("never takes more than the payment granted, across partial refunds", () => {
-    // Paystack reports each refund's own amount: a second refund takes its share, capped by what's left.
+    // Bachs reports each refund's own amount: a second refund takes its share, capped by what's left.
     expect(clawbackAmount({ grantedMicro: 20_000_000, paidMinor: 1_000_000, refundedMinor: 100_000, alreadyClawedMicro: 15_000_000 })).toBe(2_000_000);
     expect(clawbackAmount({ grantedMicro: 20_000_000, paidMinor: 1_000_000, refundedMinor: 900_000, alreadyClawedMicro: 15_000_000 })).toBe(5_000_000);
     expect(clawbackAmount({ grantedMicro: 20_000_000, paidMinor: 1_000_000, refundedMinor: 5_000_000, alreadyClawedMicro: 0 })).toBe(20_000_000);

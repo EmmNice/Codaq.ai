@@ -1,17 +1,21 @@
 /**
- * Paid plans with a saved card (Paystack).
+ * Paid plans with a saved card (Bachs, lib/bachs.ts).
  *
- *   checkout     the customer pays the first period on Paystack's page; the reusable card
- *                authorization Paystack returns is saved with the subscription
- *   renewal      the hourly job (jobs/renewals.ts) charges that card when a period ends, retries
- *                failed charges after 1, 3 and 5 days, then ends the plan
+ *   checkout     the customer pays the first period on Bachs's hosted page, which saves their card
+ *                on the account's Bachs customer
+ *   renewal      the hourly job (jobs/renewals.ts) charges that saved card off-session when a
+ *                period ends, retries failed charges after 1, 3 and 5 days, then ends the plan
  *   cancel       stops renewal at the period end; removing the card does the same
- *   top-up       a one-off payment for pay-as-you-go credit (no card is saved)
+ *   top-up       a one-off payment for pay-as-you-go credit (any method; no card is saved)
  *
  * Codaq never cancels a plan for the customer. Only the customer cancels, or staff do it when the
  * customer asks in writing (console → Subscriptions). Closing an account doesn't cancel the plan
  * by itself; the close dialog lets the customer cancel renewal at the same time. A suspended or
  * banned account isn't charged, but the renewal is held, not cancelled.
+ *
+ * Bachs runs the money (card, charge, refund, dispute); Codaq keeps the plan rules, so renewals,
+ * retries, credit and cancellation behave exactly as before. Credit is only granted for payments
+ * Codaq re-reads from Bachs (never from a webhook body alone), once per reference.
  *
  * One item per account: USER#<sub> / SUBSCRIPTION. While it may still charge, it's on GSI1
  * (SUBDUE, next attempt time) so the job finds due subscriptions without scanning. All accounts'
@@ -45,19 +49,18 @@ import { emailLinks, sendEmail } from "./email.js";
 import { env } from "./env.js";
 import { HttpError } from "./http.js";
 import { addPurchasedCredit, addStats, getProfile, grantPlanCredits } from "./ledger.js";
-import { metadataOf, Paystack, type PaystackTransaction } from "./paystack.js";
+import { Bachs, BachsError, PAID_STATUSES, PENDING_STATUSES, toMinor, type BachsCheckout, type BachsPayment, type BachsPaymentMethod } from "./bachs.js";
 import { platformConfig } from "./platform-config.js";
 import { appSecret } from "./secrets.js";
 
 export interface SavedCard {
-  authorizationCode: string;
+  /** Bachs saved payment method (pm_…) on the account's Bachs customer. */
+  paymentMethodId: string;
+  customerId: string;
   brand: string;
   last4: string;
   expMonth: number;
   expYear: number;
-  bank?: string;
-  /** Same physical card across authorizations (Paystack's fingerprint). */
-  signature?: string;
 }
 
 export interface Subscription {
@@ -74,9 +77,12 @@ export interface Subscription {
   card: SavedCard | null;
   failedAttempts: number;
   nextAttemptAt: string | null;
-  /** A renewal charge Paystack hasn't settled yet (checked again before charging). */
+  /** A renewal charge Bachs hasn't settled yet (checked again before charging). */
   pendingReference?: string | null;
+  pendingChargeId?: string | null;
   lastPaidReference?: string;
+  /** Bachs charge id of the last payment (refunds). */
+  lastPaidChargeId?: string;
   lastPaidAt?: string;
   lastError?: string | null;
   endedReason?: string;
@@ -84,20 +90,138 @@ export interface Subscription {
   updatedAt: string;
 }
 
+/**
+ * A payment as Codaq checks it, built from what Bachs returns when re-read (never from a webhook
+ * body). `status` uses Codaq's four outcomes; the clients show the same words as before.
+ */
+export interface PaymentResult {
+  reference: string;
+  chargeId: string;
+  checkoutId?: string | null;
+  status: "success" | "pending" | "failed" | "abandoned";
+  rawStatus: string;
+  amountMinor: number;
+  currency: string;
+  /** What the checkout was priced at (a customer may pay it in another currency). */
+  pricedMinor?: number;
+  pricedCurrency?: string;
+  metadata: Record<string, string>;
+  paidAt: string;
+  customerId?: string | null;
+  /** What a full refund returns (the settled amount, after Bachs's fee): the clawback ratio's base. */
+  refundBasisMinor: number;
+  message?: string | null;
+}
+
+const strings = (m: Record<string, unknown> | null | undefined) => Object.fromEntries(Object.entries(m ?? {}).map(([k, v]) => [k, String(v)]));
+const outcome = (status: string): PaymentResult["status"] =>
+  PAID_STATUSES.has(status) ? "success" : PENDING_STATUSES.has(status) ? "pending" : status === "expired" || status === "incomplete" || status === "cancelled" ? "abandoned" : "failed";
+
+/** Normalises a Bachs payment (and the checkout it came from, if any). */
+export function fromPayment(p: BachsPayment, checkout?: BachsCheckout | null): PaymentResult {
+  const amountMinor = toMinor(p.amount_paid && Number(p.amount_paid) > 0 ? p.amount_paid : p.amount);
+  const fee = p.fees?.amount && (!p.fees.currency || p.fees.currency === p.currency) ? toMinor(p.fees.amount) : 0;
+  return {
+    reference: String(p.reference ?? checkout?.reference ?? ""),
+    chargeId: p.payment_id,
+    checkoutId: p.checkout_id ?? checkout?.checkout_id ?? null,
+    status: outcome(p.status),
+    rawStatus: p.status,
+    amountMinor,
+    currency: p.currency,
+    ...(checkout?.amount && checkout.currency ? { pricedMinor: toMinor(checkout.amount), pricedCurrency: checkout.currency } : {}),
+    metadata: strings((p.meta ?? checkout?.metadata) as Record<string, unknown> | null),
+    paidAt: p.completed_at ?? nowIso(),
+    customerId: checkout?.customer?.id ?? null,
+    refundBasisMinor: Math.max(1, amountMinor - fee),
+    message: p.message ?? null,
+  };
+}
+
+/** Codaq's view of a checkout: the payment when there is one, else where the checkout stands. */
+export function fromCheckout(c: BachsCheckout): PaymentResult {
+  if (c.charge) return fromPayment(c.charge, c);
+  const open = c.status === "open";
+  return {
+    reference: String(c.reference ?? ""),
+    chargeId: "",
+    checkoutId: c.checkout_id,
+    status: open ? "pending" : "abandoned",
+    rawStatus: c.status,
+    amountMinor: 0,
+    currency: c.currency ?? "USD",
+    metadata: strings(c.metadata as Record<string, unknown> | null),
+    paidAt: nowIso(),
+    customerId: c.customer?.id ?? null,
+    refundBasisMinor: 1,
+  };
+}
+
+/** Paid at least what Codaq asked for, in the currency it asked for (or the checkout's price). */
+function amountOk(tx: PaymentResult, expected: { currency: string; amountMinor: number }) {
+  if (tx.currency === expected.currency) return tx.amountMinor >= expected.amountMinor;
+  return tx.pricedCurrency === expected.currency && (tx.pricedMinor ?? 0) >= expected.amountMinor;
+}
+
 const subKey = (sub: string) => ({ PK: `USER#${sub}`, SK: "SUBSCRIPTION" });
 const checkoutKey = (reference: string) => ({ PK: `PAYREF#${reference}`, SK: "CHECKOUT" });
 const paymentKey = (reference: string) => ({ PK: `PAYMENT#${reference}`, SK: "DONE" });
 const DUE = "SUBDUE";
 
-export async function paystack(): Promise<Paystack> {
-  const key = (await appSecret()).paystackSecretKey;
+export async function bachs(): Promise<Bachs> {
+  const key = (await appSecret()).bachsSecretKey;
   if (!key) throw new HttpError(503, "PAYMENTS_NOT_CONFIGURED", "Payments aren't available yet. Please check back soon.");
-  return new Paystack(key);
+  return new Bachs(key);
 }
 
 export async function paymentsEnabled(): Promise<boolean> {
-  return Boolean((await appSecret().catch(() => ({}) as { paystackSecretKey?: string })).paystackSecretKey);
+  return Boolean((await appSecret().catch(() => ({}) as { bachsSecretKey?: string })).bachsSecretKey);
 }
+
+/** Bachs refusals the customer can't fix become a calm 503; problems they can fix keep their message. */
+function toHttp(e: unknown): never {
+  if (e instanceof HttpError) throw e;
+  if (e instanceof BachsError) {
+    console.error("bachs error", { status: e.status, code: e.code, message: e.message });
+    if (e.code === "EMAIL_NOT_DELIVERABLE") throw new HttpError(400, "EMAIL_NOT_DELIVERABLE", "Payments need an email address that can receive receipts. Contact support to update yours.");
+    if (e.code === "DEPOSIT_LIMIT_EXCEEDED") throw new HttpError(400, "AMOUNT_TOO_LARGE", "That amount is above the payment limit. Choose a smaller amount.");
+    throw new HttpError(503, "PAYMENTS_UNAVAILABLE", "Payments are temporarily unavailable. Please try again in a few minutes.");
+  }
+  throw e;
+}
+
+/**
+ * The account's Bachs customer (created once, kept on the profile). Cards are saved against it,
+ * so renewals and a later plan reuse the same customer.
+ */
+export async function bachsCustomerFor(sub: string, client: Bachs): Promise<string> {
+  const profile = await getProfile(sub);
+  if (!profile) throw new HttpError(404, "PROFILE_NOT_FOUND");
+  const existing = (profile as { bachsCustomerId?: string }).bachsCustomerId;
+  if (existing) return existing;
+  const c = await client.createCustomer({ email: profile.email, name: profile.name ?? undefined, metadata: { codaq_sub: sub, ...(profile.customerId ? { codaq_customer: profile.customerId } : {}) } }, `codaq-customer-${sub}`).catch(toHttp);
+  const r = await ddb.send(
+    new UpdateCommand({
+      TableName: env.tableName,
+      Key: keys.user(sub),
+      UpdateExpression: "SET bachsCustomerId = if_not_exists(bachsCustomerId, :c)",
+      ConditionExpression: "attribute_exists(PK)",
+      ExpressionAttributeValues: { ":c": c.customer_id },
+      ReturnValues: "ALL_NEW",
+    }),
+  );
+  return String(r.Attributes?.bachsCustomerId ?? c.customer_id);
+}
+
+/** The card saved for `currency` on a Bachs customer (default first, then newest). */
+async function savedCard(client: Bachs, customerId: string, currency: string): Promise<SavedCard | null> {
+  const cards = (await client.listCards(customerId).catch(() => [] as BachsPaymentMethod[])).filter((c) => !c.currency || c.currency === currency);
+  const pick = cards.find((c) => c.is_default) ?? cards.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+  return pick ? { paymentMethodId: pick.id, customerId, brand: pick.card_brand ?? "card", last4: pick.card_last4 ?? "", expMonth: Number(pick.card_exp_month ?? 0), expYear: Number(pick.card_exp_year ?? 0) } : null;
+}
+
+/** Cards can be saved (and charged again) in USD and NGN only. */
+const CARD_CORRIDOR: Partial<Record<string, string>> = { USD: "USD_CARD", NGN: "NGN_CARD" };
 
 export async function getSubscription(sub: string): Promise<Subscription | null> {
   const r = await ddb.send(new GetCommand({ TableName: env.tableName, Key: subKey(sub), ConsistentRead: true }));
@@ -139,10 +263,10 @@ const reference = (kind: "sub" | "chg" | "ren" | "top", sub: string, extra: stri
 // ───────────────────────── Checkout ─────────────────────────
 
 /**
- * Starts a Paystack checkout for a new plan (or a switch to another plan/interval, which starts a
+ * Starts a Bachs checkout for a new plan (or a switch to another plan/interval, which starts a
  * fresh period). Returns the hosted payment page.
  */
-export async function startCheckout(sub: string, plan: PaidPlanId, interval: BillingInterval, returnUrl: string, client?: Paystack): Promise<{ url: string; reference: string }> {
+export async function startCheckout(sub: string, plan: PaidPlanId, interval: BillingInterval, returnUrl: string, client?: Bachs): Promise<{ url: string; reference: string }> {
   const profile = await getProfile(sub);
   if (!profile) throw new HttpError(404, "PROFILE_NOT_FOUND");
   if (profile.status !== "ACTIVE") throw new HttpError(403, "ACCOUNT_BLOCKED", "Your account can't start a subscription right now.");
@@ -157,28 +281,43 @@ export async function startCheckout(sub: string, plan: PaidPlanId, interval: Bil
     );
   }
   const { currency, amountMinor, usdRate } = await quote(plan, interval);
+  const corridor = CARD_CORRIDOR[currency];
+  if (!corridor) throw new HttpError(503, "PAYMENTS_UNAVAILABLE", "Plans can't be bought in this currency right now. Please contact support.");
+  const ps = client ?? (await bachs());
+  const customerId = await bachsCustomerFor(sub, ps);
   const ref = reference("sub", sub, Date.now().toString(36));
+  const page = await ps
+    .createCheckout(
+      {
+        amountMinor,
+        currency,
+        customerId,
+        reference: ref,
+        // Bachs appends ?checkout_id=… itself; the return page sends it back to /billing/verify.
+        successUrl: returnUrl,
+        cancelUrl: returnUrl,
+        metadata: { sub, plan, interval, purpose: "subscribe", ...(profile.customerId ? { customerId: profile.customerId } : {}) },
+        // Only a card can be charged again at renewal, so the plan checkout offers cards only.
+        saveCard: true,
+        methods: [corridor],
+      },
+      `checkout-${ref}`,
+    )
+    .catch(toHttp);
   await ddb.send(
     new PutCommand({
       TableName: env.tableName,
-      Item: { ...checkoutKey(ref), type: "CHECKOUT", sub, plan, interval, currency, amountMinor, usdRate, createdAt: nowIso(), ttl: ttlIn(7 * 86400) },
+      Item: { ...checkoutKey(ref), type: "CHECKOUT", sub, plan, interval, currency, amountMinor, usdRate, checkoutId: page.checkout_id, customerId, createdAt: nowIso(), ttl: ttlIn(7 * 86400) },
     }),
   );
-  const page = await (client ?? (await paystack())).initialize({
-    email: profile.email,
-    amount: amountMinor,
-    currency,
-    reference: ref,
-    callbackUrl: returnUrl,
-    metadata: { sub, plan, interval, purpose: "subscribe", customerId: profile.customerId },
-  });
-  return { url: page.authorization_url, reference: ref };
+  await rememberCheckout(page.checkout_id, ref, sub);
+  return { url: page.checkout_url, reference: ref };
 }
 
 /**
  * Starts a one-off payment for pay-as-you-go credit. The credit is the dollar amount; it's
- * charged in the billing currency at the console's rate. Any Paystack channel works because
- * nothing is charged again later.
+ * charged in the billing currency at the console's rate. Any Bachs method works (card, bank
+ * transfer, mobile money…) because nothing is charged again later.
  */
 /**
  * Pay as you go is for customers who have (or had) a paid plan: extra credit when the month's
@@ -189,7 +328,7 @@ export async function paygAvailable(sub: string, plan?: string): Promise<boolean
   return Boolean(await getSubscription(sub));
 }
 
-export async function startTopUp(sub: string, amountUsd: number, returnUrl: string, client?: Paystack): Promise<{ url: string; reference: string }> {
+export async function startTopUp(sub: string, amountUsd: number, returnUrl: string, client?: Bachs): Promise<{ url: string; reference: string }> {
   if (!validTopUpUsd(amountUsd)) throw new HttpError(400, "INVALID_AMOUNT", "Choose an amount between $5 and $500.");
   const profile = await getProfile(sub);
   if (!profile) throw new HttpError(404, "PROFILE_NOT_FOUND");
@@ -198,59 +337,95 @@ export async function startTopUp(sub: string, amountUsd: number, returnUrl: stri
   const cfg = await platformConfig();
   const usdRate = cfg.billingCurrency === "USD" ? 1 : cfg.usdExchangeRate;
   const amountMinor = Math.round(amountUsd * usdRate * 100);
+  const ps = client ?? (await bachs());
+  const customerId = await bachsCustomerFor(sub, ps);
   const ref = reference("top", sub, Date.now().toString(36));
+  const page = await ps
+    .createCheckout(
+      {
+        amountMinor,
+        currency: cfg.billingCurrency,
+        customerId,
+        reference: ref,
+        // Bachs appends ?checkout_id=… itself; the return page sends it back to /billing/verify.
+        successUrl: returnUrl,
+        cancelUrl: returnUrl,
+        metadata: { sub, purpose: "topup", creditUsd: String(amountUsd), ...(profile.customerId ? { customerId: profile.customerId } : {}) },
+        saveCard: false,
+      },
+      `checkout-${ref}`,
+    )
+    .catch(toHttp);
   await ddb.send(
     new PutCommand({
       TableName: env.tableName,
-      Item: { ...checkoutKey(ref), type: "CHECKOUT", purpose: "topup", sub, creditMicro: Math.round(amountUsd * 1_000_000), currency: cfg.billingCurrency, amountMinor, usdRate, createdAt: nowIso(), ttl: ttlIn(7 * 86400) },
+      Item: { ...checkoutKey(ref), type: "CHECKOUT", purpose: "topup", sub, creditMicro: Math.round(amountUsd * 1_000_000), currency: cfg.billingCurrency, amountMinor, usdRate, checkoutId: page.checkout_id, customerId, createdAt: nowIso(), ttl: ttlIn(7 * 86400) },
     }),
   );
-  const page = await (client ?? (await paystack())).initialize({
-    email: profile.email,
-    amount: amountMinor,
-    currency: cfg.billingCurrency,
-    reference: ref,
-    callbackUrl: returnUrl,
-    metadata: { sub, purpose: "topup", creditUsd: amountUsd, customerId: profile.customerId },
-    cardOnly: false,
-  });
-  return { url: page.authorization_url, reference: ref };
+  await rememberCheckout(page.checkout_id, ref, sub);
+  return { url: page.checkout_url, reference: ref };
+}
+
+const checkoutIdKey = (checkoutId: string) => ({ PK: `BACHSCHK#${checkoutId}`, SK: "REF" });
+async function rememberCheckout(checkoutId: string, ref: string, sub: string) {
+  await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...checkoutIdKey(checkoutId), ref, sub, ttl: ttlIn(7 * 86400) } }));
+}
+
+/** Codaq's reference for a Bachs checkout id (null when it isn't one of ours, or not this account's). */
+export async function referenceForCheckout(checkoutId: string, sub: string | null): Promise<string | null> {
+  const i = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: checkoutIdKey(checkoutId), ConsistentRead: true }))).Item;
+  return i && (sub === null || i.sub === sub) ? String(i.ref) : null;
+}
+
+/**
+ * Where a Codaq checkout stands, re-read from Bachs (the return page and the webhook both use
+ * this). Settles it when paid; never trusts anything the browser sends except our reference.
+ */
+export async function checkCheckout(sub: string | null, ref: string, client?: Bachs): Promise<PaymentResult & { applied?: boolean }> {
+  const c = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: checkoutKey(ref), ConsistentRead: true }))).Item;
+  if (!c?.checkoutId || (sub !== null && c.sub !== sub)) throw new HttpError(404, "NOT_FOUND");
+  const ps = client ?? (await bachs());
+  const tx = fromCheckout(await ps.getCheckout(String(c.checkoutId)).catch(toHttp));
+  if (tx.status !== "success") return tx;
+  const r = await settlePayment({ ...tx, reference: ref, customerId: tx.customerId ?? String(c.customerId ?? "") }, ps);
+  return { ...tx, applied: r.applied };
 }
 
 /** Applies a confirmed top-up payment once. */
-async function settleTopUp(tx: PaystackTransaction, sub: string): Promise<{ applied: boolean; reason?: string }> {
+async function settleTopUp(tx: PaymentResult, sub: string): Promise<{ applied: boolean; reason?: string }> {
   const c = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: checkoutKey(tx.reference) }))).Item;
   if (!c || c.sub !== sub || c.purpose !== "topup") return { applied: false, reason: "unknown checkout" };
-  if (tx.currency !== c.currency || tx.amount < c.amountMinor) {
-    console.error("PAYMENT AMOUNT MISMATCH", { reference: tx.reference, paid: `${tx.amount} ${tx.currency}`, expected: `${c.amountMinor} ${c.currency}` });
-    await audit({ actor: "paystack", action: "PAYMENT_MISMATCH", target: sub, details: { reference: tx.reference, amount: tx.amount, currency: tx.currency, expected: { amountMinor: c.amountMinor, currency: c.currency } } });
+  if (!amountOk(tx, { currency: String(c.currency), amountMinor: Number(c.amountMinor) })) {
+    console.error("PAYMENT AMOUNT MISMATCH", { reference: tx.reference, paid: `${tx.amountMinor} ${tx.currency}`, expected: `${c.amountMinor} ${c.currency}` });
+    await audit({ actor: "bachs", action: "PAYMENT_MISMATCH", target: sub, details: { reference: tx.reference, amountMinor: tx.amountMinor, currency: tx.currency, expected: { amountMinor: c.amountMinor, currency: c.currency } } });
+    void signal({ kind: "payment_mismatch", sub, note: `paid ${tx.amountMinor} ${tx.currency}, expected ${c.amountMinor} ${c.currency}`, recordOnly: true });
     return { applied: false, reason: "amount mismatch" };
   }
   try {
-    await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...paymentKey(tx.reference), sub, settledAt: nowIso(), ttl: ttlIn(400 * 86400) }, ConditionExpression: "attribute_not_exists(PK)" }));
+    await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...paymentKey(tx.reference), sub, reference: tx.reference, chargeId: tx.chargeId, GSI1PK: `BACHSCHARGE#${tx.chargeId}`, GSI1SK: "PAYMENT", settledAt: nowIso(), ttl: ttlIn(400 * 86400) }, ConditionExpression: "attribute_not_exists(PK)" }));
   } catch (e) {
     if (isConditionalFailure(e)) return { applied: false, reason: "already applied" };
     throw e;
   }
   try {
-    const paidMicro = usdMicro(tx.amount, tx.currency, Number(c.usdRate ?? 1));
+    const paidMicro = usdMicro(Number(c.amountMinor), String(c.currency), Number(c.usdRate ?? 1));
     const { plan } = await addPurchasedCredit({ sub, creditMicro: Number(c.creditMicro), paidMicro, reference: tx.reference });
     await recordGrant(tx, Number(c.creditMicro), "topup");
     // Kept so staff can find and refund a top-up from the customer's page.
     await ddb.send(
       new PutCommand({
         TableName: env.tableName,
-        Item: { PK: `USER#${sub}`, SK: `TOPUP#${nowIso()}#${tx.reference}`, type: "TOPUP", sub, reference: tx.reference, creditMicro: Number(c.creditMicro), amountMinor: tx.amount, currency: tx.currency, paidAt: tx.paid_at ?? nowIso() },
+        Item: { PK: `USER#${sub}`, SK: `TOPUP#${nowIso()}#${tx.reference}`, type: "TOPUP", sub, reference: tx.reference, chargeId: tx.chargeId, creditMicro: Number(c.creditMicro), amountMinor: tx.amountMinor, currency: tx.currency, paidAt: tx.paidAt },
       }),
     );
     await addStats({ revenueMicro: paidMicro, revenue_PAYG: paidMicro, topups_paid: 1 });
-    await audit({ actor: "paystack", action: "TOPUP_PAID", target: sub, details: { reference: tx.reference, amount: tx.amount, currency: tx.currency, creditMicro: c.creditMicro, plan } });
+    await audit({ actor: "bachs", action: "TOPUP_PAID", target: sub, details: { reference: tx.reference, chargeId: tx.chargeId, amountMinor: tx.amountMinor, currency: tx.currency, creditMicro: c.creditMicro, plan } });
     const profile = await getProfile(sub);
     if (profile) {
       await sendEmail({
         to: profile.email,
         category: "billing",
-        content: billingNotice({ kind: "payment_succeeded", plan: `${formatUsd(Number(c.creditMicro))} pay-as-you-go credit`, amountUsd: money(tx.amount, tx.currency) }, emailLinks()),
+        content: billingNotice({ kind: "payment_succeeded", plan: `${formatUsd(Number(c.creditMicro))} pay-as-you-go credit`, amountUsd: money(tx.amountMinor, tx.currency) }, emailLinks()),
         idempotencyKey: `receipt-${tx.reference}`,
       }).catch(() => undefined);
     }
@@ -264,12 +439,13 @@ async function settleTopUp(tx: PaystackTransaction, sub: string): Promise<{ appl
 // ───────────────────────── Settling payments ─────────────────────────
 
 /**
- * Applies a successful Paystack charge exactly once (the return page and the webhook both call
- * this). Unknown references and amounts that don't match what we asked for are refused.
+ * Applies a successful Bachs payment exactly once (the return page, the webhook and the renewal
+ * job may all report it). Unknown references and amounts that don't match what we asked for are
+ * refused.
  */
-export async function settlePayment(tx: PaystackTransaction): Promise<{ applied: boolean; reason?: string }> {
-  if (tx.status !== "success") return { applied: false, reason: `status ${tx.status}` };
-  const md = metadataOf(tx);
+export async function settlePayment(tx: PaymentResult, client?: Bachs): Promise<{ applied: boolean; reason?: string }> {
+  if (tx.status !== "success") return { applied: false, reason: `status ${tx.rawStatus}` };
+  const md = tx.metadata;
   const purpose = String(md.purpose ?? "");
   const sub = String(md.sub ?? "");
   if (sub && purpose === "topup") return settleTopUp(tx, sub);
@@ -292,23 +468,23 @@ export async function settlePayment(tx: PaystackTransaction): Promise<{ applied:
     // plan: a payment someone started elsewhere with "renewal" metadata is not accepted.
     const ours = tx.reference === existing.pendingReference || tx.reference.startsWith(reference("ren", sub, `${Date.parse(existing.currentPeriodEnd).toString(36)}-a`));
     if (!ours) {
-      await audit({ actor: "paystack", action: "PAYMENT_UNBOUND_RENEWAL", target: sub, details: { reference: tx.reference } });
+      await audit({ actor: "bachs", action: "PAYMENT_UNBOUND_RENEWAL", target: sub, details: { reference: tx.reference } });
       void signal({ kind: "payment_mismatch", sub, note: "renewal reference not issued by Codaq", recordOnly: true });
       return { applied: false, reason: "unknown renewal reference" };
     }
     const cfg = await platformConfig();
     expected = { plan: existing.plan, interval: existing.interval, currency: existing.currency, amountMinor: existing.amountMinor, usdRate: existing.currency === "USD" ? 1 : cfg.usdExchangeRate, periodStart: renewalPeriodStart(existing.currentPeriodEnd, new Date()) };
   }
-  if (tx.currency !== expected.currency || tx.amount < expected.amountMinor) {
-    console.error("PAYMENT AMOUNT MISMATCH", { reference: tx.reference, paid: `${tx.amount} ${tx.currency}`, expected: `${expected.amountMinor} ${expected.currency}` });
-    await audit({ actor: "paystack", action: "PAYMENT_MISMATCH", target: sub, details: { reference: tx.reference, amount: tx.amount, currency: tx.currency, expected } });
-    void signal({ kind: "payment_mismatch", sub, note: `paid ${tx.amount} ${tx.currency}, expected ${expected.amountMinor} ${expected.currency}`, recordOnly: true });
+  if (!amountOk(tx, expected)) {
+    console.error("PAYMENT AMOUNT MISMATCH", { reference: tx.reference, paid: `${tx.amountMinor} ${tx.currency}`, expected: `${expected.amountMinor} ${expected.currency}` });
+    await audit({ actor: "bachs", action: "PAYMENT_MISMATCH", target: sub, details: { reference: tx.reference, amountMinor: tx.amountMinor, currency: tx.currency, expected: { ...expected, periodStart: expected.periodStart.toISOString() } } });
+    void signal({ kind: "payment_mismatch", sub, note: `paid ${tx.amountMinor} ${tx.currency}, expected ${expected.amountMinor} ${expected.currency}`, recordOnly: true });
     return { applied: false, reason: "amount mismatch" };
   }
 
   // Exactly once per reference.
   try {
-    await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...paymentKey(tx.reference), sub, settledAt: nowIso(), ttl: ttlIn(400 * 86400) }, ConditionExpression: "attribute_not_exists(PK)" }));
+    await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...paymentKey(tx.reference), sub, reference: tx.reference, chargeId: tx.chargeId, GSI1PK: `BACHSCHARGE#${tx.chargeId}`, GSI1SK: "PAYMENT", settledAt: nowIso(), ttl: ttlIn(400 * 86400) }, ConditionExpression: "attribute_not_exists(PK)" }));
   } catch (e) {
     if (isConditionalFailure(e)) return { applied: false, reason: "already applied" };
     throw e;
@@ -318,7 +494,7 @@ export async function settlePayment(tx: PaystackTransaction): Promise<{ applied:
     if (!profile) throw new Error("account not found");
     const start = expected.periodStart;
     const end = periodEnd(start, expected.interval);
-    const paidMicro = usdMicro(tx.amount, tx.currency, expected.usdRate);
+    const paidMicro = usdMicro(expected.amountMinor, expected.currency, expected.usdRate);
     // Bought pay-as-you-go credit always stays. On a switch between paid plans the rest of the
     // old plan's credit comes along for this period; a renewal replaces plan credit.
     const kept = purchasedCreditKept(profile.purchasedMicro, profile.balanceMicro);
@@ -330,17 +506,16 @@ export async function settlePayment(tx: PaystackTransaction): Promise<{ applied:
       purchasedKeptMicro: kept,
       creditsMicro: periodCreditsMicro(expected.plan, expected.interval) + carry,
       periodEnd: end.toISOString(),
-      source: `paystack:${tx.reference}`,
-      idempotencyKey: `paystack:${tx.reference}`,
+      source: `bachs:${tx.reference}`,
+      idempotencyKey: `bachs:${tx.reference}`,
       paidMicro,
     });
     // What this payment bought, so a later refund takes back the refunded share (clawbackRefund).
     await recordGrant(tx, periodCreditsMicro(expected.plan, expected.interval), "plan");
-    const a = tx.authorization;
+    // The card this checkout saved (renewals charge it); a renewal keeps the card it used.
+    const customerId = tx.customerId || existing?.card?.customerId || (profile as { bachsCustomerId?: string }).bachsCustomerId || "";
     const card: SavedCard | null =
-      a?.reusable && a.authorization_code
-        ? { authorizationCode: a.authorization_code, brand: a.brand ?? a.card_type ?? "card", last4: a.last4 ?? "", expMonth: Number(a.exp_month ?? 0), expYear: Number(a.exp_year ?? 0), bank: a.bank, signature: a.signature }
-        : (existing?.card ?? null);
+      purpose === "subscribe" && customerId ? ((await savedCard(client ?? (await bachs()), customerId, expected.currency)) ?? existing?.card ?? null) : (existing?.card ?? null);
     const now = nowIso();
     await save({
       sub,
@@ -357,18 +532,20 @@ export async function settlePayment(tx: PaystackTransaction): Promise<{ applied:
       failedAttempts: 0,
       nextAttemptAt: end.toISOString(),
       pendingReference: null,
+      pendingChargeId: null,
       lastPaidReference: tx.reference,
-      lastPaidAt: tx.paid_at ?? now,
+      lastPaidChargeId: tx.chargeId,
+      lastPaidAt: tx.paidAt,
       lastError: null,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     });
     await addStats({ revenueMicro: paidMicro, [`revenue_${expected.plan}`]: paidMicro, invoices_paid: 1 });
-    await audit({ actor: "paystack", action: purpose === "renewal" ? "SUBSCRIPTION_RENEWED" : "SUBSCRIPTION_STARTED", target: sub, details: { plan: expected.plan, interval: expected.interval, reference: tx.reference, amount: tx.amount, currency: tx.currency } });
+    await audit({ actor: "bachs", action: purpose === "renewal" ? "SUBSCRIPTION_RENEWED" : "SUBSCRIPTION_STARTED", target: sub, details: { plan: expected.plan, interval: expected.interval, reference: tx.reference, chargeId: tx.chargeId, amountMinor: tx.amountMinor, currency: tx.currency } });
     await sendEmail({
       to: profile.email,
       category: "billing",
-      content: billingNotice({ kind: "payment_succeeded", plan: PLANS[expected.plan].name, amountUsd: money(tx.amount, tx.currency) }, emailLinks()),
+      content: billingNotice({ kind: "payment_succeeded", plan: PLANS[expected.plan].name, amountUsd: money(expected.amountMinor, expected.currency) }, emailLinks()),
       idempotencyKey: `receipt-${tx.reference}`,
     }).catch(() => undefined);
     return { applied: true };
@@ -379,15 +556,20 @@ export async function settlePayment(tx: PaystackTransaction): Promise<{ applied:
   }
 }
 
-async function recordGrant(tx: PaystackTransaction, grantedMicro: number, kind: "plan" | "topup") {
+/**
+ * What a payment bought, so a later refund takes back the refunded share (ledger.clawbackRefund).
+ * amountMinor here is the refund basis: what a full refund returns (Bachs refunds the settled
+ * amount, after its fee), in the settlement currency.
+ */
+async function recordGrant(tx: PaymentResult, grantedMicro: number, kind: "plan" | "topup") {
   await ddb
     .send(
       new UpdateCommand({
         TableName: env.tableName,
         Key: paymentKey(tx.reference),
-        UpdateExpression: "SET grantedMicro = :g, amountMinor = :a, currency = :c, #k = :k",
+        UpdateExpression: "SET grantedMicro = :g, amountMinor = :a, currency = :c, #k = :k, chargeId = :ch",
         ExpressionAttributeNames: { "#k": "kind" },
-        ExpressionAttributeValues: { ":g": grantedMicro, ":a": tx.amount, ":c": tx.currency, ":k": kind },
+        ExpressionAttributeValues: { ":g": grantedMicro, ":a": tx.refundBasisMinor, ":c": tx.currency, ":k": kind, ":ch": tx.chargeId },
       }),
     )
     .catch((e) => console.error("recordGrant failed", { reference: tx.reference, e }));
@@ -406,11 +588,11 @@ export async function setCancelAtPeriodEnd(sub: string, cancel: boolean, actor: 
   return { ...s, cancelAtPeriodEnd: cancel };
 }
 
-/** Forgets the saved card at Paystack and here. The plan then ends at the period end. */
+/** Removes the saved card at Bachs and here. The plan then ends at the period end. */
 export async function removeCard(sub: string, actor: string) {
   const s = await getSubscription(sub);
   if (!s?.card) throw new HttpError(400, "NO_CARD", "There's no saved card.");
-  await (await paystack()).deactivateAuthorization(s.card.authorizationCode).catch((e) => console.warn("paystack deactivate failed", (e as Error).message));
+  await (await bachs()).removeCard(s.card.customerId, s.card.paymentMethodId).catch((e) => console.warn("bachs remove card failed", (e as Error).message));
   await save({ ...s, card: null, cancelAtPeriodEnd: true });
   await audit({ actor, action: "CARD_REMOVED", target: sub, details: { last4: s.card.last4 } });
 }
@@ -424,7 +606,7 @@ export async function removeCard(sub: string, actor: string) {
 export async function endSubscription(sub: string, reason: string, actor: string) {
   const s = await getSubscription(sub);
   if (!s || s.status === "ended") return;
-  await save({ ...s, status: "ended", nextAttemptAt: null, endedReason: reason, pendingReference: null });
+  await save({ ...s, status: "ended", nextAttemptAt: null, endedReason: reason, pendingReference: null, pendingChargeId: null });
   const profile = await getProfile(sub);
   const kept = profile ? purchasedCreditKept(profile.purchasedMicro, profile.balanceMicro) : 0;
   const nextPlan = kept > 0 ? "PAYG" : "FREE";
@@ -459,13 +641,13 @@ export async function resumeAfterRestore(sub: string) {
   await save({ ...s, status: live ? "active" : "ended", cancelAtPeriodEnd: true, nextAttemptAt: live ? s.currentPeriodEnd : null, endedReason: live ? undefined : "account_closed" });
 }
 
-/** Permanent deletion: forget the card at Paystack and remove the subscription. */
+/** Permanent deletion: remove the card at Bachs and the subscription here. */
 export async function purgeSubscription(sub: string) {
   const s = await getSubscription(sub);
   if (!s) return;
   if (s.card) {
-    const key = (await appSecret().catch(() => ({}) as { paystackSecretKey?: string })).paystackSecretKey;
-    if (key) await new Paystack(key).deactivateAuthorization(s.card.authorizationCode).catch((e) => console.warn("paystack deactivate failed", (e as Error).message));
+    const key = (await appSecret().catch(() => ({}) as { bachsSecretKey?: string })).bachsSecretKey;
+    if (key) await new Bachs(key).removeCard(s.card.customerId, s.card.paymentMethodId).catch((e) => console.warn("bachs remove card failed", (e as Error).message));
   }
   await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: subKey(sub) }));
 }
@@ -507,21 +689,56 @@ async function claim(sub: string, now: Date): Promise<boolean> {
 
 export type RenewalOutcome = "renewed" | "pending" | "failed" | "ended" | "held" | "skipped";
 
-export async function renew(sub: string, now = new Date(), client?: Paystack): Promise<RenewalOutcome> {
+/** A renewal charge's request, rebuilt identically from the subscription (same body + same key = no double charge). */
+function renewalCharge(s: Subscription, ref: string, attempt: number, customerId?: string) {
+  return {
+    input: {
+      customerId: s.card!.customerId,
+      paymentMethodId: s.card!.paymentMethodId,
+      amountMinor: s.amountMinor,
+      currency: s.currency,
+      reference: ref,
+      description: `Codaq ${PLANS[s.plan].name} (${s.interval === "year" ? "yearly" : "monthly"})`,
+      metadata: { sub: s.sub, plan: s.plan, interval: s.interval, purpose: "renewal", attempt: String(attempt), ...(customerId ? { customerId } : {}) },
+    },
+    idempotencyKey: `charge-${ref}`,
+  };
+}
+
+/** Waits a few seconds for a fresh charge to finish (most do); still pending → the webhook or next run settles it. */
+async function settleSoon(ps: Bachs, p: BachsPayment, waits = [2500, 2500, 4000]): Promise<BachsPayment> {
+  let cur = p;
+  for (const ms of waits) {
+    if (!PENDING_STATUSES.has(cur.status)) break;
+    await new Promise((r) => setTimeout(r, ms));
+    cur = await ps.getPayment(cur.payment_id).catch(() => cur);
+  }
+  return cur;
+}
+
+export async function renew(sub: string, now = new Date(), client?: Bachs, waits?: number[]): Promise<RenewalOutcome> {
   if (!(await claim(sub, now))) return "skipped";
   const s = await getSubscription(sub);
   if (!s) return "skipped";
   const profile = await getProfile(sub);
-  const ps = client ?? (await paystack());
+  const ps = client ?? (await bachs());
 
-  // A charge from an earlier run may have settled since.
+  // A charge from an earlier run may have settled since (or its result never reached us).
   if (s.pendingReference) {
-    const tx = await ps.verify(s.pendingReference).catch(() => null);
-    if (tx?.status === "success") return (await settlePayment(tx)).applied ? "renewed" : "skipped";
-    if (tx && !["failed", "abandoned", "reversed"].includes(tx.status)) {
-      await save({ ...s, nextAttemptAt: new Date(now.getTime() + 3_600_000).toISOString() });
+    let p: BachsPayment | null = null;
+    if (s.pendingChargeId) p = await ps.getPayment(s.pendingChargeId).catch(() => null);
+    else if (s.card) {
+      // The earlier request's outcome was unknown: repeat it exactly (same key), which returns the
+      // original charge if it exists instead of charging again.
+      const prev = renewalCharge(s, s.pendingReference, s.failedAttempts + 1, profile?.customerId);
+      p = await ps.charge(prev.input, prev.idempotencyKey).catch(() => null);
+    }
+    if (p && PAID_STATUSES.has(p.status)) return (await settlePayment(fromPayment(p), ps)).applied ? "renewed" : "skipped";
+    if (!p || PENDING_STATUSES.has(p.status)) {
+      await save({ ...s, ...(p ? { pendingChargeId: p.payment_id } : {}), nextAttemptAt: new Date(now.getTime() + 3_600_000).toISOString() });
       return "pending";
     }
+    // It failed: fall through to a new attempt (with its own reference).
   }
 
   const action = renewalAction(
@@ -543,33 +760,31 @@ export async function renew(sub: string, now = new Date(), client?: Paystack): P
   }
 
   const attempt = s.failedAttempts + 1;
-  // Unique per period and attempt: Paystack refuses a reused reference, so a retry can never double-charge.
-  // A bank-confirmation charge that later failed already used this attempt's reference.
+  // Unique per period and attempt, and sent with a matching idempotency key: a retry of the same
+  // attempt can never charge twice. A charge from this attempt that later failed used it already.
   const ref = reference("ren", sub, `${Date.parse(s.currentPeriodEnd).toString(36)}-a${attempt}${s.pendingReference ? "p" : ""}`);
-  let tx: PaystackTransaction | null = null;
+  const req = renewalCharge(s, ref, attempt, profile?.customerId);
+  let p: BachsPayment | null = null;
   let error: string | null = null;
   try {
-    tx = await ps.chargeAuthorization({
-      email: s.email,
-      amount: s.amountMinor,
-      currency: s.currency,
-      authorizationCode: s.card!.authorizationCode,
-      reference: ref,
-      metadata: { sub, plan: s.plan, interval: s.interval, purpose: "renewal", attempt, customerId: profile?.customerId },
-    });
+    p = await settleSoon(ps, await ps.charge(req.input, req.idempotencyKey), waits);
   } catch (e) {
-    error = (e as Error).message;
+    if (e instanceof BachsError && e.outcomeUnknown) {
+      // The charge may exist: don't treat it as declined. The next run repeats it with the same key.
+      await save({ ...s, pendingReference: ref, pendingChargeId: null, nextAttemptAt: new Date(now.getTime() + 3_600_000).toISOString() });
+      return "pending";
+    }
+    error = e instanceof BachsError ? cardError(e) : (e as Error).message;
   }
-  if (tx?.status === "success") return (await settlePayment(tx)).applied ? "renewed" : "skipped";
-  if (tx && !["failed", "abandoned", "reversed"].includes(tx.status)) {
-    // Some cards need the bank's confirmation; Paystack settles it later (webhook or next run).
-    await save({ ...s, pendingReference: ref, nextAttemptAt: new Date(now.getTime() + 3_600_000).toISOString() });
+  if (p && PAID_STATUSES.has(p.status)) return (await settlePayment(fromPayment(p), ps)).applied ? "renewed" : "skipped";
+  if (p && PENDING_STATUSES.has(p.status)) {
+    await save({ ...s, pendingReference: ref, pendingChargeId: p.payment_id, nextAttemptAt: new Date(now.getTime() + 3_600_000).toISOString() });
     return "pending";
   }
 
   const retryAt = nextRetryAt(attempt, now);
-  const reason = error ?? tx?.gateway_response ?? "declined";
-  await save({ ...s, status: "past_due", failedAttempts: attempt, nextAttemptAt: (retryAt ?? now).toISOString(), lastError: reason.slice(0, 200), pendingReference: null });
+  const reason = error ?? p?.message ?? "declined";
+  await save({ ...s, status: "past_due", failedAttempts: attempt, nextAttemptAt: (retryAt ?? now).toISOString(), lastError: reason.slice(0, 200), pendingReference: null, pendingChargeId: null });
   await audit({ actor: "system:renewals", action: "RENEWAL_FAILED", target: sub, details: { attempt, reason, reference: ref } });
   if (!retryAt) {
     // Out of retries: the plan ends now rather than waiting for another run.
@@ -583,6 +798,13 @@ export async function renew(sub: string, now = new Date(), client?: Paystack): P
     idempotencyKey: `renewal-failed-${ref}`,
   }).catch(() => undefined);
   return "failed";
+}
+
+/** Why a saved card couldn't be charged, in words staff and the customer understand. */
+function cardError(e: BachsError): string {
+  if (e.code === "PAYMENT_METHOD_UNUSABLE" || e.code === "SAVED_PAYMENT_METHOD_NOT_FOUND") return "The saved card has expired or was removed.";
+  if (e.code === "NO_SAVED_PAYMENT_METHOD") return "No saved card.";
+  return e.message;
 }
 
 // ───────────────────────── Console ─────────────────────────
@@ -607,10 +829,21 @@ export async function listSubscriptions(cursor?: Record<string, unknown>, limit 
   return { items: (r.Items ?? []) as Subscription[], next: r.LastEvaluatedKey };
 }
 
-/** Refunds the last payment (in full, or `amountMinor` of it). */
+/**
+ * Refunds the last payment (in full, or `amountMinor` of it, in the settlement currency). Bachs
+ * finishes refunds asynchronously; the credit is taken back when refund.paid arrives (webhook →
+ * ledger.clawbackRefund). A payment takes one refund.
+ */
 export async function refundLastPayment(sub: string, amountMinor: number | undefined, note: string) {
   const s = await getSubscription(sub);
-  if (!s?.lastPaidReference) throw new HttpError(400, "NOTHING_TO_REFUND", "There's no payment to refund.");
-  await (await paystack()).refund({ reference: s.lastPaidReference, amount: amountMinor, merchantNote: note });
-  return { reference: s.lastPaidReference, amountMinor: amountMinor ?? s.amountMinor, currency: s.currency };
+  if (!s?.lastPaidReference || !s.lastPaidChargeId) throw new HttpError(400, "NOTHING_TO_REFUND", "There's no payment to refund.");
+  const ref = `cdq-rf-${s.lastPaidChargeId}`;
+  try {
+    const r = await (await bachs()).refund({ chargeId: s.lastPaidChargeId, reference: ref, amountMinor, reason: note }, `refund-${s.lastPaidChargeId}`);
+    return { reference: s.lastPaidReference, refundId: r.refund_id, status: r.status, amountMinor: toMinor(r.requested_amount), currency: s.currency };
+  } catch (e) {
+    if (e instanceof BachsError && e.status === 409) throw new HttpError(409, "ALREADY_REFUNDED", "This payment already has a refund. A payment can be refunded once.");
+    if (e instanceof BachsError && e.status === 400) throw new HttpError(400, "REFUND_REFUSED", e.message);
+    throw e;
+  }
 }

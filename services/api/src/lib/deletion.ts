@@ -255,7 +255,7 @@ export async function purgeAccount(sub: string, actor = "system"): Promise<{ pro
     await deleteItems(await queryAll({ TableName: env.tableName, KeyConditionExpression: "PK = :pk", ExpressionAttributeValues: { ":pk": String(t.PK) } }));
   }
   await dropConnections(sub);
-  // Forget the saved card at Paystack (the subscription item goes with the rest below).
+  // Remove the saved card at Bachs (the subscription item goes with the rest below).
   await purgeSubscription(sub);
 
   // Everything under the account except the ledger (financial records).
