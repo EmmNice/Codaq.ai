@@ -5,14 +5,15 @@ import { unzipSync } from "fflate";
 import { FileArchive, Globe, Lock, Search, Upload } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ScrollView, TextInput, View } from "react-native";
-import { describeSkipped, MAX_IMPORT_ARCHIVE_BYTES, parseRepoRef, selectImportFiles, type ImportEntry, type ImportResult } from "@codaq/core";
+import { describeSkipped, parseRepoRef, selectImportFiles, type AppConfig, type ImportEntry, type ImportResult } from "@codaq/core";
+import { useAppConfig } from "@/lib/app-config";
 import { GitHostIcon } from "@/components/git-icons";
 import { TokenConnect } from "@/components/git-connect";
 import { Page, Tabs } from "@/components/page";
 import { Alert, Button, Card, Input, Spinner, Text } from "@/components/ui";
 import { projectsApi } from "@/lib/api";
 import { userMessage } from "@/lib/errors";
-import { GIT_INFO, importApi, integrationsApi, type Connected, type GitHost, type RepoSummary } from "@/lib/integrations";
+import { importApi, integrationsApi, type Connected, type GitHost, type RepoSummary } from "@/lib/integrations";
 import { useSession } from "@/lib/session";
 import { fonts, radius, useTheme } from "@/lib/theme";
 import { timeAgo } from "@/lib/time";
@@ -37,6 +38,7 @@ function useFinish() {
 
 export default function ImportScreen() {
   const t = useTheme();
+  const { providers } = useAppConfig();
   const params = useLocalSearchParams<{ from?: string }>();
   const [source, setSource] = useState<Source>(params.from === "gitlab" || params.from === "upload" ? params.from : "github");
   const [connected, setConnected] = useState<Connected[] | null>(null);
@@ -55,8 +57,8 @@ export default function ImportScreen() {
         value={source}
         onChange={setSource}
         options={[
-          { id: "github", label: "GitHub", icon: <GitHostIcon host="github" color={source === "github" ? t.white : t.slate} /> },
-          { id: "gitlab", label: "GitLab", icon: <GitHostIcon host="gitlab" color={source === "gitlab" ? t.white : t.slate} /> },
+          { id: "github", label: providers.git.github?.label ?? "GitHub", icon: <GitHostIcon host="github" color={source === "github" ? t.white : t.slate} /> },
+          { id: "gitlab", label: providers.git.gitlab?.label ?? "GitLab", icon: <GitHostIcon host="gitlab" color={source === "gitlab" ? t.white : t.slate} /> },
           { id: "upload", label: "Upload", icon: <Upload size={16} color={source === "upload" ? t.white : t.slate} /> },
         ]}
       />
@@ -75,6 +77,8 @@ export default function ImportScreen() {
 
 function GitImport({ host, connected, onConnectionChange }: { host: GitHost; connected?: Connected; onConnectionChange: () => Promise<void> }) {
   const t = useTheme();
+  const { providers } = useAppConfig();
+  const GIT_INFO = providers.git;
   const info = GIT_INFO[host];
   const finish = useFinish();
   const [repos, setRepos] = useState<RepoSummary[] | null>(null);
@@ -135,7 +139,7 @@ function GitImport({ host, connected, onConnectionChange }: { host: GitHost; con
         </View>
         <Text tone="slate" style={{ fontSize: 14, lineHeight: 20 }}>{info.summary}</Text>
         {!connected ? <Text tone="slate" style={{ fontSize: 14 }}>Connect {info.label} to see your repositories and import private ones.</Text> : null}
-        <TokenConnect provider={host} readOnlyNote label={info.label} tokenUrl={info.tokenUrl} tokenHelp={info.tokenHelp} connected={connected} onChange={onConnectionChange} icon={<GitHostIcon host={host} color={t.white} />} />
+        <TokenConnect provider={host} readOnlyNote method={info.connect} label={info.label} tokenUrl={info.tokenUrl} tokenHelp={info.tokenHelp} connected={connected} onChange={onConnectionChange} icon={<GitHostIcon host={host} color={t.white} />} />
         {connected ? (
           repoError ? (
             <View style={{ gap: 8 }}>
@@ -217,21 +221,26 @@ function GitImport({ host, connected, onConnectionChange }: { host: GitHost; con
   );
 }
 
+const mb = (bytes: number) => `${Math.round(bytes / 100_000) / 10} MB`;
+const kb = (bytes: number) => `${Math.round(bytes / 1000)} KB`;
+
 function ImportRules() {
+  const { importLimits: l } = useAppConfig();
   return (
     <Text tone="slate" style={{ fontSize: 12, lineHeight: 18 }}>
-      Codaq imports source and text files (up to 200 files, 2 MB in total, 200 KB each). Dependencies and build output (node_modules, dist…), images and other binary files, and secret files such as .env are skipped. Install dependencies again from the workspace.
+      Codaq imports source and text files (up to {l.maxFiles} files, {mb(l.maxProjectBytes)} in total, {kb(l.maxFileBytes)} each). Dependencies and build output (node_modules, dist…), images and other binary files, and secret files such as .env are skipped. Install dependencies again from the workspace.
     </Text>
   );
 }
 
-async function readAssets(assets: DocumentPicker.DocumentPickerAsset[]): Promise<{ entries: ImportEntry[]; name: string }> {
+async function readAssets(assets: DocumentPicker.DocumentPickerAsset[], limits: AppConfig["importLimits"]): Promise<{ entries: ImportEntry[]; name: string }> {
+  const tooBig = `That zip is larger than ${mb(limits.maxArchiveBytes)}. Remove dependencies (node_modules) and build output, then try again.`;
   const first = assets[0];
   if (!first) throw new Error("No files selected.");
   if (assets.length === 1 && (/\.zip$/i.test(first.name) || first.mimeType === "application/zip")) {
-    if ((first.size ?? 0) > MAX_IMPORT_ARCHIVE_BYTES) throw new Error("That zip is larger than 30 MB. Remove dependencies (node_modules) and build output, then try again.");
+    if ((first.size ?? 0) > limits.maxArchiveBytes) throw new Error(tooBig);
     const data = new Uint8Array(await new File(first.uri).arrayBuffer());
-    if (data.byteLength > MAX_IMPORT_ARCHIVE_BYTES) throw new Error("That zip is larger than 30 MB. Remove dependencies (node_modules) and build output, then try again.");
+    if (data.byteLength > limits.maxArchiveBytes) throw new Error(tooBig);
     let out: Record<string, Uint8Array>;
     try {
       // Skips dependency folders and big files without inflating them (zip-bomb safe: sizes come from the directory).
@@ -257,6 +266,7 @@ function UploadImport() {
   const t = useTheme();
   const finish = useFinish();
   const { workspace, workspaceId } = useSession();
+  const { importLimits } = useAppConfig();
   const [result, setResult] = useState<ImportResult | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState<"reading" | "saving" | null>(null);
@@ -276,8 +286,8 @@ function UploadImport() {
     // Let the "Reading files…" state paint before the synchronous unzip.
     await new Promise((r) => setTimeout(r, 30));
     try {
-      const { entries, name: suggested } = await readAssets(picked.assets);
-      const r = selectImportFiles(entries);
+      const { entries, name: suggested } = await readAssets(picked.assets, importLimits);
+      const r = selectImportFiles(entries, importLimits);
       if (Object.keys(r.files).length === 0) throw new Error(`There are no text source files to import${r.skipped.length ? ` (skipped ${describeSkipped(r.skipped)})` : ""}.`);
       setResult(r);
       setName(suggested.slice(0, 80));

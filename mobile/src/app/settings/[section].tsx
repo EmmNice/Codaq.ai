@@ -2,9 +2,10 @@ import * as Clipboard from "expo-clipboard";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { Check, Copy, ExternalLink, Monitor, Moon, Sun } from "lucide-react-native";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Pressable, Switch, View } from "react-native";
-import { formatUsd, PLANS } from "@codaq/core";
+import { formatUsd } from "@codaq/core";
+import { getAppConfig, useAppConfig } from "@/lib/app-config";
 import { ModelPicker } from "@/components/model-picker";
 import { Panel, Row, SettingsPage } from "@/components/settings-ui";
 import { Alert, Button, Input, PasswordInput, Spinner, Text } from "@/components/ui";
@@ -19,9 +20,8 @@ import { radius, useTheme, useThemeChoice, type ThemeChoice } from "@/lib/theme"
 import { timeAgo } from "@/lib/time";
 import { SECTIONS } from "@/lib/settings-sections";
 
-const planName = (plan: string) => (PLANS as Record<string, { name: string } | undefined>)[plan]?.name ?? plan;
+const planName = (plan: string) => getAppConfig().plans[plan as keyof ReturnType<typeof getAppConfig>["plans"]]?.name ?? plan;
 type Msg = { kind: "error" | "success"; text: string } | null;
-const USERNAME = /^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$/;
 
 function ProfileSection() {
   const me = useMe();
@@ -33,6 +33,8 @@ function ProfileSection() {
   const [check, setCheck] = useState<{ handle: string; available: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
+  const { username: usernameRule } = useAppConfig();
+  const USERNAME = useMemo(() => new RegExp(usernameRule.pattern), [usernameRule.pattern]);
   const handle = username.trim().toLowerCase();
   const changed = handle !== (me.username ?? "");
   const dirty = first.trim().length > 0 && (first.trim() !== (me.firstName ?? "") || last.trim() !== (me.lastName ?? "") || (changed && handle.length > 0));
@@ -49,7 +51,7 @@ function ProfileSection() {
         .catch(() => setCheck(null));
     }, 350);
     return () => clearTimeout(timer);
-  }, [handle, changed]);
+  }, [handle, changed, USERNAME]);
 
   const save = async () => {
     setBusy(true);
@@ -65,7 +67,7 @@ function ProfileSection() {
     }
   };
 
-  const hint = state === "checking" ? "Checking…" : state === "available" ? "Available" : state === "taken" ? "That username is taken." : state === "invalid" ? "Use 3-30 letters, numbers, - or _." : "Your unique handle on Codaq.";
+  const hint = state === "checking" ? "Checking…" : state === "available" ? "Available" : state === "taken" ? "That username is taken." : state === "invalid" ? usernameRule.rule : "Your unique handle on Codaq.";
   return (
     <Panel
       title="Name and username"

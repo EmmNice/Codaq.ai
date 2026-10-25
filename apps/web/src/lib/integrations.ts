@@ -1,61 +1,14 @@
 "use client";
 
+import { GIT_PROVIDERS, HOSTING_PROVIDERS, type GitHost, type HostingProviderId, type ProviderInfo } from "@codaq/core";
 import { api } from "./api";
 
-export type ProviderId = "vercel" | "netlify" | "railway";
-
-export interface ProviderInfo {
-  id: ProviderId;
-  label: string;
-  /** Where users create a token for Codaq. */
-  tokenUrl: string;
-  tokenHelp: string;
-  /** What a deploy does on this provider. */
-  summary: string;
-}
-
-export const PROVIDER_INFO: Record<ProviderId, ProviderInfo> = {
-  vercel: {
-    id: "vercel",
-    label: "Vercel",
-    tokenUrl: "https://vercel.com/account/settings/tokens",
-    tokenHelp: "Account Settings → Tokens → Create. Any scope works: your personal account or a team (Codaq deploys there). Pick no expiry or a long one.",
-    summary: "Builds and hosts web apps. Codaq creates the project, sets your variables and deploys.",
-  },
-  netlify: {
-    id: "netlify",
-    label: "Netlify",
-    tokenUrl: "https://app.netlify.com/user/applications#personal-access-tokens",
-    tokenHelp: "User settings → Applications → Personal access tokens → New access token.",
-    summary: "Hosts your app as a static site with variables set on the site.",
-  },
-  railway: {
-    id: "railway",
-    label: "Railway",
-    tokenUrl: "https://railway.com/account/tokens",
-    tokenHelp: "Account Settings → Tokens → Create. Choose \"No workspace\" for an account token, or a workspace to deploy there. Project tokens from project settings won't work.",
-    summary: "Runs backends. Codaq creates the project, service and variables; you connect the Git repo.",
-  },
-};
-
-export type GitHost = "github" | "gitlab";
-
-export const GIT_INFO: Record<GitHost, { id: GitHost; label: string; tokenUrl: string; tokenHelp: string; summary: string }> = {
-  github: {
-    id: "github",
-    label: "GitHub",
-    tokenUrl: "https://github.com/settings/personal-access-tokens/new",
-    tokenHelp: "Settings → Developer settings → Fine-grained tokens → Generate. Give it read-only access to Contents and Metadata for the repositories you want to import.",
-    summary: "Import your repositories, including private ones. Public repositories import without connecting.",
-  },
-  gitlab: {
-    id: "gitlab",
-    label: "GitLab",
-    tokenUrl: "https://gitlab.com/-/user_settings/personal_access_tokens",
-    tokenHelp: "Preferences → Access tokens → Add new token with the read_api and read_repository scopes.",
-    summary: "Import your GitLab projects, including private ones. Public projects import without connecting.",
-  },
-};
+// Provider names, help text and token links live in @codaq/core (also served to the mobile app
+// by GET /app-config), so every client shows the same, current list.
+export type ProviderId = HostingProviderId;
+export type { GitHost, ProviderInfo };
+export const PROVIDER_INFO: Record<ProviderId, ProviderInfo<ProviderId>> = HOSTING_PROVIDERS;
+export const GIT_INFO: Record<GitHost, ProviderInfo<GitHost>> = GIT_PROVIDERS;
 
 export interface RepoSummary {
   fullName: string;

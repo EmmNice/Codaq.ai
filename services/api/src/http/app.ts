@@ -1,5 +1,5 @@
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { isPaidPlan, keys, purchasablePlanForModel, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
+import { buildAppConfig, isPaidPlan, keys, USERNAME_PATTERN, USERNAME_RULE, purchasablePlanForModel, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
 import { z } from "zod";
 import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
@@ -48,7 +48,6 @@ const CreateProject = z.object({
   /** Create the project in one of the caller's own workspaces. */
   workspaceId: z.string().min(1).max(40).optional(),
 });
-const USERNAME_RULE = "Use 3-30 letters, numbers, - or _.";
 const UpdateMe = z
   .object({
     name: z.string().trim().min(1).max(80).optional(),
@@ -58,7 +57,7 @@ const UpdateMe = z
   })
   .refine((b) => Object.values(b).some((v) => v !== undefined), "Nothing to update.");
 const ProjectSettings = z.object({ hideBadge: z.boolean().optional(), workspaceId: z.string().min(1).max(40).optional() });
-const USERNAME = /^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$/;
+const USERNAME = new RegExp(USERNAME_PATTERN);
 const Onboarding = z.object({
   /** Which screen the person reached; saved after every step so they can resume. */
   step: z.enum(["welcome", "profile", "heard", "role", "plan", "done"]),
@@ -98,6 +97,12 @@ async function claimUsername(sub: string, next: string, current: string | undefi
 
 /** Authenticated user API: profile, balance, projects and files. */
 export const main = handler(async (event: AuthedEvent) => {
+  // Public: plans, limits, providers and switches for clients that update slowly (mobile).
+  // Nothing account-specific; cached for 5 minutes by clients and any CDN in front.
+  if (event.routeKey === "GET /app-config") {
+    const c = await platformConfig();
+    return json(200, buildAppConfig({ features: c.features, maintenanceMessage: c.maintenanceMessage, supportEmail: env.supportEmail }), { "cache-control": "public, max-age=300" });
+  }
   const me = await liveCaller(event, { allowClosed: event.routeKey === "GET /me" });
   // General API rate limit: 120 requests/minute per user.
   if ((await hit("API", me.sub, MINUTE)) > 120) throw new HttpError(429, "RATE_LIMITED");

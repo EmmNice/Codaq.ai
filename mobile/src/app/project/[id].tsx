@@ -11,6 +11,7 @@ import { Preview } from "@/components/preview";
 import { Button, Center, Spinner, Text } from "@/components/ui";
 import { projectsApi } from "@/lib/api";
 import { config } from "@/lib/config";
+import { useAppConfig } from "@/lib/app-config";
 import { useDeviceLayout } from "@/lib/device";
 import { userMessage } from "@/lib/errors";
 import { useAutonomy, useModelChoice } from "@/lib/prefs";
@@ -78,6 +79,7 @@ export default function ProjectScreen() {
   const agent = useAgent(projectId, model, autonomy);
   const [pane, setPane] = useState<Pane>("chat");
   const { wide, width } = useDeviceLayout();
+  const appCfg = useAppConfig();
   const [openFile, setOpenFile] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
   const autostarted = useRef(false);
@@ -107,6 +109,8 @@ export default function ProjectScreen() {
   }, [agent.stream, lastGeneration]);
 
   const publish = async () => {
+    // Staff can switch publishing off from the console (maintenance); say why instead of failing.
+    if (!appCfg.features.publish) return RNAlert.alert("Publishing is paused", appCfg.maintenanceMessage);
     setPublishing(true);
     try {
       const build = buildApp(agent.files, "publish");

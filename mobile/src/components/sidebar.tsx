@@ -5,7 +5,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Animated, Modal, Pressable, ScrollView, TextInput, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { formatUsd, PLANS } from "@codaq/core";
+import { formatUsd } from "@codaq/core";
+import { firstPlanWith, useAppConfig } from "@/lib/app-config";
 import { workspacesApi } from "@/lib/api";
 import { config } from "@/lib/config";
 import { useDeviceLayout } from "@/lib/device";
@@ -89,6 +90,8 @@ function ThemeRow() {
 function WorkspaceSwitcher({ onNavigate }: { onNavigate: (path: Parameters<typeof router.navigate>[0]) => void }) {
   const t = useTheme();
   const { me, workspaces, workspaceId, setWorkspaceId, refreshWorkspaces, workspace } = useSession();
+  const cfg = useAppConfig();
+  const unlock = firstPlanWith(cfg, (l) => l.extraWorkspaces > 0);
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
@@ -179,11 +182,11 @@ function WorkspaceSwitcher({ onNavigate }: { onNavigate: (path: Parameters<typeo
               <Text tone="white" style={{ fontSize: 14 }}>Create workspace</Text>
             </Pressable>
           ) : (
-            <Pressable accessibilityRole="menuitem" accessibilityHint="Creating workspaces is part of the Pro plan" onPress={() => (setOpen(false), onNavigate("/plans"))} style={({ pressed }) => [row, { backgroundColor: pressed ? t.fill : "transparent" }]}>
+            <Pressable accessibilityRole="menuitem" accessibilityHint={unlock ? `Creating workspaces is part of the ${unlock.name} plan` : undefined} onPress={() => (setOpen(false), onNavigate("/plans"))} style={({ pressed }) => [row, { backgroundColor: pressed ? t.fill : "transparent" }]}>
               <Lock size={16} color={t.slate} />
               <Text style={{ flex: 1, fontSize: 14 }}>Create workspace</Text>
               <View style={{ borderRadius: radius.full, backgroundColor: t.pinkTint, paddingHorizontal: 8, paddingVertical: 2 }}>
-                <Text tone="pink" weight="600" style={{ fontSize: 10 }}>PRO</Text>
+                <Text tone="pink" weight="600" style={{ fontSize: 10 }}>{(unlock?.shortName ?? unlock?.name ?? "").toUpperCase()}</Text>
               </View>
             </Pressable>
           )}
@@ -202,6 +205,7 @@ function WorkspaceSwitcher({ onNavigate }: { onNavigate: (path: Parameters<typeo
 /** Sidebar content, shared by the phone drawer and the pinned tablet sidebar. */
 function SidebarBody({ onClose, onNew, persistent }: { onClose: () => void; onNew: () => void; persistent?: boolean }) {
   const t = useTheme();
+  const appCfg = useAppConfig();
   const insets = useSafeAreaInsets();
   const { me, projects, signOut } = useSession();
   const pathname = usePathname();
@@ -245,7 +249,7 @@ function SidebarBody({ onClose, onNew, persistent }: { onClose: () => void; onNe
     router.navigate(path);
   };
   const displayName = me.name || me.email.split("@")[0] || "";
-  const plan = (PLANS as Record<string, { name: string } | undefined>)[me.plan];
+  const plan = appCfg.plans[me.plan];
 
   return (
     <View style={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: persistent ? insets.left : 0 }}>

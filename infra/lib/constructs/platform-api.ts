@@ -106,6 +106,8 @@ export class PlatformApi extends Construct {
     const app = fn("App", "http/app.ts", "main").addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName });
     props.projectsBucket.grantReadWrite(app);
     const appInt = new integrations.HttpLambdaIntegration("AppInt", app);
+    // Public client config (plans, limits, providers, feature switches, minimum mobile version).
+    route("/app-config", apigw.HttpMethod.GET, appInt, true);
     route("/me", apigw.HttpMethod.GET, appInt);
     route("/me", apigw.HttpMethod.PUT, appInt);
     route("/me/username", apigw.HttpMethod.GET, appInt);

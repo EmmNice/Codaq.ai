@@ -7,13 +7,14 @@ import { Alert, Button, Input, PasswordInput, SubmitButton, Text } from "@/compo
 import { accountApi, ApiError } from "@/lib/api";
 import { confirmSignUp, resendCode, signIn } from "@/lib/auth";
 import { userMessage } from "@/lib/errors";
-import { openLegal, TERMS_VERSION } from "@/lib/legal";
+import { openLegal } from "@/lib/legal";
+import { formatUsd } from "@codaq/core";
+import { useAppConfig } from "@/lib/app-config";
 import { useSession } from "@/lib/session";
 import { palettes, radius } from "@/lib/theme";
 
 /** Port of apps/web/src/app/signup/page.tsx (options → email form → verify code). */
 const DRAFT_KEY = "codaq-signup-draft";
-const SUPPORT = "support@getcodaq.com";
 interface Draft {
   email: string;
   step: "form" | "verify";
@@ -40,6 +41,12 @@ function PasswordChecklist({ password }: { password: string }) {
 }
 
 export default function SignUp() {
+  const appCfg = useAppConfig();
+  const SUPPORT = appCfg.supportEmail;
+  // Staff can pause sign-ups from the console; say so before anyone fills in the form.
+  const paused = appCfg.features.signups ? null : <Alert>New sign-ups are paused. {appCfg.maintenanceMessage}</Alert>;
+  const freeMicro = appCfg.plans.FREE?.creditsMicro ?? 0;
+  const freeCredit = freeMicro > 0 ? formatUsd(freeMicro, { precision: 0 }) : null;
   const { signedIn } = useSession();
   const [step, setStep] = useState<"options" | "form" | "verify">("options");
   const [email, setEmail] = useState("");
@@ -74,7 +81,7 @@ export default function SignUp() {
     setError(null);
     try {
       const address = email.trim().toLowerCase();
-      await accountApi.signUp({ email: address, password, termsVersion: TERMS_VERSION, ...(replaceDeleted ? { replaceDeleted: true } : {}) });
+      await accountApi.signUp({ email: address, password, termsVersion: appCfg.termsVersion, ...(replaceDeleted ? { replaceDeleted: true } : {}) });
       setClosedAccount(null);
       setStep("verify");
       setInfo(replaceDeleted ? `We sent a 6-digit code to ${address}. When you verify it, your old account is permanently deleted.` : `We sent a 6-digit code to ${address}.`);
@@ -176,13 +183,15 @@ export default function SignUp() {
   if (step === "options") {
     return (
       <AuthScreen title="Create a Codaq account" footer={loginFooter}>
+        {paused}
         <AuthOptions onEmail={() => setStep("form")} />
       </AuthScreen>
     );
   }
 
   return (
-    <AuthScreen title="Sign up with email" subtitle="Includes $5 of AI credit. No card needed." back={() => setStep("options")} footer={loginFooter}>
+    <AuthScreen title="Sign up with email" subtitle={freeCredit ? `Includes ${freeCredit} of AI credit. No card needed.` : "No card needed."} back={() => setStep("options")} footer={loginFooter}>
+      {paused}
       {error ? (
         <Alert>
           <Text tone="danger" style={{ fontSize: 14, lineHeight: 20 }}>
@@ -196,9 +205,9 @@ export default function SignUp() {
         </Alert>
       ) : null}
       <Input label="Email" value={email} onChangeText={setEmail} placeholder="you@example.com" autoFocus autoCapitalize="none" autoCorrect={false} autoComplete="email" keyboardType="email-address" textContentType="emailAddress" />
-      <PasswordInput label="Password" value={password} onChangeText={setPassword} autoComplete="new-password" textContentType="newPassword" onSubmitEditing={() => valid && void signup()} />
+      <PasswordInput label="Password" value={password} onChangeText={setPassword} autoComplete="new-password" textContentType="newPassword" onSubmitEditing={() => valid && appCfg.features.signups && void signup()} />
       <PasswordChecklist password={password} />
-      <SubmitButton title="Create account" busy={busy} disabled={!valid} onPress={() => void signup()} />
+      <SubmitButton title="Create account" busy={busy} disabled={!valid || !appCfg.features.signups} onPress={() => void signup()} />
       <Text tone="slate" style={{ fontSize: 12, lineHeight: 18, textAlign: "center" }}>
         By creating an account you agree to the{" "}
         <Text tone="pink" style={{ fontSize: 12 }} accessibilityRole="link" onPress={() => void openLegal("terms")}>

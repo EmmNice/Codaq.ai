@@ -1,5 +1,6 @@
 import { AuthenticationDetails, CognitoUser, CognitoUserPool, type CognitoUserSession } from "amazon-cognito-identity-js";
 import { config } from "./config";
+import { getAppConfig } from "./app-config";
 import { isNetworkError, userMessage } from "./errors";
 import { hydrate, secureStorage } from "./secure-storage";
 
@@ -49,7 +50,7 @@ function friendly(err: unknown): AuthError {
   };
   let message = userMessage(err, map);
   if (code === "NotAuthorizedException" && /disabled/i.test(e.message ?? "")) {
-    message = "This account has been suspended. Contact support@codaq.com.";
+    message = `This account has been suspended. Contact ${getAppConfig().supportEmail}.`;
   }
   return new AuthError(code, message);
 }
