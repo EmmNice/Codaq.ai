@@ -41,4 +41,4 @@ Some newer models in the table aren't available yet. Modes start using them auto
 
 ## Which mode costs what
 
-Each model has its own price per token, and Max also takes more steps, so the same request costs more in Max than in Fast. See the rate table in [Credits and how usage is charged](/docs/billing/credits-and-usage#rates-per-model).
+Each model has its own price per token, and each mode is priced differently on top: **Codaq Fast** costs less than Auto and Codaq Pro, and **Codaq Max** costs more, because it uses the strongest models, plans with deeper reasoning and takes more steps. Auto and Codaq Pro are priced the same. On Free, every task is priced like Auto. See the rate table in [Credits and how usage is charged](/docs/billing/credits-and-usage#rates-per-model).

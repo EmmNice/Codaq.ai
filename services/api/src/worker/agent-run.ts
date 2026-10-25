@@ -733,6 +733,7 @@ export async function runToolAgent(
         estimateMicro: reservedMicro,
         rawCostMicro: result.rawMicro + wsCharge.rawMicro + review.rawMicro + media.rawMicro,
         markupX: multiplierOf(rate),
+        codaqMode: config.codaqMode ?? null,
         complexity: route.complexity,
         costBreakdown,
         designReview: review.last ? { overall: review.last.overall, scores: review.last.scores, passed: review.last.passed, summary: review.last.summary, runs: review.runs } : undefined,

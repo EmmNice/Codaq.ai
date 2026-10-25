@@ -300,6 +300,8 @@ export const SettingsBody = z.object({
   minMarkupX: z.number().min(MIN_MARKUP_X).max(MAX_MARKUP_X).optional(),
   /** Markup for Pay as you go accounts. Must be at least the plan markup. */
   paygMarkupX: z.number().min(MIN_MARKUP_X).max(MAX_MARKUP_X).optional(),
+  /** Markup per Codaq mode (Fast / Pro / Max). Each must be at least the margin floor. */
+  modeMarkupX: z.object({ fast: z.number().min(MIN_MARKUP_X).max(MAX_MARKUP_X), pro: z.number().min(MIN_MARKUP_X).max(MAX_MARKUP_X), max: z.number().min(MIN_MARKUP_X).max(MAX_MARKUP_X) }).optional(),
   maintenanceMessage: z.string().trim().min(5).max(300),
   bugReportEmail: z.string().trim().email().max(200).optional(),
   contactEmail: z.string().trim().email().max(200).optional(),
@@ -427,6 +429,9 @@ export async function updateSettings(staff: Staff, body: z.infer<typeof Settings
     );
   }
   const nextPayg = rest.paygMarkupX ?? before.paygMarkupX;
+  const modes = rest.modeMarkupX ?? before.modeMarkupX;
+  const low = (["fast", "pro", "max"] as const).find((m) => modes[m] < floor);
+  if (low) throw new HttpError(400, "MARKUP_BELOW_FLOOR", `The ${low} mode markup ${modes[low]}× is below the minimum margin floor of ${floor}×.`);
   if (nextPayg < nextMarkup) throw new HttpError(400, "PAYG_BELOW_PLAN", `Pay-as-you-go markup ${nextPayg}× can't be below the plan markup of ${nextMarkup}×.`);
   const { globalDailyRawCapUsd: _g, freeDailyRawCapUsd: _f, ...settingsOnly } = rest;
   void _g;

@@ -104,12 +104,15 @@ export function AgentPanel({
   onSecret,
   autonomy = "ask",
   onAutonomyChange,
+  starting,
 }: {
   generations: Generation[];
   stream: StreamState | null;
   notice: Notice | null;
   disabled: boolean;
   onSend: (prompt: string, model: ModelChoice) => void;
+  /** A first message handed over from the dashboard that is about to start (shown at once, no empty screen). */
+  starting?: string | null;
   onStop: () => void;
   onRestore: (index: number) => void;
   onOpenFile: (path: string) => void;
@@ -153,7 +156,7 @@ export function AgentPanel({
   return (
     <div className="flex h-full flex-col">
       <div ref={scroller} className="flex-1 space-y-6 overflow-y-auto px-4 py-5">
-        {generations.length === 0 && !stream && (
+        {generations.length === 0 && !stream && !starting && (
           <div className="px-1 pt-6">
             <p className="text-lg font-medium text-white">{canBuild ? "What should we build?" : "Plan your app with Codaq"}</p>
             <p className="mt-1 text-sm text-slate">
@@ -198,6 +201,12 @@ export function AgentPanel({
             />
           </Turn>
         ))}
+
+        {starting && !stream && (
+          <Turn prompt={starting}>
+            <AgentReply live status="Connecting…" plan={[]} doneSteps={0} files={[]} created={[]} writing={null} message="" footer={null} onOpenFile={onOpenFile} />
+          </Turn>
+        )}
 
         {stream && (
           <Turn prompt={stream.prompt}>

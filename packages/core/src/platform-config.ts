@@ -46,6 +46,11 @@ export interface PlatformConfig {
   minMarkupX: number;
   /** Markup for accounts on Pay as you go (no subscription). Never below markupX. */
   paygMarkupX: number;
+  /**
+   * Markup per Codaq mode, chosen manually by the customer. Auto (and Free, which has only Auto)
+   * keeps the plan markup above. Pay as you go keeps its premium on top (see rateFor).
+   */
+  modeMarkupX: { fast: number; pro: number; max: number };
   /** Shown to customers when a feature is off. */
   maintenanceMessage: string;
   /** Plan → models, when staff changed it (Plans & models). null = the defaults in entitlements.ts. */
@@ -74,6 +79,7 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   markupX: DEFAULT_MARKUP_X,
   minMarkupX: MIN_MARKUP_X,
   paygMarkupX: DEFAULT_PAYG_MARKUP_X,
+  modeMarkupX: { fast: 2, pro: 3, max: 5 },
   maintenanceMessage: "This feature is temporarily unavailable. Please try again soon.",
   planModels: null,
   bugReportEmail: "bugs@getcodaq.com",
@@ -104,6 +110,13 @@ export function normalizeConfig(stored: Partial<PlatformConfig> | null | undefin
     markupX,
     minMarkupX,
     paygMarkupX: Math.min(MAX_MARKUP_X, Math.max(markupX, typeof s.paygMarkupX === "number" && Number.isFinite(s.paygMarkupX) ? s.paygMarkupX : DEFAULT_PAYG_MARKUP_X)),
+    modeMarkupX: Object.fromEntries(
+      (["fast", "pro", "max"] as const).map((m) => {
+        const v = s.modeMarkupX?.[m];
+        // Never below the margin floor, never outside the hard range.
+        return [m, Math.min(MAX_MARKUP_X, Math.max(minMarkupX, typeof v === "number" && Number.isFinite(v) ? v : DEFAULT_PLATFORM_CONFIG.modeMarkupX[m]))];
+      }),
+    ) as PlatformConfig["modeMarkupX"],
     planModels: s.planModels ? normalizePlanModels(s.planModels) : null,
     billingCurrency: (BILLING_CURRENCIES as readonly string[]).includes(String(s.billingCurrency)) ? (s.billingCurrency as BillingCurrency) : "USD",
     usdExchangeRate: typeof s.usdExchangeRate === "number" && s.usdExchangeRate > 0 ? s.usdExchangeRate : 1,
@@ -140,4 +153,22 @@ export function effectiveCapMicro(defaultMicro: number, ceilingMicro: number, ov
   const ceiling = Math.max(defaultMicro, ceilingMicro);
   if (overrideUsd == null || !Number.isFinite(overrideUsd) || overrideUsd < 0) return Math.min(defaultMicro, ceiling);
   return Math.min(ceiling, Math.round(overrideUsd * 1_000_000));
+}
+
+/**
+ * The rate a task is priced at: the Codaq mode's markup when the customer chose a mode, otherwise
+ * (Auto, and always on Free) the plan markup. Pay as you go keeps its premium over plans: a mode's
+ * markup is scaled by paygMarkupX / markupX. Never below the margin floor.
+ */
+export function rateFor(
+  config: { markupX: number; minMarkupX?: number; paygMarkupX?: number; modeMarkupX?: { fast: number; pro: number; max: number } },
+  plan: string | undefined,
+  codaqMode: "fast" | "pro" | "max" | null | undefined,
+): MarkupRate {
+  if (!codaqMode || plan === "FREE") return rateForPlan(config, plan);
+  const floor = clampMinMarkupX(config.minMarkupX);
+  const base = Math.max(floor, config.markupX ?? DEFAULT_MARKUP_X);
+  const mode = config.modeMarkupX?.[codaqMode] ?? DEFAULT_PLATFORM_CONFIG.modeMarkupX[codaqMode];
+  const payg = plan === "PAYG" ? Math.max(base, config.paygMarkupX ?? DEFAULT_PAYG_MARKUP_X) / base : 1;
+  return rateFromMultiplier(Math.max(floor, mode * payg));
 }

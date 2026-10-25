@@ -10,6 +10,7 @@ import {
   hardDeadline,
   WORKER_TIMEOUT_SECONDS,
   computeCharge,
+  rateFor,
   rateForPlan,
   PlanModelError, ModeNotInPlanError, isModeChoice,
   limitsFor,
@@ -209,7 +210,8 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   if (!config.features.generation) return void (await fail(job, "FEATURE_DISABLED", config.maintenanceMessage));
   // Capture the markup once, at the start of the task (Pay as you go has its own); the whole task
   // is priced at this exact rate even if staff change the setting or the plan changes while it runs.
-  const rate = rateForPlan(config, profile.plan);
+  // The router call is priced at the plan rate; the task itself at its mode's rate (set after routing).
+  let rate = rateForPlan(config, profile.plan);
   if ((day.rawCostMicro ?? 0) >= caps.globalMicro) {
     console.error("GLOBAL DAILY SPEND CAP HIT", day);
     return void (await fail(job, "CAPACITY", "Codaq is at capacity right now. Please try again later."));
@@ -280,6 +282,8 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     if (e instanceof PlanModelError) return void (await fail(job, "MODEL_NOT_IN_PLAN", `${e.message} Choose Auto or upgrade to use it.`));
     throw e;
   }
+  // Codaq modes are priced differently (Fast below the plan rate, Max above). Auto keeps the plan rate.
+  rate = rateFor(config, profile.plan, route.codaqMode);
   const chat = route.mode === "chat";
   // Plans without the agent are refused before anything is reserved or charged (no plan is like this
   // by default; kept so staff or a future plan can switch the agent off).

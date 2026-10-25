@@ -692,7 +692,7 @@
    "building with ai",
    "modes"
   ],
-  "body": "You choose how Codaq works with an **AI mode** in the picker next to the prompt box. Each mode is a set of rules Codaq applies on its servers: which models it uses, how many steps the agent may take, and how carefully it plans and checks its work."
+  "body": "The picker next to the prompt box has **Auto** and three **AI modes**.\n\n- **Auto** (the default): Codaq picks the best model for each task. A quick edit gets a fast model and a new app gets a stronger one. Auto never uses the Max models.\n- **Codaq Fast, Pro and Max**: you choose how hard Codaq works. Each mode is a set of rules Codaq applies on its servers: which models it uses, how many steps the agent may take, and how carefully it plans and checks its work."
  },
  {
   "id": "docs:building/ai-models#the-three-modes",
@@ -702,7 +702,7 @@
    "building with ai",
    "modes"
   ],
-  "body": "|  | Codaq Fast | Codaq Pro | Codaq Max |\n| --- | --- | --- | --- |\n| Best for | Quickest and cheapest. Best for simple prompts and small edits. | Balanced speed, quality and cost. The default for building apps. | Strongest models with deeper reasoning, for complex apps and hard bugs. |\n| Builds use | Claude Haiku 4.5, then Claude Sonnet 4.6 | Claude Sonnet 5.5, then Claude Sonnet 4.6 | Claude Opus 5.5, then Claude Opus 4.6, then Claude Sonnet 5.5, then Claude Sonnet 4.6 |\n| Steps per task (model calls) | 25 | 60 | 100 |\n| Deeper reasoning before it starts | No | No | Yes |\n| Design review before it finishes | No | Yes | Yes |\n| Plans | Pay as you go, Pro, Scale, Team | Pay as you go, Pro, Scale, Team | Scale, Team |\n\n- **Codaq Fast** is the quickest and cheapest. Use it for small edits, questions and simple pages.\n- **Codaq Pro** is the default. It balances speed, quality and cost, and suits most apps.\n- **Codaq Max** uses the strongest models, plans with deeper reasoning before it starts, and can take more steps. Use it for complex apps, architecture changes, hard bugs and changes across many files. It costs more per task.\n\nIf you don't choose, Codaq uses **Codaq Pro**. Codaq never switches to Max on its own."
+  "body": "|  | Codaq Fast | Codaq Pro | Codaq Max |\n| --- | --- | --- | --- |\n| Best for | Quickest and cheapest. Best for simple prompts and small edits. | Balanced speed, quality and cost. The default for building apps. | Strongest models with deeper reasoning, for complex apps and hard bugs. |\n| Builds use | Claude Haiku 4.5, then Claude Sonnet 4.6 | Claude Sonnet 5.5, then Claude Sonnet 4.6 | Claude Opus 5.5, then Claude Opus 4.6, then Claude Sonnet 5.5, then Claude Sonnet 4.6 |\n| Steps per task (model calls) | 25 | 60 | 100 |\n| Deeper reasoning before it starts | No | No | Yes |\n| Design review before it finishes | No | Yes | Yes |\n| Plans | Pay as you go, Pro, Scale, Team | Pay as you go, Pro, Scale, Team | Scale, Team |\n\n- **Codaq Fast** is the quickest and cheapest. Use it for small edits, questions and simple pages.\n- **Codaq Pro** balances speed, quality and cost, and suits most apps.\n- **Codaq Max** uses the strongest models, plans with deeper reasoning before it starts, and can take more steps. Use it for complex apps, architecture changes, hard bugs and changes across many files. It costs more per task.\n\nIf you don't choose, Codaq uses **Auto**. Codaq never switches to Max on its own."
  },
  {
   "id": "docs:building/ai-models#modes-by-plan",
@@ -712,17 +712,17 @@
    "building with ai",
    "modes"
   ],
-  "body": "- **Free** builds with Codaq's standard setup (Claude Haiku 4.5 with a smaller step budget). Modes aren't available on Free.\n- **Pro and Pay as you go** can use Codaq Fast and Codaq Pro.\n- **Scale and Team** can use all three, including Codaq Max.\n\nModes your plan doesn't include show a lock with the plan that has them. The rule is enforced on Codaq's servers: a request in a mode your plan doesn't include is refused with a message such as \"Codaq Max needs the Scale plan or higher.\""
+  "body": "- **Free** uses Auto, which on Free builds with Claude Haiku 4.5 and a smaller step budget. Modes aren't available on Free.\n- **Pro and Pay as you go** have Auto, Codaq Fast and Codaq Pro.\n- **Scale and Team** have Auto and all three modes, including Codaq Max.\n\nModes your plan doesn't include show a lock with the plan that has them. The rule is enforced on Codaq's servers: a request in a mode your plan doesn't include is refused with a message such as \"Codaq Max needs the Scale plan or higher.\""
  },
  {
-  "id": "docs:building/ai-models#how-a-mode-picks-its-model",
-  "title": "AI modes: How a mode picks its model",
+  "id": "docs:building/ai-models#how-auto-and-the-modes-pick-a-model",
+  "title": "AI modes: How Auto and the modes pick a model",
   "url": "/docs/building/ai-models",
   "tags": [
    "building with ai",
    "modes"
   ],
-  "body": "1. A small, fast model reads your message and decides whether it's a question or a build, and how big the job is (light, standard or heavy). If that fails, simple rules decide instead.\n2. Codaq takes the first model from the mode's list that your plan includes and that is available. Questions and planning use the mode's chat models.\n3. If a model is unavailable when the request starts, Codaq continues on another one and tells you.\n\nA new app is always at least \"standard\". It's \"heavy\" when it asks for something complex (a dashboard, SaaS, CRM, shop, sign-in, payments, a backend or database) or the project is already large. In Codaq Max, tasks are never treated as light.\n\nThe router call itself costs a tiny amount of credit and is added to the request it routed."
+  "body": "1. A small, fast model reads your message and decides whether it's a question or a build, and how big the job is (light, standard or heavy). If that fails, simple rules decide instead.\n2. In a mode, Codaq takes the first model from that mode's list that your plan includes and that is available. Auto does the same from the balanced lists: light tasks get Haiku 4.5, other builds Sonnet. Questions and planning use the chat models.\n3. If a model is unavailable when the request starts, Codaq continues on another one and tells you.\n\nA new app is always at least \"standard\". It's \"heavy\" when it asks for something complex (a dashboard, SaaS, CRM, shop, sign-in, payments, a backend or database) or the project is already large. In Codaq Max, tasks are never treated as light.\n\nThe router call itself costs a tiny amount of credit and is added to the request it routed."
  },
  {
   "id": "docs:building/ai-models#models-by-plan",
