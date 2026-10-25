@@ -23,6 +23,37 @@ export function lowestVersion(range: string): string | null {
   return m ? m[1]! : null;
 }
 
+/** Build tools: they run while the app is built (on Codaq or the customer's machine), never in it. */
+const BUILD_TOOLS = /^(vite|@vitejs\/.+|esbuild|rollup|@rollup\/.+|webpack(-.+)?|parcel|typescript|tailwindcss|@tailwindcss\/.+|postcss(-.+)?|autoprefixer|eslint(-.+)?|@eslint\/.+|prettier|vitest|jest|@types\/.+|nodemon|ts-node|tsx|concurrently|launch-editor(-middleware)?)$/;
+
+/**
+ * npm packages that only take part in building or testing the app, not in what visitors or the
+ * server run: devDependencies (manifest or lockfile "dev": true) and well-known build tools. Their
+ * advisories (dev-server path tricks, Windows-only CLI quirks) are reported, but don't block.
+ */
+export function devOnlyPackages(files: Record<string, string>): Set<string> {
+  const runtime = new Set<string>();
+  const dev = new Set<string>();
+  for (const [path, content] of Object.entries(files)) {
+    try {
+      if (/(^|\/)package\.json$/.test(path) && !/node_modules\//.test(path)) {
+        const pkg = JSON.parse(content) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+        for (const n of Object.keys(pkg.dependencies ?? {})) runtime.add(n);
+        for (const n of Object.keys(pkg.devDependencies ?? {})) dev.add(n);
+      } else if (/(^|\/)package-lock\.json$/.test(path)) {
+        const lock = JSON.parse(content) as { packages?: Record<string, { dev?: boolean }> };
+        for (const [key, p] of Object.entries(lock.packages ?? {})) if (key && p.dev) dev.add(key.replace(/^.*node_modules\//, ""));
+      }
+    } catch {
+      /* unreadable: treated as runtime */
+    }
+  }
+  const out = new Set<string>();
+  for (const n of dev) if (!runtime.has(n) || BUILD_TOOLS.test(n)) out.add(n);
+  for (const n of runtime) if (BUILD_TOOLS.test(n)) out.add(n);
+  return out;
+}
+
 export function dependencies(files: Record<string, string>): Dependency[] {
   const out = new Map<string, Dependency>();
   const add = (d: Dependency) => {

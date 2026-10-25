@@ -14,7 +14,7 @@ import { buildReport, codaqChecks, type GateFinding, type GateReport, type GateS
 export type { GateStage };
 import { inspectSbom } from "./inspector.js";
 import { resolveDependencies } from "./scanners.js";
-import { dependencies } from "./sbom.js";
+import { devOnlyPackages, dependencies } from "./sbom.js";
 
 const lambda = new LambdaClient({});
 
@@ -89,5 +89,12 @@ export async function securityGate(allFiles: Record<string, string>, stage: Gate
     );
   }
   await Promise.all(jobs);
+  // Build-only packages: what they're flagged for can't reach visitors, so at most Medium.
+  const devOnly = devOnlyPackages(allFiles);
+  for (const f of findings) {
+    if (f.package?.ecosystem !== "npm" || !devOnly.has(f.package.name) || (f.severity !== "critical" && f.severity !== "high")) continue;
+    f.severity = "medium";
+    f.explanation = `${f.explanation} ${f.package.name} is only used to build or test the app, not in the published app, so this doesn't block publishing.`.trim();
+  }
   return buildReport({ findings, files, tools });
 }

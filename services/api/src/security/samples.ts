@@ -304,6 +304,19 @@ export const SAMPLES: Sample[] = [
     blocking: false,
   },
   {
+    // Regression: a plain React counter built with Vite 5 (dev server advisories are build-time only).
+    id: "clean-vite-counter",
+    blocking: false,
+    title: "React counter app built with Vite",
+    files: {
+      "package.json": JSON.stringify({ name: "counter", private: true, type: "module", scripts: { dev: "vite", build: "vite build" }, dependencies: { react: "^18.3.1", "react-dom": "^18.3.1" }, devDependencies: { vite: "^5.4.21", "@vitejs/plugin-react": "^4.3.4" } }, null, 2),
+      "index.html": '<!doctype html><html><head><meta charset="utf-8"><title>Counter</title></head><body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body></html>',
+      "src/main.jsx": 'import { createRoot } from "react-dom/client";\nimport App from "./App.jsx";\ncreateRoot(document.getElementById("root")).render(<App />);\n',
+      "src/App.jsx": 'import { useState } from "react";\nexport default function App() {\n  const [n, setN] = useState(0);\n  return (<main><h1>{n}</h1><button onClick={() => setN(n - 1)}>-</button><button onClick={() => setN(n + 1)}>+</button></main>);\n}\n',
+    },
+    expect: [],
+  },
+  {
     id: "clean-api",
     title: "A well-built API (must pass)",
     files: {

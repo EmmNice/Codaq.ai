@@ -53,7 +53,8 @@ try {
       }
       check(`${s.id}: no secret value in the report`, !/AKIA[0-9A-Z]{16}|sk_live_[0-9A-Za-z]{10}/.test(JSON.stringify(r)));
     }
-    const vuln = await securityGate(SAMPLES.find((s) => s.id === "vulnerable-deps")!.files, "deploy");
+    // Exact pins: the sample's ranges resolve to today's patched releases, which have nothing to find.
+    const vuln = await securityGate({ "package.json": JSON.stringify({ name: "old-deps", dependencies: { lodash: "4.17.15", jsonwebtoken: "8.5.1" } }), "server.js": 'const _ = require("lodash");\nmodule.exports = _;\n' }, "deploy");
     const insp = vuln.tools.find((t) => t.tool === "inspector");
     check("Amazon Inspector ran for real at the deploy stage", Boolean(insp?.ok), insp);
     check("Inspector found the vulnerable packages", vuln.findings.some((f) => f.tool === "inspector"), vuln.findings.filter((f) => f.tool === "inspector").map((f) => f.rule).slice(0, 5));
