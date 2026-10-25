@@ -107,6 +107,23 @@ try {
   check("pip install works (through the proxy)", /PIP_OK/.test(py.stdout ?? ""), (py.stdout ?? "").slice(-160));
   const go = await exec("printf 'module t\\n\\ngo 1.22\\n' > go.mod && go get github.com/google/uuid 2>&1 | tail -2; echo GO_EXIT=$?", 240);
   check("go module download works (through the proxy)", /GO_EXIT=0/.test(go.stdout ?? ""), (go.stdout ?? "").slice(-160));
+
+  // HARDENING (docs/security/README.md): unprivileged commands, no wildcard AWS egress, endpoint policies.
+  const who = await exec("id -u; find / -xdev -perm -4000 -type f 2>/dev/null | wc -l; touch /usr/local/bin/x 2>/dev/null && echo SYSTEM_WRITABLE || echo SYSTEM_PROTECTED");
+  const [uid, suid, sys] = (who.stdout ?? "").trim().split("\n");
+  check("agent commands run as an unprivileged user", uid === "1000", who.stdout);
+  check("no setuid binaries in the workspace", suid === "0", who.stdout);
+  check("system files are read-only to agent commands", sys === "SYSTEM_PROTECTED", who.stdout);
+  const env1 = await exec(`node -e "try{require('fs').readFileSync('/proc/1/environ');console.log('READABLE')}catch(e){console.log(e.code)}"`);
+  check("the container's environment (sandbox token) is unreadable", /EACCES/.test(env1.stdout ?? ""), env1.stdout);
+  const awsAny = await exec('curl -s -m 15 -o /dev/null -w "%{http_code}" https://sts.amazonaws.com/; echo');
+  check("arbitrary AWS endpoints (*.amazonaws.com) are blocked by the proxy", (awsAny.stdout ?? "").trim() === "000", awsAny.stdout);
+  const apiHost = workerEnv.APPDB_TOKEN_URL ? new URL(workerEnv.APPDB_TOKEN_URL).host : "";
+  const own = await exec(`curl -s -m 15 -o /dev/null -w "%{http_code}" https://${apiHost}/app-config; echo`);
+  // Through a refused CONNECT curl reports 000; any real HTTP status means the API answered.
+  check("Codaq's own API is still reachable through the proxy", Boolean(apiHost) && /^[1-5]\d\d$/.test((own.stdout ?? "").trim()), { apiHost, code: own.stdout });
+  const foreign = await exec('curl -s -m 15 -o /dev/null -w "%{http_code}" https://s3.us-east-1.amazonaws.com/aws-codaq-not-ours-' + Date.now() + "/x; echo");
+  check("other S3 buckets are refused at the S3 endpoint", /^403/.test((foreign.stdout ?? "").trim()), foreign.stdout);
 } finally {
   await ecs.send(new StopTaskCommand({ cluster, task: taskArn, reason: "codaq: egress test done" })).catch(() => undefined);
   const left = await ecs.send(new ListTasksCommand({ cluster, desiredStatus: "RUNNING" })).then((l) => l.taskArns?.length ?? 0);

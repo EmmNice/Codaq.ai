@@ -10,6 +10,7 @@ import { userMessage } from "@/lib/errors";
 import { openLegal } from "@/lib/legal";
 import { formatUsd } from "@codaq/core";
 import { useAppConfig } from "@/lib/app-config";
+import { TurnstileSheet } from "@/components/turnstile-sheet";
 import { useSession } from "@/lib/session";
 import { palettes, radius } from "@/lib/theme";
 
@@ -55,6 +56,8 @@ export default function SignUp() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  // Turnstile, only when the server asks for it (high-risk sign-ups with keys configured).
+  const [captcha, setCaptcha] = useState<{ siteKey: string; resolve: (t: string | null) => void } | null>(null);
   const [closedAccount, setClosedAccount] = useState<{ purgeAfter?: string } | null>(null);
 
   // Resume an interrupted sign-up (app closed, lost connection). The password is never stored.
@@ -81,7 +84,11 @@ export default function SignUp() {
     setError(null);
     try {
       const address = email.trim().toLowerCase();
-      await accountApi.signUp({ email: address, password, termsVersion: appCfg.termsVersion, ...(replaceDeleted ? { replaceDeleted: true } : {}) }, () => setInfo("Checking your connection, one moment…"));
+      await accountApi.signUp(
+        { email: address, password, termsVersion: appCfg.termsVersion, ...(replaceDeleted ? { replaceDeleted: true } : {}) },
+        () => setInfo("Checking your connection, one moment…"),
+        (siteKey) => new Promise<string | null>((resolve) => setCaptcha({ siteKey, resolve })),
+      );
       setClosedAccount(null);
       setStep("verify");
       setInfo(replaceDeleted ? `We sent a 6-digit code to ${address}. When you verify it, your old account is permanently deleted.` : `We sent a 6-digit code to ${address}.`);
@@ -191,6 +198,7 @@ export default function SignUp() {
 
   return (
     <AuthScreen title="Sign up with email" subtitle={freeCredit ? `Includes ${freeCredit} of AI credit. No card needed.` : "No card needed."} back={() => setStep("options")} footer={loginFooter}>
+      {captcha ? <TurnstileSheet siteKey={captcha.siteKey} onToken={(tok) => (captcha.resolve(tok), setCaptcha(null))} onClose={() => (captcha.resolve(null), setCaptcha(null))} /> : null}
       {paused}
       {error ? (
         <Alert>

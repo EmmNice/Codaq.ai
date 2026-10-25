@@ -91,6 +91,12 @@ export interface SecurityPolicy {
     challengeTtlSeconds: number;
     /** Always challenge every sign-up (emergency control). */
     challengeAll: boolean;
+    /**
+     * CAPTCHA (Cloudflare Turnstile) on top of the proof-of-work check, when keys are configured:
+     * "high_risk" = only when the sign-up looks automated (hidden field filled, high risk score,
+     * or 3+ warning signs), "always", or "off".
+     */
+    captcha: "off" | "high_risk" | "always";
   };
   login: {
     /** Sign-in attempts per account per hour before a temporary pause (brute force). */
@@ -182,13 +188,11 @@ export const DEFAULT_SECURITY_POLICY: SecurityPolicy = {
     prompt_rate: W(15),
     loop_breaker: W(5),
     spend_ceiling: W(10),
-    // Not "strong" until monitor mode has measured the false-positive rate on real prompts.
-    acceptable_use: W(30),
+    acceptable_use: W(40, true),
     acceptable_use_review: W(15),
     malicious_code: W(40, true),
     prompt_injection: W(15),
-    // Polling a just-deleted project or a revoked collaborator tab also produces denials.
-    cross_tenant_probe: W(25),
+    cross_tenant_probe: W(30, true),
     payment_mismatch: W(30, true),
     payment_dispute: W(35, true),
     checkout_velocity: W(15),
@@ -209,6 +213,7 @@ export const DEFAULT_SECURITY_POLICY: SecurityPolicy = {
     challengeMaxBits: 18,
     challengeTtlSeconds: 600,
     challengeAll: false,
+    captcha: "high_risk",
   },
   login: { attemptsPerAccountPerHour: 30, resetEmailsPerHour: 5, globalFailuresPer10Min: 300 },
   usage: { promptsPerMinute: 10, throttledPromptsPerMinute: 4, checkoutsPerHour: 10, crossTenantDenialsPerHour: 20 },
@@ -285,6 +290,7 @@ export function normalizeSecurityPolicy(stored: unknown): SecurityPolicy {
       challengeMaxBits: num(su.challengeMaxBits, d.signup.challengeMaxBits, challengeBits, 26),
       challengeTtlSeconds: num(su.challengeTtlSeconds, d.signup.challengeTtlSeconds, 60, 3600),
       challengeAll: bool(su.challengeAll, d.signup.challengeAll),
+      captcha: su.captcha === "off" || su.captcha === "always" ? su.captcha : "high_risk",
     },
     login: {
       attemptsPerAccountPerHour: Math.round(num(lo.attemptsPerAccountPerHour, d.login.attemptsPerAccountPerHour, 5, 1000)),

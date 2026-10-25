@@ -335,6 +335,17 @@ export async function reserve(input: {
             },
           }]),
           {
+            // 2. Per-account daily safety ceiling (customer credit, settled + in flight).
+            Update: {
+              TableName: env.tableName,
+              Key: SPEND_DAY_KEY(sub, day),
+              UpdateExpression: "ADD committedMicro :amt SET #ttl = if_not_exists(#ttl, :ttl)",
+              ConditionExpression: "attribute_not_exists(committedMicro) OR committedMicro <= :room",
+              ExpressionAttributeNames: { "#ttl": "ttl" },
+              ExpressionAttributeValues: { ":amt": amountMicro, ":room": ceilingMicro - amountMicro, ":ttl": ttlIn(3 * 86400) },
+            },
+          },
+          {
             Put: {
               TableName: env.tableName,
               Item: {
@@ -677,88 +688,6 @@ export async function chargeUsage(input: { sub: string; kind: LedgerKind; charge
   throw new Error("Could not charge usage: the balance kept changing.");
 }
 
-/** Credit a Paystack payment granted (plan or pay-as-you-go), from the ledger. 0 if none. */
-export async function creditGrantedBy(sub: string, reference: string): Promise<number> {
-  let total = 0;
-  let start: Record<string, unknown> | undefined;
-  do {
-    const r = await ddb.send(
-      new QueryCommand({
-        TableName: env.tableName,
-        KeyConditionExpression: "PK = :pk AND begins_with(SK, :l)",
-        FilterExpression: "#src = :src AND amountMicro > :z",
-        ExpressionAttributeNames: { "#src": "source" },
-        ExpressionAttributeValues: { ":pk": `USER#${sub}`, ":l": "LEDGER#", ":src": `paystack:${reference}`, ":z": 0 },
-        ExclusiveStartKey: start,
-      }),
-    );
-    for (const i of r.Items ?? []) total += Number(i.amountMicro ?? 0);
-    start = r.LastEvaluatedKey;
-  } while (start);
-  return total;
-}
-
-/**
- * Refund / chargeback reconciliation: takes back the credit a payment bought, in proportion to the
- * amount refunded (`fraction`, 0-1). Never more than the payment granted in total across all its
- * refunds and disputes (tracked on REVERSAL#<reference>), never below a zero balance; anything the
- * customer already spent is recorded as a shortfall for staff. Idempotent per `eventKey`.
- */
-export async function reversePaymentCredit(input: { sub: string; reference: string; fraction: number; eventKey: string; reason: "refund" | "dispute" }): Promise<{ reversedMicro: number; shortfallMicro: number; duplicate: boolean; grantedMicro: number }> {
-  const granted = await creditGrantedBy(input.sub, input.reference);
-  const fraction = Math.min(1, Math.max(0, Number.isFinite(input.fraction) ? input.fraction : 1));
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const [profile, prior] = await Promise.all([
-      getProfile(input.sub),
-      ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `REVERSAL#${input.reference}`, SK: "TOTAL" }, ConsistentRead: true })).then((r) => r.Item),
-    ]);
-    if (!profile) return { reversedMicro: 0, shortfallMicro: 0, duplicate: false, grantedMicro: granted };
-    const already = Number(prior?.reversedMicro ?? 0);
-    const target = Math.max(0, Math.min(Math.round(granted * fraction), granted - already));
-    const take = Math.min(target, Math.max(0, profile.balanceMicro));
-    const shortfall = target - take;
-    const purchasedTake = Math.min(take, Math.max(0, Number((profile as { purchasedMicro?: number }).purchasedMicro ?? 0)));
-    const now = nowIso();
-    try {
-      await ddb.send(
-        new TransactWriteCommand({
-          TransactItems: [
-            { Put: { TableName: env.tableName, Item: { PK: `REVERSAL#${input.reference}`, SK: `EVENT#${input.eventKey}`, sub: input.sub, reason: input.reason, targetMicro: target, createdAt: now, ttl: ttlIn(800 * 86400) }, ConditionExpression: "attribute_not_exists(PK)" } },
-            {
-              Update: {
-                TableName: env.tableName,
-                Key: { PK: `REVERSAL#${input.reference}`, SK: "TOTAL" },
-                UpdateExpression: "SET #sub = :sub, updatedAt = :now ADD reversedMicro :t, shortfallMicro :sf",
-                ConditionExpression: "attribute_not_exists(reversedMicro) OR reversedMicro = :already",
-                ExpressionAttributeNames: { "#sub": "sub" },
-                ExpressionAttributeValues: { ":sub": input.sub, ":now": now, ":t": target, ":sf": shortfall, ":already": already },
-              },
-            },
-            {
-              Update: {
-                TableName: env.tableName,
-                Key: keys.user(input.sub),
-                UpdateExpression: "SET balanceMicro = balanceMicro - :take, purchasedMicro = if_not_exists(purchasedMicro, :z) - :ptake, updatedAt = :now ADD reversalShortfallMicro :sf",
-                ConditionExpression: "attribute_exists(PK) AND balanceMicro >= :take",
-                ExpressionAttributeValues: { ":take": take, ":ptake": purchasedTake, ":z": 0, ":sf": shortfall, ":now": now },
-              },
-            },
-            { Put: { TableName: env.tableName, Item: ledgerItem(input.sub, "PAYMENT_REVERSAL", -take, { source: `paystack:${input.reference}`, reason: input.reason, fraction, shortfallMicro: shortfall, note: input.reason === "refund" ? "Payment refunded: credit it bought removed" : "Payment disputed: credit it bought held" }) } },
-          ],
-        }),
-      );
-      await addStats({ reversals: 1, reversed_micro: take, ...(shortfall ? { reversal_shortfall_micro: shortfall } : {}) });
-      return { reversedMicro: take, shortfallMicro: shortfall, duplicate: false, grantedMicro: granted };
-    } catch (err) {
-      const reasons = (err as { CancellationReasons?: { Code?: string }[] }).CancellationReasons;
-      if (reasons?.[0]?.Code === "ConditionalCheckFailed") return { reversedMicro: 0, shortfallMicro: 0, duplicate: true, grantedMicro: granted };
-      if (!isConditionalFailure(err)) throw err;
-      // The balance or the running total changed between read and write: retry with fresh values.
-    }
-  }
-  throw new Error("Could not reverse payment credit: the balance kept changing.");
-}
-
 /** Admin credit top-up / deduction. Never takes a balance below zero. */
 export async function adminAdjust(input: { sub: string; amountMicro: number; adminSub: string; note: string }) {
   if (!Number.isSafeInteger(input.amountMicro) || input.amountMicro === 0) throw new RangeError("Invalid amount");
@@ -869,4 +798,72 @@ export async function addPurchasedCredit(input: { sub: string; creditMicro: numb
     }),
   );
   return { plan };
+}
+
+/** Credit a refund takes back: the refunded share of what the payment granted (pure, tested). */
+export function clawbackAmount(p: { grantedMicro: number; paidMinor: number; refundedMinor: number; alreadyClawedMicro: number }): number {
+  if (!(p.grantedMicro > 0) || !(p.paidMinor > 0) || !(p.refundedMinor > 0)) return 0;
+  const share = Math.min(1, p.refundedMinor / p.paidMinor);
+  return Math.max(0, Math.min(p.grantedMicro - p.alreadyClawedMicro, Math.round(p.grantedMicro * share)));
+}
+
+/**
+ * Takes back the credit a refunded payment granted, once per refund (`refundId`), in proportion
+ * to the amount refunded, and never more than the payment granted in total. The balance never
+ * goes below zero: credit the customer already used is recorded as a shortfall for staff.
+ * Bought pay-as-you-go credit is reduced with it.
+ */
+export async function clawbackRefund(input: { reference: string; refundId: string; refundedMinor: number; actor: string }): Promise<{ applied: boolean; reason?: string; sub?: string; takenMicro?: number; shortfallMicro?: number }> {
+  const pay = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `PAYMENT#${input.reference}`, SK: "DONE" }, ConsistentRead: true }))).Item;
+  if (!pay?.sub) return { applied: false, reason: "unknown payment" };
+  const sub = String(pay.sub);
+  if (!(Number(pay.grantedMicro) > 0) || !(Number(pay.amountMinor) > 0)) return { applied: false, reason: "payment predates refund tracking", sub };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const [profile, cur] = await Promise.all([
+      getProfile(sub),
+      ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `PAYMENT#${input.reference}`, SK: "DONE" }, ConsistentRead: true })).then((r) => r.Item!),
+    ]);
+    if (!profile) return { applied: false, reason: "account not found", sub };
+    const clawed = Number(cur.clawedMicro ?? 0);
+    const target = clawbackAmount({ grantedMicro: Number(cur.grantedMicro), paidMinor: Number(cur.amountMinor), refundedMinor: input.refundedMinor, alreadyClawedMicro: clawed });
+    if (target === 0) return { applied: false, reason: "nothing left to take back", sub };
+    const take = Math.min(profile.balanceMicro, target);
+    const shortfall = target - take;
+    const purchasedAfter = cur.kind === "topup" ? Math.max(0, Number(profile.purchasedMicro ?? 0) - take) : Number(profile.purchasedMicro ?? 0);
+    try {
+      await ddb.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            { Put: { TableName: env.tableName, Item: { PK: `CLAWBACK#${input.refundId}`, SK: "DONE", sub, reference: input.reference, createdAt: nowIso(), ttl: ttlIn(400 * 86400) }, ConditionExpression: "attribute_not_exists(PK)" } },
+            {
+              Update: {
+                TableName: env.tableName,
+                Key: { PK: `PAYMENT#${input.reference}`, SK: "DONE" },
+                UpdateExpression: "SET clawedMicro = :after",
+                ConditionExpression: clawed ? "clawedMicro = :before" : "attribute_not_exists(clawedMicro)",
+                ExpressionAttributeValues: { ":after": clawed + target, ...(clawed ? { ":before": clawed } : {}) },
+              },
+            },
+            {
+              Update: {
+                TableName: env.tableName,
+                Key: keys.user(sub),
+                UpdateExpression: "SET balanceMicro = balanceMicro - :take, purchasedMicro = :p, updatedAt = :now",
+                ConditionExpression: "balanceMicro >= :take",
+                ExpressionAttributeValues: { ":take": take, ":p": purchasedAfter, ":now": nowIso() },
+              },
+            },
+            { Put: { TableName: env.tableName, Item: ledgerItem(sub, "REFUND", -take, { source: `paystack:${input.reference}`, refundId: input.refundId, refundedMinor: input.refundedMinor, shortfallMicro: shortfall || undefined, note: "Credit removed for a refunded payment" }) } },
+          ],
+        }),
+      );
+      return { applied: true, sub, takenMicro: take, shortfallMicro: shortfall };
+    } catch (err) {
+      const reasons = (err as { CancellationReasons?: { Code?: string }[] }).CancellationReasons;
+      if (reasons?.[0]?.Code === "ConditionalCheckFailed") return { applied: false, reason: "already applied", sub };
+      if (!isConditionalFailure(err)) throw err;
+      // Balance or clawed total moved concurrently: re-read and retry.
+    }
+  }
+  throw new Error("Could not apply the refund clawback: the balance kept changing.");
 }

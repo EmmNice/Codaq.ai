@@ -56,10 +56,10 @@ export interface StageConfig {
    */
   egressLockdown: boolean;
   /**
-   * Cognito threat protection (compromised-credential detection and adaptive sign-in risk).
-   * Needs the Cognito PLUS feature plan (billed per monthly active user), so it is off by default;
-   * Codaq's own sign-in throttling (auth/triggers.ts) works without it. "audit" logs risk only,
-   * "enforce" blocks high-risk sign-ins. Enable with -c cognitoThreatProtection=audit|enforce.
+   * Cognito threat protection (leaked-password detection and adaptive sign-in risk, per IP and
+   * device). Needs the Cognito PLUS feature plan (billed per monthly active user). "audit" only
+   * records each sign-in's risk; "enforce" acts on it proportionately (see customer-auth.ts).
+   * Override with -c cognitoThreatProtection=off|audit|enforce.
    */
   cognitoThreatProtection: "off" | "audit" | "enforce";
   /**
@@ -109,7 +109,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
     capabilities: { ...OFF, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true }, // enabled one at a time after live checks
     egressLockdown: true, // C1: untrusted code runs with no direct internet (verified on dev)
-    cognitoThreatProtection: "off",
+    cognitoThreatProtection: "audit", // logs sign-in risk without acting on it; covered by AWS Activate credits
     securityDefaultMode: "enforce",
   },
   prod: {
@@ -134,7 +134,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
     capabilities: { ...OFF, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true }, // enabled one at a time after live checks
     egressLockdown: true, // C1, verified on dev (eval/egress.ts)
-    cognitoThreatProtection: "off",
+    cognitoThreatProtection: "enforce", // adaptive sign-in risk + leaked-password checks (PLUS tier, covered by AWS Activate credits)
     securityDefaultMode: "monitor",
   },
   // Isolated stage for agent-quality/feature work and live evals, so that work never redeploys

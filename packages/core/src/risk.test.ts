@@ -53,7 +53,7 @@ describe("decide", () => {
     expect(decide({ action: "ai_task", state: s, policy: P, now: NOW }).outcome).toBe("block_action");
   });
   it("restricts with a high score from two kinds incl. a strong one, and asks for review", () => {
-    const d = decide({ action: "ai_task", state: withSignals("malicious_code", "acceptable_use", "acceptable_use", "prompt_rate"), policy: P, now: NOW });
+    const d = decide({ action: "ai_task", state: withSignals("malicious_code", "acceptable_use", "prompt_rate"), policy: P, now: NOW });
     expect(d.outcome).toBe("restrict");
     expect(d.needsReview).toBe(true);
     expect(d.severity).toBe("high");
@@ -71,7 +71,7 @@ describe("decide", () => {
     expect(decide({ action: "ai_task", state: t, policy: P, ai: ai({}), now: NOW }).outcome).toBe("throttle");
   });
   it("AI can't lower a deterministic outcome and low-confidence AI is ignored", () => {
-    const s = withSignals("malicious_code", "acceptable_use", "acceptable_use", "prompt_rate");
+    const s = withSignals("malicious_code", "acceptable_use", "prompt_rate");
     expect(decide({ action: "ai_task", state: s, policy: P, ai: ai({ riskLevel: "low", recommendedAction: "none" }), now: NOW }).outcome).toBe("restrict");
     const d = decide({ action: "ai_task", state: EMPTY_RISK, policy: P, ai: ai({ confidence: 0.3 }), now: NOW });
     expect(d.outcome).toBe("allow");
@@ -83,12 +83,12 @@ describe("decide", () => {
     expect(decide({ action: "ai_task", state: withSignals("malicious_code", "loop_breaker"), policy: P, ai: ai({}), now: NOW }).wantsAiReview).toBe(false);
   });
   it("allowlisted subjects are not challenged or restricted", () => {
-    const d = decide({ action: "ai_task", state: withSignals("malicious_code", "acceptable_use", "acceptable_use", "prompt_rate"), policy: P, allowlisted: true, now: NOW });
+    const d = decide({ action: "ai_task", state: withSignals("malicious_code", "acceptable_use", "prompt_rate"), policy: P, allowlisted: true, now: NOW });
     expect(d.outcome).toBe("monitor");
   });
   it("monitor mode records the shadow outcome but enforces nothing harsh", () => {
     const m = normalizeSecurityPolicy({ mode: "monitor" });
-    const d = decide({ action: "ai_task", state: withSignals("malicious_code", "acceptable_use", "acceptable_use", "prompt_rate"), policy: m, now: NOW });
+    const d = decide({ action: "ai_task", state: withSignals("malicious_code", "acceptable_use", "prompt_rate"), policy: m, now: NOW });
     expect(d.outcome).toBe("monitor");
     expect(d.shadowOutcome).toBe("restrict");
     expect(decide({ action: "ai_task", state: EMPTY_RISK, policy: m, floor: "block_action", now: NOW }).outcome).toBe("block_action");

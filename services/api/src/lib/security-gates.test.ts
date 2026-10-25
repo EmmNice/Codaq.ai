@@ -37,7 +37,7 @@ describe("writeBlock (restricted accounts keep read access and support)", () => 
 describe("signupGate (challenge, don't block)", () => {
   const base = { policy: P, ip: "41.58.10.20", ipAttempts: 1, netAttempts: 1, globalAttempts10m: 1, honeypot: false, automation: false, farmed: false, riskOutcome: "allow" };
   it("a normal sign-up sees nothing", () => {
-    expect(signupGate(base)).toEqual({ hardLimit: false, challengeBits: null, reasons: [] });
+    expect(signupGate(base)).toEqual({ hardLimit: false, challengeBits: null, reasons: [], captcha: false });
   });
   it("a busy network gets a challenge, not a block", () => {
     const g = signupGate({ ...base, ipAttempts: 6 });
@@ -58,11 +58,30 @@ describe("signupGate (challenge, don't block)", () => {
   });
   it("allowlisted networks skip velocity and risk checks but not bot tells", () => {
     const pol = normalizeSecurityPolicy({ allowlist: { ips: ["41.58.10.0/24"] } });
-    expect(signupGate({ ...base, policy: pol, ipAttempts: 500, netAttempts: 500, riskOutcome: "restrict" })).toEqual({ hardLimit: false, challengeBits: null, reasons: [] });
+    expect(signupGate({ ...base, policy: pol, ipAttempts: 500, netAttempts: 500, riskOutcome: "restrict" })).toEqual({ hardLimit: false, challengeBits: null, reasons: [], captcha: false });
     expect(signupGate({ ...base, policy: pol, honeypot: true }).challengeBits).not.toBeNull();
   });
   it("platform-wide burst and the emergency switch challenge everyone (cheaply)", () => {
     expect(signupGate({ ...base, globalAttempts10m: P.signup.globalBurstPer10Min + 1 }).challengeBits).toBe(P.signup.challengeBits);
     expect(signupGate({ ...base, policy: normalizeSecurityPolicy({ signup: { challengeAll: true } }) }).challengeBits).toBe(P.signup.challengeBits);
+  });
+});
+
+describe("signupGate: CAPTCHA only when it clearly looks automated", () => {
+  const base = { policy: P, ip: "41.58.10.20", ipAttempts: 1, netAttempts: 1, globalAttempts10m: 1, honeypot: false, automation: false, farmed: false, riskOutcome: "allow" };
+  it("a busy network gets proof-of-work only", () => {
+    expect(signupGate({ ...base, ipAttempts: 6 }).captcha).toBe(false);
+    expect(signupGate({ ...base, ipAttempts: 6, netAttempts: 16 }).captcha).toBe(false);
+  });
+  it("a filled hidden field, a high risk score or 3+ warning signs add a CAPTCHA", () => {
+    expect(signupGate({ ...base, honeypot: true }).captcha).toBe(true);
+    expect(signupGate({ ...base, riskOutcome: "throttle" }).captcha).toBe(true);
+    expect(signupGate({ ...base, ipAttempts: 6, automation: true, farmed: true }).captcha).toBe(true);
+  });
+  it("respects the policy switch", () => {
+    expect(signupGate({ ...base, honeypot: true, policy: normalizeSecurityPolicy({ signup: { captcha: "off" } }) }).captcha).toBe(false);
+    const always = signupGate({ ...base, policy: normalizeSecurityPolicy({ signup: { captcha: "always" } }) });
+    expect(always.captcha).toBe(true);
+    expect(always.challengeBits).toBe(P.signup.challengeBits);
   });
 });

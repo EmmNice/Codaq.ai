@@ -3,8 +3,12 @@
  * Codaq sandbox daemon: runs inside an isolated workspace container and executes the coding
  * agent's tool calls. Zero dependencies, so it starts on any image with Node 18+.
  *
- * Security model: the container itself is the boundary (no AWS role, all Linux capabilities
- * dropped, own VPC, reachable only from the relay Lambda). This daemon adds:
+ * Security model: the container itself is the boundary (no AWS role, every Linux capability
+ * dropped except SETUID/SETGID, own VPC, reachable only from the relay Lambda). This daemon adds:
+ *   - every agent / user command runs as an unprivileged user (SANDBOX_UID, default 1000): it
+ *     can't change system files, read the daemon's token or environment, or signal the daemon.
+ *     Only the daemon itself (root, no other capabilities) installs language runtimes with apt,
+ *     using fixed commands and a fixed environment,
  *   - a per-workspace bearer token,
  *   - paths confined to /workspace,
  *   - hard timeouts, output caps and a scrubbed environment for every command.
@@ -21,7 +25,7 @@
  *   POST /http          { port, path, method?, body? } → { status, headers, body }   (inside the container)
  */
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync, readdirSync, existsSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, readdirSync, existsSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join, normalize, relative, resolve } from "node:path";
 
@@ -41,7 +45,21 @@ if (!TOKEN || TOKEN.length < 24) {
   console.error("SANDBOX_TOKEN missing; refusing to start");
   process.exit(1);
 }
-mkdirSync(ROOT, { recursive: true });
+/**
+ * Unprivileged identity for every command (set by the task definition). Unset (older task
+ * definitions, local runs) keeps the previous behaviour: commands run as the daemon's user.
+ */
+const SANDBOX_UID = Number(process.env.SANDBOX_UID ?? 0);
+const DROP = SANDBOX_UID > 0 && process.getuid?.() === 0 ? { uid: SANDBOX_UID, gid: SANDBOX_UID } : {};
+const HOME = DROP.uid ? "/home/codaq" : "/root";
+// Files the daemon (root) writes must stay editable by the unprivileged user, and files the user
+// creates readable by the daemon (it has no CAP_DAC_OVERRIDE): no permission bits are masked.
+process.umask(0);
+for (const dir of [ROOT, HOME]) {
+  mkdirSync(dir, { recursive: true });
+  // The container command may already have created it (0755): root owns it, so it can open it up.
+  if (DROP.uid) chmodSync(dir, 0o777);
+}
 
 /**
  * Project environment variables set by the platform (POST /env/set), e.g. the managed database
@@ -54,8 +72,11 @@ const RESERVED_ENV = new Set(["PATH", "HOME", "LANG", "CI", "NODE_ENV", "SANDBOX
 function commandEnv() {
   return {
     ...userEnv,
-    PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
-    HOME: "/root",
+    // User-level installs (pip falls back to ~/.local when site-packages isn't writable; npm -g
+    // goes to ~/.npm-global) must be on PATH.
+    PATH: `${HOME}/.local/bin:${HOME}/.npm-global/bin:${HOME}/go/bin:${process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin"}`,
+    HOME,
+    NPM_CONFIG_PREFIX: `${HOME}/.npm-global`,
     LANG: "C.UTF-8",
     CI: "1",
     NODE_ENV: "development",
@@ -68,7 +89,7 @@ function commandEnv() {
     NPM_CONFIG_UPDATE_NOTIFIER: "false",
     NPM_CONFIG_FUND: "false",
     NPM_CONFIG_AUDIT: "false",
-    GOPATH: "/root/go",
+    GOPATH: `${HOME}/go`,
     GOFLAGS: "-mod=mod",
     PORT: "8080",
     HOST: "0.0.0.0",
@@ -107,7 +128,7 @@ function cap(text) {
 function run(command, cwd, timeoutSec) {
   return new Promise((resolveRun) => {
     const started = Date.now();
-    const child = spawn("/bin/sh", ["-c", command], { cwd, env: commandEnv(), detached: true });
+    const child = spawn("/bin/sh", ["-c", command], { cwd, env: commandEnv(), detached: true, ...DROP });
     let stdout = "";
     let stderr = "";
     let timedOut = false;
@@ -157,12 +178,25 @@ const RUNTIME_CMD = {
   go: `${APT} && { ${APT_INSTALL} golang-go || true; }; command -v go >/dev/null`,
 };
 
+/** Environment for the root-run runtime installs: PATH, locale and the egress proxy only. */
+function installEnv() {
+  return {
+    PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    HOME: "/root",
+    LANG: "C.UTF-8",
+    DEBIAN_FRONTEND: "noninteractive",
+    ...Object.fromEntries(["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "NO_PROXY", "no_proxy"].filter((k) => process.env[k]).map((k) => [k, process.env[k]])),
+  };
+}
+
 /** Installs a runtime once. Concurrent callers (background preload + on-demand) share one install. */
 function installRuntime(which) {
   if (runtimeReady[which]) return Promise.resolve();
   if (runtimeInstalling[which]) return runtimeInstalling[which];
   runtimeInstalling[which] = new Promise((resolve) => {
-    const child = spawn("/bin/sh", ["-c", RUNTIME_CMD[which]], { env: commandEnv() });
+    // Runs as the daemon (root) with a FIXED environment: never the project's variables, which the
+    // customer controls (APT_CONFIG, DPKG hooks… would otherwise run their code as root).
+    const child = spawn("/bin/sh", ["-c", RUNTIME_CMD[which]], { env: installEnv() });
     child.on("close", (code) => {
       if (code === 0) runtimeReady[which] = true;
       runtimeInstalling[which] = null;
@@ -202,7 +236,7 @@ const background = new Map();
 
 function startBackground(name, command, cwd) {
   stopBackground(name);
-  const child = spawn("/bin/sh", ["-c", command], { cwd, env: commandEnv(), detached: true });
+  const child = spawn("/bin/sh", ["-c", command], { cwd, env: commandEnv(), detached: true, ...DROP });
   const entry = { child, output: "", exitCode: null, startedAt: Date.now() };
   const append = (d) => (entry.output = (entry.output + d).slice(-MAX_OUTPUT * 2));
   child.stdout.on("data", append);
@@ -227,18 +261,36 @@ function snapshot(maxBytes = 2_000_000) {
   const files = {};
   let total = 0;
   const walk = (dir) => {
-    for (const name of readdirSync(dir)) {
+    let names;
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return; // a folder a command made unreadable
+    }
+    for (const name of names) {
       if (SKIP_DIRS.has(name)) continue;
       const full = join(dir, name);
-      const st = statSync(full);
-      if (st.isDirectory()) walk(full);
-      else if (st.size <= 200_000) {
-        const buf = readFileSync(full);
-        if (buf.includes(0)) continue; // binary
-        total += buf.length;
-        if (total > maxBytes) throw httpError(413, "workspace too large to snapshot");
-        files[relative(ROOT, full)] = buf.toString("utf8");
+      let st;
+      try {
+        st = statSync(full);
+      } catch {
+        continue;
       }
+      if (st.isDirectory()) {
+        walk(full);
+        continue;
+      }
+      if (st.size > 200_000) continue;
+      let buf;
+      try {
+        buf = readFileSync(full);
+      } catch {
+        continue; // made unreadable by a command (e.g. chmod 600): not synced
+      }
+      if (buf.includes(0)) continue; // binary
+      total += buf.length;
+      if (total > maxBytes) throw httpError(413, "workspace too large to snapshot");
+      files[relative(ROOT, full)] = buf.toString("utf8");
     }
   };
   walk(ROOT);

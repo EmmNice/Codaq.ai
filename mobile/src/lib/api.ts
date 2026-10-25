@@ -191,8 +191,8 @@ export const accountApi = {
   me: () => api<Me>("/me"),
   /** Public: runs FraudShield, then creates the Cognito user (which emails a 6-digit code). */
   /** Solves the server's proof-of-work check (428 CHALLENGE_REQUIRED) when asked, then retries. */
-  signUp: (body: { email: string; password: string; name?: string; replaceDeleted?: boolean; termsVersion?: string }, onChecking?: () => void) =>
-    withPowChallenge((challenge) => api("/auth/signup", { body: { ...body, ...(challenge ? { challenge } : {}) }, auth: false }), powChallengeFromError, onChecking),
+  signUp: (body: { email: string; password: string; name?: string; replaceDeleted?: boolean; termsVersion?: string }, onChecking?: () => void, captcha?: (siteKey: string) => Promise<string | null>) =>
+    withPowChallenge((proofs) => api("/auth/signup", { body: { ...body, ...proofs }, auth: false }), powChallengeFromError, onChecking, captcha),
   /** Appeal a temporary security restriction (reviewed by staff). */
   appeal: (message: string) => api<{ ok: boolean; message: string }>("/me/appeal", { body: { message } }),
   updateProfile: (body: { firstName?: string; lastName?: string; username?: string }) => api<{ name?: string; firstName?: string; lastName?: string; username?: string }>("/me", { method: "PUT", body }),

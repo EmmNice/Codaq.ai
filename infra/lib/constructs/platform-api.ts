@@ -431,7 +431,8 @@ export class PlatformApi extends Construct {
       f.addEnvironments({ SCANNER_FUNCTION: scanner.functionName, SCANNER_IAC_FUNCTION: scannerIac.functionName });
     }
     // Amazon Inspector SBOM scans (package names and versions only) at deploy time and weekly.
-    for (const f of [publish, deploy, rescan]) f.addToRolePolicy(new iam.PolicyStatement({ actions: ["inspector-scan:ScanSbom"], resources: ["*"] }));
+    // (and in the agent's own checks, so free fix rounds see what would block publishing).
+    for (const f of [publish, deploy, rescan, worker]) f.addToRolePolicy(new iam.PolicyStatement({ actions: ["inspector-scan:ScanSbom"], resources: ["*"] }));
 
     this.functions = { app, worker, support, workerFailure, sweeper, publish, deploy, billing, webhook, renewals, assistant, export: exportFn, recap };
     this.securityFunctions = [signup, wsMessage, app, worker, sweeper, publish, deploy, billing, webhook, importFn, byokFn];
