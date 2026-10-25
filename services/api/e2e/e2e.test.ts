@@ -8,9 +8,6 @@
  * and cleans up after itself. Costs < $0.05 of Bedrock usage per run.
  */
 import {
-import { solvePow } from "@codaq/core";
-/** Cloudflare's documented dummy token: accepted only by Turnstile TEST secrets (test stages). */
-const TURNSTILE_TEST_TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
   AdminConfirmSignUpCommand,
   AdminDeleteUserCommand,
   AdminSetUserPasswordCommand,
@@ -20,10 +17,13 @@ const TURNSTILE_TEST_TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
 import { CloudFormationClient, DescribeStacksCommand } from "@aws-sdk/client-cloudformation";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DeleteCommand, DynamoDBDocumentClient, GetCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { computeCharge, FREE_SIGNUP_CREDIT, getModel, keys, usd } from "@codaq/core";
+import { computeCharge, FREE_SIGNUP_CREDIT, getModel, keys, solvePow, usd } from "@codaq/core";
 import { AuthenticationDetails, CognitoUser, CognitoUserPool } from "amazon-cognito-identity-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TestLock } from "../eval/test-lock.js";
+
+/** Cloudflare's documented dummy token: accepted only by Turnstile TEST secrets (test stages). */
+const TURNSTILE_TEST_TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
 import { createStaff, deleteStaff, staffSignIn } from "./staff.js";
 
 const STACK = process.env.STACK ?? "CodaqDev";

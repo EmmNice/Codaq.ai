@@ -335,17 +335,6 @@ export async function reserve(input: {
             },
           }]),
           {
-            // 2. Per-account daily safety ceiling (customer credit, settled + in flight).
-            Update: {
-              TableName: env.tableName,
-              Key: SPEND_DAY_KEY(sub, day),
-              UpdateExpression: "ADD committedMicro :amt SET #ttl = if_not_exists(#ttl, :ttl)",
-              ConditionExpression: "attribute_not_exists(committedMicro) OR committedMicro <= :room",
-              ExpressionAttributeNames: { "#ttl": "ttl" },
-              ExpressionAttributeValues: { ":amt": amountMicro, ":room": ceilingMicro - amountMicro, ":ttl": ttlIn(3 * 86400) },
-            },
-          },
-          {
             Put: {
               TableName: env.tableName,
               Item: {
