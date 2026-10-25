@@ -37,8 +37,12 @@ try {
   await setPlan("PRO");
   const list = await h.api("GET", "/byok");
   check("Plus: lists the four providers and no keys", list.status === 200 && list.body.providers?.length === 4 && list.body.keys?.length === 0, list.body.providers?.map((p: { id: string }) => p.id));
-  const shape = await h.api("PUT", "/byok/anthropic", { apiKey: "not-an-anthropic-key-at-all-123456" });
-  check("a key with the wrong shape is refused without calling the provider", shape.status === 400 && shape.body.error === "INVALID_KEY", shape.body);
+  const shape = await h.api("PUT", "/byok/anthropic", { apiKey: "this is not an api key at all" });
+  check("text that can't be a key (spaces) is refused without calling the provider", shape.status === 400 && shape.body.error === "INVALID_KEY" && /no spaces/.test(shape.body.message), shape.body);
+  const future = await h.api("PUT", "/byok/openai", { apiKey: "ok2.future-format_" + "z".repeat(40) });
+  check("an unfamiliar key format is not refused by Codaq: the provider decides", future.status !== 200 && future.body.error !== undefined && !/no spaces/.test(future.body.message ?? ""), { status: future.status, error: future.body.error, message: future.body.message });
+  const noModels = await h.api("GET", "/byok/openai/models");
+  check("listing models without a saved key says so", noModels.status === 404 && noModels.body.error === "KEY_NOT_FOUND", noModels.body);
   for (const [provider, key] of [
     ["openai", "sk-proj-" + "x".repeat(48)],
     ["anthropic", "sk-ant-api03-" + "x".repeat(60)],
@@ -62,6 +66,18 @@ try {
   if (realKey && realProvider) {
     const saved = await h.api("PUT", `/byok/${realProvider}`, { apiKey: realKey, ...(process.env.BYOK_TEST_MODEL ? { model: process.env.BYOK_TEST_MODEL } : {}) });
     check("a real key is checked with the provider and saved", saved.status === 200 && saved.body.enabled === true && !JSON.stringify(saved.body).includes(realKey.slice(8, 20)), { status: saved.status, hint: saved.body.hint, model: saved.body.model, error: saved.body.message });
+    const models = (saved.body.models ?? []) as { id: string; name: string; context?: number }[];
+    check("saving lists the key's models with names", models.length > 0 && models.every((m) => typeof m.id === "string" && typeof m.name === "string") && models.some((m) => m.id === saved.body.model), { count: models.length, first: models.slice(0, 3) });
+    const refreshed = await h.api("GET", `/byok/${realProvider}/models`);
+    check("Refresh models fetches the list again from the provider", refreshed.status === 200 && refreshed.body.models?.length > 0, { status: refreshed.status, count: refreshed.body.models?.length, error: refreshed.body.message });
+    const other = models.find((m) => m.id !== saved.body.model && /flash|mini|haiku/i.test(m.id) && !/image|tts|audio|live|robotics|computer/i.test(m.id))?.id;
+    if (other) {
+      const sw = await h.api("PATCH", `/byok/${realProvider}`, { model: other });
+      check("choosing another model tests it, then switches", (sw.status === 200 && sw.body.model === other) || (sw.status === 400 && sw.body.error === "MODEL_NOT_ALLOWED"), { status: sw.status, model: sw.body.model, error: sw.body.error, message: sw.body.message });
+      await h.api("PATCH", `/byok/${realProvider}`, { model: saved.body.model });
+    }
+    const bogus = await h.api("PATCH", `/byok/${realProvider}`, { model: "no-such-model-xyz" });
+    check("a model the key can't use is refused and the old one is kept", bogus.status >= 400 && (await h.api("GET", "/byok")).body.keys?.[0]?.model === saved.body.model, { status: bogus.status, error: bogus.body.error, message: bogus.body.message });
     const item = (await ddb.send(new GetCommand({ TableName: h.out.TableName, Key: { PK: `USER#${h.sub}`, SK: `BYOK#${realProvider}` } }))).Item;
     check("the database holds only the sealed key (AES-256-GCM), never the plaintext", item?.sealed?.alg === "AES-256-GCM" && !JSON.stringify(item).includes(realKey.slice(8, 20)));
     const before = await balance();

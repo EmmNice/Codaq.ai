@@ -79,7 +79,8 @@ describe("providers", () => {
   it("validates against the provider with the key only in the auth header", async () => {
     const f = reply(200, { data: [{ id: "gpt-4.1" }, { id: "text-embedding-3-large" }, { id: "gpt-4.1-mini" }] });
     const r = await validateKey("openai", KEY);
-    expect(r.models).toEqual(["gpt-4.1-mini", "gpt-4.1"]);
+    expect(r.models.map((m) => m.id)).toEqual(["gpt-4.1-mini", "gpt-4.1"]);
+    expect(r.models[0]!.name).toBe("Gpt 4.1 Mini");
     const [url, init] = f.mock.calls[0]!;
     expect(String(url)).toBe("https://api.openai.com/v1/models");
     expect(String(url)).not.toContain(KEY);
@@ -150,11 +151,36 @@ describe("providers", () => {
     expect(r.model).toBeNull();
     expect(r.lastError?.code).toBe("INVALID_KEY");
   });
-  it("accepts Google's newer AQ. key format", async () => {
-    const { BYOK_INFO } = await import("@codaq/core");
-    expect(BYOK_INFO.gemini.keyPattern.test("AQ.Ab8RN6L_1NrwwGxEc_vY4q8JP6V9wuL-qF8gn6Fa")).toBe(true);
-    expect(BYOK_INFO.gemini.keyPattern.test("AIzaSyA1234567890123456789012345678")).toBe(true);
-    expect(BYOK_INFO.gemini.keyPattern.test("hello world")).toBe(false);
+  it("key format: any provider's current or future key shape is accepted, the provider decides", async () => {
+    const { API_KEY_SHAPE } = await import("@codaq/core");
+    for (const k of ["AQ.Ab8RN6L_1NrwwGxEc_vY4q8JP6V9wuL-qF8gn6Fa", "AIzaSyA1234567890123456789012345678", "sk-proj-abcDEF123_-xyz7890abcdef", "sk-svcacct-abcdefghijklmnop1234", "sk-ant-api03-aaaaaaaaaaaaaaaaaaaaaaaa", "sk-or-v1-0123456789abcdef0123", "newvendorformat.v9:abc/def+ghi=="])
+      expect(API_KEY_SHAPE.test(k), k).toBe(true);
+    for (const k of ["hello world", "short", "sk-proj-abc def ghi jkl mno", "x".repeat(600), "abcdefghijklmnopqr\n"])
+      expect(API_KEY_SHAPE.test(k), k).toBe(false);
+  });
+  it("OpenRouter lists tool-capable text models with names, context and a free flag", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (u) =>
+      String(u).endsWith("/key")
+        ? new Response(JSON.stringify({ data: { label: "x" } }), { status: 200 })
+        : new Response(JSON.stringify({ data: [
+            { id: "meta/llama:free", name: "Llama (free)", context_length: 131072, pricing: { prompt: "0", completion: "0" }, supported_parameters: ["tools"], architecture: { output_modalities: ["text"] } },
+            { id: "openai/gpt-5", name: "GPT-5", context_length: 400000, pricing: { prompt: "0.00000125", completion: "0.00001" }, supported_parameters: ["tools", "temperature"], architecture: { output_modalities: ["text"] } },
+            { id: "x/no-tools", name: "No tools", pricing: { prompt: "0", completion: "0" }, supported_parameters: ["temperature"], architecture: { output_modalities: ["text"] } },
+            { id: "x/image", name: "Image", pricing: { prompt: "0", completion: "0" }, supported_parameters: ["tools"], architecture: { output_modalities: ["image"] } },
+          ] }), { status: 200 }),
+    );
+    const r = await validateKey("openrouter", KEY);
+    expect(r.models.map((m) => m.id).sort()).toEqual(["meta/llama:free", "openai/gpt-5"]);
+    expect(r.models.find((m) => m.id === "meta/llama:free")).toMatchObject({ name: "Llama (free)", context: 131072, free: true });
+    expect(r.models.find((m) => m.id === "openai/gpt-5")?.free).toBeFalsy();
+  });
+  it("Gemini lists models from Google's own list, only ones that can generate content", async () => {
+    reply(200, { models: [
+      { name: "models/gemini-3-flash-preview", displayName: "Gemini 3 Flash Preview", inputTokenLimit: 1048576, supportedGenerationMethods: ["generateContent"] },
+      { name: "models/text-embedding-004", displayName: "Embedding", supportedGenerationMethods: ["embedContent"] },
+    ] });
+    const r = await validateKey("gemini", "AQ.Ab8RN6L_1Nrwwfakefakefakefake");
+    expect(r.models).toEqual([{ id: "gemini-3-flash-preview", name: "Gemini 3 Flash Preview", context: 1048576 }]);
   });
   it("rate limits are retried by the agent like Bedrock throttling", () => {
     expect(new ByokError("RATE_LIMITED", "x").name).toBe("ThrottlingException");

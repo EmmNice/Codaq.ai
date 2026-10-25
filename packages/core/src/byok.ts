@@ -16,8 +16,11 @@ export interface ByokProviderInfo {
   label: string;
   keyUrl: string;
   keyHelp: string;
-  /** Rough shape check before calling the provider (the provider is the real check). */
-  keyPattern: RegExp;
+  /**
+   * Typical start of this provider's keys, for a hint only. Never used to refuse a key: providers
+   * change formats (Google's "AQ." keys, OpenAI's "sk-proj-"/"sk-svcacct-"), so the provider decides.
+   */
+  usualPrefixes: string[];
   /** Suggested model when the customer doesn't choose one. */
   defaultModel: string;
   /** Models tried in order when saving a key without a choice (the first that answers is used). */
@@ -25,12 +28,27 @@ export interface ByokProviderInfo {
 }
 
 export const BYOK_INFO: Record<ByokProvider, ByokProviderInfo> = {
-  openai: { id: "openai", label: "OpenAI", keyUrl: "https://platform.openai.com/api-keys", keyHelp: "Create a secret key in the OpenAI dashboard → API keys.", keyPattern: /^sk-[A-Za-z0-9_-]{20,300}$/, defaultModel: "gpt-4.1", preferred: ["gpt-5", "gpt-4.1", "gpt-4o", "gpt-4.1-mini"] },
-  anthropic: { id: "anthropic", label: "Anthropic", keyUrl: "https://console.anthropic.com/settings/keys", keyHelp: "Create a key in the Anthropic Console → API keys.", keyPattern: /^sk-ant-[A-Za-z0-9_-]{20,300}$/, defaultModel: "claude-sonnet-4-5", preferred: ["claude-sonnet-4-6", "claude-sonnet-4-5", "claude-sonnet-4-0", "claude-haiku-4-5"] },
-  gemini: { id: "gemini", label: "Google Gemini", keyUrl: "https://aistudio.google.com/app/apikey", keyHelp: "Create an API key in Google AI Studio.", // Google issues "AIza…" keys and, for newer accounts, "AQ.…" keys.
-    keyPattern: /^(AIza[0-9A-Za-z_-]{30,60}|AQ\.[A-Za-z0-9_.-]{20,200})$/, defaultModel: "gemini-flash-latest", preferred: ["gemini-3-flash-preview", "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-pro-latest"] },
-  openrouter: { id: "openrouter", label: "OpenRouter", keyUrl: "https://openrouter.ai/settings/keys", keyHelp: "Create a key in OpenRouter → Settings → Keys.", keyPattern: /^sk-or-[A-Za-z0-9_-]{20,300}$/, defaultModel: "anthropic/claude-sonnet-4.5", preferred: ["anthropic/claude-sonnet-4.5", "openai/gpt-4.1", "google/gemini-2.5-flash", "deepseek/deepseek-chat-v3.1:free", "meta-llama/llama-3.3-70b-instruct:free"] },
+  openai: { id: "openai", label: "OpenAI", keyUrl: "https://platform.openai.com/api-keys", keyHelp: "Create a secret key in the OpenAI dashboard → API keys.", usualPrefixes: ["sk-"], defaultModel: "gpt-4.1", preferred: ["gpt-5", "gpt-4.1", "gpt-4o", "gpt-4.1-mini"] },
+  anthropic: { id: "anthropic", label: "Anthropic", keyUrl: "https://console.anthropic.com/settings/keys", keyHelp: "Create a key in the Anthropic Console → API keys.", usualPrefixes: ["sk-ant-"], defaultModel: "claude-sonnet-4-5", preferred: ["claude-sonnet-4-6", "claude-sonnet-4-5", "claude-sonnet-4-0", "claude-haiku-4-5"] },
+  gemini: { id: "gemini", label: "Google Gemini", keyUrl: "https://aistudio.google.com/app/apikey", keyHelp: "Create an API key in Google AI Studio.", usualPrefixes: ["AIza", "AQ."], defaultModel: "gemini-flash-latest", preferred: ["gemini-3-flash-preview", "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-pro-latest"] },
+  openrouter: { id: "openrouter", label: "OpenRouter", keyUrl: "https://openrouter.ai/settings/keys", keyHelp: "Create a key in OpenRouter → Settings → Keys.", usualPrefixes: ["sk-or-"], defaultModel: "anthropic/claude-sonnet-4.5", preferred: ["anthropic/claude-sonnet-4.5", "openai/gpt-4.1", "google/gemini-2.5-flash", "deepseek/deepseek-chat-v3.1:free", "meta-llama/llama-3.3-70b-instruct:free"] },
 };
+
+/**
+ * Sanity check before calling the provider: something that could be a key at all (no spaces or
+ * control characters, sensible length). Whether it's a real, working key is the provider's answer.
+ */
+export const API_KEY_SHAPE = /^[\x21-\x7e]{16,512}$/;
+
+/** A model a customer's key can use, as listed by the provider. */
+export interface ByokModel {
+  id: string;
+  name: string;
+  /** Context window in tokens, when the provider says. */
+  context?: number;
+  /** No charge on the provider (OpenRouter free models). */
+  free?: boolean;
+}
 
 /** Only paid plans may use their own keys (enforced on the server). */
 export function byokAllowed(plan: PlanId | string | undefined): boolean {

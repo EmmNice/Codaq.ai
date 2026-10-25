@@ -198,6 +198,7 @@ export class PlatformApi extends Construct {
     route("/byok/{provider}", apigw.HttpMethod.PUT, byokInt);
     route("/byok/{provider}", apigw.HttpMethod.PATCH, byokInt);
     route("/byok/{provider}", apigw.HttpMethod.DELETE, byokInt);
+    route("/byok/{provider}/models", apigw.HttpMethod.GET, byokInt);
 
     // Import from GitHub / GitLab (public repos, or private ones with a connected token).
     const importFn = fn("Import", "http/import.ts", "main", { timeout: Duration.seconds(29), memorySize: 1536 })

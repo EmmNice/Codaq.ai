@@ -6,7 +6,15 @@ On a paid plan (Plus, Scale, Team or Pay as you go) you can use your own key fro
 2. Choose the provider, paste the key and select **Check and save**. Codaq checks the key with the provider first. A wrong, revoked or out-of-credit key isn't saved, and you see why.
 3. Pick the model to use from the list your key can access.
 
+Codaq doesn't judge a key by how it looks. Providers change their key formats from time to time (Google's newer keys start with `AQ.`, for example), so any key without spaces is sent to the provider, and the provider decides whether it's valid.
+
 Each provider has its own card, where you can turn the key on or off, change the model, replace the key or delete it.
+
+## Choose a model
+
+After a key is saved, its card lists every model the key can use, with each model's name and context size. Search the list to find one; on OpenRouter, models that cost nothing are marked **Free** and you can show only those. When you choose a model, Codaq sends it one short test request first and switches only if it answers. Only models that can run the agent (text and tool calls) are listed.
+
+Providers add models often. Select **Refresh models** to fetch the latest list for your key.
 
 ## Use it
 
