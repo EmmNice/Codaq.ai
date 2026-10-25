@@ -1,6 +1,6 @@
 {
   "id": "ajo-savings",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "title": "Ajo / esusu savings group",
   "summary": "Rotating savings groups (ajo, esusu, adashe, susu, chama, stokvel): an organizer sets the amount and schedule, members join with an invite code, the payout order is drawn fairly, members pay contributions online or the organizer records cash, each payout is released only when the round is fully paid, and everyone sees the same ledger. SMS reminders before due dates.",
   "modules": ["mobile-web", "server-core", "payments", "auth-otp", "notifications"],
@@ -11,8 +11,8 @@
   "customize": [
     "src/config.js: APP_NAME, CURRENCY, FREQUENCIES, MAX_MEMBERS, ORGANIZER_FEE_BP (basis points: 100 = 1%).",
     "Copy on src/pages/Home.jsx for the community (market women, church group, staff cooperative).",
-    "Payouts are sent by the organizer by bank transfer and recorded with the transfer reference; automatic transfers need Paystack Transfers approval and are not switched on.",
-    "Secrets: PAYSTACK_SECRET_KEY (test first), OTP_SECRET and SMS keys for reminders."
+    "Payouts are sent by the organizer by bank transfer and recorded with the transfer reference; automatic transfers need Bachs payouts enabled for the business and are not switched on.",
+    "Secrets: BACHS_SECRET_KEY (sandbox first) and BACHS_WEBHOOK_SECRET, OTP_SECRET and SMS keys for reminders."
   ],
   "demo": { "path": "/", "expectText": ["Sign in"] }
 }

@@ -60,7 +60,7 @@ export function toMajorString(minor, code = DEFAULT_CURRENCY) {
   return `${sign}${Math.floor(abs / c.minor)}.${String(abs % c.minor).padStart(2, "0")}`;
 }
 
-/** Major-unit decimal from a provider (e.g. Flutterwave's 1500.5) back to minor units, safely. */
+/** Major-unit decimal from a provider (e.g. Bachs's "1500.50") back to minor units, safely. */
 export function fromMajor(value, code = DEFAULT_CURRENCY) {
   const parsed = parseAmount(String(value), code);
   if (parsed === null) throw new Error(`Not an amount: ${value}`);

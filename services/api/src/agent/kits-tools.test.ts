@@ -30,7 +30,7 @@ describe("add_module and use_template tools", () => {
     expect(c.files["shared/money.js"]).toContain("formatMoney");
     expect(c.files["codaq.kit.json"]).toContain('"payments"');
     expect(c.changed.has("server/payments/routes.js")).toBe(true);
-    expect((r.result as any).secrets.map((s: { name: string }) => s.name)).toContain("PAYSTACK_SECRET_KEY");
+    expect((r.result as any).secrets.map((s: { name: string }) => s.name)).toContain("BACHS_SECRET_KEY");
     expect((r.result as any).howToUse.payments.join(" ")).toMatch(/resolveCharge/);
     const bad = await runTool("add_module", { modules: ["stripe-magic"] }, c);
     expect(bad.result).toMatchObject({ ok: false });
@@ -38,7 +38,7 @@ describe("add_module and use_template tools", () => {
   it("use_template fills an empty project and refuses one with code", async () => {
     const c = ctx({});
     const r = await runTool("use_template", { template: "ajo-savings", appName: "Ajo Lagos" }, c);
-    expect(r.result).toMatchObject({ ok: true, template: "ajo-savings@1.0.0" });
+    expect(r.result).toMatchObject({ ok: true, template: "ajo-savings@1.1.0" });
     expect(c.files["src/config.js"]).toContain('"Ajo Lagos"');
     expect(c.files["README.md"]).toMatch(/^# Ajo Circle/);
     const busy = ctx({ "src/App.jsx": "x".repeat(500), "src/a.jsx": "y".repeat(500), "src/b.jsx": "z".repeat(500) });

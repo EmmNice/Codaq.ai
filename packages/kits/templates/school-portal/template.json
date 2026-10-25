@@ -1,6 +1,6 @@
 {
   "id": "school-portal",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "title": "School portal (results, fees, parents)",
   "summary": "Parents sign in with their phone to see their children's published results and pay school fees online; teachers enter CA and exam scores for their own classes; the school publishes results by class and term (WAEC-style grades), raises fee invoices per class, tracks what's outstanding and sends SMS fee reminders and result alerts. Announcements for the whole school or one class.",
   "modules": ["mobile-web", "server-core", "payments", "auth-otp", "notifications"],
@@ -12,7 +12,7 @@
     "src/config.js: APP_NAME (the school), SCHOOL contact details, CURRENT_TERM, CA_MAX/EXAM_MAX.",
     "src/data/school.js: real classes, subjects, students with admission numbers and parents' phone numbers, and which teacher (by phone) takes which class. Seeded on first start.",
     "shared/grades.js: the school's grading scale if it isn't WAEC-style.",
-    "Secrets: PAYSTACK_SECRET_KEY (test first), OTP_SECRET, SMS keys; ADMIN_PHONES for the proprietor/bursar. Children's data is personal: keep the parent phone check in every parent route."
+    "Secrets: BACHS_SECRET_KEY (sandbox first) and BACHS_WEBHOOK_SECRET, OTP_SECRET, SMS keys; ADMIN_PHONES for the proprietor/bursar. Children's data is personal: keep the parent phone check in every parent route."
   ],
   "demo": { "path": "/", "expectText": ["Sign in"] }
 }

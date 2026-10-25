@@ -31,6 +31,8 @@ export interface KitModule {
   usage: string[];
   env?: EnvVar[];
   packages?: Record<string, Record<string, unknown>>;
+  /** Files an older version shipped that this one no longer has (removed on upgrade if unedited). */
+  retired?: string[];
   files: FileMap;
   scaffoldFiles: FileMap;
   hashes: Record<string, string>;
@@ -143,6 +145,8 @@ export interface ApplyResult {
   modules: { id: string; version: string; previous?: string }[];
   added: string[];
   updated: string[];
+  /** Files from an older module version that this one dropped (they were still unedited). */
+  removed: string[];
   unchanged: string[];
   /** Files the user changed: left as they are (pass overwrite to replace them). */
   conflicts: string[];
@@ -159,7 +163,7 @@ export function applyModules(input: FileMap, ids: string[], opts: { overwrite?: 
   const files: FileMap = { ...input };
   const kit = readKit(files);
   const order = resolveModules(ids);
-  const result: ApplyResult = { files, modules: [], added: [], updated: [], unchanged: [], conflicts: [], env: [], usage: [] };
+  const result: ApplyResult = { files, modules: [], added: [], updated: [], removed: [], unchanged: [], conflicts: [], env: [], usage: [] };
   const hashes: Record<string, string> = { ...(kit.hashes ?? {}) };
 
   for (const id of order) {
@@ -179,6 +183,17 @@ export function applyModules(input: FileMap, ids: string[], opts: { overwrite?: 
         continue;
       }
       hashes[path] = m.hashes[path]!;
+    }
+    for (const path of m.retired ?? []) {
+      const current = files[path];
+      if (current === undefined) continue;
+      if (opts.overwrite || knownModuleHash(path, current, kit)) {
+        delete files[path];
+        delete hashes[path];
+        result.removed.push(path);
+      } else {
+        result.conflicts.push(path);
+      }
     }
     for (const [path, content] of Object.entries(m.scaffoldFiles ?? {})) {
       if (files[path] === undefined) {

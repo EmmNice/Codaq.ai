@@ -821,7 +821,7 @@ export const TOOLS = [
   define({
     name: "add_module",
     description:
-      "Add tested, versioned Codaq modules to the project in one call (their dependencies come too): payments (Paystack and Flutterwave checkout, server-side verification, signed idempotent webhooks, refunds, payment tables), auth-otp (phone OTP sign-in with email fallback, rate limits, sessions, roles), notifications (SMS/WhatsApp via Termii, Twilio or Africa's Talking, order/booking/payment templates), money (integer minor units, NGN/GHS/KES/ZAR/USD formatting), validation (Nigerian phone and NUBAN bank-account checks), server-core (Node server, PostgreSQL, migrations, rate limits) and mobile-web (light mobile-first UI, API client with retries, offline banner, in-browser demo backend). Use these instead of writing your own payment, OTP or SMS code. Files the user changed are never overwritten (reported as conflicts). Returns how to wire each module and the secrets it needs (ask for them with request_secret).",
+      "Add tested, versioned Codaq modules to the project in one call (their dependencies come too): payments (Bachs checkout: cards, bank transfer, mobile money; server-side verification, signed idempotent webhooks, refunds, payment tables), auth-otp (phone OTP sign-in with email fallback, rate limits, sessions, roles), notifications (SMS/WhatsApp via Termii, Twilio or Africa's Talking, order/booking/payment templates), money (integer minor units, NGN/GHS/KES/ZAR/USD formatting), validation (Nigerian phone and NUBAN bank-account checks), server-core (Node server, PostgreSQL, migrations, rate limits) and mobile-web (light mobile-first UI, API client with retries, offline banner, in-browser demo backend). Use these instead of writing your own payment, OTP or SMS code. Files the user changed are never overwritten (reported as conflicts). Returns how to wire each module and the secrets it needs (ask for them with request_secret).",
     schema: z.object({ modules: z.array(z.string().regex(/^[a-z][a-z0-9-]{1,40}$/)).min(1).max(7), overwrite: z.boolean().optional() }),
     jsonSchema: {
       type: "object",
@@ -840,11 +840,17 @@ export const TOOLS = [
         return { ok: false, error: (e as Error).message };
       }
       for (const p of [...r.added, ...r.updated, KIT_FILE]) putFile(ctx, p, r.files[p]!);
+      for (const p of r.removed) {
+        delete ctx.files[p];
+        ctx.changed.delete(p);
+        ctx.deleted.add(p);
+      }
       return {
         ok: true,
         installed: r.modules,
         added: r.added.length,
         updated: r.updated,
+        ...(r.removed.length ? { removed: r.removed } : {}),
         conflicts: r.conflicts.length ? { files: r.conflicts, note: "These files were changed in this project, so they were left as they are." } : undefined,
         howToUse: Object.fromEntries(r.usage.map((u) => [u.id, u.lines])),
         secrets: r.env.filter((e) => e.secret).map((e) => ({ name: e.name, description: e.description, link: e.link })),

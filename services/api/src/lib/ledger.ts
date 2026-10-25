@@ -771,7 +771,7 @@ export async function addPurchasedCredit(input: { sub: string; creditMicro: numb
   await ddb.send(
     new TransactWriteCommand({
       TransactItems: [
-        { Put: { TableName: env.tableName, Item: { PK: `GRANT#paystack:${input.reference}`, SK: "GRANT", ttl: ttlIn(400 * 86400) }, ConditionExpression: "attribute_not_exists(PK)" } },
+        { Put: { TableName: env.tableName, Item: { PK: `GRANT#bachs:${input.reference}`, SK: "GRANT", ttl: ttlIn(400 * 86400) }, ConditionExpression: "attribute_not_exists(PK)" } },
         {
           Update: {
             TableName: env.tableName,
@@ -782,7 +782,7 @@ export async function addPurchasedCredit(input: { sub: string; creditMicro: numb
             ExpressionAttributeValues: { ":plan": plan, ":c": input.creditMicro, ":now": nowIso() },
           },
         },
-        { Put: { TableName: env.tableName, Item: ledgerItem(input.sub, "PAYG_CREDIT", input.creditMicro, { source: `paystack:${input.reference}`, paidMicro: input.paidMicro, note: "Pay-as-you-go credit" }) } },
+        { Put: { TableName: env.tableName, Item: ledgerItem(input.sub, "PAYG_CREDIT", input.creditMicro, { source: `bachs:${input.reference}`, paidMicro: input.paidMicro, note: "Pay-as-you-go credit" }) } },
       ],
     }),
   );
@@ -842,7 +842,7 @@ export async function clawbackRefund(input: { reference: string; refundId: strin
                 ExpressionAttributeValues: { ":take": take, ":p": purchasedAfter, ":now": nowIso() },
               },
             },
-            { Put: { TableName: env.tableName, Item: ledgerItem(sub, "REFUND", -take, { source: `paystack:${input.reference}`, refundId: input.refundId, refundedMinor: input.refundedMinor, shortfallMicro: shortfall || undefined, note: "Credit removed for a refunded payment" }) } },
+            { Put: { TableName: env.tableName, Item: ledgerItem(sub, "REFUND", -take, { source: `bachs:${input.reference}`, refundId: input.refundId, refundedMinor: input.refundedMinor, shortfallMicro: shortfall || undefined, note: "Credit removed for a refunded payment" }) } },
           ],
         }),
       );

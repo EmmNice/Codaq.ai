@@ -1,15 +1,15 @@
 /**
- * Subscription rules for card-on-file billing (Paystack). The card is charged once at checkout;
- * Paystack returns a reusable authorization, and Codaq's own renewal job charges it at the end of
- * each period. These are the pure rules; services/api/src/lib/subscriptions.ts does the I/O.
+ * Subscription rules for card-on-file billing (Bachs). The card is charged once at checkout and
+ * saved on the account's Bachs customer; Codaq's own renewal job charges it off-session at the end
+ * of each period. These are the pure rules; services/api/src/lib/subscriptions.ts does the I/O.
  */
 import { PLANS, yearlyPriceMicro, type PaidPlanId } from "./plans.js";
 
 export type BillingInterval = "month" | "year";
 export type SubscriptionStatus = "active" | "past_due" | "canceled" | "ended";
 
-/** Currencies Paystack settles. Prices are set in USD; other currencies use the console's rate. */
-export const BILLING_CURRENCIES = ["USD", "NGN", "GHS", "KES", "ZAR"] as const;
+/** Billing currencies (ones Bachs can price a checkout in). Plans need a card Bachs can save (USD, NGN); top-ups can be any of these. Prices are set in USD; other currencies use the console's rate. */
+export const BILLING_CURRENCIES = ["USD", "NGN", "GHS", "KES"] as const;
 export type BillingCurrency = (typeof BILLING_CURRENCIES)[number];
 
 /** Hours to wait after a failed renewal before trying again. After the last one the plan ends. */
@@ -46,7 +46,7 @@ export interface SubscriptionState {
   cancelAtPeriodEnd: boolean;
   currentPeriodEnd: string;
   failedAttempts: number;
-  /** A reusable card authorization is on file. */
+  /** A saved card is on file. */
   hasCard: boolean;
 }
 

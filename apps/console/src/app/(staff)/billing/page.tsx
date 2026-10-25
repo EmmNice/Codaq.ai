@@ -51,7 +51,7 @@ export default function BillingPage() {
       <Loading show={!data && loading}>
         {data && c && (
           <div className="space-y-4 sm:space-y-6">
-            {!data.paymentsEnabled && <Alert kind="info">Paystack isn&apos;t connected on this stage yet (add paystackSecretKey to the app secret), so no payments can be taken.</Alert>}
+            {!data.paymentsEnabled && <Alert kind="info">Bachs isn&apos;t connected on this stage yet (add bachsSecretKey to the app secret and run scripts/bachs-webhook.ts), so no payments can be taken.</Alert>}
             <MetricGrid>
               <Metric label="Revenue (30 days)" value={usd(data.revenue.last30dMicro)} hint={`${num(data.revenue.invoices30d)} paid invoices`} />
               <Metric label="Revenue (all time)" value={usd(data.revenue.totalMicro)} />

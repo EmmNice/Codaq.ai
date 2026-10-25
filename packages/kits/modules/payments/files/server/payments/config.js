@@ -1,22 +1,24 @@
 // Payment settings. Test mode is the default; live mode must be switched on explicitly and then
-// refuses test keys, mock checkouts and API base-URL overrides.
+// refuses sandbox keys, the test checkout and API base-URL overrides.
 // Secrets come only from environment variables (stored encrypted by Codaq): never from code or the browser.
 // Codaq module: payments.
 
-export const PROVIDERS = ["paystack", "flutterwave"];
+export const PROVIDERS = ["bachs"];
+
+/** Currencies Bachs can price a checkout in (of the ones this app formats). */
+export const PAYABLE_CURRENCIES = ["NGN", "GHS", "KES", "USD"];
 
 export function paymentsMode() {
   return process.env.PAYMENTS_MODE === "live" ? "live" : "test";
 }
 
 const KEY_RULES = {
-  paystack: { env: "PAYSTACK_SECRET_KEY", test: /^sk_test_/, live: /^sk_live_/ },
-  flutterwave: { env: "FLUTTERWAVE_SECRET_KEY", test: /^FLWSECK_TEST-/, live: /^FLWSECK-/ },
+  bachs: { env: "BACHS_SECRET_KEY", test: /^sk_sandbox_/, live: /^sk_live_/ },
 };
 
 export class PaymentConfigError extends Error {}
 
-/** The secret key for a provider, checked against the mode. Null in test mode when none is set (mock). */
+/** The secret key for a provider, checked against the mode. Null in test mode when none is set (test checkout). */
 export function secretKey(provider) {
   const rule = KEY_RULES[provider];
   if (!rule) throw new PaymentConfigError(`Unknown payment provider: ${provider}`);
@@ -26,25 +28,28 @@ export function secretKey(provider) {
     if (mode === "live") throw new PaymentConfigError(`${rule.env} is not set. Add your live key in the project's secrets before going live.`);
     return null;
   }
-  if (mode === "live" && !rule.live.test(key)) throw new PaymentConfigError(`${rule.env} is not a live key, but PAYMENTS_MODE is live.`);
-  if (mode === "test" && !rule.test.test(key)) throw new PaymentConfigError(`${rule.env} is a live key, but PAYMENTS_MODE is test. Use a test key, or set PAYMENTS_MODE=live when you are ready.`);
+  if (mode === "live" && !rule.live.test(key)) throw new PaymentConfigError(`${rule.env} is not a live key (sk_live_...), but PAYMENTS_MODE is live.`);
+  if (mode === "test" && !rule.test.test(key)) throw new PaymentConfigError(`${rule.env} is a live key, but PAYMENTS_MODE is test. Use your sandbox key (sk_sandbox_...), or set PAYMENTS_MODE=live when you are ready.`);
   return key;
 }
 
-/** API base URL. Overrides (for local mocks) are refused in live mode. */
-export function baseUrl(provider) {
-  const defaults = { paystack: "https://api.paystack.co", flutterwave: "https://api.flutterwave.com/v3" };
+/** The webhook signing secret (shown once when you add the webhook endpoint in Bachs). */
+export function webhookSecret() {
+  return process.env.BACHS_WEBHOOK_SECRET?.trim() || null;
+}
+
+/** API base URL: the sandbox for sandbox keys, live for live keys. Overrides (for local mocks) are refused in live mode. */
+export function baseUrl(provider, key = "") {
   const override = process.env[`${provider.toUpperCase()}_BASE_URL`];
   if (override) {
     if (paymentsMode() === "live") throw new PaymentConfigError(`${provider.toUpperCase()}_BASE_URL can't be overridden in live mode.`);
     return override.replace(/\/$/, "");
   }
-  return defaults[provider];
+  return key.startsWith("sk_live_") ? "https://api.bachs.io" : "https://sandbox-api.bachs.io";
 }
 
 export function defaultProvider() {
-  const p = process.env.PAYMENTS_PROVIDER ?? "paystack";
-  return PROVIDERS.includes(p) ? p : "paystack";
+  return "bachs";
 }
 
 /** Where customers return after paying (the app's page that asks the server for the result). */
@@ -54,7 +59,7 @@ export function callbackUrl(path = "/#/payment/return") {
   return `${base}${path}`;
 }
 
-/** Public URL of this API (used by the test-mode mock checkout page). */
+/** Public URL of this API (used by the test-mode checkout page). */
 export function apiUrl() {
   return (process.env.PUBLIC_API_URL ?? `http://localhost:${process.env.PORT ?? 8080}`).replace(/\/$/, "");
 }

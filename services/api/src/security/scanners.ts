@@ -60,7 +60,7 @@ async function timed(tool: GateTool, fn: () => Promise<{ findings: GateFinding[]
 
 // ── Gitleaks ─────────────────────────────────────────────────────────────────
 
-const CRITICAL_SECRETS = /aws|private-key|stripe|paystack|flutterwave|github|gitlab|openai|anthropic|gcp|google|azure|slack-bot|twilio|sendgrid|mailgun/i;
+const CRITICAL_SECRETS = /aws|private-key|stripe|bachs|payment|secret-key|github|gitlab|openai|anthropic|gcp|google|azure|slack-bot|twilio|sendgrid|mailgun/i;
 
 async function gitleaks(dir: string, files: Record<string, string>, timeoutMs: number, bin: string) {
   const out = join(dir, "..", "gitleaks.json");

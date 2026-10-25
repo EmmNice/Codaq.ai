@@ -10,13 +10,21 @@ import { isCurrency } from "../../shared/money.js";
 import { normalizeEmail, normalizePhone } from "../../shared/validation.js";
 import { HttpError } from "../lib/http.js";
 import { nowIso, query, toInt, tx } from "../lib/sql.js";
-import { PaymentConfigError, PROVIDERS, callbackUrl as defaultCallback, defaultProvider, paymentsMode, secretKey } from "./config.js";
-import { flutterwave } from "./providers/flutterwave.js";
+import { PAYABLE_CURRENCIES, PaymentConfigError, PROVIDERS, callbackUrl as defaultCallback, defaultProvider, paymentsMode, secretKey } from "./config.js";
+import { bachs } from "./providers/bachs.js";
 import { mock } from "./providers/mock.js";
-import { paystack } from "./providers/paystack.js";
 import { ProviderError } from "./providers/common.js";
 
-const FACTORIES = { paystack, flutterwave };
+const FACTORIES = { bachs };
+
+/** Bachs caps a single payment per method (for example USD 500 on a card): say so plainly. */
+function limitError(e) {
+  if (!(e instanceof ProviderError)) return null;
+  if (e.code === "DEPOSIT_LIMIT_EXCEEDED" || (e.status === 400 && /\blimit\b/i.test(e.message))) {
+    return new HttpError(400, "AMOUNT_TOO_LARGE", "This amount is above what can be paid in one go. Try a smaller amount or another payment method.");
+  }
+  return null;
+}
 const mocks = {};
 
 export function provider(id) {
@@ -48,6 +56,7 @@ function rowToPayment(r) {
     currency: r.currency,
     status: r.status,
     providerTransactionId: r.provider_transaction_id,
+    providerCheckoutId: r.provider_checkout_id ?? null,
     channel: r.channel,
     customerEmail: r.customer_email,
     customerPhone: r.customer_phone,
@@ -81,13 +90,12 @@ export async function listPayments({ purpose, purposeId, status, limit = 50 } = 
  */
 export async function createCheckout({ providerId = defaultProvider(), purpose, purposeId, amountMinor, currency = "NGN", email, phone, name, description, metadata, userId, callbackUrl }) {
   if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) throw new HttpError(400, "INVALID_AMOUNT", "The amount to pay must be more than zero.");
-  if (!isCurrency(currency)) throw new HttpError(400, "INVALID_CURRENCY", "That currency isn't supported.");
+  if (!isCurrency(currency) || !PAYABLE_CURRENCIES.includes(currency)) throw new HttpError(400, "INVALID_CURRENCY", `Online payments are available in ${PAYABLE_CURRENCIES.join(", ")}.`);
   if (!purpose || !purposeId) throw new Error("createCheckout needs purpose and purposeId");
   const cleanPhone = phone ? normalizePhone(phone) : null;
-  const domain = process.env.PAYMENTS_FALLBACK_EMAIL_DOMAIN ?? "example.com";
-  // Paystack requires an email: customers who signed up with a phone get a stable placeholder.
-  const cleanEmail = normalizeEmail(email) ?? (cleanPhone ? `${cleanPhone.slice(1)}@${domain}` : null);
-  if (!cleanEmail) throw new HttpError(400, "CONTACT_REQUIRED", "An email address or phone number is needed to pay.");
+  // No email (a customer who signed up with a phone)? The payment page asks for one: Bachs sends
+  // the payment to a real inbox, so never make one up.
+  const cleanEmail = normalizeEmail(email) ?? null;
 
   const p = provider(providerId);
   const reference = newReference();
@@ -98,7 +106,7 @@ export async function createCheckout({ providerId = defaultProvider(), purpose, 
     [randomUUID(), reference, providerId, purpose, String(purposeId), userId ?? null, amountMinor, currency, cleanEmail, cleanPhone, description ?? null, JSON.stringify(metadata ?? {}), now],
   );
   try {
-    const { authorizationUrl } = await p.initialize({
+    const { authorizationUrl, providerCheckoutId } = await p.initialize({
       reference,
       amountMinor,
       currency,
@@ -109,9 +117,12 @@ export async function createCheckout({ providerId = defaultProvider(), purpose, 
       callbackUrl: callbackUrl ?? defaultCallback(),
       metadata: { purpose, purposeId: String(purposeId) },
     });
+    if (providerCheckoutId) await query("UPDATE payments SET provider_checkout_id = $2 WHERE reference = $1", [reference, providerCheckoutId]);
     return { reference, authorizationUrl, provider: providerId, mode: paymentsMode(), testCheckout: Boolean(p.mock) };
   } catch (e) {
     await query("UPDATE payments SET status = 'failed', failure_reason = $2, updated_at = $3 WHERE reference = $1", [reference, "initialize_failed", nowIso()]);
+    const limit = limitError(e);
+    if (limit) throw limit;
     if (e instanceof ProviderError) throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", "The payment provider couldn't start the checkout. Please try again.");
     throw e;
   }
@@ -153,7 +164,7 @@ export async function verifyPayment(reference, { log = (x) => console.log(JSON.s
   }
   let result;
   try {
-    result = await provider(payment.provider).verify(reference);
+    result = await provider(payment.provider).verify(reference, { providerCheckoutId: payment.providerCheckoutId });
   } catch (e) {
     if (e instanceof ProviderError) throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", "Couldn't check the payment with the provider yet. Please refresh in a moment.");
     throw e;
@@ -202,7 +213,7 @@ export async function handleWebhook(providerId, rawBody, headers, { log = (x) =>
     return { status: 400, body: { error: "INVALID_JSON" } };
   }
   const event = p.parseWebhook(body);
-  if (!event.eventId || event.eventId.endsWith(":")) return { status: 200, body: { ignored: true } };
+  if (!event.eventId || event.kind === "other") return { status: 200, body: { ignored: true } };
   const id = `${providerId}:${event.eventId}`;
   const inserted = await query(
     "INSERT INTO payment_events (id, provider, reference, kind, received_at) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO NOTHING RETURNING id",
@@ -210,11 +221,16 @@ export async function handleWebhook(providerId, rawBody, headers, { log = (x) =>
   );
   if (!inserted.length) return { status: 200, body: { duplicate: true } };
   try {
-    if (event.kind === "charge" && event.reference) {
-      const known = await getPayment(event.reference);
+    if (event.kind === "charge") {
+      const known = event.reference
+        ? await getPayment(event.reference)
+        : event.checkoutId
+          ? rowToPayment((await query("SELECT * FROM payments WHERE provider_checkout_id = $1", [event.checkoutId]))[0])
+          : null;
       // Never trust the webhook's amount: verifyPayment asks the provider's API.
-      if (known) await verifyPayment(event.reference, { log });
+      if (known) await verifyPayment(known.reference, { log });
     }
+    if (event.kind === "refund" && event.refundId && event.refundStatus) await settleRefund(event.refundId, event.refundStatus);
     return { status: 200, body: { received: true } };
   } catch (e) {
     // Let the provider retry: forget the event so the retry is processed.
@@ -238,13 +254,15 @@ export async function refundPayment(reference, { amountMinor, idempotencyKey, re
   const amount = amountMinor ?? remaining;
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new HttpError(400, "INVALID_AMOUNT", "Refund amount must be more than zero.");
   if (!["success", "partially_refunded"].includes(payment.status)) throw new HttpError(409, "NOT_REFUNDABLE", "Only successful payments can be refunded.");
+  // Bachs takes one refund per payment (the whole amount or part of it).
+  if (payment.refundedMinor > 0) throw new HttpError(409, "ALREADY_REFUNDED", "This payment has already been refunded once. Bachs allows one refund per payment.");
 
   const refundId = randomUUID();
   // Reserve the amount first, so two refunds can never exceed what was paid.
   const reserved = await tx(async (q) => {
     const rows = await q(
       `UPDATE payments SET refunded_minor = refunded_minor + $2, updated_at = $3
-       WHERE id = $1 AND status IN ('success','partially_refunded') AND refunded_minor + $2 <= amount_minor RETURNING refunded_minor, amount_minor`,
+       WHERE id = $1 AND status IN ('success','partially_refunded') AND refunded_minor = 0 AND $2 <= amount_minor RETURNING refunded_minor, amount_minor`,
       [payment.id, amount, nowIso()],
     );
     if (!rows.length) return null;
@@ -255,10 +273,13 @@ export async function refundPayment(reference, { amountMinor, idempotencyKey, re
     );
     return rows[0];
   });
-  if (!reserved) throw new HttpError(409, "REFUND_TOO_LARGE", `At most ${remaining} can still be refunded.`);
+  if (!reserved) {
+    if ((await getPayment(reference))?.refundedMinor > 0) throw new HttpError(409, "ALREADY_REFUNDED", "This payment has already been refunded once. Bachs allows one refund per payment.");
+    throw new HttpError(409, "REFUND_TOO_LARGE", `At most ${remaining} can be refunded.`);
+  }
 
   try {
-    const r = await provider(payment.provider).refund({ reference, providerTransactionId: payment.providerTransactionId, amountMinor: amount, currency: payment.currency });
+    const r = await provider(payment.provider).refund({ reference, providerTransactionId: payment.providerTransactionId, amountMinor: amount, currency: payment.currency, full: amount === payment.amountMinor, idempotencyKey });
     const fully = toInt(reserved.refunded_minor) >= toInt(reserved.amount_minor);
     await tx(async (q) => {
       await q("UPDATE refunds SET status = $2, provider_refund_id = $3 WHERE id = $1", [refundId, r.status, r.providerRefundId]);
@@ -272,7 +293,8 @@ export async function refundPayment(reference, { amountMinor, idempotencyKey, re
       await q("UPDATE payments SET refunded_minor = refunded_minor - $2 WHERE id = $1", [payment.id, amount]);
       await q("DELETE FROM refunds WHERE id = $1", [refundId]);
     });
-    if (e instanceof ProviderError) throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", "The payment provider refused the refund. Nothing was refunded.");
+    if (e instanceof ProviderError && e.code !== "NETWORK" && !(e.status >= 500)) throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", "The payment provider refused the refund. Nothing was refunded.");
+    if (e instanceof ProviderError) throw new HttpError(502, "PAYMENT_PROVIDER_ERROR", "Couldn't reach the payment provider. Try again with the same Idempotency-Key: it won't refund twice.");
     throw e;
   }
 }
@@ -283,4 +305,28 @@ export async function reconcilePending({ olderThanMin = 10, limit = 50 } = {}) {
   const rows = await query("SELECT reference FROM payments WHERE status = 'pending' AND created_at < $1 ORDER BY created_at LIMIT $2", [cutoff, limit]);
   for (const { reference } of rows) await verifyPayment(reference).catch(() => {});
   return rows.length;
+}
+
+/**
+ * A refund's final result from the provider's webhook. A failed refund gives the amount back, so
+ * the payment can be refunded again.
+ */
+export async function settleRefund(providerRefundId, outcome) {
+  const r = (await query("SELECT * FROM refunds WHERE provider_refund_id = $1", [providerRefundId]))[0];
+  if (!r || r.status === outcome || r.status === "failed") return false;
+  if (outcome === "processed") {
+    await query("UPDATE refunds SET status = 'processed' WHERE id = $1 AND status = 'pending'", [r.id]);
+    return true;
+  }
+  await tx(async (q) => {
+    const done = await q("UPDATE refunds SET status = 'failed' WHERE id = $1 AND status <> 'failed' RETURNING id", [r.id]);
+    if (!done.length) return;
+    await q(
+      `UPDATE payments SET refunded_minor = refunded_minor - $2,
+         status = CASE WHEN refunded_minor - $2 <= 0 THEN 'success' ELSE 'partially_refunded' END, updated_at = $3
+       WHERE id = $1`,
+      [r.payment_id, toInt(r.amount_minor), nowIso()],
+    );
+  });
+  return true;
 }

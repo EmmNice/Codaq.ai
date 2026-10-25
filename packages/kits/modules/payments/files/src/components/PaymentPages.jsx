@@ -59,7 +59,7 @@ export function DemoCheckout() {
   if (!payment) return <Card className="mx-auto mt-10 max-w-md"><Spinner /></Card>;
   return (
     <Card className="mx-auto mt-10 max-w-md space-y-4">
-      <p className="rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-900">Demo checkout: no real money moves. With Paystack or Flutterwave connected, customers pay on their secure page.</p>
+      <p className="rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-900">Demo checkout: no real money moves. With Bachs connected, customers pay on its secure page (card, bank transfer or mobile money).</p>
       <div>
         <p className="text-sm text-slate-500">{payment.description || "Payment"}</p>
         <p className="text-3xl font-bold"><Money minor={payment.amountMinor} currency={payment.currency} /></p>

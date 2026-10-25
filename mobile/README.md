@@ -14,7 +14,7 @@ The app covers the core build-with-AI loop and nothing else:
 | Import (`src/app/import.tsx`) | GitHub / GitLab (your repo list once connected, or any public repo by URL + branch) and upload of a .zip or files, filtered by the same `selectImportFiles` rules as the web. |
 | Deployments / Integrations | Where each app is live (Codaq hosting, Vercel, Netlify, Railway) and connect/disconnect of Git and hosting tokens. |
 | Workspaces | Switch or create workspaces from the sidebar, rename, invite, remove members, delete. |
-| Plans & billing (`src/app/plans.tsx`, the sidebar's plan card) | Credits, your subscription (renewal date, card, cancel/keep, remove card), plans monthly or yearly with Subscribe / Switch, Pay as you go top-ups, credit history. Paystack checkout in a secure browser tab; the app confirms the payment with the server afterwards. Buying shows only with `EXPO_PUBLIC_PURCHASE_LINKS=1` (on for the preview and lab APKs, off for the store build: the release guard refuses it there until store billing is approved). |
+| Plans & billing (`src/app/plans.tsx`, the sidebar's plan card) | Credits, your subscription (renewal date, card, cancel/keep, remove card), plans monthly or yearly with Subscribe / Switch, Pay as you go top-ups, credit history. Bachs checkout in a secure browser tab; the app confirms the payment with the server afterwards. Buying shows only with `EXPO_PUBLIC_PURCHASE_LINKS=1` (on for the preview and lab APKs, off for the store build: the release guard refuses it there until store billing is approved). |
 
 These stay on the web: the code editor, billing checkout, support, docs and onboarding.
 

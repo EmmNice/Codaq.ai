@@ -164,7 +164,7 @@ function Subscriptions() {
           </Table>
           <LoadMore cursor={cursor} loading={loading} onClick={() => void more()} />
           <p className="border-t border-line-soft px-4 py-2 text-[11px] text-slate">
-            {items.length} shown. Payments are taken by Paystack; every action here is saved to the audit log.
+            {items.length} shown. Payments are taken by Bachs; every action here is saved to the audit log.
           </p>
         </Card>
       </div>
