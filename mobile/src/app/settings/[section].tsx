@@ -1,9 +1,9 @@
 import * as Clipboard from "expo-clipboard";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { Check, Copy, ExternalLink, Monitor, Moon, Sun } from "lucide-react-native";
+import { Check, Copy, ExternalLink, Monitor, Moon, RefreshCw, Search, Sun } from "lucide-react-native";
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, Switch, View, Alert as RNAlert } from "react-native";
+import { Pressable, Switch, View, Alert as RNAlert, ScrollView, TextInput } from "react-native";
 import { formatUsd } from "@codaq/core";
 import { getAppConfig, useAppConfig } from "@/lib/app-config";
 import { ModelPicker } from "@/components/model-picker";
@@ -16,9 +16,9 @@ import { userMessage } from "@/lib/errors";
 import { openLegal, type LegalSlug } from "@/lib/legal";
 import { useAutonomy, useModelChoice } from "@/lib/prefs";
 import { useMe, useSession } from "@/lib/session";
-import { radius, useTheme, useThemeChoice, type ThemeChoice } from "@/lib/theme";
+import { fonts, radius, useTheme, useThemeChoice, type ThemeChoice } from "@/lib/theme";
 import { timeAgo } from "@/lib/time";
-import { byokApi, refreshByok, type ByokKey, type ByokProviderInfo } from "@/lib/byok";
+import { byokApi, refreshByok, type ByokKey, type ByokModel, type ByokProviderInfo } from "@/lib/byok";
 import { notificationsApi, useAgentBuzz } from "@/lib/notifications";
 import { SECTIONS } from "@/lib/settings-sections";
 
@@ -446,6 +446,75 @@ function ApiIntegrationSection() {
   );
 }
 
+const ctx = (n?: number) => (!n ? "" : n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M context` : `${Math.round(n / 1000)}K context`);
+
+/** Web: ModelChooser. The models a saved key can use: search, pick one (tested with the provider first), refresh. */
+function ModelChooser({ saved, busy, onPick, onRefresh }: { saved: ByokKey; busy: boolean; onPick: (id: string) => void; onRefresh: () => void }) {
+  const t = useTheme();
+  const [query, setQuery] = useState("");
+  const [freeOnly, setFreeOnly] = useState(false);
+  const [pending, setPending] = useState<string | null>(null);
+  const all: ByokModel[] = saved.models.some((m) => m.id === saved.model) ? saved.models : [{ id: saved.model, name: saved.model }, ...saved.models];
+  const hasFree = all.some((m) => m.free);
+  const q = query.trim().toLowerCase();
+  const shown = all.filter((m) => (!freeOnly || m.free) && (!q || m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q)));
+  const current = all.find((m) => m.id === saved.model);
+  return (
+    <View style={{ gap: 8, borderRadius: radius.xl, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.obsidian, padding: 12 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Text style={{ flex: 1, fontSize: 13 }}>
+          Model: <Text tone="white" weight="500" style={{ fontSize: 13 }}>{current?.name ?? saved.model}</Text>
+        </Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Refresh models" disabled={busy} onPress={() => (setPending(null), onRefresh())} style={{ flexDirection: "row", alignItems: "center", gap: 4, padding: 4, opacity: busy ? 0.5 : 1 }}>
+          <RefreshCw size={13} color={t.slate2} />
+          <Text style={{ fontSize: 12 }}>Refresh</Text>
+        </Pressable>
+      </View>
+      <Text tone="slate" style={{ fontSize: 11, lineHeight: 16 }}>
+        {all.length} model{all.length === 1 ? "" : "s"} available with this key{saved.modelsCheckedAt ? ` · list updated ${timeAgo(saved.modelsCheckedAt)}` : ""}. Codaq tests a model with your provider before switching to it.
+      </Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <View style={{ flex: 1, justifyContent: "center" }}>
+          <View pointerEvents="none" style={{ position: "absolute", left: 10, zIndex: 1 }}>
+            <Search size={14} color={t.slate} />
+          </View>
+          <TextInput value={query} onChangeText={setQuery} placeholder="Search models" placeholderTextColor={t.slate} selectionColor={t.pink} autoCapitalize="none" autoCorrect={false} accessibilityLabel="Search models" style={{ borderRadius: radius.lg, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.charcoal, paddingVertical: 7, paddingLeft: 30, paddingRight: 8, color: t.white, fontFamily: fonts.regular, fontSize: 14 }} />
+        </View>
+        {hasFree ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Text style={{ fontSize: 12 }}>Free only</Text>
+            <Switch value={freeOnly} onValueChange={setFreeOnly} trackColor={{ true: t.pink, false: t.line }} thumbColor="#ffffff" accessibilityLabel="Free models only" />
+          </View>
+        ) : null}
+      </View>
+      <ScrollView nestedScrollEnabled style={{ maxHeight: 256 }} accessibilityRole="list">
+        {shown.length === 0 ? <Text tone="slate" style={{ padding: 10, fontSize: 12 }}>No models match.</Text> : null}
+        {shown.slice(0, 200).map((m) => {
+          const selected = m.id === saved.model;
+          return (
+            <Pressable
+              key={m.id}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: selected, disabled: busy }}
+              disabled={busy || selected}
+              onPress={() => (setPending(m.id), onPick(m.id))}
+              style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, borderRadius: radius.lg, paddingHorizontal: 10, paddingVertical: 7, backgroundColor: selected ? t.pinkTint : pressed ? t.fill : "transparent" })}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text tone={selected ? "white" : "slate2"} weight="500" numberOfLines={1} style={{ fontSize: 13 }}>{m.name}</Text>
+                <Text tone="slate" mono numberOfLines={1} style={{ fontSize: 10 }}>{m.id}{m.context ? ` · ${ctx(m.context)}` : ""}</Text>
+              </View>
+              {m.free ? <View style={{ borderRadius: radius.full, backgroundColor: `${t.success}26`, paddingHorizontal: 6, paddingVertical: 1 }}><Text tone="success" weight="600" style={{ fontSize: 10 }}>Free</Text></View> : null}
+              {pending === m.id && busy ? <Spinner /> : selected ? <Check size={14} color={t.pink} /> : null}
+            </Pressable>
+          );
+        })}
+        {shown.length > 200 ? <Text tone="slate" style={{ padding: 8, fontSize: 11 }}>Showing 200 of {shown.length}. Search to find more.</Text> : null}
+      </ScrollView>
+    </View>
+  );
+}
+
 function ByokCard({ info, saved, inUse, onChanged }: { info: ByokProviderInfo; saved?: ByokKey; inUse: boolean; onChanged: (stillUsable: boolean) => Promise<void> }) {
   const t = useTheme();
   const [editing, setEditing] = useState(!saved);
@@ -466,7 +535,6 @@ function ByokCard({ info, saved, inUse, onChanged }: { info: ByokProviderInfo; s
       setBusy(false);
     }
   };
-  const models = saved ? [...new Set([saved.model, ...saved.models])] : [];
   return (
     <View style={{ gap: 10, borderRadius: radius.xl, borderWidth: 1, borderColor: t.lineSoft, padding: 14 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
@@ -489,27 +557,7 @@ function ByokCard({ info, saved, inUse, onChanged }: { info: ByokProviderInfo; s
       {error ? <Alert>{error}</Alert> : null}
       {saved && !editing ? (
         <>
-          {models.length > 1 ? (
-            <View style={{ gap: 6 }}>
-              <Text weight="500" style={{ fontSize: 13 }}>Model</Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                {models.map((m) => (
-                  <Pressable
-                    key={m}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: m === saved.model, disabled: busy }}
-                    disabled={busy || m === saved.model}
-                    onPress={() => void run(() => byokApi.update(info.id, { model: m }))}
-                    style={{ borderRadius: radius.full, borderWidth: 1, borderColor: m === saved.model ? `${t.pink}99` : t.line, backgroundColor: m === saved.model ? t.pinkTint : "transparent", paddingHorizontal: 10, paddingVertical: 5 }}
-                  >
-                    <Text mono tone={m === saved.model ? "pink" : "slate2"} style={{ fontSize: 12 }}>{m}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-          ) : (
-            <Text tone="slate" style={{ fontSize: 12 }}>Model: <Text mono style={{ fontSize: 12 }}>{saved.model}</Text></Text>
-          )}
+          <ModelChooser saved={saved} busy={busy} onPick={(id) => void run(() => byokApi.update(info.id, { model: id }))} onRefresh={() => void run(() => byokApi.refreshModels(info.id))} />
           <View style={{ flexDirection: "row", gap: 8 }}>
             <Button title="Replace key" variant="ghost" disabled={busy} onPress={() => setEditing(true)} style={{ minHeight: 34, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} />
             <Button
@@ -530,16 +578,16 @@ function ByokCard({ info, saved, inUse, onChanged }: { info: ByokProviderInfo; s
       ) : null}
       {editing ? (
         <>
-          <PasswordInput label={`${info.label} API key`} value={apiKey} onChangeText={setApiKey} autoComplete="off" textContentType="none" importantForAutofill="no" />
+          <PasswordInput label={`${info.label} API key`} value={apiKey} onChangeText={setApiKey} autoComplete="off" textContentType="none" importantForAutofill="no" placeholder={info.usualPrefixes?.length ? `Usually starts with ${info.usualPrefixes.join(" or ")}` : undefined} />
           <Text tone="slate" style={{ fontSize: 12, lineHeight: 18 }}>
-            {info.keyHelp}{" "}
+            {info.keyHelp} New key formats work too: {info.label} checks the key, and Codaq lists the models it can use.{" "}
             <Text tone="pink" accessibilityRole="link" onPress={() => void WebBrowser.openBrowserAsync(info.keyUrl)} style={{ fontSize: 12 }}>Get a key</Text>
           </Text>
           <View style={{ flexDirection: "row", gap: 8 }}>
             <Button
               title="Check and save"
               busy={busy}
-              disabled={apiKey.trim().length < 20}
+              disabled={apiKey.trim().length < 16 || /\s/.test(apiKey.trim())}
               onPress={() =>
                 void run(() => byokApi.save(info.id, apiKey.trim())).then((ok) => {
                   if (ok) {

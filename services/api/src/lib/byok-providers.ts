@@ -66,11 +66,14 @@ async function call(provider: ByokProvider, key: string, path: string, init: { m
     throw new ByokError("PROVIDER_UNAVAILABLE", `Couldn't reach ${label}. Check your connection or try again shortly.`);
   }
   if (res.ok) return res.json();
-  const body = redact((await res.text().catch(() => "")).slice(0, 400));
+  // Classify on the whole reply: Gemini puts the deciding part ("limit: 0, model: …") after a long
+  // preamble, past the 400 characters kept for the log (it was reported as "out of credit").
+  const full = redact((await res.text().catch(() => "")).slice(0, 8000));
+  const body = full.slice(0, 400);
   console.warn("byok provider error", { provider, status: res.status, path: path.split("?")[0], body });
   const detail = (() => {
     try {
-      const j = JSON.parse(body) as { error?: { message?: string } | string; message?: string };
+      const j = JSON.parse(full) as { error?: { message?: string } | string; message?: string };
       return redact(String((typeof j.error === "object" ? j.error?.message : j.error) ?? j.message ?? "")).slice(0, 200);
     } catch {
       return "";
@@ -78,16 +81,16 @@ async function call(provider: ByokProvider, key: string, path: string, init: { m
   })();
   // The account has no allowance at all for this one model (Gemini free tier: "limit: 0, model: …"):
   // another model on the same key may work.
-  if (/limit:\s*0\b[^\n]*model:|not available on (the )?free tier|requires a paid (tier|plan)/i.test(body)) {
+  if (/limit:\s*0\b[^\n]*model:|not available on (the )?free tier|requires a paid (tier|plan)/i.test(full)) {
     throw new ByokError("MODEL_NOT_ALLOWED", `Your ${label} plan doesn't include this model. Choose another model for the key in Settings → API integration.`, res.status);
   }
   // Out of credit / quota on the customer's own account. Providers say it differently: OpenRouter 402,
   // OpenAI 429 "insufficient_quota", Anthropic 400 "credit balance is too low", Gemini 429 quota.
-  if (res.status === 402 || /insufficient_quota|credit balance|out of credits?|billing (hard )?limit|exceeded your current quota|quota exceeded|payment required/i.test(body)) {
+  if (res.status === 402 || /insufficient_quota|credit balance|out of credits?|billing (hard )?limit|exceeded your current quota|quota exceeded|payment required/i.test(full)) {
     throw new ByokError("NO_CREDIT", `Your ${label} account is out of credit. Add credit with ${label}, or switch to Codaq's models (Auto) to keep building.`, res.status);
   }
   // Gemini answers a bad key with 400 "API key not valid" / "Please pass a valid API key".
-  if (res.status === 401 || (res.status === 400 && /api[_ ]?key (not valid|invalid|expired)|valid api key|API_KEY_INVALID/i.test(body))) throw new ByokError("INVALID_KEY", `${label} rejected this API key. Check it's correct and active.`, 401);
+  if (res.status === 401 || (res.status === 400 && /api[_ ]?key (not valid|invalid|expired)|valid api key|API_KEY_INVALID/i.test(full))) throw new ByokError("INVALID_KEY", `${label} rejected this API key. Check it's correct and active.`, 401);
   if (res.status === 403) throw new ByokError("PERMISSION_DENIED", `${label} says this key doesn't have permission${detail ? `: ${detail}` : "."}`, 403);
   if (res.status === 429) throw new ByokError("RATE_LIMITED", `${label} is rate-limiting this key${detail ? ` (${detail})` : ""}. Try again in a moment.`, 429);
   if (res.status === 404) throw new ByokError("MODEL_NOT_FOUND", `${label} doesn't recognise that model${detail ? `: ${detail}` : "."}`, 404);
