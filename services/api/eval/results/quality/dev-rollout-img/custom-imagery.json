@@ -1,0 +1,104 @@
+{
+  "id": "custom-imagery",
+  "code": "msHDT/mr0ziU/0zy1cGfSrMoi",
+  "validRun": true,
+  "category": "services",
+  "prompt": "Build a website for Ember & Oak, a wood-fired pizza restaurant in Lisbon with a tiled terracotta interior. I want original custom-made photos of our pizzas and dining room, not stock photos. Include a hero, the menu with prices, our story and table booking.",
+  "requestedModel": "auto",
+  "model": "claude-sonnet-4-6",
+  "complexity": "heavy",
+  "ok": true,
+  "files": 11,
+  "latencyS": 232,
+  "modelCalls": 25,
+  "toolCalls": 33,
+  "repairRounds": 0,
+  "stopped": null,
+  "rawCostUsd": 0.970747,
+  "chargedUsd": 2.912278,
+  "costBreakdown": {
+    "build:claude-sonnet-4-6": {
+      "calls": 25,
+      "chargeMicro": 2143794,
+      "inputTokens": 585806,
+      "outputTokens": 18682,
+      "rawMicro": 714606
+    },
+    "image:stability.stable-image-core-v1:1": {
+      "calls": 6,
+      "chargeMicro": 720000,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "rawMicro": 240000
+    },
+    "review:claude-sonnet-4-6": {
+      "calls": 1,
+      "chargeMicro": 48421,
+      "inputTokens": 3666,
+      "outputTokens": 245,
+      "rawMicro": 16141
+    }
+  },
+  "builderReview": {
+    "overall": 8.5,
+    "passed": true,
+    "runs": 1,
+    "scores": {
+      "consistency": 9,
+      "content": 7,
+      "requirements": 8,
+      "responsive": 9,
+      "visualQuality": 9
+    },
+    "summary": "Visually stunning and on-brand execution with strong typography and atmosphere, but the core content request for custom pizza photography is absent and the story section's dining room image doesn't match the described azulejo-tiled Lisbon interior."
+  },
+  "rendered": true,
+  "images": 6,
+  "brokenImages": 0,
+  "usesLibraryImages": false,
+  "usesRandomImages": false,
+  "imageHosts": [
+    "d1h6tjrqnf0snp.cloudfront.net"
+  ],
+  "overflowDesktopPx": 0,
+  "overflowMobilePx": 0,
+  "consoleErrors": 0,
+  "pageHeightPx": 4329,
+  "missingContent": [],
+  "backend": null,
+  "flow": {
+    "ok": true,
+    "actionErrors": [],
+    "matched": true,
+    "route": "/#booking"
+  },
+  "judge": {
+    "scores": {
+      "visual": 8,
+      "fit": 9,
+      "requirements": 8,
+      "responsive": 8,
+      "imagery": 8,
+      "distinctive": 8
+    },
+    "overall": 8.2,
+    "weaknesses": [
+      "No visible pizza photography in the screenshots — the brief explicitly requested custom pizza shots, and only the dining room interior appears; menu section likely lacks food imagery",
+      "The 'Our Story' section image appears to be a stock-style Mediterranean restaurant interior rather than a clearly identifiable custom photo of the actual Ember & Oak space with its specific azulejo tiles",
+      "Table booking form/section is not visible in any of the three screenshots, making it impossible to confirm it exists and functions as a proper reservation interface"
+    ],
+    "verdict": "A genuinely atmospheric and brand-coherent execution with strong typography and colour palette, but the absence of visible pizza photography and an unconfirmed booking form leave two core brief requirements unverified.",
+    "judgeRawUsd": 0.0144804
+  },
+  "classes": [
+    "nav-link",
+    "hamburger",
+    "mobile-drawer",
+    "pizza-grid",
+    "story-grid",
+    "booking-form",
+    "form-row",
+    "form-row-3"
+  ],
+  "createdAt": "2026-10-24T10:07:15.999Z"
+}
