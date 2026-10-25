@@ -314,6 +314,64 @@ export interface Security {
   protections: string[];
 }
 
+export interface SecurityEvent {
+  at: string;
+  kind: string;
+  label?: string;
+  subject: string;
+  sub?: string;
+  ip?: string;
+  note?: string;
+  outcome?: string;
+  shadowOutcome?: string;
+  score?: number;
+  severity?: string;
+  details?: Record<string, unknown>;
+  allowlisted?: boolean;
+}
+export interface AiAssessmentView {
+  riskLevel: string;
+  confidence: number;
+  summary: string;
+  recommendedAction: string;
+  categories?: string[];
+  model?: string;
+  at: string;
+}
+export interface RestrictionView {
+  sub?: string;
+  level: "throttled" | "restricted";
+  until: string;
+  reason: string;
+  by: string;
+  auto: boolean;
+  createdAt: string;
+  appeal?: { message: string; at: string } | null;
+}
+export interface SecurityOverview {
+  mode: "enforce" | "monitor";
+  emergencyStop: boolean;
+  pauseFreeAi: boolean;
+  today: { events: number; byKind: Record<string, number>; challenged: number; throttled: number; restricted: number; shadow: number };
+  riskySubjects: { subject: string; score: number; kinds: Record<string, number>; updatedAt: string; ai: AiAssessmentView | null }[];
+  restrictions: RestrictionView[];
+  recentEvents: SecurityEvent[];
+  ai: { enabled: boolean; model: string; available: boolean; unavailableReason: string | null; today: { analyses: number; usd: number; maxPerDay: number; maxDailyUsd: number }; breakerOpenUntil: string | null };
+  signals: Record<string, string>;
+}
+export interface SubjectDetail {
+  subject: string;
+  score: number;
+  thresholds: Record<string, number>;
+  kinds: Record<string, number>;
+  recent: { kind: string; at: string; note?: string }[];
+  ai: AiAssessmentView | null;
+  account: { sub: string; email: string; status: string; plan: string; createdAt: string; customerId?: string; signupNetwork: string | null } | null;
+  restriction: RestrictionView | null;
+  notes: { at: string; by: string; note: string }[];
+  events: SecurityEvent[];
+}
+
 export interface AuditEntry {
   SK: string;
   actor: string;
@@ -444,6 +502,15 @@ export const adminApi = {
   fraud: (p: { status?: "OPEN" | "RESOLVED" | "ALL"; cursor?: string | null } = {}) => call<{ alerts: FraudAlert[]; cursor: Cursor }>(`/v1/fraud${qs(p)}`),
   resolveFraud: (id: string, reason: string) => call<{ ok: true }>(`/v1/fraud/${enc(id)}/resolve`, { body: { reason } }),
   security: () => call<Security>("/v1/security"),
+  securityOverview: () => call<SecurityOverview>("/v1/security/overview"),
+  securityEvents: (day?: string, cursor?: string | null) => call<{ day: string; events: SecurityEvent[]; cursor: string | null }>(`/v1/security/events?${new URLSearchParams({ ...(day ? { day } : {}), ...(cursor ? { cursor } : {}) })}`),
+  securitySubject: (subject: string) => call<SubjectDetail>(`/v1/security/subjects/${enc(subject)}`),
+  clearRisk: (subject: string, reason: string) => call<{ ok: true }>(`/v1/security/subjects/${enc(subject)}/clear`, { body: { reason } }),
+  analyseRisk: (subject: string, reason: string) => call<{ assessment: AiAssessmentView; outcome: string; review: boolean }>(`/v1/security/subjects/${enc(subject)}/analyse`, { body: { reason } }),
+  restriction: (sub: string, action: "restrict" | "throttle" | "lift", reason: string, hours?: number) => call<{ restriction: RestrictionView | null }>(`/v1/security/accounts/${enc(sub)}/restriction`, { body: { action, reason, ...(hours ? { hours } : {}) } }),
+  securityNote: (sub: string, note: string) => call<{ ok: true }>(`/v1/security/accounts/${enc(sub)}/notes`, { body: { note } }),
+  securityPolicy: () => call<{ policy: Record<string, unknown> }>("/v1/security/policy"),
+  updateSecurityPolicy: (policy: Record<string, unknown>, reason: string) => call<{ policy: Record<string, unknown>; changed: string[] }>("/v1/security/policy", { method: "PUT", body: { policy, reason } }),
   blockIp: (ip: string, reason: string) => call<{ ok: true }>("/v1/security/block-ip", { body: { ip, reason } }),
   unblockIp: (ip: string, reason: string) => call<{ ok: true }>("/v1/security/unblock-ip", { body: { ip, reason } }),
 
@@ -724,6 +791,10 @@ export const can = {
   readLogs: (role: Role) => can.has(role, "logs:read"),
   unpublish: (role: Role) => can.has(role, "projects:write"),
   blockIp: (role: Role) => can.has(role, "security:write"),
+  /** Restrict accounts, clear scores, run AI analysis, edit the security policy. */
+  securityWrite: (role: Role) => can.has(role, "security:write"),
+  /** Lift / throttle, add case notes (support handles appeals). */
+  fraudWrite: (role: Role) => can.has(role, "fraud:write"),
   audit: (role: Role) => can.has(role, "audit:read"),
   settings: (role: Role) => can.has(role, "settings:read"),
   creditAlloc: (role: Role) => can.has(role, ["credit:request", "credit:approve"]),

@@ -8,6 +8,7 @@ import { AuthOptions, AuthShell } from "@/components/auth/auth-shell";
 import { Alert, cn, Input, PasswordInput, SubmitButton } from "@codaq/ui";
 import { api, ApiError } from "@/lib/api";
 import { confirmSignUp, resendCode, signIn } from "@/lib/auth";
+import { powChallengeFromError, withPowChallenge } from "@codaq/core";
 
 const DRAFT_KEY = "codaq-signup-draft";
 interface SignupDraft {
@@ -18,6 +19,8 @@ interface SignupDraft {
 }
 
 function SignupForm() {
+  // Hidden from people (and from autofill): only bots fill it in.
+  const [honeypot, setHoneypot] = useState("");
   const router = useRouter();
   const params = useSearchParams();
   const [step, setStep] = useState<"options" | "form" | "verify">("options");
@@ -64,7 +67,13 @@ function SignupForm() {
     setBusy(true);
     setError(null);
     try {
-      await api("/auth/signup", { auth: false, body: { email, password, name: name || undefined, termsVersion: TERMS_VERSION, ...(replaceDeleted ? { replaceDeleted: true } : {}) } });
+      // When the network looks busy or automated, the server asks for a quick proof-of-work check
+      // (428 CHALLENGE_REQUIRED); the browser solves it in a second or two and sends again.
+      await withPowChallenge(
+        (challenge) => api("/auth/signup", { auth: false, body: { email, password, name: name || undefined, termsVersion: TERMS_VERSION, ...(replaceDeleted ? { replaceDeleted: true } : {}), ...(challenge ? { challenge } : {}), ...(honeypot ? { website: honeypot } : {}) } }),
+        powChallengeFromError,
+        () => setInfo("Checking your connection, one moment…"),
+      );
       setClosedAccount(null);
       setStep("verify");
       setInfo(
@@ -225,6 +234,12 @@ function SignupForm() {
             )}
           </Alert>
         )}
+        <div aria-hidden="true" style={{ position: "absolute", left: "-10000px", width: 1, height: 1, overflow: "hidden" }}>
+          <label>
+            Website
+            <input type="text" name="website" tabIndex={-1} autoComplete="off" value={honeypot} onChange={(e) => setHoneypot(e.target.value)} />
+          </label>
+        </div>
         <Input label="Email" autoFocus type="email" inputMode="email" autoComplete="email" autoCapitalize="off" spellCheck={false} placeholder="you@example.com" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <PasswordInput label="Password" autoComplete="new-password" required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} />
         <PasswordChecklist password={password} />

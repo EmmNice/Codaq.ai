@@ -1,4 +1,5 @@
 import type { FileMap } from "@codaq/core/preview";
+import { powChallengeFromError, withPowChallenge } from "@codaq/core";
 import { idToken } from "./auth";
 import { config } from "./config";
 import { OFFLINE_MESSAGE, TIMEOUT_MESSAGE, userMessage } from "./errors";
@@ -93,6 +94,8 @@ export interface Me {
   name?: string;
   plan: PlanId;
   status: string;
+  /** A temporary security restriction, or null. */
+  restriction?: { level: "throttled" | "restricted"; until: string; appealed: boolean } | null;
   balanceMicro: number;
   periodCreditsMicro: number;
   currentPeriodEnd?: string;
@@ -187,7 +190,11 @@ export interface Generation {
 export const accountApi = {
   me: () => api<Me>("/me"),
   /** Public: runs FraudShield, then creates the Cognito user (which emails a 6-digit code). */
-  signUp: (body: { email: string; password: string; name?: string; replaceDeleted?: boolean; termsVersion?: string }) => api("/auth/signup", { body, auth: false }),
+  /** Solves the server's proof-of-work check (428 CHALLENGE_REQUIRED) when asked, then retries. */
+  signUp: (body: { email: string; password: string; name?: string; replaceDeleted?: boolean; termsVersion?: string }, onChecking?: () => void) =>
+    withPowChallenge((challenge) => api("/auth/signup", { body: { ...body, ...(challenge ? { challenge } : {}) }, auth: false }), powChallengeFromError, onChecking),
+  /** Appeal a temporary security restriction (reviewed by staff). */
+  appeal: (message: string) => api<{ ok: boolean; message: string }>("/me/appeal", { body: { message } }),
   updateProfile: (body: { firstName?: string; lastName?: string; username?: string }) => api<{ name?: string; firstName?: string; lastName?: string; username?: string }>("/me", { method: "PUT", body }),
   usernameAvailable: (u: string) => api<{ available: boolean; reason?: string }>(`/me/username?u=${encodeURIComponent(u)}`),
   /** Closing an account doesn't cancel a renewing plan unless cancelRenewal is set (server default false). */

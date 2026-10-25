@@ -48,6 +48,8 @@ export interface Me {
   promptCount: number;
   createdAt?: string;
   purgeAfter?: string;
+  /** A temporary security restriction, or null. */
+  restriction?: { level: "throttled" | "restricted"; until: string; appealed: boolean } | null;
   models: { id: string; label: string; provider: string; description: string; tier: string; available: boolean; minPlan: Me["plan"] }[];
   notificationPrefs?: { productEmails: boolean; agentRunEmail: boolean; recapEmail: boolean };
   modes?: { id: string; label: string; description: string; available: boolean; minPlan: Me["plan"] }[];
