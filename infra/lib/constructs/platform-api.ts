@@ -89,7 +89,7 @@ export class PlatformApi extends Construct {
         maxAge: Duration.hours(1),
       },
     });
-    (http.defaultStage!.node.defaultChild as apigw.CfnStage).defaultRouteSettings = { throttlingRateLimit: 100, throttlingBurstLimit: 200 };
+    (http.defaultStage!.node.defaultChild as apigw.CfnStage).defaultRouteSettings = { throttlingRateLimit: 2000, throttlingBurstLimit: 4000 }; // per route, all users together (account limit 10,000/s); per-user limits are in the handlers
     const jwt = new authorizers.HttpUserPoolAuthorizer("Jwt", props.userPool, { userPoolClients: [props.webClient] });
     // One invoke permission per function for this API (not one per route): keeps the stack well under
     // CloudFormation's 500-resource limit. Still limited to this API.
@@ -373,7 +373,7 @@ export class PlatformApi extends Construct {
       webSocketApi: ws,
       stageName: "live",
       autoDeploy: true,
-      throttle: { rateLimit: 50, burstLimit: 100 },
+      throttle: { rateLimit: 1000, burstLimit: 2000 }, // all connections together; per-user limits are in the handlers
     });
     const callbackUrl = `https://${ws.apiId}.execute-api.${Aws.REGION}.amazonaws.com/${wsStage.stageName}`;
     for (const f of [worker, wsMessage, workerFailure]) {
