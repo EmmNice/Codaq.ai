@@ -109,7 +109,7 @@ export default function Home() {
       const { project } = await projectsApi.create(projectNameFromPrompt(text), text.slice(0, 500), workspace?.role === "owner" ? workspaceId : undefined);
       setPrompt("");
       void refreshProjects();
-      router.push({ pathname: "/project/[id]", params: { id: project.projectId, prompt: text } });
+      router.push({ pathname: "/project/[id]", params: { id: project.projectId, prompt: text, name: project.name } });
     } catch (e) {
       setStartError(userMessage(e));
     } finally {

@@ -46,7 +46,7 @@ function Turn({ prompt, children }: { prompt: string; children: ReactNode }) {
     <View style={{ gap: 16 }}>
       <View style={{ alignItems: "flex-end" }}>
         <View style={{ maxWidth: "85%", borderRadius: radius["2xl"], borderBottomRightRadius: 6, backgroundColor: t.pinkTint, borderWidth: 1, borderColor: t.pinkRing, paddingHorizontal: 16, paddingVertical: 10 }}>
-          <Text tone="white" style={{ fontSize: 15, lineHeight: 22 }}>{prompt}</Text>
+          <Text testID="chat-prompt" selectable selectionColor={`${t.pink}55`} tone="white" style={{ fontSize: 15, lineHeight: 22 }}>{prompt}</Text>
         </View>
       </View>
       {children}
@@ -76,7 +76,7 @@ function BuildCheckBadge({ checks }: { checks: BuildChecks }) {
       {open ? (
         <View style={{ borderTopWidth: 1, borderTopColor: `${t.danger}33`, paddingHorizontal: 10, paddingVertical: 8, gap: 4 }}>
           {errors.map((e, i) => (
-            <Text key={i} mono style={{ fontSize: 11 }}>{e}</Text>
+            <Text key={i} selectable selectionColor={`${t.pink}55`} mono style={{ fontSize: 11 }}>{e}</Text>
           ))}
         </View>
       ) : null}
@@ -111,7 +111,7 @@ function SecurityBadge({ report }: { report: SecurityReport }) {
                 <Text weight="600" style={{ fontSize: 11, color: f.severity === "HIGH" ? t.danger : f.severity === "MEDIUM" ? t.warning : t.slate }}>{f.severity} </Text>
                 <Text mono tone="slate" style={{ fontSize: 11 }}>{f.file}:{f.line}</Text>
               </Text>
-              <Text style={{ fontSize: 11 }}>{f.message}</Text>
+              <Text selectable selectionColor={`${t.pink}55`} style={{ fontSize: 11 }}>{f.message}</Text>
             </View>
           ))}
         </View>
@@ -218,7 +218,7 @@ function AgentReply({
               ) : null}
             </View>
           ) : null}
-          {message ? <Markdown text={message} /> : null}
+          {message ? <View testID="chat-reply" collapsable={false}><Markdown text={message} /></View> : null}
           {checks ? <BuildCheckBadge checks={checks} /> : null}
           {security ? <SecurityBadge report={security} /> : null}
         </View>
@@ -291,6 +291,7 @@ export function Chat({
   onDecide,
   onSecret,
   onOpenFile,
+  pendingPrompt,
 }: {
   generations: Generation[];
   stream: StreamState | null;
@@ -311,6 +312,11 @@ export function Chat({
   onDecide: (requestId: string, decision: "approved" | "denied") => void;
   onSecret: (requestId: string, value: string | null) => void;
   onOpenFile: (path: string) => void;
+  /**
+   * The first prompt typed on Home, shown as soon as the screen opens. It's sent once the project
+   * has loaded; without this the empty "What should we build?" card flashed in between.
+   */
+  pendingPrompt?: string;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -349,7 +355,12 @@ export function Chat({
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={insets.top + 57}>
       <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 20, gap: 24 }} keyboardShouldPersistTaps="handled">
-        {!generations.length && !stream ? (
+        {pendingPrompt && !generations.length && !stream ? (
+          <Turn prompt={pendingPrompt}>
+            <AgentReply live status="Starting…" plan={[]} doneSteps={0} files={[]} created={[]} writing={null} message="" onOpenFile={onOpenFile} footer={null} />
+          </Turn>
+        ) : null}
+        {!pendingPrompt && !generations.length && !stream ? (
           <View style={{ paddingHorizontal: 4, paddingTop: 24 }}>
             <Text tone="white" weight="500" style={{ fontSize: 18 }}>{canBuild ? "What should we build?" : "Plan your app with Codaq"}</Text>
             <Text tone="slate" style={{ marginTop: 4, fontSize: 14, lineHeight: 21 }}>
@@ -405,7 +416,7 @@ export function Chat({
             {steers.map((m) => (
               <View key={m.id} style={{ alignItems: "flex-end", gap: 4 }}>
                 <View style={{ maxWidth: "85%", borderRadius: radius["2xl"], borderBottomRightRadius: 6, backgroundColor: `${t.pink}1a`, borderWidth: 1, borderColor: `${t.pink}33`, paddingHorizontal: 14, paddingVertical: 8 }}>
-                  <Text tone="white" style={{ fontSize: 14 }}>{m.text}</Text>
+                  <Text selectable selectionColor={`${t.pink}55`} tone="white" style={{ fontSize: 14 }}>{m.text}</Text>
                 </View>
                 <Text tone="slate" style={{ fontSize: 11 }}>{m.status === "applied" ? "Applied" : m.status === "sent" ? "Codaq will apply this at its next step" : stream.mode === "chat" ? "Will be sent when this reply finishes" : "Sending…"}</Text>
               </View>
@@ -417,7 +428,7 @@ export function Chat({
                   <Text tone="white" weight="500" style={{ fontSize: 14 }}>Codaq needs your permission</Text>
                 </View>
                 <Text tone="white" weight="500" style={{ marginTop: 6, fontSize: 14 }}>{permission.title}</Text>
-                <Text style={{ marginTop: 4, fontSize: 14 }}>{permission.detail}</Text>
+                <Text selectable selectionColor={`${t.pink}55`} style={{ marginTop: 4, fontSize: 14 }}>{permission.detail}</Text>
                 <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
                   <Button title="Allow" onPress={() => onDecide(permission.requestId, "approved")} style={{ minHeight: 34, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} />
                   <Button title="Don't allow" variant="outline" onPress={() => onDecide(permission.requestId, "denied")} style={{ minHeight: 34, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} />
@@ -432,7 +443,7 @@ export function Chat({
                   <MessageCircleQuestion size={16} color={t.pink} />
                   <Text tone="white" weight="500" style={{ fontSize: 14 }}>Codaq has a question</Text>
                 </View>
-                <Text style={{ marginTop: 6, fontSize: 14 }}>{question.question}</Text>
+                <Text selectable selectionColor={`${t.pink}55`} style={{ marginTop: 6, fontSize: 14 }}>{question.question}</Text>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
                   {question.options.map((o) => (
                     <Button key={o} title={o} variant="outline" onPress={() => onSteer(o)} style={{ minHeight: 34, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} />
@@ -454,7 +465,7 @@ export function Chat({
               notice.kind === "upgrade" && { borderColor: `${t.pink}80`, backgroundColor: t.pinkTint },
             ]}
           >
-            <Text tone={notice.kind === "error" ? "danger" : notice.kind === "upgrade" ? "white" : "slate2"} style={{ fontSize: 14, lineHeight: 20 }}>
+            <Text selectable selectionColor={`${t.pink}55`} tone={notice.kind === "error" ? "danger" : notice.kind === "upgrade" ? "white" : "slate2"} style={{ fontSize: 14, lineHeight: 20 }}>
               {notice.kind === "upgrade" && !config.purchaseLinks ? neutralUpgradeText(notice.text) : notice.text}
             </Text>
             {notice.kind === "upgrade" && config.purchaseLinks ? <Button title="Choose a plan" style={{ marginTop: 12, minHeight: 36 }} textStyle={{ fontSize: 12 }} onPress={() => void Linking.openURL(`${config.siteUrl}/billing`)} /> : null}

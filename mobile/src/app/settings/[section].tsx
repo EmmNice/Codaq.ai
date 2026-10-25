@@ -222,7 +222,7 @@ function AgentSection() {
   const canBuild = me.limits?.agent !== false;
   return (
     <>
-      <Panel title="Default model" description="Used for new requests. Auto lets Codaq pick the best model for each task.">
+      <Panel title="Default AI mode" description="Used for new requests. Auto lets Codaq pick the best model for each task; Fast, Pro and Max set how hard it works.">
         <View style={{ flexDirection: "row" }}>
           <ModelPicker value={model} onChange={setModel} />
         </View>
