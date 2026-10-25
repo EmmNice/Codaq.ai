@@ -91,6 +91,9 @@ export class PlatformApi extends Construct {
     });
     (http.defaultStage!.node.defaultChild as apigw.CfnStage).defaultRouteSettings = { throttlingRateLimit: 100, throttlingBurstLimit: 200 };
     const jwt = new authorizers.HttpUserPoolAuthorizer("Jwt", props.userPool, { userPoolClients: [props.webClient] });
+    // One invoke permission per function for this API (not one per route): keeps the stack well under
+    // CloudFormation's 500-resource limit. Still limited to this API.
+    const API_SCOPED = { scopePermissionToRoute: false };
     const route = (path: string, method: apigw.HttpMethod, integration: apigw.HttpRouteIntegration, isPublic = false) =>
       http.addRoutes({ path, methods: [method], integration, authorizer: isPublic ? undefined : jwt });
 
@@ -105,7 +108,7 @@ export class PlatformApi extends Construct {
     // Account & projects
     const app = fn("App", "http/app.ts", "main").addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName });
     props.projectsBucket.grantReadWrite(app);
-    const appInt = new integrations.HttpLambdaIntegration("AppInt", app);
+    const appInt = new integrations.HttpLambdaIntegration("AppInt", app, API_SCOPED);
     // Public client config (plans, limits, providers, feature switches, minimum mobile version).
     route("/app-config", apigw.HttpMethod.GET, appInt, true);
     route("/me", apigw.HttpMethod.GET, appInt);
@@ -157,7 +160,7 @@ export class PlatformApi extends Construct {
 
     // Customer support (bug reports, questions) → staff console Support inbox.
     const support = fn("Support", "http/support.ts", "main");
-    const supportInt = new integrations.HttpLambdaIntegration("SupportInt", support);
+    const supportInt = new integrations.HttpLambdaIntegration("SupportInt", support, API_SCOPED);
     route("/support/tickets", apigw.HttpMethod.GET, supportInt);
     route("/support/tickets", apigw.HttpMethod.POST, supportInt);
     route("/support/tickets/{ticketId}", apigw.HttpMethod.GET, supportInt);
@@ -179,7 +182,7 @@ export class PlatformApi extends Construct {
     props.appSecret.grantRead(deploy);
     props.projectsBucket.grantRead(deploy);
     props.userSecretsKey.grantEncryptDecrypt(deploy);
-    const deployInt = new integrations.HttpLambdaIntegration("DeployInt", deploy);
+    const deployInt = new integrations.HttpLambdaIntegration("DeployInt", deploy, API_SCOPED);
     route("/integrations", apigw.HttpMethod.GET, deployInt);
     route("/integrations/{provider}", apigw.HttpMethod.PUT, deployInt);
     route("/integrations/{provider}", apigw.HttpMethod.DELETE, deployInt);
@@ -193,7 +196,7 @@ export class PlatformApi extends Construct {
     // KMS data key; only this function and the worker can decrypt them.
     const byokFn = fn("Byok", "http/byok.ts", "main", { timeout: Duration.seconds(29) }).addEnvironments({ SECRETS_KEY_ID: props.userSecretsKey.keyArn });
     props.userSecretsKey.grantEncryptDecrypt(byokFn);
-    const byokInt = new integrations.HttpLambdaIntegration("ByokInt", byokFn);
+    const byokInt = new integrations.HttpLambdaIntegration("ByokInt", byokFn, API_SCOPED);
     route("/byok", apigw.HttpMethod.GET, byokInt);
     route("/byok/{provider}", apigw.HttpMethod.PUT, byokInt);
     route("/byok/{provider}", apigw.HttpMethod.PATCH, byokInt);
@@ -220,7 +223,7 @@ export class PlatformApi extends Construct {
     const renewals = fn("Renewals", "jobs/renewals.ts", "main", { timeout: Duration.minutes(10) }).addEnvironments(billingEnv);
     for (const f of [billing, webhook, renewals]) props.appSecret.grantRead(f);
     new events.Rule(this, "RenewalsSchedule", { schedule: events.Schedule.rate(Duration.hours(1)), targets: [new targets.LambdaFunction(renewals, { retryAttempts: 0 })] });
-    const billingInt = new integrations.HttpLambdaIntegration("BillingInt", billing);
+    const billingInt = new integrations.HttpLambdaIntegration("BillingInt", billing, API_SCOPED);
     route("/billing", apigw.HttpMethod.GET, billingInt);
     route("/billing/quote", apigw.HttpMethod.GET, billingInt);
     route("/billing/topup", apigw.HttpMethod.POST, billingInt);
