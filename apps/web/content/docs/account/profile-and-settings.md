@@ -39,7 +39,7 @@ Your remaining credit, credit used in the last 30 days, your plan and your 50 mo
 
 ## Data & privacy
 
-- **Export your projects**: downloads the latest version of every project as one ZIP.
+- **Export apps**: Codaq prepares one folder with all your apps and sends a download link to your email and notifications (see [Notifications, recaps and exports](/docs/account/notifications)).
 - **Delete account**: see [Closing or deleting your account](/docs/account/close-account).
 
 There are no notification settings yet, and no personal API tokens; see [API overview](/docs/developers/api-overview).

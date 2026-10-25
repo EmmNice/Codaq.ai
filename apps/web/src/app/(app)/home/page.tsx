@@ -1,5 +1,6 @@
 "use client";
 
+import { useByokKeys } from "@/lib/byok";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -45,6 +46,8 @@ function JumpBackIn({ project }: { project: Project }) {
 
 export default function HomePage() {
   const { me, projects, refreshProjects, workspace, workspaceId } = useSession();
+  // Own API keys appear in the picker on paid plans (the server enforces the plan too).
+  const byokKeys = useByokKeys(me.plan !== "FREE");
   const router = useRouter();
   const [prompt, setPrompt] = useState("");
   // Remembered across refreshes (and shared with the editor).
@@ -91,7 +94,7 @@ export default function HomePage() {
       <div className="flex min-h-full flex-col">
         {showBanner && (
           <div className="relative border-b border-[#1d3b5c] bg-[#0f2740] px-12 py-4 text-center">
-            <p className="text-[15px] text-[#cfe3ff]">Upgrade to Pro to get $20 of AI credit every month.</p>
+            <p className="text-[15px] text-[#cfe3ff]">Upgrade to Plus to get $20 of AI credit every month.</p>
             <Link href="/billing" className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-sm text-white hover:bg-white/15">
               <Sparkles className="size-4" /> Upgrade
             </Link>
@@ -173,7 +176,7 @@ export default function HomePage() {
                 <Plus className="size-5" />
               </button>
               <div className="flex items-center gap-2">
-                <ModelPicker value={model} onChange={setModel} align="right" direction="up" modes={me.modes} />
+                <ModelPicker value={model} onChange={setModel} align="right" direction="up" modes={me.modes} byok={byokKeys ?? undefined} />
                 <button
                   type="submit"
                   disabled={!canSend}

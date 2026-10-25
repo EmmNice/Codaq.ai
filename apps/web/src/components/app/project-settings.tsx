@@ -65,7 +65,7 @@ export function ProjectSettingsDialog({ project, onClose }: { project: Project; 
                 {canHide ? "Removes the small badge from the published app." : (
                   <>
                     <Lock className="mr-1 inline size-3" />
-                    Available on Pro and higher. <Link href="/billing" className="text-pink hover:underline">Upgrade</Link>
+                    Available on Plus and higher. <Link href="/billing" className="text-pink hover:underline">Upgrade</Link>
                   </>
                 )}
               </p>

@@ -4,6 +4,8 @@
  * product. Staff add or correct knowledge in the console (Knowledge base); those articles are
  * merged with these at answer time and win when they cover the same topic.
  */
+import { MODES, PLAN_MODES } from "./modes.js";
+import { byokAllowed } from "./byok.js";
 import { ACCOUNT_DELETION_GRACE_DAYS } from "./keys.js";
 import { CAPABILITIES, NOT_YET_AVAILABLE } from "./capabilities.js";
 import { defaultPlanModels, PLAN_ORDER, PLAN_LIMITS, type PlanModels } from "./entitlements.js";
@@ -23,7 +25,7 @@ export interface KnowledgeArticle {
 
 const usd = (micro: number) => `$${(micro / 1_000_000).toFixed(micro % 1_000_000 ? 2 : 0)}`;
 
-/** Who gets a human: Scale and Team for anything, Pro for billing only, Free never. */
+/** Who gets a human: Scale and Team for anything, Plus for billing only, Free never. */
 export const HUMAN_SUPPORT: Record<PlanId, "none" | "billing" | "all"> = { FREE: "none", PAYG: "billing", PRO: "billing", SCALE: "all", TEAM: "all" };
 
 export function humanSupportAllowed(plan: PlanId, topic: "billing" | "other"): boolean {
@@ -43,6 +45,8 @@ function plansArticle(planModels: PlanModels): string {
       `  Credit: ${id === "PAYG" ? "what you buy; it never expires" : p.recurring ? `${usd(p.creditsMicro)} of AI credit every month (unused plan credit does not roll over)` : `${usd(FREE_SIGNUP_CREDIT)} once, when the email is verified`}.`,
       `  AI models: ${models}.`,
       `  The Codaq agent (builds and edits apps): ${l.agent ? "yes" : "no, chat only"}.`,
+      `  AI modes: ${PLAN_MODES[id].length ? `Auto plus ${PLAN_MODES[id].map((m) => MODES[m].label).join(", ")}` : "Auto only (called Free)"}.`,
+      `  Your own API keys (BYOK): ${byokAllowed(id) ? "yes" : "no"}.`,
       `  Extra workspaces: ${l.extraWorkspaces}. Collaborators per workspace: ${l.membersPerWorkspace || "none"}. Tasks at once: ${l.parallelTasks}.`,
       `  "Made with Codaq" badge on published apps: ${l.removeBadge ? "can be removed" : "always shown"}. Console running time: ${RUNNER_LIMITS.dailyMinutes[id]} min/day.`,
       `  Human support: ${HUMAN_SUPPORT[id] === "all" ? "yes, for anything" : HUMAN_SUPPORT[id] === "billing" ? "billing questions only" : "no (the assistant helps)"}.`,
@@ -56,8 +60,23 @@ export function builtinKnowledge(planModels: PlanModels = defaultPlanModels()): 
     a("about", "What Codaq is", ["about", "start"], `
 Codaq builds web apps from a description. You describe the app; the Codaq agent plans it, writes the code, runs it in a sandbox, checks it in a real browser and shows it live in the editor. You can edit any file yourself, restore earlier versions, publish to a public URL, deploy to Vercel/Netlify/Railway, or download the source as a ZIP. The code is yours.`),
     a("plans", "Plans, prices and what each includes", ["plans", "pricing", "billing", "models", "upgrade"], plansArticle(planModels)),
-    a("models", "AI models and Auto", ["models", "ai", "auto"], `
-Auto (the default) picks a model for each request: lighter models for questions and small edits, stronger ones for full builds. You can pin a model in the model picker; models your plan doesn't include show a lock with the plan they need. Free accounts can chat but can't use the building agent. Newer models (Claude 5.5, GPT-6) are added to Scale and Team as soon as they become available.`),
+    a("models", "Auto and the AI modes", ["models", "ai", "auto", "mode", "fast", "max"], `
+The picker next to the prompt box has Auto and three AI modes.
+- Auto (the default): Codaq picks the best model for each task. It never uses the Max models. On Free it's called "Free" and builds with Claude Haiku 4.5 and a smaller step budget.
+- Codaq Fast: quickest and cheapest, for small edits and simple pages. Costs less than Auto.
+- Codaq Pro: balanced; costs the same as Auto.
+- Codaq Max: strongest models with deeper reasoning and more steps, for complex apps and hard bugs. Costs more.
+Plans: Free has Auto only; Plus and Pay as you go have Auto, Fast and Pro; Scale and Team have all three, including Max. The server refuses a mode the plan doesn't include. Never quote internal multipliers; just say Fast costs less and Max more. Newer models (Claude 5.5, GPT-6) are used automatically once available.`),
+    a("byok", "Using your own API key (BYOK)", ["byok", "own key", "api key", "openai", "anthropic", "gemini", "openrouter", "bring your own"], `
+Paid plans (Plus, Scale, Team, Pay as you go) can add their own OpenAI, Anthropic, Google Gemini or OpenRouter key in Settings → API integration, then choose it under "Your API keys" in the prompt box picker. Requests on their key use no Codaq AI credit; the provider bills them. Workspace time, Console runs and databases are still charged from Codaq credit. On a customer key, Codaq doesn't run its own AI extras (design review, generated images, logo kit).
+- Codaq checks a key with the provider before saving it; wrong, revoked or out-of-credit keys aren't saved.
+- If the key runs out of credit or is revoked mid-task, the chat says so with a "Use Codaq's models and try again" button, and the key's card in Settings shows the problem.
+- To stop using it: choose Auto or a mode in the picker, or turn the key off (or delete it) in Settings → API integration; a selected key that's turned off switches back to Auto.
+- Keys are encrypted (AES-256) with keys held in a separate key service, never shown again and never sent to the browser.
+Free accounts can't add keys.`),
+    a("notifications", "Notifications, recap emails and exports", ["notification", "email", "recap", "sound", "bell", "export", "download all"], `
+Settings → Notifications: Agent sound (chime when the agent needs you), Browser notification (when it finishes or needs you in another tab), and emails: Product emails (main switch), Agent run complete, and Recap of recent work (every Sunday 09:00 UTC, AI-written from your week's activity). Security, sign-in and billing emails always send. The bell in the sidebar lists finished tasks, export links and recaps.
+Export all apps: Settings → Data & privacy → Export apps → Start export. Codaq emails a download link (also in notifications) that works for 7 days while signed in. Secrets aren't included.`),
     a("credits", "How credits are charged", ["credits", "billing", "balance", "cost"], `
 Every AI request is charged from your credit by the tokens it uses (plus sandbox and build-container time for agent tasks). The editor shows the cost live. A task needs at least $0.10 of credit to start; if credit runs out mid-task Codaq stops and keeps the finished files. See your balance and history under Settings → Usage & billing, or on the Plans & credits page.`),
     a("billing", "Payments, renewal, cancelling and cards", ["billing", "payment", "card", "cancel", "refund", "renewal", "subscription"], `
@@ -69,14 +88,14 @@ Paid plans are paid by card on a secure checkout page. Codaq never sees or store
 - Switching plans starts a new period on the new plan; this period's unused plan credit comes along until the next renewal.
 - Codaq never cancels a plan for you. Only you can cancel (or remove the card), or our team does it when you ask in writing.
 - Closing your account does NOT cancel the plan by itself: the close dialog has a "Cancel my plan's renewal too" box. If it wasn't ticked, the plan keeps renewing until you or support cancel it.
-- Refunds are handled by a person on request (billing questions go to a person on Pro, Scale, Team and Pay as you go).
+- Refunds are handled by a person on request (billing questions go to a person on Plus, Scale, Team and Pay as you go).
 Never name payment providers, suppliers or internal settings; just say "our payment provider" or "secure checkout" if needed.`),
     a("payg", "Pay as you go credit", ["payg", "pay as you go", "top up", "top-up", "buy credit", "more credit", "credit ran out", "ran out"], `
-Pay as you go is extra credit for customers who have, or have had, a paid plan (Pro, Scale or Team). Free accounts that never had a paid plan can't buy it; they choose a plan.
+Pay as you go is extra credit for customers who have, or have had, a paid plan (Plus, Scale or Team). Free accounts that never had a paid plan can't buy it; they choose a plan.
 - Use it when this month's plan credit runs out before the plan renews, or to keep building after the plan has ended. A plan can't be paid twice in one period, so Pay as you go is how you get more credit mid-month (or switch to a bigger plan).
 - Buy it on Plans & credits → Pay as you go: from $${PAYG_TOPUP.minUsd} to $${PAYG_TOPUP.maxUsd} per purchase. You get the dollar amount as credit and it never expires.
 - Plan credit is used first; bought credit is kept when the plan renews or ends.
-- After a plan ends, an account with bought credit stays on Pay as you go with the agent and the Pro models.
+- After a plan ends, an account with bought credit stays on Pay as you go with the agent and the Plus models.
 - Payment is one-off (card, bank transfer or other methods); nothing renews.`),
     a("login", "Can't log in", ["login", "sign in", "password", "account", "locked", "reset"], `
 - Forgot password: on the log-in page choose "Forgot password?", enter your email, then the 6-digit code we email you and a new password.
@@ -94,7 +113,7 @@ Settings → Profile: change your first and last name and your username. The use
     a("customer-id", "Your customer ID", ["customer id", "account id", "support"], `
 Every account has a customer ID like cdq_7Kp4N9xQ2mR8, shown in Settings → Profile. It never changes. Quote it when you contact support.`),
     a("build", "Building and changing apps", ["build", "agent", "change", "fix", "error", "preview"], `
-Describe what you want in the chat. The agent shows a plan, writes files, runs the app and checks it in a browser before reporting done. Ask for changes the same way. If the preview shows an error, use "Fix with AI" (it stops after 5 attempts at the same error). Every change makes a version; use Restore to go back. You can message the agent while it works to steer it. "Ask first" mode makes it ask before sensitive steps; "Autonomous" lets it carry on.
+Every plan, Free included, has the building agent (Free builds with Claude Haiku 4.5 and a smaller budget). Describe what you want in the chat. The agent shows a plan, writes files, runs the app and checks it in a browser before reporting done. Ask for changes the same way. If the preview shows an error, use "Fix with AI" (it stops after 5 attempts at the same error). Every change makes a version; use Restore to go back. You can message the agent while it works to steer it. "Ask first" mode makes it ask before sensitive steps; "Autonomous" lets it carry on.
 What Codaq can build and run:
 ${CAPABILITIES.map((c) => `- ${c.stack}: preview ${c.preview ? "yes" : "no"}, run in Console ${c.run ? "yes" : "no"}, deploy: ${c.deploy}`).join("\n")}
 Not available yet: ${NOT_YET_AVAILABLE.filter((n) => !n.startsWith("a managed database")).join("; ")}.`),
@@ -103,7 +122,7 @@ Never paste API keys or passwords into the chat. When the agent needs one (for e
     a("database", "Databases", ["database", "postgres", "data", "storage"], `
 When an app needs to store data, the agent can give the project its own managed PostgreSQL-compatible database. Connection details are set as environment variables automatically. Databases are billed by use from your credit. Deleting a project deletes its database.`),
     a("publish", "Publishing and the badge", ["publish", "hosting", "url", "badge", "domain"], `
-Publish puts the app on a public Codaq URL with HTTPS; publish again to update it. Free plan apps show a small "Made with Codaq" badge; on paid plans you can hide it per project (project settings), then publish again. Custom domains aren't available yet.`),
+Publish puts the app on a public Codaq URL with HTTPS; publish again to update it. Free plan apps show a small "Made with Codaq" badge (also visible in the editor preview); on paid plans you can hide it per project (project settings), then publish again. Custom domains aren't available yet.`),
     a("deploy", "Deploying to Vercel, Netlify or Railway", ["deploy", "vercel", "netlify", "railway", "token", "integration"], `
 Connect a provider under Integrations with an API token:
 - Vercel: Account Settings → Tokens. Personal or team-scoped tokens both work.
@@ -112,9 +131,9 @@ Connect a provider under Integrations with an API token:
 Then use Deploy in the project. Codaq creates the project, sets the environment variables and deploys (Railway: you connect the Git repo once).`),
     a("workspaces", "Workspaces and collaborators", ["workspace", "team", "invite", "collaborator", "share"], `
 Paid plans can create extra workspaces to group projects. On Scale and Team you can invite collaborators by email: they can open, edit and build the workspace's projects using their own credit. Only the owner can publish, deploy, change settings, delete or invite. Invitations only work for the email they were sent to.`),
-    a("import", "Importing code", ["import", "github", "gitlab", "zip"], `
-Import a project from GitHub, GitLab or a ZIP from the Import page. Dependencies and secrets (.env) are skipped. Pushing changes back to GitHub/GitLab isn't available yet; download a ZIP instead.`),
+    a("import", "GitHub, GitLab and importing code", ["import", "github", "gitlab", "zip", "pull request", "push", "repository", "repo"], `
+Connect GitHub or GitLab by signing in (Import → Connect GitHub/GitLab); on GitHub you choose which repositories Codaq can use ("Choose repositories"). No pasted tokens. In a new empty project, "Work on a GitHub or GitLab repository" in the chat links a repository. The agent pushes its checked changes to its own branch (codaq/<project>), never main, and opens or updates one pull request (merge request on GitLab); it asks first unless autonomous mode is on. The editor shows the repo, a PR link and a Push button. Nothing is merged without the customer. You can also import from a ZIP. Dependencies and secrets (.env) are skipped.`),
     a("support", "Getting help from a person", ["support", "human", "contact", "ticket", "bug"], `
-The assistant answers questions for every plan. People on our team handle: everything for Scale and Team, billing questions for Pro. Free plan questions are handled by the assistant. Bug reports are welcome from everyone (Help & support → Report a bug) and go straight to the team.`),
+The assistant answers questions for every plan. People on our team handle: everything for Scale and Team, billing questions for Plus. Free plan questions are handled by the assistant. Bug reports are welcome from everyone (Help & support → Report a bug) and go straight to the team.`),
   ];
 }

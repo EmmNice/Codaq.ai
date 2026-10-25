@@ -22,6 +22,7 @@ export type ServerMessage =
     }
   | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number }
   | { type: "notice"; generationId: string; message: string; requestId?: string }
+  | { type: "byok_problem"; generationId: string; provider: string; code: string; message: string }
   | { type: "steer_ack"; generationId: string; ids: string[] }
   | { type: "permission_request"; generationId: string; requestId: string; kind: string; title: string; detail: string; expiresAt: string }
   | { type: "permission_resolved"; generationId: string; requestId: string; decision: "approved" | "denied" | "timeout"; auto?: boolean }

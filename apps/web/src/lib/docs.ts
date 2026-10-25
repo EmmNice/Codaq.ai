@@ -41,6 +41,7 @@ export const DOC_CATEGORIES: DocCategory[] = [
       d("account/sign-in-and-security", "Signing in and account security", "Passwords, resets, two-factor authentication, sessions and paused accounts."),
       d("account/profile-and-settings", "Profile and settings", "Name, username, customer ID, appearance, AI defaults and connected accounts."),
       d("account/workspaces-and-collaborators", "Workspaces and collaborators", "Group projects, invite people, and who pays for what."),
+      d("account/notifications", "Notifications, recaps and exports", "Agent sounds and alerts, emails, the weekly recap and exporting all your apps."),
       d("account/close-account", "Closing or deleting your account", "What happens when you close an account, the 14-day restore window and what's kept."),
     ],
   },
@@ -53,6 +54,7 @@ export const DOC_CATEGORIES: DocCategory[] = [
       d("building/how-the-agent-works", "How the agent works", "Planning, tools, browser checks, repairs, limits, steering and stopping."),
       d("building/permissions-and-autonomy", "Permissions and autonomous mode", "When the agent asks before acting, and what autonomous mode changes."),
       d("building/projects-and-editor", "Projects, the editor and versions", "Files, editing by hand, versions and restore, limits and downloading your code."),
+      d("building/your-own-api-keys", "Using your own API keys", "Run Codaq on your OpenAI, Anthropic, Gemini or OpenRouter key, with no Codaq AI credit used."),
       d("building/secrets-and-env", "API keys and environment variables", "How to give your app secrets safely, and where they're used."),
       d("building/running-code", "Running backends in the Console", "Run Python, Node and Go servers, daily minutes and what they cost."),
       d("building/databases", "Databases", "Managed PostgreSQL-compatible databases for your apps, and how they're billed."),
@@ -65,6 +67,7 @@ export const DOC_CATEGORIES: DocCategory[] = [
     docs: [
       d("publishing/publish", "Publishing to Codaq", "Put an app on a public HTTPS address, update it and remove the badge."),
       d("publishing/deploy", "Deploying to Vercel, Netlify or Railway", "Connect a provider, set variables and deploy, with token help for each."),
+      d("publishing/github-and-gitlab", "Working on GitHub and GitLab repositories", "Connect by signing in, pick a repository, and get pull requests from the agent."),
       d("publishing/import", "Importing from GitHub, GitLab or a ZIP", "Bring existing code into Codaq, and what is skipped."),
     ],
   },
@@ -72,7 +75,7 @@ export const DOC_CATEGORIES: DocCategory[] = [
     id: "billing",
     title: "Plans and billing",
     docs: [
-      d("billing/plans", "Plans and what they include", "Free, Pay as you go, Pro, Scale and Team side by side."),
+      d("billing/plans", "Plans and what they include", "Free, Pay as you go, Plus, Scale and Team side by side."),
       d("billing/credits-and-usage", "Credits and how usage is charged", "What uses credit, how a charge is calculated, rates per model and running out."),
       d("billing/subscriptions", "Subscriptions, renewals and cancelling", "Paying for a plan, renewals, failed payments, switching plans and cancelling."),
       d("billing/pay-as-you-go", "Pay as you go", "Buying credit without a subscription, what it costs and how it combines with plans."),

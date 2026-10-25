@@ -11,7 +11,7 @@ When a question needs a person, the assistant offers to pass it on. Whether a pe
 | Plan | Help from a person |
 | --- | --- |
 | Free | No. The assistant and the docs are your support. |
-| Pay as you go, Pro | Billing questions |
+| Pay as you go, Plus | Billing questions |
 | Scale, Team | Anything |
 
 Passing a conversation to a person creates a support request with the conversation attached, and you get a reference like **#K7Q2M9**. You can do this up to 5 times a day. Replies appear on the **Support** page. There's no guaranteed response time.

@@ -12,7 +12,7 @@ Your app exchanges that secret for a short-lived (15-minute) database password t
 
 ## Limits
 
-| Free | Pay as you go | Pro | Scale | Team |
+| Free | Pay as you go | Plus | Scale | Team |
 | --- | --- | --- | --- | --- |
 | 1 | 10 | 10 | 25 | 50 |
 

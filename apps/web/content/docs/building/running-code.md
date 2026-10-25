@@ -19,7 +19,7 @@ Your server must listen on `0.0.0.0` and the port in the `PORT` environment vari
 - One run at a time per account.
 - Daily running time, reset at 00:00 UTC:
 
-| Free | Pay as you go | Pro | Scale | Team |
+| Free | Pay as you go | Plus | Scale | Team |
 | --- | --- | --- | --- | --- |
 | 15 min | 180 min | 180 min | 600 min | 1,440 min |
 

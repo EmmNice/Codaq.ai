@@ -106,7 +106,7 @@ export function CloudTools({
           )}
           {tab === "deploy" && <DeployPanel projectId={project.projectId} buildHtml={buildHtml} />}
           {tab === "domains" && (
-            <ComingSoon title="Custom domains" body="Connect your own domain (like app.yourcompany.com) with automatic SSL. Available on Pro and above soon." />
+            <ComingSoon title="Custom domains" body="Connect your own domain (like app.yourcompany.com) with automatic SSL. Available on Plus and above soon." />
           )}
           {tab === "monitoring" && (
             <div className="space-y-3">

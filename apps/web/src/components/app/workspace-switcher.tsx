@@ -7,7 +7,7 @@ import { cn } from "@codaq/ui";
 import { useSession } from "@/components/app/session";
 import { workspacesApi } from "@/lib/api";
 
-/** Personal workspace plus created and shared ones. Creating needs Pro; inviting needs Scale. */
+/** Personal workspace plus created and shared ones. Creating needs Plus; inviting needs Scale. */
 export function WorkspaceSwitcher() {
   const { me, workspaces, workspaceId, setWorkspaceId, refreshWorkspaces } = useSession();
   const [open, setOpen] = useState(false);

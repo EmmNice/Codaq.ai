@@ -1,5 +1,6 @@
 "use client";
 
+import { useByokKeys } from "@/lib/byok";
 import { useSession } from "@/components/app/session";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -84,6 +85,8 @@ export interface PendingSecret {
 export interface Notice {
   kind: "error" | "info" | "upgrade";
   text: string;
+  /** A button next to the message (e.g. switch from your own API key back to Codaq's models). */
+  action?: { label: string; onClick: () => void };
 }
 
 export function AgentPanel({
@@ -132,6 +135,8 @@ export function AgentPanel({
   onAutonomyChange?: (a: Autonomy) => void;
 }) {
   const { me } = useSession();
+  // Own API keys appear in the picker on paid plans (the server enforces the plan too).
+  const byokKeys = useByokKeys(me.plan !== "FREE");
   // Plans without the agent get no autonomy control.
   const canBuild = me.limits?.agent !== false;
   const [prompt, setPrompt] = useState("");
@@ -298,6 +303,11 @@ export function AgentPanel({
             )}
           >
             {notice.text}
+            {notice.action && (
+              <button type="button" onClick={notice.action.onClick} className="btn-primary mt-3 w-full py-2 text-xs">
+                {notice.action.label}
+              </button>
+            )}
             {notice.kind === "upgrade" && (
               <Link href="/billing" className="btn-primary mt-3 w-full py-2 text-xs">
                 Choose a plan
@@ -336,7 +346,7 @@ export function AgentPanel({
           />
           <div className="mt-1.5 flex items-center justify-between">
             <div className="flex items-center gap-1.5">
-              <ModelPicker value={model} onChange={setModel} direction="up" modes={me.modes} />
+              <ModelPicker value={model} onChange={setModel} direction="up" modes={me.modes} byok={byokKeys ?? undefined} />
               {onAutonomyChange && canBuild && (
                 <button
                   type="button"

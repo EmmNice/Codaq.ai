@@ -48,7 +48,7 @@ function FeatureCard({
 
 const PLANS = [
   { name: "Free", active: true },
-  { name: "Pro", active: false },
+  { name: "Plus", active: false },
   { name: "Scale", active: false },
 ];
 

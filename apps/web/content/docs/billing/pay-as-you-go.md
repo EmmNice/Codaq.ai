@@ -2,7 +2,7 @@ Pay as you go is extra credit you can buy from inside the app. It's for when you
 
 ## Who can buy it
 
-Pay as you go is available once you have, or have had, a paid plan (Pro, Scale or Team). It appears on **Plans & credits** for those accounts. Free accounts that have never had a paid plan can't buy it; choose a plan first.
+Pay as you go is available once you have, or have had, a paid plan (Plus, Scale or Team). It appears on **Plans & credits** for those accounts. Free accounts that have never had a paid plan can't buy it; choose a plan first.
 
 You can't pay for the same plan twice in one billing period. If the month's credit runs out before your plan renews, top up with Pay as you go, or switch to a bigger plan (see [Switching plans](/docs/billing/subscriptions#switching-plans)).
 
@@ -23,7 +23,7 @@ If the amount is charged in a currency other than US dollars, the checkout page 
 
 ## When your plan ends
 
-When a plan ends (you cancelled it, or a renewal couldn't be paid), plan credit is removed but bought credit stays. An account with bought credit left stays on Pay as you go and keeps the agent and the Pro models (Claude Sonnet 4.6 and Haiku 4.5, plus the Free models), with the same limits as Pro: 2 tasks at once, 5 extra workspaces, 180 Console minutes a day and the option to remove the badge. There are no collaborators, and billing questions go to a person.
+When a plan ends (you cancelled it, or a renewal couldn't be paid), plan credit is removed but bought credit stays. An account with bought credit left stays on Pay as you go and keeps the agent and the Plus models (Claude Sonnet 4.6 and Haiku 4.5, plus the Free models), with the same limits as Pro: 2 tasks at once, 5 extra workspaces, 180 Console minutes a day and the option to remove the badge. There are no collaborators, and billing questions go to a person.
 
 You can buy more credit while you're on Pay as you go. If you subscribe to a plan again, your bought credit comes with you, on top of the plan's credit. See [Resets and renewals](/docs/billing/credits-and-usage#resets-and-renewals).
 

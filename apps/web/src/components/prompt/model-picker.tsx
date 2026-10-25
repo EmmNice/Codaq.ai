@@ -1,16 +1,16 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Gauge, Lock, Rocket, Sparkles, Zap } from "lucide-react";
+import { Check, ChevronDown, Gauge, KeyRound, Lock, Rocket, Sparkles, Zap } from "lucide-react";
 import Link from "next/link";
-import { MODE_ORDER, MODES, PLANS, type ModeChoiceId, type PlanId } from "@codaq/core";
+import { MODE_ORDER, MODES, PLANS, type ByokProvider, type ModeChoiceId, type PlanId } from "@codaq/core";
 import { cn } from "@codaq/ui";
 
 /**
  * What the customer picks: Auto (the default: Codaq picks the best model for each task) or one of
  * the Codaq modes, a manual choice of how hard Codaq works. The server enforces which a plan has.
  */
-export type ModeChoice = "auto" | ModeChoiceId;
+export type ModeChoice = "auto" | ModeChoiceId | `byok:${ByokProvider}`;
 export type ModelChoice = ModeChoice;
 
 export interface ModeAccess {
@@ -32,6 +32,7 @@ export function ModelPicker({
   align = "left",
   direction = "down",
   modes,
+  byok,
 }: {
   value: ModelChoice;
   onChange: (v: ModelChoice) => void;
@@ -39,6 +40,8 @@ export function ModelPicker({
   direction?: "up" | "down";
   /** From /me: every mode with whether this plan may use it. The server enforces the same rule. */
   modes?: ModeAccess[];
+  /** The customer's own API keys that are turned on (paid plans). Choosing one runs on that key. */
+  byok?: { provider: ByokProvider; label: string; model: string }[];
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -47,9 +50,15 @@ export function ModelPicker({
   const noModes = !(modes ?? PUBLIC).some((o) => o.available);
   // On Free (no modes) the only choice is Codaq's free setup, so it's called "Free", not "Auto".
   const auto: ModeAccess = noModes ? { ...AUTO, label: "Free", description: "Codaq's free setup. It picks the model for each task." } : AUTO;
-  const options = [auto, ...(modes ?? PUBLIC)];
+  const keyOptions: ModeAccess[] = (byok ?? []).map((k) => ({ id: `byok:${k.provider}`, label: `${k.label} key`, description: `${k.model} on your own API key. No Codaq credit used.`, available: true, minPlan: "PRO" }));
+  const options = [auto, ...(modes ?? PUBLIC), ...keyOptions];
   // A saved mode the plan doesn't include falls back to Auto (the server would refuse it).
   const chosen = options.find((o) => o.id === value && o.available) ?? auto;
+  // A chosen own key that was turned off or deleted (once the list has loaded): back to Auto,
+  // so the next request runs on Codaq's models instead of being refused.
+  useEffect(() => {
+    if (byok && value.startsWith("byok:") && !byok.some((k) => `byok:${k.provider}` === value)) onChange("auto");
+  }, [byok, value, onChange]);
 
   useLayoutEffect(() => {
     if (!open || !menu.current) return;
@@ -105,12 +114,13 @@ export function ModelPicker({
           )}
         >
           {options.map((o, i) => {
-            const Icon = ICONS[o.id] ?? Gauge;
+            const Icon = o.id.startsWith("byok:") ? KeyRound : (ICONS[o.id] ?? Gauge);
             const lock = o.available ? null : o.minPlan;
             const selected = o.id === chosen.id;
             return (
               <li key={o.id}>
                 {i === 1 && <p className="border-t border-line-soft px-2.5 pt-2 pb-1 text-[11px] font-medium text-slate">Or choose how hard Codaq works</p>}
+                {i === 1 + (modes ?? PUBLIC).length && <p className="border-t border-line-soft px-2.5 pt-2 pb-1 text-[11px] font-medium text-slate">Your API keys</p>}
                 <button
                   type="button"
                   role="option"

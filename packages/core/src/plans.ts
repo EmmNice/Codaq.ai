@@ -56,8 +56,8 @@ export const PLANS: Record<PlanId, Plan> = {
   },
   PRO: {
     id: "PRO",
-    name: "Pro",
-    shortName: "Pro",
+    name: "Plus",
+    shortName: "Plus",
     priceMicro: usd(20),
     creditsMicro: usd(20),
     recurring: true,

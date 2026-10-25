@@ -16,7 +16,7 @@ If you don't choose, Codaq uses **Auto**. Codaq never switches to Max on its own
 ## Modes by plan
 
 - **Free** uses Auto, which on Free builds with Claude Haiku 4.5 and a smaller step budget. Modes aren't available on Free.
-- **Pro and Pay as you go** have Auto, Codaq Fast and Codaq Pro.
+- **Plus and Pay as you go** have Auto, Codaq Fast and Codaq Pro.
 - **Scale and Team** have Auto and all three modes, including Codaq Max.
 
 Modes your plan doesn't include show a lock with the plan that has them. The rule is enforced on Codaq's servers: a request in a mode your plan doesn't include is refused with a message such as "Codaq Max needs the Scale plan or higher."

@@ -1,4 +1,4 @@
-The agent is how Codaq builds and changes apps. It's available on Pro, Scale and Team, and on Pay as you go for accounts that have had a paid plan.
+The agent is how Codaq builds and changes apps. It's available on Plus, Scale and Team, and on Pay as you go for accounts that have had a paid plan.
 
 ## What happens in a task
 
@@ -55,7 +55,7 @@ In each case the files written so far are kept, and you pay only for what was us
 
 ## How many tasks at once
 
-Pay as you go and Pro run 2 tasks at the same time, Scale 4 and Team 6 (Free: 1 chat at a time). Starting another shows "Another generation is still running. Wait for it to finish."
+Pay as you go and Plus run 2 tasks at the same time, Scale 4 and Team 6 (Free: 1 chat at a time). Starting another shows "Another generation is still running. Wait for it to finish."
 
 ## If something breaks
 

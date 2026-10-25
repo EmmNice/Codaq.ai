@@ -40,6 +40,7 @@ import { useSession } from "@/components/app/session";
 import { GitHostIcon } from "@/components/app/git-icons";
 import { useAutonomy, useModelChoice } from "@/lib/agent-prefs";
 import { notificationsApi, useAgentSound, useDesktopNotify } from "@/lib/notify-prefs";
+import { byokApi, byokChanged, type ByokKey, type ByokProviderInfo } from "@/lib/byok";
 import { account, api, onboardingApi, type Project } from "@/lib/api";
 import {
   changePassword,
@@ -65,6 +66,7 @@ type Tab =
   | "appearance"
   | "agent"
   | "notifications"
+  | "api"
   | "connections"
   | "usage"
   | "data";
@@ -116,6 +118,12 @@ const GROUPS: {
         label: "Notifications",
         icon: Bell,
         description: "Agent alerts and email",
+      },
+      {
+        id: "api",
+        label: "API integration",
+        icon: KeyRound,
+        description: "Use your own OpenAI, Anthropic, Gemini or OpenRouter key",
       },
       {
         id: "connections",
@@ -244,6 +252,7 @@ export default function SettingsPage() {
             {current.id === "appearance" && <AppearanceSection />}
             {current.id === "agent" && <AgentSection />}
             {current.id === "notifications" && <NotificationsSection />}
+            {current.id === "api" && <ApiIntegrationSection />}
             {current.id === "connections" && <ConnectionsSection />}
             {current.id === "usage" && <UsageSection />}
             {current.id === "data" && <DataSection />}
@@ -1203,6 +1212,187 @@ function ExportAppsPanel() {
         </div>
       )}
     </Panel>
+  );
+}
+
+/**
+ * Bring your own key. Keys are checked with the provider, then stored encrypted; the browser only
+ * ever sees a masked hint. Paid plans only (the server enforces it).
+ */
+function ApiIntegrationSection() {
+  const { me } = useSession();
+  const [model, setModel] = useModelChoice();
+  const [data, setData] = useState<{ keys: ByokKey[]; providers: ByokProviderInfo[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const paid = me.plan !== "FREE";
+  const load = async () => {
+    try {
+      setData(await byokApi.list());
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  useEffect(() => {
+    if (!paid) return;
+    let alive = true;
+    byokApi
+      .list()
+      .then((r) => alive && setData(r))
+      .catch((e) => alive && setError((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [paid]);
+  const changed = async (provider: string, stillUsable: boolean) => {
+    // Turning off or removing the key you're using switches you back to Codaq's models.
+    if (!stillUsable && model === `byok:${provider}`) setModel("auto");
+    byokChanged();
+    await load();
+  };
+
+  if (!paid) {
+    return (
+      <Panel title="API integration" description="Use your own OpenAI, Anthropic, Google Gemini or OpenRouter key with Codaq's agent.">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line-soft bg-obsidian/60 px-4 py-3">
+          <p className="text-sm text-slate-2">Using your own API keys is available on paid plans.</p>
+          <a href="/billing" className="btn-primary px-3 py-1.5 text-xs">
+            Upgrade
+          </a>
+        </div>
+      </Panel>
+    );
+  }
+  return (
+    <>
+      <Panel
+        title="API integration"
+        description="Add your own key and choose it in the prompt box. Codaq then runs the agent and chat on your key and uses no Codaq AI credit for those requests; your provider bills you. Choose Auto or a Codaq mode to go back to Codaq's models."
+      >
+        {error && <Alert>{error}</Alert>}
+        {!data ? (
+          <div className="flex justify-center py-6">
+            <Spinner />
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {data.providers.map((p) => (
+              <ByokCard key={p.id} info={p} saved={data.keys.find((k) => k.provider === p.id)} inUse={model === `byok:${p.id}`} onChanged={(usable) => changed(p.id, usable)} />
+            ))}
+          </div>
+        )}
+        <p className="mt-4 text-xs text-slate">
+          Keys are checked with the provider before they&apos;re saved, then encrypted (AES-256 with a key held in a separate key service). Codaq never shows a key again and never sends it to your browser. Workspace time (when the agent runs your code) is still charged as usual.
+        </p>
+      </Panel>
+    </>
+  );
+}
+
+function ByokCard({ info, saved, inUse, onChanged }: { info: ByokProviderInfo; saved?: ByokKey; inUse: boolean; onChanged: (stillUsable: boolean) => Promise<void> }) {
+  const [editing, setEditing] = useState(!saved);
+  const [apiKey, setApiKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (fn: () => Promise<unknown>, stillUsable = true) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+      await onChanged(stillUsable);
+      return true;
+    } catch (e) {
+      setError((e as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="rounded-xl border border-line-soft p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium text-white">
+            {info.label}
+            {saved && inUse && <span className="ml-2 rounded-full bg-pink/15 px-2 py-0.5 text-[10px] font-semibold text-pink">In use</span>}
+          </p>
+          {saved ? (
+            <p className="mt-0.5 font-mono text-xs text-slate">
+              {saved.hint} · checked {timeAgo(saved.validatedAt)}
+              {saved.lastUsedAt ? ` · last used ${timeAgo(saved.lastUsedAt)}` : ""}
+            </p>
+          ) : (
+            <p className="mt-0.5 text-xs text-slate">Not added</p>
+          )}
+        </div>
+        {saved && <Switch checked={saved.enabled} label={`Use my ${info.label} key`} disabled={busy} onChange={(v) => void run(() => byokApi.update(info.id, { enabled: v }), v)} />}
+      </div>
+      {saved?.problem && (
+        <div className="mt-3">
+          <Alert>{saved.problem.message}</Alert>
+        </div>
+      )}
+      {error && (
+        <div className="mt-3">
+          <Alert>{error}</Alert>
+        </div>
+      )}
+      {saved && !editing && (
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <div className="min-w-56 flex-1">
+            <Select
+              label="Model"
+              value={saved.model}
+              onChange={(v) => void run(() => byokApi.update(info.id, { model: v }))}
+              options={[...new Set([saved.model, ...saved.models])].map((m) => ({ value: m, label: m }))}
+            />
+          </div>
+          <button type="button" className="btn-ghost px-3 py-2 text-xs" disabled={busy} onClick={() => setEditing(true)}>
+            Replace key
+          </button>
+          <button
+            type="button"
+            className="btn-ghost px-3 py-2 text-xs text-danger"
+            disabled={busy}
+            onClick={() => {
+              if (confirm(`Delete your ${info.label} key from Codaq?`)) void run(() => byokApi.remove(info.id), false);
+            }}
+          >
+            Delete
+          </button>
+        </div>
+      )}
+      {editing && (
+        <form
+          className="mt-3 space-y-2"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const ok = await run(() => byokApi.save(info.id, apiKey.trim()));
+            if (ok) {
+              setApiKey("");
+              setEditing(false);
+            }
+          }}
+        >
+          <PasswordInput label={`${info.label} API key`} autoComplete="off" required minLength={20} value={apiKey} onChange={(e) => setApiKey(e.target.value)} className="font-mono" />
+          <p className="text-xs text-slate">
+            {info.keyHelp}{" "}
+            <a href={info.keyUrl} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-pink hover:underline">
+              Get a key <ExternalLink className="size-3" />
+            </a>
+          </p>
+          <div className="flex gap-2">
+            <button type="submit" className="btn-primary px-4 py-2 text-xs" disabled={busy}>
+              {busy ? <Loader2 className="size-4 animate-spin" /> : null} Check and save
+            </button>
+            {saved && (
+              <button type="button" className="btn-ghost px-4 py-2 text-xs" disabled={busy} onClick={() => setEditing(false)}>
+                Cancel
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+    </div>
   );
 }
 

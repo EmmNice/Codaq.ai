@@ -1,11 +1,13 @@
 import {
   ConverseCommand,
   ConverseStreamCommand,
+  type ConverseCommandOutput,
+  type ConverseStreamOutput,
   type Message,
 } from "@aws-sdk/client-bedrock-runtime";
 import { GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { buildApp, findEntry } from "@codaq/core/preview";
-import {
+import { byokModelSpec, parseByokChoice, type ByokProvider,
   affordableOutputTokens,
   hardDeadline,
   WORKER_TIMEOUT_SECONDS,
@@ -56,6 +58,8 @@ import {
 } from "../lib/ledger.js";
 import { platformConfig, spendCaps } from "../lib/platform-config.js";
 import { approvedModels } from "../lib/model-access.js";
+import { keyForTask, markKeyProblem } from "../lib/byok-store.js";
+import { ByokError, byokConverse } from "../lib/byok-providers.js";
 import { getFiles, getProject, renameProject, saveVersion, validatePath } from "../lib/projects.js";
 import { deploymentStatusBlock } from "../agent/deployment-status.js";
 import { send } from "../lib/ws.js";
@@ -255,11 +259,24 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
 
   // 1) Route
   await send(job.connectionId, { type: "status", generationId: job.generationId, stage: "routing" });
+  // Bring your own key: the customer's own provider runs the task. Checked here (paid plan, key
+  // saved and enabled); every Codaq charge for the task is zero.
+  const byokProvider = parseByokChoice(job.model);
+  let byok: { provider: ByokProvider; apiKey: string; model: string } | null = null;
+  if (byokProvider) {
+    try {
+      byok = { provider: byokProvider, ...(await keyForTask(job.sub, byokProvider)) };
+    } catch (e) {
+      const he = e as { code?: string; message?: string };
+      return void (await fail(job, he.code ?? "BYOK_ERROR", he.message ?? "Your API key couldn't be used."));
+    }
+  }
   // Intent is classified for every message (even with a pinned model): the model choice says
   // nothing about whether the user wants code written.
   const fileCount = Object.keys(files).length;
   const c = job.fix ? { text: "change standard", charge: null } : await classify(job.prompt, fileCount > 0, previous, rate);
-  const routerCharge: ChargeBreakdown | null = c.charge;
+  // BYOK: Codaq absorbs the tiny routing call, so the task charges no Codaq AI credit at all.
+  const routerCharge: ChargeBreakdown | null = byok && c.charge ? { ...c.charge, userChargeMicro: 0, rawCostMicro: c.charge.rawCostMicro } : c.charge;
   const paths = Object.keys(files);
   let route: ReturnType<typeof decideRoute>;
   try {
@@ -267,7 +284,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     plan: profile.plan,
     approvedModels: approved,
     planModels: config.planModels ?? undefined,
-    requestedModel: job.model,
+    requestedModel: byok ? "auto" : job.model,
     classifierOutput: c.text,
     prompt: job.prompt,
     fileCount,
@@ -295,12 +312,12 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
       "Building and changing apps uses the Codaq agent, which isn't included in your plan. You can still chat to ask questions and plan your app.",
     ));
   }
-  let model: ModelSpec = getModel(route.model);
+  let model: ModelSpec = byok ? byokModelSpec(byok.provider, byok.model) : getModel(route.model);
   // Plans with a fixed agent model (Free) build with it; their own picks apply to chat.
   const agentModel = limitsFor(profile.plan).agentModel;
-  if (!chat && agentModel && !config.disabledModels.includes(agentModel)) model = getModel(agentModel);
+  if (!byok && !chat && agentModel && !config.disabledModels.includes(agentModel)) model = getModel(agentModel);
   // Auto never routes to a model staff switched off; it steps down to the next enabled one.
-  if ((job.model === "auto" || isModeChoice(job.model)) && config.disabledModels.includes(model.id)) {
+  if (!byok && (job.model === "auto" || isModeChoice(job.model)) && config.disabledModels.includes(model.id)) {
     const alt = FALLBACK_MODELS.find((m) => !config.disabledModels.includes(m) && planAllowsModel(profile.plan, m, config.planModels ?? undefined) && (chat || limitsFor(profile.plan).agent));
     if (!alt) return void (await fail(job, "MODEL_UNAVAILABLE", "No AI model is available right now. Please try again soon."));
     model = getModel(alt);
@@ -317,7 +334,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
       model,
       priorMessages,
       // The intent classification is part of the task: settled (charged and counted) with it.
-      { disabledModels: config.disabledModels, planModels: config.planModels ?? undefined, rate, plan: profile.plan, codaqMode: route.codaqMode, router: routerCharge ? { chargeMicro: routerCharge.userChargeMicro, rawMicro: routerCharge.rawCostMicro } : undefined },
+      { disabledModels: config.disabledModels, planModels: config.planModels ?? undefined, rate, plan: profile.plan, codaqMode: byok ? null : route.codaqMode, byok: byok ?? undefined, router: routerCharge ? { chargeMicro: routerCharge.userChargeMicro, rawMicro: routerCharge.rawCostMicro } : undefined },
     );
   }
 
@@ -407,8 +424,11 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
 
   try {
     const messages: Message[] = [...priorMessages, { role: "user", content: [{ text: userText }] }];
-    const open = (m: ModelSpec, maxTokens: number) =>
-      bedrock.send(
+    const open = async (m: ModelSpec, maxTokens: number) =>
+      byok
+        ? // Customer's own provider: one non-streamed call, replayed as a stream of one chunk.
+          byokStream(await byokConverse(byok.provider, byok.apiKey, byok.model, { system: [{ text: systemPrompt }], messages, inferenceConfig: { maxTokens, temperature: 0.3 } }, abort.signal))
+        : bedrock.send(
         new ConverseStreamCommand({
           modelId: m.bedrockModelId,
           system: [{ text: systemPrompt }],
@@ -421,7 +441,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     // Model unavailable (no access / regional outage) before any tokens: on Auto, step down
     // through cheaper models. Only cheaper ones, so the reservation for the first model covers it.
     // Model unavailable before any tokens (picked or Auto): continue on a cheaper model and say so.
-    const fallbacks = FALLBACK_MODELS.filter((m) => !config.disabledModels.includes(m) && planAllowsModel(profile.plan, m, config.planModels ?? undefined)).map(getModel).filter(
+    const fallbacks = byok ? [] : FALLBACK_MODELS.filter((m) => !config.disabledModels.includes(m) && planAllowsModel(profile.plan, m, config.planModels ?? undefined)).map(getModel).filter(
       (f) => f.id !== model.id && f.pricing.input <= model.pricing.input && f.pricing.output <= model.pricing.output,
     );
     for (;;) {
@@ -475,6 +495,10 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     }
     await flush();
   } catch (e) {
+    if (byok && e instanceof ByokError && ["NO_CREDIT", "INVALID_KEY", "PERMISSION_DENIED", "MODEL_NOT_FOUND"].includes(e.code)) {
+      await markKeyProblem(job.sub, byok.provider, e.code, e.message);
+      await send(job.connectionId, { type: "byok_problem", generationId: job.generationId, provider: byok.provider, code: e.code, message: e.message });
+    }
     if (!abort.signal.aborted) {
       streamError = e;
       console.error("bedrock stream failed", { model: model.bedrockModelId, outputChars: output.length, e });
@@ -663,4 +687,15 @@ async function securityReview(changedFiles: Record<string, string>, allFiles: Re
   ]);
   const findings = [...deps.findings, ...codeFindings].slice(0, 50);
   return { findings, summary: summarizeFindings(findings), patched: deps.patched };
+}
+
+/** A finished BYOK answer in the shape of a Bedrock stream (text, stop reason, usage). */
+function byokStream(r: ConverseCommandOutput): { stream: AsyncIterable<ConverseStreamOutput> } {
+  const text = (r.output?.message?.content ?? []).map((b) => ("text" in b ? (b.text ?? "") : "")).join("");
+  const events = [
+    { contentBlockDelta: { contentBlockIndex: 0, delta: { text } } },
+    { messageStop: { stopReason: r.stopReason } },
+    { metadata: { usage: r.usage, metrics: { latencyMs: 0 } } },
+  ] as unknown as ConverseStreamOutput[];
+  return { stream: (async function* () { yield* events; })() };
 }

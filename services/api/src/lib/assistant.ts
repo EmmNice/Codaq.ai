@@ -2,7 +2,7 @@
  * The support assistant (landing page and in-app Help). It answers from the knowledge base and,
  * for signed-in customers, a few facts about their own account. It never takes actions on an
  * account; it explains how. When a person is needed it says so, and the server decides whether
- * this customer's plan includes human support (Scale/Team: anything, Pro: billing).
+ * this customer's plan includes human support (Scale/Team: anything, Plus: billing).
  */
 import { ConverseCommand, type Message, type Tool } from "@aws-sdk/client-bedrock-runtime";
 import { GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";

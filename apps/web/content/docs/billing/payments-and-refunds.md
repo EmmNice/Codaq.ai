@@ -20,7 +20,7 @@ See [When a payment fails](/docs/billing/subscriptions#when-a-payment-fails). If
 
 Refunds aren't automatic, and there's no refund button in the app. A person handles them on request:
 
-- Ask the assistant (Help) for a person, open a billing support request, or email support@getcodaq.com from your account's email. Include your customer ID and what you'd like refunded. Billing requests from Pay as you go, Pro, Scale and Team go to a person; on Free, email support.
+- Ask the assistant (Help) for a person, open a billing support request, or email support@getcodaq.com from your account's email. Include your customer ID and what you'd like refunded. Billing requests from Pay as you go, Plus, Scale and Team go to a person; on Free, email support.
 - For subscriptions, support can refund the most recent payment in full or in part, or end the plan immediately and refund it.
 - Pay-as-you-go purchases can be refunded by support too.
 - Refunds go back to the original payment method. How long they take to appear depends on your bank.

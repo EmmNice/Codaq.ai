@@ -1,10 +1,10 @@
-Pro, Scale and Team are subscriptions: you pay with a card, the card is saved securely with our payment provider, and Codaq renews the plan with it at the end of each period until you cancel.
+Plus, Scale and Team are subscriptions: you pay with a card, the card is saved securely with our payment provider, and Codaq renews the plan with it at the end of each period until you cancel.
 
 > **Important:** Codaq never cancels a plan for you. A plan only stops renewing when you cancel it or remove your card, or when our team cancels it because you asked them to in writing. Closing your account doesn't cancel it. The one exception is a renewal that can't be paid (see [When a payment fails](#when-a-payment-fails)).
 
 ## Buying a plan
 
-1. Open **Plans & credits**, choose **Monthly** or **Yearly** (<!-- facts:yearly-discount --> off) and **Get Pro**, **Get Scale** or **Get Team**.
+1. Open **Plans & credits**, choose **Monthly** or **Yearly** (<!-- facts:yearly-discount --> off) and **Get Plus**, **Get Scale** or **Get Team**.
 2. You're taken to a secure checkout page. Pay by card. (Only cards can be charged again for renewals, so subscriptions are card only.)
 3. You're sent back to Codaq, which confirms the payment. You'll see "Payment received. Your credit is ready." If the confirmation is slow, the page says so and the plan appears within a few minutes.
 
