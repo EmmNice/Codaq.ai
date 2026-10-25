@@ -12,7 +12,7 @@
  * redacted provider message.
  */
 import type { ContentBlock, ConverseCommandInput, ConverseCommandOutput, Message } from "@aws-sdk/client-bedrock-runtime";
-import { BYOK_INFO, type ByokProvider } from "@codaq/core";
+import { BYOK_INFO, type ByokModel, type ByokProvider } from "@codaq/core";
 
 const TIMEOUT_MS = 15_000;
 
@@ -95,26 +95,51 @@ async function call(provider: ByokProvider, key: string, path: string, init: { m
   throw new ByokError("BAD_REQUEST", `${label} refused the request${detail ? `: ${detail}` : ` (${res.status})`}.`, res.status);
 }
 
-// ───────────────────────── Validation ─────────────────────────
+// ───────────────────────── Validation and model lists ─────────────────────────
 
-const CHAT_MODEL: Record<ByokProvider, RegExp> = {
-  openai: /^(gpt-|o\d|chatgpt-)/i,
-  anthropic: /^claude-/i,
-  gemini: /^(models\/)?gemini-/i,
-  openrouter: /./,
-};
+/** Not chat models: embeddings, speech, images, moderation… (they can't run the agent). */
+const NOT_CHAT = /(embed|whisper|tts|speech|audio|dall-e|image|imagen|veo|realtime|transcribe|moderation|search|aqa|vision-only|learnlm|-live)/i;
+const pretty = (id: string) => id.replace(/^models\//, "").replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
-/** Checks the key with the provider and returns the chat models it can use (most useful first). */
-export async function validateKey(provider: ByokProvider, key: string): Promise<{ models: string[] }> {
+/**
+ * Checks the key with the provider and lists the chat models it can use, newest / most useful
+ * first. Only models that can run Codaq's agent (text in, text out, tool calls) are listed.
+ */
+export async function validateKey(provider: ByokProvider, key: string): Promise<{ models: ByokModel[] }> {
   if (provider === "openrouter") {
-    // /models is public; /key proves the key is real.
+    // /key proves the key; /models (public) describes what can be used.
     await call(provider, key, "/key");
-    const list = (await call(provider, key, "/models").catch(() => ({ data: [] }))) as { data?: { id: string }[] };
-    return { models: (list.data ?? []).map((m) => m.id).filter((id) => /^(anthropic|openai|google|meta-llama|mistralai|deepseek|qwen|x-ai)\//.test(id)).slice(0, 200) };
+    const list = (await call(provider, key, "/models").catch(() => ({ data: [] }))) as {
+      data?: { id: string; name?: string; context_length?: number; supported_parameters?: string[]; pricing?: { prompt?: string; completion?: string }; architecture?: { output_modalities?: string[] } }[];
+    };
+    const models = (list.data ?? [])
+      .filter((m) => (m.supported_parameters ?? []).includes("tools") && !(m.architecture?.output_modalities ?? ["text"]).some((o) => o !== "text"))
+      .map((m) => ({ id: m.id, name: m.name ?? m.id, context: m.context_length, free: Number(m.pricing?.prompt ?? 1) === 0 && Number(m.pricing?.completion ?? 1) === 0 }));
+    return { models: models.slice(0, 500) };
   }
-  const list = (await call(provider, key, "/models")) as { data?: { id: string }[] };
-  const ids = (list.data ?? []).map((m) => m.id.replace(/^models\//, "")).filter((id) => CHAT_MODEL[provider].test(id) && !/(embed|whisper|tts|dall-e|image|audio|realtime|transcribe|moderation|search)/i.test(id));
-  return { models: [...new Set(ids)].sort().reverse().slice(0, 200) };
+  if (provider === "gemini") {
+    // Google's own list says which models can generate content and how big their context is.
+    const native = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", { headers: { "x-goog-api-key": key }, signal: AbortSignal.timeout(TIMEOUT_MS) })
+      .then(async (r) => (r.ok ? ((await r.json()) as { models?: { name: string; displayName?: string; inputTokenLimit?: number; supportedGenerationMethods?: string[] }[] }) : null))
+      .catch(() => null);
+    if (native?.models) {
+      return {
+        models: native.models
+          .filter((m) => (m.supportedGenerationMethods ?? []).includes("generateContent") && /gemini|gemma/i.test(m.name) && !NOT_CHAT.test(m.name))
+          .map((m) => ({ id: m.name.replace(/^models\//, ""), name: m.displayName ?? pretty(m.name), context: m.inputTokenLimit }))
+          .sort((a, b) => b.id.localeCompare(a.id)),
+      };
+    }
+    // Fall back to the OpenAI-compatible list (also proves the key).
+  }
+  const list = (await call(provider, key, "/models")) as { data?: { id: string; display_name?: string }[] };
+  const CHAT: Record<ByokProvider, RegExp> = { openai: /^(gpt-|o\d|chatgpt-|codex)/i, anthropic: /^claude-/i, gemini: /^(models\/)?(gemini|gemma)-/i, openrouter: /./ };
+  const models = (list.data ?? [])
+    .map((m) => ({ id: m.id.replace(/^models\//, ""), name: m.display_name ?? pretty(m.id) }))
+    .filter((m) => CHAT[provider].test(m.id) && !NOT_CHAT.test(m.id));
+  const unique = [...new Map(models.map((m) => [m.id, m])).values()];
+  // Anthropic lists newest first already; others by id, newest-looking first.
+  return { models: provider === "anthropic" ? unique : unique.sort((a, b) => b.id.localeCompare(a.id)) };
 }
 
 /**

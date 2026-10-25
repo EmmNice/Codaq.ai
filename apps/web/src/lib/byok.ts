@@ -10,17 +10,27 @@ export interface ByokKey {
   label: string;
   hint: string;
   model: string;
-  models: string[];
+  models: ByokModel[];
+  modelsCheckedAt?: string;
   enabled: boolean;
   validatedAt: string;
   lastUsedAt?: string;
   problem?: { code: string; message: string; at: string };
+}
+export interface ByokModel {
+  id: string;
+  name: string;
+  /** Context window in tokens, when the provider says. */
+  context?: number;
+  /** Costs nothing with the provider (OpenRouter's free models). */
+  free?: boolean;
 }
 export interface ByokProviderInfo {
   id: ByokProvider;
   label: string;
   keyUrl: string;
   keyHelp: string;
+  usualPrefixes?: string[];
   defaultModel: string;
 }
 
@@ -28,6 +38,8 @@ export const byokApi = {
   list: () => api<{ keys: ByokKey[]; providers: ByokProviderInfo[] }>("/byok"),
   save: (provider: ByokProvider, apiKey: string, model?: string) => api<ByokKey>(`/byok/${provider}`, { method: "PUT", body: { apiKey, model } }),
   update: (provider: ByokProvider, patch: { enabled?: boolean; model?: string }) => api<ByokKey>(`/byok/${provider}`, { method: "PATCH", body: patch }),
+  /** Asks the provider again which models the key can use. */
+  refreshModels: (provider: ByokProvider) => api<{ models: ByokModel[] }>(`/byok/${provider}/models`),
   remove: (provider: ByokProvider) => api(`/byok/${provider}`, { method: "DELETE" }),
 };
 
