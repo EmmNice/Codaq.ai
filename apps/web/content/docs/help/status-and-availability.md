@@ -20,9 +20,10 @@ As of October 2026:
 | Newer models (Claude 5.5 family, Claude Fable, GPT-6 family) | Not available yet; they appear in the model picker automatically when they are |
 | Sign-in with Google, GitHub, X and Apple | Not available yet |
 | Custom domains for Codaq-hosted apps | Not available yet |
-| Pushing to GitHub or GitLab | Not available yet |
-| Running automated test suites | Not available yet |
 | PDF invoices | Not available yet |
-| Personal API keys | Not available yet |
+| Pushing to GitHub or GitLab and opening pull requests | Live (connect by signing in) |
+| Your own AI provider keys (OpenAI, Anthropic, Gemini, OpenRouter) | Live on paid plans |
+| Weekly recap and agent-finished emails | Ready; sent once Codaq's email sending is switched on |
+| Personal API keys for calling Codaq's own API | Not available yet |
 
 There's no public status page yet. If something seems down, ask the assistant or email support@getcodaq.com.

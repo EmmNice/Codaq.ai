@@ -40,7 +40,7 @@ Not for apps hosted on Codaq yet. Deploy to Vercel or Netlify and add the domain
 
 ## Can I push to GitHub?
 
-Not yet. You can import from GitHub and GitLab, and download your code.
+Yes. Connect GitHub or GitLab by signing in, pick a repository from the chat, and the agent pushes its changes to its own branch and opens a pull request for you to review and merge. See [Working on GitHub and GitLab repositories](/docs/publishing/github-and-gitlab).
 
 ## Is there an API?
 
