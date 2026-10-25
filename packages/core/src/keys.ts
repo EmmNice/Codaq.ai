@@ -56,9 +56,35 @@ export const keys = {
   activeDay: (day: string, sub: string) => ({ PK: `ACTIVEDAY#${day}`, SK: sub }),
   /** A bulk export of all the user's apps. */
   exportJob: (sub: string, id: string) => ({ PK: `USER#${sub}`, SK: `EXPORT#${id}` }),
+  // ── Security / abuse prevention (lib/security.ts). Subject = "user:<sub>" | "ip:<ip>" | "net:<cidr>".
+  /** Decaying risk score per subject. GSI2PK "RISK" (only while elevated) lists risky subjects. */
+  riskState: (subject: string) => ({ PK: `RISK#${subject}`, SK: "STATE" }),
+  /** Security events for one UTC day (GSI1PK SUBJ#<subject> lists one subject's history). TTL'd. */
+  securityEvent: (iso: string, id: string) => ({ PK: `SECEVT#${iso.slice(0, 10)}`, SK: `${iso}#${id}` }),
+  /** The account's current restriction (one at a time; history is in the audit log). */
+  restriction: (sub: string) => ({ PK: `USER#${sub}`, SK: "RESTRICTION" }),
+  /** Queue of subjects waiting for an (optional, budgeted) AI analysis. */
+  aiReviewQueue: (subject: string) => ({ PK: "SECQ", SK: subject }),
+  /** Staff notes on an account's security case. */
+  securityNote: (sub: string, iso: string, id: string) => ({ PK: `USER#${sub}`, SK: `SECNOTE#${iso}#${id}` }),
 } as const;
 
 export type AccountStatus = "ACTIVE" | "PAUSED" | "FLAGGED_FOR_FRAUD" | "SUSPENDED" | "BANNED" | "PENDING_DELETION";
+
+/**
+ * Proportionate, temporary account limits (never a ban):
+ *  - throttled: 1 task at a time and a lower prompt rate (e.g. after a prompt burst).
+ *  - restricted: no new AI/compute, publishing, deploys or purchases; the customer can still sign
+ *    in, view and export their work, contact support and appeal.
+ */
+export type RestrictionLevel = "throttled" | "restricted";
+
+/** The restriction in force at `now`, or null when none / expired. */
+export function activeRestriction(p: { restrictionLevel?: string; restrictedUntil?: string } | undefined, now = Date.now()): RestrictionLevel | null {
+  if (!p?.restrictionLevel || !p.restrictedUntil) return null;
+  if (Date.parse(p.restrictedUntil) <= now) return null;
+  return p.restrictionLevel === "restricted" ? "restricted" : p.restrictionLevel === "throttled" ? "throttled" : null;
+}
 
 /** A deleted account is kept (signed out, unreachable) this long so support can restore it, then purged. */
 export const ACCOUNT_DELETION_GRACE_DAYS = 14;
@@ -88,6 +114,10 @@ export interface UserProfile {
   /** Email notification switches (see notifications.ts); missing = all on. */
   notificationPrefs?: Partial<import("./notifications.js").NotificationPrefs>;
   signupIp?: string;
+  /** Temporary automated or staff restriction (mirrors the RESTRICTION item; see lib/security.ts). */
+  restrictionLevel?: RestrictionLevel;
+  /** ISO time the restriction ends (it is ignored afterwards). */
+  restrictedUntil?: string;
   createdAt: string;
   updatedAt: string;
   GSI1PK: string;
