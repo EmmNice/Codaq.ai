@@ -332,6 +332,8 @@ export interface PlatformConfig {
   minMarkupX: number;
   /** Markup for Pay as you go accounts (never below markupX). */
   paygMarkupX: number;
+  /** Markup per Codaq mode the customer picks manually. Auto and Free use markupX. */
+  modeMarkupX: { fast: number; pro: number; max: number };
   maintenanceMessage: string;
   /** Set from Plans & models; the settings save leaves it alone (the server merges over the stored config). */
   planModels: Record<Plan, string[]> | null;

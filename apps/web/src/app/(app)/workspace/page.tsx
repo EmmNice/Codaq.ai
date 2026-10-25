@@ -75,6 +75,8 @@ function Workspace() {
     modelRef.current = model;
   }, [autonomy, model]);
   const [notice, setNotice] = useState<Notice | null>(null);
+  /** The dashboard's first message while the project loads, so the chat never flashes empty. */
+  const [starting, setStarting] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"saved" | "saving" | "dirty">("saved");
   const [cloudOpen, setCloudOpen] = useState(false);
@@ -337,17 +339,21 @@ function Workspace() {
       return;
     }
     let started = false;
-    // State updates happen after the request resolves (not synchronously).
+    // Read the hand-over first, so the message shows straight away while the project loads.
+    const auto = takeAutostart(projectId);
     // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (auto) setStarting(auto.prompt);
     load()
       .then(() => {
-        const auto = takeAutostart(projectId);
         if (auto && !started) {
           started = true;
-          void send(auto.prompt, auto.model as ModelChoice);
+          void send(auto.prompt, auto.model as ModelChoice).finally(() => setStarting(null));
         }
       })
-      .catch((e) => setLoadError((e as Error).message));
+      .catch((e) => {
+        setStarting(null);
+        setLoadError((e as Error).message);
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
@@ -505,6 +511,7 @@ function Workspace() {
             notice={notice}
             disabled={me.status !== "ACTIVE"}
             onSend={(p, m) => void send(p, m)}
+            starting={starting}
             onStop={() => {
               const id = streamRef.current?.generationId;
               if (id) void socket.current?.send({ action: "stop", generationId: id });

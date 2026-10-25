@@ -201,6 +201,36 @@ export default function SettingsPage() {
                       <span className="mt-1 block text-[11px] text-slate">Used instead of the markup for accounts on Pay as you go (no subscription). It can&apos;t be lower than the markup above.</span>
                     </label>
                     {draft.paygMarkupX < draft.markupX && <p className="text-[11px] text-danger">The pay-as-you-go markup is below the plan markup. Saving will be rejected.</p>}
+                    <div>
+                      <span className="text-xs font-medium text-slate-2">Markup per AI mode</span>
+                      <div className="mt-1.5 grid grid-cols-3 gap-2">
+                        {(["fast", "pro", "max"] as const).map((m) => (
+                          <label key={m} className="block">
+                            <span className="text-[11px] text-slate">Codaq {m[0]!.toUpperCase() + m.slice(1)}</span>
+                            <div className="mt-1 flex items-center gap-1.5">
+                              <input
+                                type="number"
+                                step={0.1}
+                                min={Math.max(data.markupBounds.min, draft.minMarkupX)}
+                                max={data.markupBounds.max}
+                                value={draft.modeMarkupX?.[m] ?? ""}
+                                onChange={(e) =>
+                                  setDraft((d) => d && { ...d, modeMarkupX: { ...(d.modeMarkupX ?? { fast: 2, pro: 3, max: 5 }), [m]: Math.min(data.markupBounds.max, Math.max(data.markupBounds.min, Number(e.target.value) || data.markupBounds.min)) } })
+                                }
+                                className={cn(inputClass, "font-mono")}
+                              />
+                              <span className="text-slate">×</span>
+                            </div>
+                          </label>
+                        ))}
+                      </div>
+                      <span className="mt-1 block text-[11px] text-slate">
+                        Used when a customer picks a mode. Auto and the Free plan use the markup above. Pay as you go keeps its premium on top (mode markup × PAYG markup ÷ markup).
+                      </span>
+                      {draft.modeMarkupX && (["fast", "pro", "max"] as const).some((m) => draft.modeMarkupX[m] < draft.minMarkupX) && (
+                        <p className="text-[11px] text-danger">A mode markup is below the margin floor. Saving will be rejected.</p>
+                      )}
+                    </div>
                     {draft.markupX < draft.minMarkupX && (
                       <p className="text-[11px] text-danger">Markup is below the margin floor. Saving will be rejected — raise the markup or lower the floor.</p>
                     )}
