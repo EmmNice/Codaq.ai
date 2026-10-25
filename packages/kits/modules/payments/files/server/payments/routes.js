@@ -72,6 +72,7 @@ export function registerPaymentRoutes(app, { resolveCharge, requireAdmin, curren
   // Test mode only: a simple checkout page standing in for the provider when no key is set.
   if (paymentsMode() === "test") {
     app.get("/api/payments/test-checkout/:reference", async (req, res) => {
+      await hit(`test-checkout:${req.ip}`, { limit: 60, windowSec: 600 });
       const payment = await getPayment(req.params.reference);
       const p = payment && provider(payment.provider);
       if (!payment || !p?.mock) throw new HttpError(404, "NOT_FOUND", "Not found.");
@@ -90,6 +91,7 @@ export function registerPaymentRoutes(app, { resolveCharge, requireAdmin, curren
       );
     });
     app.post("/api/payments/test-checkout/:reference", async (req, res) => {
+      await hit(`test-checkout:${req.ip}`, { limit: 60, windowSec: 600 });
       const payment = await getPayment(req.params.reference);
       const p = payment && provider(payment.provider);
       if (!payment || !p?.mock) throw new HttpError(404, "NOT_FOUND", "Not found.");

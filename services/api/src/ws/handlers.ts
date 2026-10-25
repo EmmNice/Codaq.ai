@@ -9,7 +9,8 @@ import { ddb, newId, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { getProfile } from "../lib/ledger.js";
 import { projectAccess } from "../lib/workspaces.js";
-import { HOUR, hit, MINUTE, slidingHit } from "../lib/rate.js";
+import { DAY, HOUR, hit, MINUTE, slidingHit } from "../lib/rate.js";
+import { getSecurityReport } from "../lib/security-reports.js";
 import { send } from "../lib/ws.js";
 import { pendingSecretRequest, putDecision, putSteer, resolveSecretRequest, type SecretOutcome } from "../lib/interaction.js";
 import { MAX_VALUE, ProjectEnvError, setProjectVar } from "../lib/project-env.js";
@@ -75,6 +76,8 @@ const Generate = z.object({
   fixError: z.string().max(4000).optional(),
   /** "auto" = autonomous mode: the agent never stops to ask for permission. */
   autonomy: z.enum(["ask", "auto"]).default("ask"),
+  /** "Fix with Codaq" on blocking security findings (free). The prompt is set by the server. */
+  securityFix: z.boolean().optional(),
 });
 const Stop = z.object({ action: z.literal("stop"), generationId: z.string().min(1).max(64) });
 /** A message for a task that is already running ("live steering"). */
@@ -248,16 +251,30 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     return ok;
   }
 
+  if (req.securityFix) {
+    // Free to the customer, so bounded per project: at most 10 free fix tasks a day.
+    const report = await getSecurityReport(req.projectId, access.project.version).catch(() => null);
+    if (report && !report.blocked) {
+      await send(connectionId, { type: "error", code: "NOTHING_TO_FIX", message: "There are no Critical or High security problems to fix in the current version." });
+      return ok;
+    }
+    if ((await hit("SECFIX", req.projectId, DAY)) > 10) {
+      await send(connectionId, { type: "error", code: "LOOP_DETECTED", message: "Codaq has already tried to fix this project's security problems many times today. Describe the fix you want, or contact support." });
+      return ok;
+    }
+  }
+
   const job: GenerateJob = {
     sub,
     ownerSub: access.ownerSub,
     connectionId,
     generationId: newId(),
     projectId: req.projectId,
-    prompt: req.fixError ? `${req.prompt}\n\nError to fix:\n${req.fixError}` : req.prompt,
+    prompt: req.securityFix ? "Fix the security problems Codaq's security gate found." : req.fixError ? `${req.prompt}\n\nError to fix:\n${req.fixError}` : req.prompt,
     model: req.model,
     fix: Boolean(req.fixError),
     autonomy: req.autonomy,
+    ...(req.securityFix ? { securityFix: true, model: "auto" } : {}),
   };
   // Async hand-off: the worker can stream for minutes; this route must answer within 29s.
   await lambda.send(

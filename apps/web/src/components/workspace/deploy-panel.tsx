@@ -4,13 +4,15 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, ExternalLink, Loader2, Plus, Trash2 } from "lucide-react";
 import { Alert, cn, Spinner } from "@codaq/ui";
+import { ApiError, type SecurityBlockedDetails } from "@/lib/api";
+import { SecurityBlocked } from "./cloud-tools";
 import { integrationsApi, PROVIDER_INFO, type Connected, type DeployResult, type EnvVarInfo, type ProviderId } from "@/lib/integrations";
 
 /**
  * Deploy to the user's own cloud account. Lists the variables the app needs (from
  * .env.example and the code), lets the user fill them in, then deploys.
  */
-export function DeployPanel({ projectId, buildHtml }: { projectId: string; buildHtml: () => string }) {
+export function DeployPanel({ projectId, buildHtml, onSecurityFix }: { projectId: string; buildHtml: () => string; onSecurityFix?: () => void }) {
   const [connected, setConnected] = useState<(Connected & { provider: ProviderId })[] | null>(null);
   const [vars, setVars] = useState<EnvVarInfo[]>([]);
   const [edits, setEdits] = useState<Record<string, string>>({});
@@ -18,6 +20,7 @@ export function DeployPanel({ projectId, buildHtml }: { projectId: string; build
   const [provider, setProvider] = useState<ProviderId | null>(null);
   const [busy, setBusy] = useState<"save" | "deploy" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState<SecurityBlockedDetails | null>(null);
   const [result, setResult] = useState<DeployResult | null>(null);
 
   const load = useCallback(async () => {
@@ -58,12 +61,14 @@ export function DeployPanel({ projectId, buildHtml }: { projectId: string; build
     if (!provider) return;
     setBusy("deploy");
     setError(null);
+    setBlocked(null);
     setResult(null);
     try {
       await save();
       setBusy("deploy");
       setResult(await integrationsApi.deploy(projectId, provider, buildHtml()));
     } catch (err) {
+      if (err instanceof ApiError && err.code === "SECURITY_BLOCKED") setBlocked(err.details as unknown as SecurityBlockedDetails);
       setError((err as Error).message);
     } finally {
       setBusy(null);
@@ -94,7 +99,7 @@ export function DeployPanel({ projectId, buildHtml }: { projectId: string; build
 
   return (
     <div className="space-y-5">
-      {error && <Alert>{error}</Alert>}
+      {blocked ? <SecurityBlocked details={blocked} message={error} onFix={onSecurityFix} /> : error && <Alert>{error}</Alert>}
 
       <div>
         <p className="text-xs font-medium text-slate-2">Deploy to</p>

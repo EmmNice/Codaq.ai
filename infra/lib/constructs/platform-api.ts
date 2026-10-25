@@ -8,6 +8,7 @@ import {
   aws_events as events,
   aws_events_targets as targets,
   aws_iam as iam,
+  aws_lambda as lambda,
   aws_lambda_destinations as destinations,
   type aws_cognito as cognito,
   type aws_dynamodb as dynamodb,
@@ -18,6 +19,7 @@ import {
 import { WORKER_TIMEOUT_SECONDS } from "@codaq/core";
 import { Construct } from "constructs";
 import type { StageConfig } from "../../config/stages.js";
+import * as path from "node:path";
 import { resourceName, ServiceFunction } from "../shared.js";
 import { GeneratedAssets } from "./generated-assets.js";
 
@@ -136,6 +138,8 @@ export class PlatformApi extends Construct {
     route("/projects/{projectId}/files", apigw.HttpMethod.PUT, appInt);
     route("/projects/{projectId}/generations", apigw.HttpMethod.GET, appInt);
     route("/projects/{projectId}/restore/{version}", apigw.HttpMethod.POST, appInt);
+    route("/projects/{projectId}/security", apigw.HttpMethod.GET, appInt);
+    route("/projects/{projectId}/security/{version}", apigw.HttpMethod.GET, appInt);
     // Notification center and bulk exports.
     route("/notifications", apigw.HttpMethod.GET, appInt);
     route("/notifications/read", apigw.HttpMethod.POST, appInt);
@@ -168,7 +172,7 @@ export class PlatformApi extends Construct {
     route("/support/tickets/{ticketId}/status", apigw.HttpMethod.POST, supportInt);
 
     // Publishing
-    const publish = fn("Publish", "http/publish.ts", "main", { memorySize: 1024 })
+    const publish = fn("Publish", "http/publish.ts", "main", { memorySize: 1024, timeout: Duration.seconds(29) })
       .addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName, APPS_BUCKET_NAME: props.appsBucket.bucketName, APPS_BASE_URL: props.appsBaseUrl });
     props.appsBucket.grantPut(publish);
     props.projectsBucket.grantRead(publish);
@@ -399,6 +403,32 @@ export class PlatformApi extends Construct {
       schedule: events.Schedule.cron({ minute: "20", hour: "1" }),
       targets: [new targets.LambdaFunction(dbUsage, { retryAttempts: 2 })],
     });
+
+    // ── Security gate scanners ──────────────────────────────────────────────
+    // Pinned, checksum-verified binaries (scripts/fetch-scanners.mjs) as layers under /opt/scanners.
+    const scannerLayer = (id: string, dir: "core" | "iac", what: string) =>
+      new lambda.LayerVersion(this, id, {
+        code: lambda.Code.fromAsset(path.join(import.meta.dirname, "../../.scanners/arm64", dir)),
+        compatibleArchitectures: [lambda.Architecture.ARM_64],
+        description: what,
+      });
+    const scanner = fn("Scanner", "security/scanner-handler.ts", "main", { timeout: Duration.seconds(90), memorySize: 3008 }).addEnvironments({ SCANNER_KIND: "core", SCANNER_BIN_DIR: "/opt/scanners" });
+    scanner.addLayers(scannerLayer("ScannersCore", "core", "Gitleaks 8.30.1, Opengrep 1.32.0, OSV-Scanner 2.7.0"));
+    const scannerIac = fn("ScannerIac", "security/scanner-handler.ts", "main", { timeout: Duration.seconds(60), memorySize: 2048 }).addEnvironments({ SCANNER_KIND: "iac", SCANNER_BIN_DIR: "/opt/scanners" });
+    scannerIac.addLayers(scannerLayer("ScannersIac", "iac", "Trivy 0.76.1 (misconfiguration checks)"));
+    // Opengrep unpacks itself (~250 MB) into /tmp on a cold start.
+    for (const f of [scanner, scannerIac]) (f.node.defaultChild as lambda.CfnFunction).ephemeralStorage = { size: 2048 };
+    // Weekly rescan of published apps (new vulnerabilities appear after apps ship).
+    const rescan = fn("SecurityRescan", "jobs/security-rescan.ts", "main", { timeout: Duration.minutes(15), memorySize: 1024 }).addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName });
+    props.projectsBucket.grantRead(rescan);
+    new events.Rule(this, "SecurityRescanSchedule", { schedule: events.Schedule.cron({ weekDay: "MON", hour: "5", minute: "0" }), targets: [new targets.LambdaFunction(rescan, { retryAttempts: 0 })] });
+    for (const f of [worker, publish, deploy, rescan]) {
+      scanner.grantInvoke(f);
+      scannerIac.grantInvoke(f);
+      f.addEnvironments({ SCANNER_FUNCTION: scanner.functionName, SCANNER_IAC_FUNCTION: scannerIac.functionName });
+    }
+    // Amazon Inspector SBOM scans (package names and versions only) at deploy time and weekly.
+    for (const f of [publish, deploy, rescan]) f.addToRolePolicy(new iam.PolicyStatement({ actions: ["inspector-scan:ScanSbom"], resources: ["*"] }));
 
     this.functions = { app, worker, support, workerFailure, sweeper, publish, deploy, billing, webhook, renewals, assistant, export: exportFn, recap };
     this.http = http;

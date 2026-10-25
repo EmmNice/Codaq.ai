@@ -28,3 +28,5 @@ export * from "./subscriptions.js";
 export * from "./support-knowledge.js";
 export * from "./integrations-info.js";
 export * from "./app-config.js";
+export * from "./security-gate.js";
+export * from "./app-checks.js";

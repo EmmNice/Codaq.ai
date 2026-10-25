@@ -22,8 +22,6 @@ import { isByokModelId, type ByokProvider, buildComplete, mayEmail, MODES, type 
   keys,
   MIN_BALANCE_TO_GENERATE,
   multiplierOf,
-  scanFiles,
-  summarizeFindings,
   usd,
   workspaceChargeMicro,
   unverifiedClaims,
@@ -60,7 +58,7 @@ import { checkBackend } from "../agent/backend-check.js";
 import { send } from "../lib/ws.js";
 import { vetDependencies, weeklyDownloads } from "../agent/packages.js";
 import type { BrowserReport, BrowserRequest } from "../agent/browser-check.js";
-import { runAgentLoop, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
+import { runAgentLoop, securityFixText, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
 import { TOOL_AGENT_SYSTEM_PROMPT } from "../agent/tool-prompt.js";
 import { gitCredential } from "../lib/git-auth.js";
 import { recordActivity } from "../lib/activity.js";
@@ -70,6 +68,9 @@ import { notify } from "../lib/notifications.js";
 import { pushProjectToRepo } from "../lib/repo-link.js";
 import { deploymentStatusBlock, withStatus } from "../agent/deployment-status.js";
 import { matchTemplate } from "@codaq/kits";
+import { gateView, repairBrief, isBlocking, type GateFinding, type GateReport } from "@codaq/core";
+import { securityGate } from "../security/gate.js";
+import { saveSecurityReport } from "../lib/security-reports.js";
 import { clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext } from "../agent/tools.js";
 import { appDatabaseEnv, countAppDatabases, DB_HELPER_JS, DSQL_RULES, provisionAppDatabase, sandboxDbVars } from "../lib/app-db.js";
 import { Workspace } from "../agent/sandbox.js";
@@ -108,6 +109,8 @@ export interface AgentJob {
   hardDeadline?: number;
   /** "ask": sensitive steps wait for the user's OK. "auto": autonomous, approved without asking. */
   autonomy?: "ask" | "auto";
+  /** "Fix with Codaq" on blocking security findings: the whole task is free to the customer. */
+  securityFix?: boolean;
 }
 
 const WEB_LANGS = /\.(jsx|tsx)$/;
@@ -149,14 +152,16 @@ export async function runToolAgent(
   // Without a Lambda deadline (local runs), assume a full worker timeout from now.
   const hard = job.hardDeadline ?? hardDeadline(startedAt, WORKER_TIMEOUT_SECONDS * 1000);
   const complexity = route.complexity;
-  const reservedMicro = Math.min(job.balanceMicro, BUDGET_MICRO[complexity]);
-  if (reservedMicro < MIN_BALANCE_TO_GENERATE) {
+  // A free security-fix task holds no credit: Codaq pays for it (bounded by the free-fix budget).
+  const freeTask = Boolean(job.securityFix);
+  const reservedMicro = freeTask ? 0 : Math.min(job.balanceMicro, BUDGET_MICRO[complexity]);
+  if (!freeTask && reservedMicro < MIN_BALANCE_TO_GENERATE) {
     await send(job.connectionId, { type: "error", generationId: job.generationId, code: "INSUFFICIENT_BALANCE", message: "You're out of credits. Upgrade your plan to keep building.", balanceMicro: job.balanceMicro });
     return;
   }
 
   try {
-    await reserve({ sub: job.sub, maxActive: limitsFor(config.plan).parallelTasks, amountMicro: reservedMicro, minBalanceMicro: MIN_BALANCE_TO_GENERATE, generationId: job.generationId, projectId: job.projectId, modelId: model.id, rate });
+    await reserve({ sub: job.sub, maxActive: limitsFor(config.plan).parallelTasks, amountMicro: reservedMicro, minBalanceMicro: freeTask ? 0 : MIN_BALANCE_TO_GENERATE, free: freeTask, generationId: job.generationId, projectId: job.projectId, modelId: model.id, rate });
   } catch (e) {
     if (e instanceof InsufficientBalanceError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "INSUFFICIENT_BALANCE", message: "You're out of credits.", balanceMicro: e.balanceMicro }));
     if (e instanceof TooManyConcurrentError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "TOO_MANY_CONCURRENT", message: "Another generation is still running. Wait for it to finish." }));
@@ -285,8 +290,9 @@ export async function runToolAgent(
           pushToRepo: (req: { title: string; description: string; files: FileMap }) => pushProjectToRepo({ ownerSub: owner, projectId: job.projectId, title: req.title, description: req.description, files: req.files }),
         }
       : {};
-  const mediaTools =
-    imageTools || capability("logoKit") || capability("appDatabases") || "pushToRepo" in repoTools ? { ...(imageTools ?? {}), ...logoTools, ...dbTools, ...repoTools } : undefined;
+  const mediaTools = freeTask
+    ? { ...dbTools }
+    : imageTools || capability("logoKit") || capability("appDatabases") || "pushToRepo" in repoTools ? { ...(imageTools ?? {}), ...logoTools, ...dbTools, ...repoTools } : undefined;
 
   // ── Talking to the user mid-task: live steering, permissions, questions ─────────────────────
   const autonomous = job.autonomy === "auto";
@@ -445,6 +451,8 @@ export async function runToolAgent(
       await stream(`${e.text}…\n`);
     } else if (e.kind === "repair") {
       await stream(`${e.text}\n`);
+    } else if (e.kind === "security") {
+      await stream(`! ${e.text}\n`);
     } else if (e.kind === "steer" && e.text) {
       await send(job.connectionId, { type: "steer_ack", generationId: job.generationId, ids: e.text.split(",") });
       await stream("+ Applying your new message\n");
@@ -460,8 +468,10 @@ export async function runToolAgent(
   // Codaq Fast skips the screenshot review (speed and cost); Pro and Max keep it.
   const modeSpec = config.codaqMode ? MODES[config.codaqMode] : null;
   // BYOK tasks use no Codaq AI at all, so no Codaq-model design review either.
-  const wantsDesignReview = !byok && (modeSpec ? modeSpec.designReview : true) && planOk(REVIEW_MODEL) && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
+  const wantsDesignReview = !freeTask && !byok && (modeSpec ? modeSpec.designReview : true) && planOk(REVIEW_MODEL) && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
 
+  // Every security gate run in this task (the last one describes the final files).
+  const gateRuns: GateReport[] = [];
   // Independent verification: build + real browser for web apps, security scan always.
   const verify = async (): Promise<Verification> => {
     const failures: string[] = [];
@@ -534,11 +544,44 @@ export async function runToolAgent(
     } catch (e) {
       report.backendError = (e as Error).message; // a workspace outage doesn't block the task
     }
-    const high = scanFiles(ctx.files).filter((f) => f.severity === "HIGH");
-    report.security = high.map((f) => `${f.file}:${f.line} ${f.message}`);
-    failures.push(...(report.security as string[]).map((s) => `security: ${s}`));
-    return { ok: failures.length === 0, failures: [...new Set(failures)].slice(0, 12), report };
+    // Security gate (free to the customer): Codaq checks + Gitleaks, Opengrep, OSV, Trivy.
+    // Blocking findings go to their own free fix rounds in the loop.
+    let security: Verification["security"];
+    try {
+      const gate = await securityGate(ctx.files, "build");
+      gateRuns.push(gate);
+      report.security = { counts: gate.counts, blocked: gate.blocked, tools: gate.tools.map((t) => `${t.tool}:${t.ok ? "ok" : "not run"}`) };
+      const blocking = gate.findings.filter(isBlocking);
+      if (blocking.length) security = { failures: repairBrief(blocking), fingerprints: blocking.map((f) => f.fingerprint) };
+    } catch (e) {
+      report.securityError = (e as Error).message;
+    }
+    return { ok: failures.length === 0, failures: [...new Set(failures)].slice(0, 12), report, security };
   };
+
+  // "Fix with Codaq": scan first, then hand the agent exactly the blocking findings.
+  let securityOnly: { fingerprints: string[] } | undefined;
+  let userText = withStatus(await deploymentStatusBlock(owner, job.projectId, project, files), withTemplateHint(job.prompt, files, route.intent));
+  if (freeTask) {
+    await onEvent({ kind: "verify", text: "Scanning for security problems" });
+    const first = await securityGate(ctx.files, "build").catch(() => null);
+    const blocking = first?.findings.filter(isBlocking) ?? [];
+    if (!first || !blocking.length) {
+      const settled = await settle({ sub: job.sub, generationId: job.generationId, reservedMicro: 0, chargeMicro: 0, rawCostMicro: 0, modelId: model.id, projectId: job.projectId, inputTokens: 0, outputTokens: 0, plan: config.plan, reason: "security-fix-nothing" }).catch(() => ({ balanceMicro: undefined as number | undefined }));
+      await send(job.connectionId, {
+        type: "error",
+        generationId: job.generationId,
+        code: first ? "NOTHING_TO_FIX" : "SECURITY_SCAN_UNAVAILABLE",
+        message: first ? "There are no Critical or High security problems to fix in the current version." : "The security scan couldn't run right now. Please try again in a minute.",
+        balanceMicro: settled.balanceMicro,
+      });
+      return;
+    }
+    gateRuns.push(first);
+    securityOnly = { fingerprints: blocking.map((f) => f.fingerprint) };
+    userText = securityFixText(repairBrief(blocking), 1);
+    await onEvent({ kind: "security", text: `Fixing ${blocking.length} security problem${blocking.length === 1 ? "" : "s"} (free)` });
+  }
 
   const usedMicro = () => media.chargeMicro; // model spend is tracked by the loop's own accounting
   let result;
@@ -546,7 +589,7 @@ export async function runToolAgent(
   try {
    try {
     result = await runAgentLoop(
-      { system: TOOL_AGENT_SYSTEM_PROMPT, history, userText: withStatus(await deploymentStatusBlock(owner, job.projectId, project, files), withTemplateHint(job.prompt, files, route.intent)) },
+      { system: TOOL_AGENT_SYSTEM_PROMPT, history, userText },
       {
         converse: async (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => {
           // E6: Stop also aborts the in-flight model call (a call can run for a minute), not just the next turn.
@@ -588,6 +631,7 @@ export async function runToolAgent(
         isCancelled: () => isCancelled(job.generationId, job.sub),
         pollMessages,
         rate,
+        securityOnly,
         // Crash-safe metering: if the function is stopped mid-task, the sweeper settles at this amount
         // (model work so far + workspace time + design reviews) instead of $0.
         onCharge: (modelCharge) =>
@@ -655,9 +699,13 @@ export async function runToolAgent(
     return;
   }
 
-  // Settle: model charge from real usage + workspace container minutes.
+  // Settle: model charge from real usage + workspace container minutes. Workspace time used while
+  // fixing security findings is free too (Codaq pays it).
   const workspaceSeconds = workspaceStartedAt ? (Date.now() - workspaceStartedAt) / 1000 : 0;
-  const wsCharge = workspaceSeconds ? workspaceChargeMicro(workspaceSeconds, rate) : { chargeMicro: 0, rawMicro: 0 };
+  const freeWsSeconds = freeTask ? workspaceSeconds : workspaceStartedAt ? Math.min(workspaceSeconds, result.securityFix.ms / 1000) : 0;
+  const wsFull = workspaceSeconds ? workspaceChargeMicro(workspaceSeconds, rate) : { chargeMicro: 0, rawMicro: 0 };
+  const wsBilled = workspaceSeconds - freeWsSeconds > 0 ? workspaceChargeMicro(workspaceSeconds - freeWsSeconds, rate) : { chargeMicro: 0, rawMicro: 0 };
+  const wsCharge = { chargeMicro: wsBilled.chargeMicro, rawMicro: wsFull.rawMicro };
   const profile = await getProfile(job.sub);
   // Cost attribution by model and task type (raw AWS cost, µ$), stored on the generation so staff
   // can manage the quality/cost tradeoff per model and intent.
@@ -670,7 +718,7 @@ export async function runToolAgent(
     e.rawMicro += c.rawMicro;
     e.chargeMicro += c.chargeMicro;
   };
-  for (const c of result.calls) addCost(`build:${c.model}`, { inputTokens: c.inputTokens + c.cacheReadTokens + c.cacheWriteTokens, outputTokens: c.outputTokens, rawMicro: c.rawMicro, chargeMicro: c.chargeMicro });
+  for (const c of result.calls) addCost(`${c.securityFix ? "security-fix" : "build"}:${c.model}`, { inputTokens: c.inputTokens + c.cacheReadTokens + c.cacheWriteTokens, outputTokens: c.outputTokens, rawMicro: c.rawMicro, chargeMicro: c.chargeMicro });
   if (review.runs) addCost(`review:${REVIEW_MODEL}`, { inputTokens: review.inputTokens, outputTokens: review.outputTokens, rawMicro: review.rawMicro, chargeMicro: review.chargeMicro }, review.runs);
   const imageRaw = media.rawMicro - logos.rawMicro;
   if (media.images) addCost(`image:${IMAGE_MODEL}`, { inputTokens: 0, outputTokens: 0, rawMicro: imageRaw, chargeMicro: media.chargeMicro - logos.chargeMicro }, media.images);
@@ -682,7 +730,8 @@ export async function runToolAgent(
     generationId: job.generationId,
     reservedMicro,
     chargeMicro: result.chargeMicro + router.chargeMicro + wsCharge.chargeMicro + review.chargeMicro + media.chargeMicro,
-    rawCostMicro: result.rawMicro + router.rawMicro + wsCharge.rawMicro + review.rawMicro + media.rawMicro,
+    // Real AWS cost, including the free security fixes Codaq pays for.
+    rawCostMicro: result.rawMicro + result.securityFix.rawMicro + router.rawMicro + wsCharge.rawMicro + review.rawMicro + media.rawMicro,
     modelId: result.modelsUsed[0] ?? model.id,
     projectId: job.projectId,
     inputTokens: result.calls.reduce((s, c) => s + c.inputTokens, 0),
@@ -696,7 +745,34 @@ export async function runToolAgent(
   const manifests = Object.fromEntries(Object.entries(ctx.files).filter(([p]) => /(^|\/)(package\.json|requirements(-\w+)?\.txt)$/.test(p)));
   const deps = await vetDependencies(manifests).catch(() => ({ findings: [] as Finding[], patched: {} as FileMap }));
   Object.assign(ctx.files, deps.patched);
-  const security = { findings: [...deps.findings, ...scanFiles(ctx.files)].slice(0, 50), ...{ summary: summarizeFindings([...deps.findings, ...scanFiles(ctx.files)]) } };
+  // The report saved with this version describes the final files: rescan if anything changed since
+  // the last gate run (dependency pins, or the loop ended before verifying).
+  let gate = gateRuns.at(-1) ?? null;
+  if (!gate || Object.keys(deps.patched).length) gate = await securityGate(ctx.files, "build").catch(() => gate);
+  const supplyChain: GateFinding[] = deps.findings.map((f) => ({
+    fingerprint: `deps:${f.rule}:${f.file}:${f.message}`.slice(0, 120),
+    tool: "codaq",
+    rule: f.rule,
+    severity: f.severity === "HIGH" ? "high" : f.severity === "MEDIUM" ? "medium" : "low",
+    category: "dependency",
+    file: f.file,
+    line: f.line,
+    title: f.message,
+    explanation: f.message,
+    fix: f.rule === "deps.not-found" || f.rule === "deps.typosquat" ? "Remove the package or use the real, well-known package name." : "Review the dependency.",
+  }));
+  if (gate && supplyChain.length) {
+    const findings = [...supplyChain, ...gate.findings];
+    gate = { ...gate, findings, counts: { ...gate.counts, high: gate.counts.high + supplyChain.filter((f) => f.severity === "high").length, medium: gate.counts.medium + supplyChain.filter((f) => f.severity === "medium").length, low: gate.counts.low + supplyChain.filter((f) => f.severity === "low").length } };
+    gate.blocked = gate.counts.critical + gate.counts.high > 0;
+  }
+  const firstBlocking = gateRuns[0] ? gateRuns[0].counts.critical + gateRuns[0].counts.high : 0;
+  const nowBlocking = gate ? gate.counts.critical + gate.counts.high : 0;
+  const autoFix = result.securityRounds ? { rounds: result.securityRounds, fixed: Math.max(0, firstBlocking - nowBlocking), stop: result.securityStop, rawMicro: result.securityFix.rawMicro } : undefined;
+  const security = gateView(
+    gate ?? { counts: { critical: 0, high: 0, medium: 0, low: 0 }, blocked: false, summary: "The security scan didn't run for this task.", findings: [], tools: [], suppressed: [] },
+    autoFix,
+  );
   let version: number | undefined;
   let mergeConflicts: string[] = [];
   const userStopped = result.stopped === "user";
@@ -725,8 +801,13 @@ export async function runToolAgent(
     }
   }
 
+  if (gate && version !== undefined) {
+    await saveSecurityReport(owner, job.projectId, version, { ...gate, findings: gate.findings.slice(0, 50) }, { stage: "build", autoFix }).catch((e) => console.warn("security report not saved", e));
+  }
+
   const notes = [
     userStopped ? "You stopped this task, so none of its changes were saved. Your project is unchanged." : "",
+    security.blocked ? `Security: ${security.text}${autoFix ? ` Codaq tried to fix them automatically (${autoFix.rounds} round${autoFix.rounds === 1 ? "" : "s"}, free).` : ""}` : autoFix ? `Security: Codaq found and fixed ${autoFix.fixed} security problem${autoFix.fixed === 1 ? "" : "s"} automatically (free).` : "",
     mergeConflicts.length ? `You edited ${mergeConflicts.join(", ")} while this task ran. Your version was kept and ${mergeConflicts.length === 1 ? "Codaq's change to it was" : "Codaq's changes to them were"} not applied — ask again if you still want it.` : "",
   ].filter(Boolean);
   const message = [summaryText(result.finalText) || (userStopped ? "Stopped." : "Done."), ...notes].join("\n\n");
@@ -751,6 +832,7 @@ export async function runToolAgent(
     ...(result.steered.length ? { steered: result.steered.length } : {}),
     autonomy: autonomous ? "auto" : "ask",
     repairRounds: result.repairRounds,
+    securityRounds: result.securityRounds,
     stopped: result.stopped,
     stopDetail: result.stopDetail,
     designReview: review.last ? { overall: review.last.overall, passed: review.last.passed, summary: review.last.summary } : undefined,
@@ -784,7 +866,8 @@ export async function runToolAgent(
         outputTokens: result.calls.reduce((s, c) => s + c.outputTokens, 0),
         chargedMicro: settled.chargedMicro,
         estimateMicro: reservedMicro,
-        rawCostMicro: result.rawMicro + wsCharge.rawMicro + review.rawMicro + media.rawMicro,
+        rawCostMicro: result.rawMicro + result.securityFix.rawMicro + wsCharge.rawMicro + review.rawMicro + media.rawMicro,
+        ...(result.securityRounds ? { securityFix: { rounds: result.securityRounds, calls: result.securityFix.calls, rawMicro: result.securityFix.rawMicro, freeWorkspaceSeconds: Math.round(freeWsSeconds), stop: result.securityStop } } : {}),
         markupX: multiplierOf(rate),
         codaqMode: config.codaqMode ?? null,
         complexity: route.complexity,
@@ -817,7 +900,13 @@ export async function runToolAgent(
     build_passed: checks.build.status === "passed" ? 1 : 0,
     build_failed: checks.build.status === "failed" ? 1 : 0,
     browser_verified: checks.evidence.browserVerified ? 1 : 0,
-    security_high: security.summary.high,
+    security_scans: gateRuns.length,
+    security_blocked: security.blocked ? 1 : 0,
+    security_critical: security.counts.critical,
+    security_high: security.counts.high,
+    security_fix_rounds: result.securityRounds,
+    security_fix_rawMicro: result.securityFix.rawMicro,
+    ...(autoFix?.fixed ? { security_fixed: autoFix.fixed } : {}),
     unverified_claims: unverifiedClaims(message).length ? 1 : 0,
     [`stopped_${result.stopped ?? "ok"}`]: 1,
     workspace_seconds: Math.round(workspaceSeconds),
@@ -841,7 +930,7 @@ export async function runToolAgent(
     files: changed,
     mode: "agent",
     message: redact(message),
-    security: { findings: security.findings, summary: security.summary },
+    security,
     checks,
     intent: route.intent,
   });

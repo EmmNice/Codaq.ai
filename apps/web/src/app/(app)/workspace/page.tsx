@@ -19,7 +19,7 @@ import { FileTree } from "@/components/workspace/file-tree";
 import { Preview } from "@/components/workspace/preview";
 import { RunConsole } from "@/components/workspace/run-console";
 import type { ModelChoice } from "@/components/prompt/model-picker";
-import { api, type Generation, type Project } from "@/lib/api";
+import { api, ApiError, type Generation, type Project, type SecurityBlockedDetails } from "@/lib/api";
 import { takeAutostart } from "@/lib/autostart";
 import { liveParse } from "@/lib/live-parse";
 import { useBack } from "@/lib/nav";
@@ -38,6 +38,7 @@ const ERROR_MESSAGES: Record<string, Notice["kind"]> = {
   AGENT_NOT_IN_PLAN: "upgrade",
   MODE_NOT_IN_PLAN: "upgrade",
   MODEL_NOT_IN_PLAN: "upgrade",
+  NOTHING_TO_FIX: "info",
 };
 
 function pickDefaultFile(paths: string[]) {
@@ -88,6 +89,8 @@ function Workspace() {
   const [cloudOpen, setCloudOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
+  /** Publish refused by the security gate: the findings that block it. */
+  const [publishBlocked, setPublishBlocked] = useState<SecurityBlockedDetails | null>(null);
   const [changed, setChanged] = useState<Set<string>>(new Set());
   /** Files as they were when the current generation started (render-safe copy of baseFiles). */
   const [streamBase, setStreamBase] = useState<FileMap>({});
@@ -102,7 +105,7 @@ function Workspace() {
   /** True between a finished build and the preview reporting whether it runs. */
   const awaitingCheck = useRef(false);
   const autoFixRef = useRef<((problems: string[]) => void) | null>(null);
-  const sendRef = useRef<((prompt: string, model: ModelChoice, fixError?: string, auto?: boolean) => Promise<void>) | null>(null);
+  const sendRef = useRef<((prompt: string, model: ModelChoice, fixError?: string, auto?: boolean, securityFix?: boolean) => Promise<void>) | null>(null);
   // Keep a ref in sync so socket callbacks always see the latest stream state.
   const updateSteers = useCallback((next: SteerItem[]) => {
     steersRef.current = next;
@@ -266,15 +269,16 @@ function Workspace() {
           return;
         }
         if (m.stopped || m.mode === "chat" || m.files.length === 0) return;
-        // Self-healing: the preview reports build/runtime errors (see onProblems); HIGH security
-        // findings are fixed here. Either way only one automatic attempt per user request.
+        // Self-healing: the preview reports build/runtime errors (see onProblems) and build errors
+        // are fixed here, one automatic attempt per user request. Security findings are not: the
+        // server already fixed what it could inside the task, for free; the rest is shown with a
+        // "Fix with Codaq (free)" button instead of a surprise paid task.
         awaitingCheck.current = true;
         // Runtime errors show up within seconds of the preview loading; after that, a later
         // error belongs to the user's own testing and shouldn't trigger a surprise fix.
         window.setTimeout(() => (awaitingCheck.current = false), 20_000);
-        const security = (m.security?.findings ?? []).filter((f) => f.severity === "HIGH").map((f) => `${f.file}:${f.line} [security] ${f.message}`);
         const build = m.checks?.build.status === "failed" ? m.checks.build.errors : [];
-        if (build.length || security.length) autoFixRef.current?.([...build, ...security]);
+        if (build.length) autoFixRef.current?.(build);
         return;
       }
       if (m.type === "error") {
@@ -304,14 +308,15 @@ function Workspace() {
   }, [onServerMessage]);
 
   const send = useCallback(
-    async (prompt: string, model: ModelChoice, fixError?: string, auto = false) => {
+    async (prompt: string, model: ModelChoice, fixError?: string, auto = false, securityFix = false) => {
       if (streamRef.current) return;
       if (!auto) {
         autoFixUsed.current = false;
         byokNoticeRef.current = false;
         setNotice(null);
       }
-      if (me.balanceMicro < 100_000) {
+      // Security fixes are free, so they run even without credit.
+      if (me.balanceMicro < 100_000 && !securityFix) {
         setNotice({ kind: "upgrade", text: "You're out of credits. Upgrade your plan to keep building." });
         return;
       }
@@ -339,7 +344,7 @@ function Workspace() {
       setTab("preview");
       setMobilePane("chat");
       try {
-        await socket.current!.send({ action: "generate", projectId, prompt, model, fixError, autonomy: autonomyRef.current });
+        await socket.current!.send({ action: "generate", projectId, prompt, model, fixError, autonomy: autonomyRef.current, ...(securityFix ? { securityFix: true } : {}) });
       } catch (e) {
         updateStream(null);
         setNotice({ kind: "error", text: (e as Error).message });
@@ -350,6 +355,13 @@ function Workspace() {
   useEffect(() => {
     sendRef.current = send;
   }, [send]);
+
+  /** "Fix with Codaq (free)": a server-side security-fix task that charges nothing. */
+  const fixSecurity = useCallback(() => {
+    setCloudOpen(false);
+    setPublishBlocked(null);
+    void sendRef.current?.("Fix the security problems found by the security check.", "auto", undefined, false, true);
+  }, []);
 
   const autoFix = useCallback((problems: string[]) => {
     if (autoFixUsed.current || streamRef.current) return;
@@ -428,6 +440,7 @@ function Workspace() {
   const publish = async () => {
     setPublishing(true);
     setPublishError(null);
+    setPublishBlocked(null);
     try {
       const build = buildApp(files, "publish");
       if (build.errors.length) throw new Error(`Fix build errors first: ${build.errors[0]!.file}: ${build.errors[0]!.message}`);
@@ -436,6 +449,7 @@ function Workspace() {
       setProject((p) => (p ? { ...p, publishedUrl: r.url } : p));
       void refreshProjects();
     } catch (e) {
+      if (e instanceof ApiError && e.code === "SECURITY_BLOCKED") setPublishBlocked(e.details as unknown as SecurityBlockedDetails);
       setPublishError((e as Error).message);
     } finally {
       setPublishing(false);
@@ -591,6 +605,7 @@ function Workspace() {
               if (id) void socket.current?.send({ action: "stop", generationId: id });
             }}
             onRestore={(i) => void restore(i)}
+            onSecurityFix={fixSecurity}
             steers={steers}
             permission={permission}
             question={question}
@@ -724,6 +739,8 @@ function Workspace() {
         generations={generations}
         publishing={publishing}
         publishError={publishError}
+        publishBlocked={publishBlocked}
+        onSecurityFix={fixSecurity}
         onPublish={() => void publish()}
         buildHtml={() => previewDocument(buildApp(files, "publish"), { reportErrors: false })}
       />

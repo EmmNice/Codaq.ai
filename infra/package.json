@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "synth": "cdk synth",
-    "prebuild": "npm run build -w @codaq/core --prefix .. && npm run build -w @codaq/kits --prefix .. && npm run export:docs -w @codaq/web --prefix .. && npm run build -w @codaq/web --prefix .. && npm run build -w @codaq/console --prefix ..",
+    "prebuild": "node scripts/fetch-scanners.mjs && npm run build -w @codaq/core --prefix .. && npm run build -w @codaq/kits --prefix .. && npm run export:docs -w @codaq/web --prefix .. && npm run build -w @codaq/web --prefix .. && npm run build -w @codaq/console --prefix ..",
     "deploy:dev": "npm run prebuild && cdk deploy CodaqDev --require-approval never",
     "deploy:prod": "npm run prebuild && cdk deploy CodaqProd",
     "typecheck": "tsc --noEmit"

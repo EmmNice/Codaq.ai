@@ -199,10 +199,12 @@ export async function reserve(input: {
    * markup while the task was running. Defaults to the deploy-time 3× when omitted.
    */
   rate?: { numerator: number; denominator: number };
+  /** A task Codaq pays for (security fixes): holds no credit, still counts as a running task. */
+  free?: boolean;
 }): Promise<void> {
   const { sub, amountMicro } = input;
   const rate = safeRate(input.rate);
-  if (!Number.isSafeInteger(amountMicro) || amountMicro <= 0) throw new RangeError("Invalid reservation");
+  if (!Number.isSafeInteger(amountMicro) || amountMicro < 0 || (amountMicro === 0 && !input.free)) throw new RangeError("Invalid reservation");
   try {
     await ddb.send(
       new TransactWriteCommand({

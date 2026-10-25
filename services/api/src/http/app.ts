@@ -1,6 +1,7 @@
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { notificationPrefs, buildAppConfig, MODE_ORDER, MODES, minPlanForMode, modesForPlan, isPaidPlan, keys, USERNAME_PATTERN, USERNAME_RULE, purchasablePlanForModel, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
 import { z } from "zod";
+import { getSecurityReport, listSecurityReports } from "../lib/security-reports.js";
 import { recordActivity } from "../lib/activity.js";
 import { listNotifications, markRead } from "../lib/notifications.js";
 import { exportStatus, startExport } from "../lib/exports.js";
@@ -387,6 +388,22 @@ export const main = handler(async (event: AuthedEvent) => {
         })),
       });
     }
+    case "GET /projects/{projectId}/security": {
+      const a = await projectAccess(me.sub, id!);
+      const reports = await listSecurityReports(id!);
+      const latest = reports[0] ? await getSecurityReport(id!, reports[0].projectVersion) : null;
+      return json(200, { currentVersion: a.project.version, latest, history: reports });
+    }
+
+    case "GET /projects/{projectId}/security/{version}": {
+      await projectAccess(me.sub, id!);
+      const v = Number(event.pathParameters?.version);
+      if (!Number.isInteger(v) || v < 0) throw new HttpError(400, "INVALID_VERSION");
+      const report = await getSecurityReport(id!, v);
+      if (!report) throw new HttpError(404, "NOT_FOUND", "No security report for this version.");
+      return json(200, { report });
+    }
+
     case "POST /projects/{projectId}/restore/{version}": {
       const a = await projectAccess(me.sub, id!);
       const v = Number(event.pathParameters?.version);
