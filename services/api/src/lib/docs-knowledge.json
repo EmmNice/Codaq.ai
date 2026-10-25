@@ -41,7 +41,7 @@
    "what",
    "codaq"
   ],
-  "body": "Every account starts with **$5 of free AI credit**, no card needed. AI work is paid from credit: each request is charged by the tokens it uses, plus workspace time when the agent builds. Paid plans add monthly credit and unlock the agent, stronger models and team features. Subscribers can top up with extra credit if a month's credit runs out. See Plans and what they include (/docs/billing/plans) and Credits and how usage is charged (/docs/billing/credits-and-usage).\n\n> **Note:** On the Free plan you can chat with Codaq to ask questions and plan your app, but building and changing apps uses the agent, which needs a paid plan."
+  "body": "Every account starts with **$5 of free AI credit**, no card needed. AI work is paid from credit: each request is charged by the tokens it uses, plus workspace time when the agent builds. Paid plans add monthly credit and unlock the agent, stronger models and team features. Subscribers can top up with extra credit if a month's credit runs out. See Plans and what they include (/docs/billing/plans) and Credits and how usage is charged (/docs/billing/credits-and-usage).\n\n> **Note:** The agent is included on every plan. On Free it builds with Claude Haiku 4.5 and a smaller step budget per task, paid from your $5 of credit."
  },
  {
   "id": "docs:getting-started/introduction#next-steps",
@@ -494,7 +494,7 @@
    "profile",
    "settings"
   ],
-  "body": "- **Default model**: Auto (recommended) or any model your plan includes. Saved on this device.\n- **Autonomous mode**: off means the agent asks before sensitive steps; on means it carries on without asking. See Permissions and autonomous mode (/docs/building/permissions-and-autonomy).\n\nOn Free this tab explains that the agent needs a paid plan."
+  "body": "- **Default model**: Auto (recommended) or any model your plan includes. Saved on this device.\n- **Autonomous mode**: off means the agent asks before sensitive steps; on means it carries on without asking. See Permissions and autonomous mode (/docs/building/permissions-and-autonomy).\n\nOn Free the picker shows \"Free\" (Codaq's free setup); the Codaq modes come with a paid plan."
  },
  {
   "id": "docs:account/profile-and-settings#connected-accounts",
@@ -1583,7 +1583,7 @@
    "github",
    "gitlab"
   ],
-  "body": "1. Public repositories import without connecting anything. For private repositories, or to pick from a list of yours, connect the host on **Integrations** with a token:\n   - GitHub: a fine-grained personal access token with read-only **Contents** and **Metadata** access to the repositories you want.\n   - GitLab: a personal access token with the `read_api` and `read_repository` scopes.\n2. On **Import**, choose the repository (and optionally a branch or tag) and a project name.\n\nBitbucket isn't supported. Pushing changes back to GitHub or GitLab isn't available yet; download a ZIP instead."
+  "body": "1. Public repositories import without connecting anything. For private repositories, or to pick from a list of yours, connect the host on **Integrations** with a token:\n   - GitHub: a fine-grained personal access token with read-only **Contents** and **Metadata** access to the repositories you want.\n   - GitLab: a personal access token with the `read_api` and `read_repository` scopes.\n2. On **Import**, choose the repository (and optionally a branch or tag) and a project name.\n\nBitbucket isn't supported. A plain import is a copy; to have Codaq push changes back and open pull requests, see Working on GitHub and GitLab repositories (/docs/publishing/github-and-gitlab)."
  },
  {
   "id": "docs:publishing/import#from-a-zip",
@@ -2474,7 +2474,7 @@
    "error",
    "codes"
   ],
-  "body": "| Code | Meaning |\n| --- | --- |\n| `ACCOUNT_CLOSED` | The account is closed. Support can restore it within 14 days. |\n| `ACCOUNT_BLOCKED` | The account is paused or banned. Contact support. |\n| `PLAN_REQUIRED` | Your plan doesn't include this; `details.requiredPlan` says which does. |\n| `AGENT_NOT_IN_PLAN` | Building uses the agent, which needs a paid plan. |\n| `PAYG_NOT_AVAILABLE` | Pay as you go is available once you've had a paid plan. Choose a plan first. |\n| `MODEL_NOT_IN_PLAN` | The model you chose isn't on your plan. Choose a mode or upgrade. |\n| `MODE_NOT_IN_PLAN` | The AI mode you chose isn't on your plan (for example Codaq Max needs Scale). Choose another mode or upgrade. |\n| `WORKSPACE_LIMIT`, `MEMBER_LIMIT`, `PROJECT_LIMIT`, `PUBLISH_LIMIT`, `RUN_LIMIT` | A plan limit is reached. |\n| `OWNER_ONLY` | Only the project's owner can do this. |\n| `INVITE_EMAIL_MISMATCH`, `INVITE_UNAVAILABLE` | The invitation is for another email, or the owner's plan no longer allows members. |\n| `SIGNUP_BLOCKED` | Sign-ups from your network are blocked for a while. |"
+  "body": "| Code | Meaning |\n| --- | --- |\n| `ACCOUNT_CLOSED` | The account is closed. Support can restore it within 14 days. |\n| `ACCOUNT_BLOCKED` | The account is paused or banned. Contact support. |\n| `PLAN_REQUIRED` | Your plan doesn't include this; `details.requiredPlan` says which does. |\n| `AGENT_NOT_IN_PLAN` | Your plan doesn't include the agent (no plan is like this by default). |\n| `PLAN_REQUIRED` | The feature needs a paid plan (for example your own API keys). |\n| `BYOK_NOT_SET` / `BYOK_DISABLED` | You chose your own API key, but it isn't added or is turned off. Add or turn it on in Settings → API integration, or choose Auto. |\n| `NO_CREDIT` / `INVALID_KEY` | Your own API key is out of credit or was rejected by the provider. Fix it with the provider, or switch to Codaq's models. |\n| `PAYG_NOT_AVAILABLE` | Pay as you go is available once you've had a paid plan. Choose a plan first. |\n| `MODEL_NOT_IN_PLAN` | The model you chose isn't on your plan. Choose a mode or upgrade. |\n| `MODE_NOT_IN_PLAN` | The AI mode you chose isn't on your plan (for example Codaq Max needs Scale). Choose another mode or upgrade. |\n| `WORKSPACE_LIMIT`, `MEMBER_LIMIT`, `PROJECT_LIMIT`, `PUBLISH_LIMIT`, `RUN_LIMIT` | A plan limit is reached. |\n| `OWNER_ONLY` | Only the project's owner can do this. |\n| `INVITE_EMAIL_MISMATCH`, `INVITE_UNAVAILABLE` | The invitation is for another email, or the owner's plan no longer allows members. |\n| `SIGNUP_BLOCKED` | Sign-ups from your network are blocked for a while. |"
  },
  {
   "id": "docs:developers/error-codes#404-not-found",
@@ -2538,7 +2538,7 @@
    "help",
    "troubleshooting"
   ],
-  "body": "**Codaq answers but doesn't build.** On Free, Codaq only chats. Choose a paid plan to use the agent. On other plans, say plainly what to build or change (\"add a contact form to the home page\").\n\n**\"You're out of credits.\"** Your balance is below $0.10. See Credits (/docs/billing/credits-and-usage#when-credit-runs-out).\n\n**\"Codaq is at capacity right now.\"** Codaq is very busy at the moment. Try again a little later; nothing was charged.\n\n**\"Another generation is still running.\"** Your plan's limit of tasks at once is reached. Wait or press Stop on the other task.\n\n**The task stopped before finishing.** It hit its credit budget, time or step limit. The files written so far are saved; send \"continue\" or a smaller next step.\n\n**\"The same step failed 5 times.\"** The agent was stuck on one error. Describe the problem in more detail, or try a stronger model.\n\n**A mode I want is locked.** The lock shows the plan that includes it. Choose another mode, or upgrade."
+  "body": "**Codaq answers but doesn't build.** Say plainly what to build or change (\"add a contact form to the home page\").\n\n**\"You're out of credits.\"** Your balance is below $0.10. See Credits (/docs/billing/credits-and-usage#when-credit-runs-out).\n\n**\"Codaq is at capacity right now.\"** Codaq is very busy at the moment. Try again a little later; nothing was charged.\n\n**\"Another generation is still running.\"** Your plan's limit of tasks at once is reached. Wait or press Stop on the other task.\n\n**The task stopped before finishing.** It hit its credit budget, time or step limit. The files written so far are saved; send \"continue\" or a smaller next step.\n\n**\"The same step failed 5 times.\"** The agent was stuck on one error. Describe the problem in more detail, or try a stronger model.\n\n**A mode I want is locked.** The lock shows the plan that includes it. Choose another mode, or upgrade."
  },
  {
   "id": "docs:help/troubleshooting#preview",
@@ -2602,7 +2602,7 @@
    "asked",
    "questions"
   ],
-  "body": "Yes. Free includes $5 of credit once, AI chat, the editor, preview, import and up to 3 published apps. Building with the agent needs a paid plan."
+  "body": "Yes. Free includes $5 of credit once, the agent (on Claude Haiku 4.5, with a smaller step budget), chat, the editor, preview, import and up to 3 published apps. Paid plans add the AI modes, stronger models, your own API keys and more."
  },
  {
   "id": "docs:help/faq#does-unused-credit-roll-over-",
