@@ -279,12 +279,33 @@ try {
       await link("codaq://settings");
       await waitFor(byText("Manage your account, security and how Codaq works for you."), 15_000, "settings");
       await shot("ui-settings");
+      await link("codaq://plans");
+      await waitFor(byText("Plans & billing"), 15_000, "plans & billing");
+      await shot("ui-plans-billing");
+      // Old Settings links forward to the page that has it now.
       await link("codaq://settings/billing");
-      await waitFor(byText("Credits"), 15_000, "usage & billing");
-      await shot("ui-settings-billing");
-      await link("codaq://settings/appearance");
-      await tap(byText("Dark"), "Dark theme", 15_000);
+      await waitFor(byText("Plans & billing"), 15_000, "settings/billing forwards to Plans & billing");
+      // The theme lives in the account menu (Settings doesn't repeat it).
+      await link("codaq://");
+      await waitFor(byId("home-prompt"), 15_000, "home");
+      if (!(await (await driver.$(byId("workspace-switcher"))).isExisting())) await tapUntil(byDesc("Open menu"), byDesc("Close menu"), "menu");
+      await tap(byId("account-menu"), "account menu", 10_000);
+      await tap(byDesc("Dark"), "Dark theme", 10_000);
+      const closeM = await driver.$(byDesc("Close menu"));
+      if (await closeM.isExisting()) await closeM.click();
       await driver.pause(800);
+      // Typing in Settings: the field stays visible above the keyboard.
+      await link("codaq://settings/profile");
+      const uname = await waitFor(`//android.widget.EditText[@content-desc="Username" or @text="Username"] | (//android.widget.EditText)[3]`, 15_000, "username field");
+      await uname.click();
+      await driver.pause(1500);
+      const { height: winH } = await driver.getWindowSize();
+      const loc = await uname.getLocation();
+      const size = await uname.getSize();
+      const shown = await driver.isKeyboardShown().catch(() => true);
+      await shot("ui-settings-keyboard");
+      if (shown && loc.y + size.height > winH * 0.62) throw new Error(`the username field is under the keyboard (bottom at ${Math.round(loc.y + size.height)} of ${winH})`);
+      await driver.hideKeyboard().catch(() => undefined);
       await link("codaq://");
       await waitFor(byId("home-prompt"), 15_000, "home");
       await shot("ui-home-dark");
@@ -335,7 +356,7 @@ try {
       await waitFor(byText("Export apps"), 15_000, "export apps");
       await shot("ui-settings-export");
       await link("codaq://plans");
-      await waitFor(byText("Plans"), 15_000, "plans");
+      await waitFor(byText("Plans & billing"), 15_000, "plans");
       await driver.pause(500);
       await shot("ui-plans");
       await link("codaq://");

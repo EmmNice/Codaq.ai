@@ -25,7 +25,7 @@ export default function Settings() {
                 <Pressable
                   key={item.id}
                   accessibilityRole="button"
-                  onPress={() => router.push(item.id === "connections" ? "/integrations" : `/settings/${item.id}`)}
+                  onPress={() => router.push(`/settings/${item.id}`)}
                   style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 14, borderTopWidth: i ? 1 : 0, borderTopColor: t.lineSoft, backgroundColor: pressed ? t.fill : "transparent" })}
                 >
                   <item.icon size={18} strokeWidth={1.75} color={t.slate} />
