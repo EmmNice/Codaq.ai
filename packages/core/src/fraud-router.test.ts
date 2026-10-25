@@ -169,7 +169,7 @@ describe("intent routing", () => {
       complexity: "heavy",
       model: "claude-opus-4-6",
     });
-    expect(decideRoute({ requestedModel: "auto", prompt: "Build a CRM with auth and payments", fileCount: 0 })).toMatchObject({ complexity: "heavy", model: "claude-sonnet-4-6", codaqMode: "pro" });
+    expect(decideRoute({ requestedModel: "auto", prompt: "Build a CRM with auth and payments", fileCount: 0 })).toMatchObject({ complexity: "heavy", model: "claude-sonnet-4-6", codaqMode: null });
     expect(() => decideRoute({ requestedModel: "nova-micro", prompt: "x", fileCount: 1 })).toThrow();
   });
 

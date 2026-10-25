@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Gauge, Lock, Rocket, Zap } from "lucide-react";
+import { Check, ChevronDown, Gauge, Lock, Rocket, Sparkles, Zap } from "lucide-react";
 import Link from "next/link";
 import { MODE_ORDER, MODES, PLANS, type ModeChoiceId, type PlanId } from "@codaq/core";
 import { cn } from "@codaq/ui";
 
 /**
- * What the customer picks: a Codaq mode, or "auto" (the plan's default mode, Codaq Pro). Raw model
- * ids are still accepted from older saved choices and the API, but the picker only offers modes.
+ * What the customer picks: Auto (the default: Codaq picks the best model for each task) or one of
+ * the Codaq modes, a manual choice of how hard Codaq works. The server enforces which a plan has.
  */
 export type ModeChoice = "auto" | ModeChoiceId;
 export type ModelChoice = ModeChoice;
@@ -21,7 +21,8 @@ export interface ModeAccess {
   minPlan: string;
 }
 
-const ICONS: Record<string, typeof Zap> = { "codaq-fast": Zap, "codaq-pro": Gauge, "codaq-max": Rocket };
+const ICONS: Record<string, typeof Zap> = { auto: Sparkles, "codaq-fast": Zap, "codaq-pro": Gauge, "codaq-max": Rocket };
+const AUTO: ModeAccess = { id: "auto", label: "Auto", description: "Codaq picks the best model for each task", available: true, minPlan: "FREE" };
 /** Signed out: show the modes without locks (people choose after signing in). */
 const PUBLIC: ModeAccess[] = MODE_ORDER.map((m) => ({ id: MODES[m].id, label: MODES[m].label, description: MODES[m].description, available: true, minPlan: "PRO" }));
 
@@ -31,7 +32,6 @@ export function ModelPicker({
   align = "left",
   direction = "down",
   modes,
-  defaultMode,
 }: {
   value: ModelChoice;
   onChange: (v: ModelChoice) => void;
@@ -39,18 +39,15 @@ export function ModelPicker({
   direction?: "up" | "down";
   /** From /me: every mode with whether this plan may use it. The server enforces the same rule. */
   modes?: ModeAccess[];
-  /** The plan's default mode (what "auto" means); null on Free. */
-  defaultMode?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLUListElement>(null);
   const [shift, setShift] = useState(0);
-  const options = modes ?? PUBLIC;
-  const fallback = defaultMode === undefined ? "codaq-pro" : defaultMode;
-  // A saved mode the plan doesn't include falls back to the default (the server would refuse it).
-  const chosen = options.find((o) => o.id === value && o.available) ?? options.find((o) => o.id === fallback) ?? null;
-  const noModes = !options.some((o) => o.available);
+  const options = [AUTO, ...(modes ?? PUBLIC)];
+  // A saved mode the plan doesn't include falls back to Auto (the server would refuse it).
+  const chosen = options.find((o) => o.id === value && o.available) ?? AUTO;
+  const noModes = !(modes ?? PUBLIC).some((o) => o.available);
 
   useLayoutEffect(() => {
     if (!open || !menu.current) return;
@@ -89,7 +86,7 @@ export function ModelPicker({
           <span className="absolute inline-flex size-full animate-ping rounded-full bg-pink opacity-60" />
           <span className="relative inline-flex size-2 rounded-full bg-pink" />
         </span>
-        {chosen?.label ?? "Codaq"}
+        {chosen.label}
         <ChevronDown className={cn("size-3.5 text-slate transition", open && "rotate-180")} />
       </button>
 
@@ -105,15 +102,13 @@ export function ModelPicker({
             direction === "up" ? "bottom-full mb-2" : "top-full mt-2",
           )}
         >
-          {noModes && (
-            <li className="px-3 pt-2 pb-1.5 text-xs text-slate">Free builds with Codaq&apos;s standard setup. Modes come with a paid plan.</li>
-          )}
-          {options.map((o) => {
+          {options.map((o, i) => {
             const Icon = ICONS[o.id] ?? Gauge;
             const lock = o.available ? null : o.minPlan;
-            const selected = o.id === chosen?.id;
+            const selected = o.id === chosen.id;
             return (
               <li key={o.id}>
+                {i === 1 && <p className="border-t border-line-soft px-2.5 pt-2 pb-1 text-[11px] font-medium text-slate">Or choose how hard Codaq works</p>}
                 <button
                   type="button"
                   role="option"
@@ -130,7 +125,7 @@ export function ModelPicker({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-white">
                       {o.label}
-                      {o.id === fallback && <span className="ml-1.5 text-[10px] font-normal text-slate">default</span>}
+                      {o.id === "auto" && <span className="ml-1.5 text-[10px] font-normal text-slate">default</span>}
                     </span>
                     <span className="line-clamp-2 block text-xs leading-snug text-slate">{o.description}</span>
                   </span>
