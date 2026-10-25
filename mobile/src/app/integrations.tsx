@@ -62,7 +62,7 @@ export default function Integrations() {
                 <Text tone="white" weight="500" style={{ fontSize: 18 }}>{GIT_INFO[id].label}</Text>
               </View>
               <Text tone="slate" style={{ fontSize: 14, lineHeight: 20 }}>{GIT_INFO[id].summary}</Text>
-              <TokenConnect provider={id} readOnlyNote method={GIT_INFO[id].connect} label={GIT_INFO[id].label} tokenUrl={GIT_INFO[id].tokenUrl} tokenHelp={GIT_INFO[id].tokenHelp} connected={connected.find((c) => c.provider === id)} onChange={load} icon={<GitHostIcon host={id} color={t.white} />} />
+              <TokenConnect provider={id} compact readOnlyNote method={GIT_INFO[id].connect} label={GIT_INFO[id].label} tokenUrl={GIT_INFO[id].tokenUrl} tokenHelp={GIT_INFO[id].tokenHelp} connected={connected.find((c) => c.provider === id)} onChange={load} icon={<GitHostIcon host={id} color={t.white} />} />
             </Card>
           ))}
 

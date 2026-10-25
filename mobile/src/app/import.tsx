@@ -13,7 +13,7 @@ import { Page, Tabs } from "@/components/page";
 import { Alert, Button, Card, Input, Spinner, Text } from "@/components/ui";
 import { projectsApi } from "@/lib/api";
 import { userMessage } from "@/lib/errors";
-import { importApi, integrationsApi, type Connected, type GitHost, type RepoSummary } from "@/lib/integrations";
+import { importApi, integrationsApi, signInWithGit, type Connected, type GitHost, type RepoSummary } from "@/lib/integrations";
 import { useSession } from "@/lib/session";
 import { fonts, radius, useTheme } from "@/lib/theme";
 import { timeAgo } from "@/lib/time";
@@ -82,6 +82,7 @@ function GitImport({ host, connected, onConnectionChange }: { host: GitHost; con
   const info = GIT_INFO[host];
   const finish = useFinish();
   const [repos, setRepos] = useState<RepoSummary[] | null>(null);
+  const [needsInstall, setNeedsInstall] = useState(false);
   const [repoError, setRepoError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [url, setUrl] = useState("");
@@ -96,7 +97,11 @@ function GitImport({ host, connected, onConnectionChange }: { host: GitHost; con
     let alive = true;
     importApi
       .repos(host)
-      .then((r) => alive && setRepos(r.repos))
+      .then((r) => {
+        if (!alive) return;
+        setRepos(r.repos);
+        setNeedsInstall(Boolean(r.needsInstall));
+      })
       .catch((e: unknown) => alive && setRepoError(userMessage(e)));
     return () => {
       alive = false;
@@ -138,7 +143,6 @@ function GitImport({ host, connected, onConnectionChange }: { host: GitHost; con
           <Text tone="white" weight="600" style={{ fontSize: 16 }}>Your {info.label} repositories</Text>
         </View>
         <Text tone="slate" style={{ fontSize: 14, lineHeight: 20 }}>{info.summary}</Text>
-        {!connected ? <Text tone="slate" style={{ fontSize: 14 }}>Connect {info.label} to see your repositories and import private ones.</Text> : null}
         <TokenConnect provider={host} readOnlyNote method={info.connect} label={info.label} tokenUrl={info.tokenUrl} tokenHelp={info.tokenHelp} connected={connected} onChange={onConnectionChange} icon={<GitHostIcon host={host} color={t.white} />} />
         {connected ? (
           repoError ? (
@@ -151,7 +155,16 @@ function GitImport({ host, connected, onConnectionChange }: { host: GitHost; con
               <Spinner />
             </View>
           ) : repos.length === 0 ? (
-            <Text tone="slate" style={{ paddingVertical: 16, textAlign: "center", fontSize: 14 }}>No repositories found for this account.</Text>
+            <View style={{ alignItems: "center", gap: 12, paddingVertical: 16 }}>
+              <Text tone="slate" style={{ textAlign: "center", fontSize: 14 }}>{needsInstall ? "Choose which repositories Codaq can work on." : "No repositories found for this account."}</Text>
+              {host === "github" && connected?.authType === "oauth" ? (
+                <Button
+                  title="Choose repositories on GitHub"
+                  icon={<GitHostIcon host="github" color="#fff" />}
+                  onPress={() => void signInWithGit("github", { install: true }).then(() => loadRepos(), (e: unknown) => setRepoError(userMessage(e)))}
+                />
+              ) : null}
+            </View>
           ) : (
             <>
               <View style={{ justifyContent: "center" }}>

@@ -103,6 +103,7 @@ function RootStack() {
           <Stack.Screen name="plans" />
         </Stack.Protected>
         <Stack.Screen name="diagnostics" options={{ headerShown: true, title: "Diagnostics" }} />
+        <Stack.Screen name="oauth-return" options={{ animation: "none" }} />
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="sign-in" />
           <Stack.Screen name="sign-up" />
