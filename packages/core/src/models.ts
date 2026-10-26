@@ -119,7 +119,7 @@ export const MODELS: Record<ModelId, ModelSpec> = (<Record<ModelId, Omit<ModelSp
   },
   "nova-pro": {
     id: "nova-pro",
-    label: "Amazon Nova Pro",
+    label: "Nova Pro",
     provider: "Amazon",
     tier: "fast",
     maxOutputTokens: 8_000,

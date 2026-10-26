@@ -78,8 +78,8 @@ describe("routing respects the plan", () => {
 });
 
 describe("plan limits", () => {
-  it("Free has the agent on Haiku with a smaller budget; workspaces need Pro, collaborators need Scale, badge removal needs Pro", () => {
-    expect(limitsFor("FREE")).toMatchObject({ agent: true, agentModel: "claude-haiku-4-5", extraWorkspaces: 0, membersPerWorkspace: 0, removeBadge: false, boost: false });
+  it("Free has the agent on GPT-OSS (never Claude) with a smaller budget; workspaces need Pro, collaborators need Scale, badge removal needs Pro", () => {
+    expect(limitsFor("FREE")).toMatchObject({ agent: true, agentModel: "gpt-oss-120b", extraWorkspaces: 0, membersPerWorkspace: 0, removeBadge: false, boost: false });
     expect(limitsFor("PRO")).toMatchObject({ agent: true, membersPerWorkspace: 0, removeBadge: true, boost: false });
     expect(limitsFor("PRO").extraWorkspaces).toBeGreaterThan(0);
     expect(limitsFor("SCALE")).toMatchObject({ agent: true, removeBadge: true, boost: true });

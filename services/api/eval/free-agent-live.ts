@@ -1,5 +1,5 @@
 /**
- * Live check: a Free account can have the agent build an app (Claude Haiku 4.5, smaller budget).
+ * Live check: a Free account can have the agent build an app (GPT-OSS 120B, never Claude; smaller budget).
  *   STACK=CodaqDev npx tsx eval/free-agent-live.ts
  */
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
@@ -26,7 +26,7 @@ try {
   const g = (gens.Items ?? []).sort((a, b) => String(b.SK).localeCompare(String(a.SK)))[0] ?? {};
   check("a Free account's build request is built by the agent", Boolean(r.done) && !r.error, r.error);
   check("the agent wrote the app's files", Object.keys(files).length >= 2 && Object.values(files).join("").toLowerCase().includes("crumb"), Object.keys(files));
-  check("Free builds use Claude Haiku 4.5", (g.model ?? r.model) === "claude-haiku-4-5", g.model ?? r.model);
+  check("Free builds never use Claude (GPT-OSS 120B)", (g.model ?? r.model) === "gpt-oss-120b" && !String(g.model ?? r.model).startsWith("claude"), g.model ?? r.model);
   const after = (await h.api("GET", "/me")).body;
   console.log(`cost: charged $${(Number(g.chargedMicro ?? 0) / 1e6).toFixed(2)} (AI cost $${(Number(g.rawCostMicro ?? 0) / 1e6).toFixed(2)}), ${Math.round(r.latencyMs / 1000)}s, credit left $${(after.balanceMicro / 1e6).toFixed(2)}, model calls ${g.modelCalls}`);
 } finally {

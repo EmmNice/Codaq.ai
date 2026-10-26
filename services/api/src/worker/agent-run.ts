@@ -101,7 +101,7 @@ import { IMAGE_MODEL, MAX_IMAGES_PER_TASK, generateImage, imageChargeMicro, imag
  * routed one are used (so the reserved credit always covers them); Sonnet first, because it can
  * finish an Opus build at nearly the same quality.
  */
-const FALLBACK_MODELS = ["claude-sonnet-4-6", "claude-haiku-4-5", "nova-pro"] as const;
+const FALLBACK_MODELS = ["claude-sonnet-4-6", "claude-haiku-4-5", "nova-pro", "gpt-oss-120b", "llama-4-maverick"] as const;
 
 const lambda = new LambdaClient({});
 

@@ -2,7 +2,7 @@
  * What each plan includes, in one place. Enforced on the server (router, worker, API); the web
  * app reads the same rules to show locks and upgrade prompts.
  *
- *   Free   the agent on Claude Haiku 4.5 with a smaller step budget (paid from the $5 sign-up credit);
+ *   Free   the agent on GPT-OSS 120B (no Claude on Free) with a smaller step budget (paid from the $5 sign-up credit);
  *          chat models Amazon Nova Pro, Llama 4, OpenAI gpt-oss · badge on
  *   PAYG   same as Plus, no subscription: bought credit, usage at the PAYG markup
  *   Plus   the agent; one strong Claude (Sonnet 4.6) plus Haiku 4.5; more workspaces; badge removable
@@ -111,7 +111,7 @@ export interface PlanLimits {
 }
 
 export const PLAN_LIMITS: Record<PlanId, PlanLimits> = {
-  FREE: { agent: true, agentModel: "claude-haiku-4-5", agentSteps: { modelCalls: 30, toolCalls: 60 }, extraWorkspaces: 0, membersPerWorkspace: 0, removeBadge: false, parallelTasks: 1, boost: false },
+  FREE: { agent: true, agentModel: "gpt-oss-120b", agentSteps: { modelCalls: 30, toolCalls: 60 }, extraWorkspaces: 0, membersPerWorkspace: 0, removeBadge: false, parallelTasks: 1, boost: false },
   PAYG: { agent: true, extraWorkspaces: 5, membersPerWorkspace: 0, removeBadge: true, parallelTasks: 2, boost: false },
   PRO: { agent: true, extraWorkspaces: 5, membersPerWorkspace: 0, removeBadge: true, parallelTasks: 2, boost: false },
   SCALE: { agent: true, extraWorkspaces: 20, membersPerWorkspace: 5, removeBadge: true, parallelTasks: 4, boost: true },
