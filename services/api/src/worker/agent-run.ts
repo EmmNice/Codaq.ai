@@ -1178,7 +1178,7 @@ export async function runToolAgent(
     await recordActivity({ sub: job.sub, kind: "agent_task", projectId: job.projectId, projectName: project.name, workspaceId: (project as { workspaceId?: string }).workspaceId, detail: job.prompt.slice(0, 200), count: changedCount });
     if (changedCount > 0) {
       const url = `/workspace?p=${job.projectId}`;
-      await notify(job.sub, { kind: "agent_run", title: `Codaq finished: ${project.name}`, body: plainToolNames((result.finalText || job.prompt).replace(/<\/?summary>/g, "").trim()).slice(0, 300), url });
+      // Build updates live in the editor (and the optional email below), not in the notification bell.
       const runSeconds = (Date.now() - startedAt) / 1000;
       if (runSeconds >= 60 && profile?.email && mayEmail((profile as { notificationPrefs?: object }).notificationPrefs, "agentRun")) {
         const links = emailLinks();

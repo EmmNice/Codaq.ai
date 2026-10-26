@@ -3,6 +3,7 @@
  * Codaq renews it (lib/subscriptions.ts). Credits are only granted for payments Codaq re-reads from
  * Bachs: on the return page (verify) and from the signed webhook, whichever comes first.
  */
+import { notify } from "../lib/notifications.js";
 import { PAID_PLANS, PAYG_TOPUP, PLANS, purchasedCreditKept, type PaidPlanId } from "@codaq/core";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { z } from "zod";
@@ -201,6 +202,7 @@ export async function handleEvent(type: string, d: Record<string, unknown>) {
     const refund = await ps.getRefund(String(d.refund_id)).catch(() => null);
     const refundedMinor = toMinor(refund?.refunded_amount ?? refund?.requested_amount ?? String(d.refunded_amount ?? d.requested_amount ?? "0"));
     const cb = await clawbackRefund({ reference: pay.reference, refundId: String(d.refund_id), refundedMinor, actor: "bachs" });
+    if (cb.applied && cb.sub) await notify(cb.sub, { kind: "payment", title: "Refund sent", body: "A refund is on its way to your card. The credit that payment added was removed from your balance.", url: "/billing" });
     await audit({ actor: "bachs", action: cb.applied ? "REFUND_CREDIT_REMOVED" : "REFUND_CREDIT_NOT_REMOVED", target: cb.sub ?? sub ?? ref, details: { reference: pay.reference, refundId: d.refund_id, ...cb } });
     if (cb.applied && cb.shortfallMicro) {
       await securityAlert({ kind: "refund_after_use", severity: "medium", subject: `user:${cb.sub}`, sub: cb.sub, review: true, summary: `A refund on ${pay.reference} was paid after the customer had already used $${(cb.shortfallMicro / 1e6).toFixed(2)} of the credit it bought. The rest was removed. Decide whether to recover it.` });

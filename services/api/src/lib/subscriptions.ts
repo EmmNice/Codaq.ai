@@ -21,6 +21,7 @@
  * (SUBDUE, next attempt time) so the job finds due subscriptions without scanning. All accounts'
  * subscriptions are listed on GSI2 (SUBSCRIPTIONS) for the console.
  */
+import { notify } from "./notifications.js";
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import {
   billingNotice,
@@ -439,6 +440,7 @@ async function settleTopUp(tx: PaymentResult, sub: string): Promise<{ applied: b
         idempotencyKey: `receipt-${tx.reference}`,
       }).catch(() => undefined);
     }
+    await notify(sub, { kind: "payment", title: "Payment received", body: `${money(tx.amountMinor, tx.currency)} paid. ${formatUsd(Number(c.creditMicro))} of credit was added to your balance.`, url: "/billing" });
     return { applied: true };
   } catch (e) {
     await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: paymentKey(tx.reference) })).catch(() => undefined);
@@ -563,6 +565,12 @@ export async function settlePayment(tx: PaymentResult, client?: Bachs): Promise<
       content: billingNotice({ kind: "payment_succeeded", plan: PLANS[expected.plan].name, amountUsd: money(expected.amountMinor, expected.currency) }, emailLinks()),
       idempotencyKey: `receipt-${tx.reference}`,
     }).catch(() => undefined);
+    await notify(sub, {
+      kind: "payment",
+      title: purpose === "renewal" ? `${PLANS[expected.plan].name} renewed` : `Welcome to ${PLANS[expected.plan].name}`,
+      body: `${money(expected.amountMinor, expected.currency)} paid. Your plan credit is ready to use.`,
+      url: "/billing",
+    });
     return { applied: true };
   } catch (e) {
     // Let a retry (webhook redelivery / renewal job) apply it.
@@ -641,6 +649,7 @@ export async function endSubscription(sub: string, reason: string, actor: string
     });
   await audit({ actor, action: "SUBSCRIPTION_ENDED", target: sub, details: { reason, plan: s.plan, keptCreditMicro: kept } });
   if (reason !== "account_deleted") {
+    await notify(sub, { kind: "payment", title: reason === "payment_failed" ? "Your plan ended: payment failed" : "Your plan has ended", body: `You're now on ${PLANS[nextPlan].name}. Credit you bought stays in your balance.`, url: "/billing" });
     await sendEmail({ to: s.email, category: "billing", content: billingNotice({ kind: "subscription_updated", plan: PLANS[nextPlan].name }, emailLinks()), idempotencyKey: `ended-${sub}-${s.currentPeriodEnd}` }).catch(() => undefined);
   }
 }
@@ -812,6 +821,7 @@ export async function renew(sub: string, now = new Date(), client?: Bachs, waits
     content: billingNotice({ kind: "payment_failed", amountUsd: money(s.amountMinor, s.currency), nextAttempt: retryAt ? retryAt.toUTCString().slice(0, 16) : undefined }, emailLinks()),
     idempotencyKey: `renewal-failed-${ref}`,
   }).catch(() => undefined);
+  await notify(sub, { kind: "payment", title: "Payment failed", body: `We couldn't charge ${money(s.amountMinor, s.currency)} for your plan.${retryAt ? ` We'll try again on ${retryAt.toUTCString().slice(0, 16)}.` : ""} Check your card in Billing.`, url: "/billing" });
   return "failed";
 }
 

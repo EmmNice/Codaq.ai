@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, Download, Mail, Sparkles } from "lucide-react";
+import { Bell, CreditCard, Download, Mail, Sparkles } from "lucide-react";
 import type { AppNotification } from "@codaq/core";
 import { cn } from "@codaq/ui";
 import { notificationsApi } from "@/lib/notify-prefs";
 import { timeAgo } from "@/lib/time";
 
-const ICON = { agent_run: Sparkles, export_ready: Download, recap: Mail, system: Bell } as const;
+const ICON = { payment: CreditCard, agent_run: CreditCard, Sparkles, export_ready: Download, recap: Mail, system: Bell } as const;
 
 /** Notification center: agent runs, export links, weekly recaps. Checks every minute. */
 export function NotificationBell({ align = "left" }: { align?: "left" | "right" }) {

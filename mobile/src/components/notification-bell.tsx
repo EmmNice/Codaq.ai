@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { Bell, Download, Mail, Sparkles, X } from "lucide-react-native";
+import { Bell, Download, Mail, CreditCard, Sparkles, X } from "lucide-react-native";
 import { useState, useSyncExternalStore } from "react";
 import { AppState, Modal, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -9,7 +9,7 @@ import { radius, useTheme } from "@/lib/theme";
 import { timeAgo } from "@/lib/time";
 import { Text } from "./ui";
 
-const ICON = { agent_run: Sparkles, export_ready: Download, recap: Mail, system: Bell } as const;
+const ICON = { payment: CreditCard, agent_run: Sparkles, export_ready: Download, recap: Mail, system: Bell } as const;
 const POLL_MS = 60_000;
 
 /**

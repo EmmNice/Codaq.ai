@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Gauge, KeyRound, Lock, Rocket, Sparkles, Zap } from "lucide-react";
 import Link from "next/link";
-import { MODE_ORDER, MODES, PLANS, type ByokProvider, type ModeChoiceId, type PlanId } from "@codaq/core";
+import { MODE_ORDER, MODELS, MODES, PLANS, minPlanForMode, modeModelFor, type ByokProvider, type ModeChoiceId, type PlanId } from "@codaq/core";
 import { cn } from "@codaq/ui";
 
 /**
@@ -17,6 +17,8 @@ export interface ModeAccess {
   id: string;
   label: string;
   description: string;
+  /** The model this mode builds with on the user's plan. */
+  model?: string;
   available: boolean;
   minPlan: string;
 }
@@ -24,7 +26,10 @@ export interface ModeAccess {
 const ICONS: Record<string, typeof Zap> = { auto: Sparkles, "codaq-fast": Zap, "codaq-pro": Gauge, "codaq-max": Rocket };
 const AUTO: ModeAccess = { id: "auto", label: "Auto", description: "Codaq picks the best model for each task", available: true, minPlan: "FREE" };
 /** Signed out: show the modes without locks (people choose after signing in). */
-const PUBLIC: ModeAccess[] = MODE_ORDER.map((m) => ({ id: MODES[m].id, label: MODES[m].label, description: MODES[m].description, available: true, minPlan: "PRO" }));
+const PUBLIC: ModeAccess[] = MODE_ORDER.map((m) => {
+  const id = modeModelFor(m, minPlanForMode(m), "agent", "standard");
+  return { id: MODES[m].id, label: MODES[m].label, description: MODES[m].description, model: id ? MODELS[id].label : undefined, available: true, minPlan: "PRO" };
+});
 
 export function ModelPicker({
   value,
@@ -139,6 +144,7 @@ export function ModelPicker({
                       {o.label}
                       {o.id === "auto" && <span className="ml-1.5 text-[10px] font-normal text-slate">default</span>}
                     </span>
+                    {o.model && <span className="block truncate text-[11px] text-pink-300">{o.model}</span>}
                     <span className="line-clamp-2 block text-xs leading-snug text-slate">{o.description}</span>
                   </span>
                   {lock ? (

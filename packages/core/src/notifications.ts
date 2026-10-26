@@ -31,7 +31,12 @@ export function mayEmail(prefs: Partial<NotificationPrefs> | null | undefined, k
   return kind === "agentRun" ? p.agentRunEmail : kind === "recap" ? p.recapEmail : true;
 }
 
-export type NotificationKind = "agent_run" | "export_ready" | "recap" | "system";
+/**
+ * What goes in the bell: payments, credit, referrals, exports, account and security notices.
+ * Build progress isn't a notification (the editor and the optional email cover it); "agent_run"
+ * remains only so older items still type-check, and they are no longer listed.
+ */
+export type NotificationKind = "payment" | "agent_run" | "export_ready" | "recap" | "system";
 
 export interface AppNotification {
   id: string;

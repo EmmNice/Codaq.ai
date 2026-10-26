@@ -1,6 +1,6 @@
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { customerSecurity } from "@codaq/core";
-import { activeRestriction, notificationPrefs, buildAppConfig, MODE_ORDER, MODES, minPlanForMode, modesForPlan, isPaidPlan, keys, USERNAME_PATTERN, USERNAME_RULE, purchasablePlanForModel, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
+import { activeRestriction, notificationPrefs, buildAppConfig, MODE_ORDER, MODELS, MODES, modeModelFor, minPlanForMode, modesForPlan, isPaidPlan, keys, USERNAME_PATTERN, USERNAME_RULE, purchasablePlanForModel, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
 import { z } from "zod";
 import { referralDashboard } from "../lib/referrals.js";
 import { setSpendingCap, spendingStatus } from "../lib/spending-caps.js";
@@ -165,7 +165,12 @@ export const main = handler(async (event: AuthedEvent) => {
         models: SELECTABLE_MODELS.filter((m) => !disabledModels.includes(m.id) && modelReachable(m.id, approved) && minPlanForModel(m.id, pm ?? undefined))
           .map((m) => ({ id: m.id, label: m.label, provider: m.provider, description: m.description, tier: m.tier, available: planAllowsModel(p.plan, m.id, pm ?? undefined), minPlan: purchasablePlanForModel(m.id, pm ?? undefined) })),
         // Codaq modes (manual choices next to Auto). The plan decides which are usable; the router enforces it.
-        modes: MODE_ORDER.map((m) => ({ id: MODES[m].id, label: MODES[m].label, description: MODES[m].description, available: modesForPlan(p.plan).includes(m), minPlan: minPlanForMode(m) })),
+        // Each mode names the model it builds with on this plan (or on the plan that unlocks it).
+        modes: MODE_ORDER.map((m) => {
+          const plan = modesForPlan(p.plan).includes(m) ? p.plan : minPlanForMode(m);
+          const id = modeModelFor(m, plan, "agent", "standard", approved, pm ?? undefined);
+          return { id: MODES[m].id, label: MODES[m].label, description: MODES[m].description, model: id ? MODELS[id].label : undefined, available: modesForPlan(p.plan).includes(m), minPlan: minPlanForMode(m) };
+        }),
         notificationPrefs: notificationPrefs((p as { notificationPrefs?: object }).notificationPrefs as never),
         limits: limitsFor(p.plan),
         onboardedAt: (p as { onboardedAt?: string }).onboardedAt,

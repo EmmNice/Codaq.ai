@@ -31,7 +31,9 @@ export async function listNotifications(sub: string, limit = 30): Promise<{ item
       Limit: limit,
     }),
   );
-  const items = (r.Items ?? []).map((i) => ({ id: String(i.id), kind: i.kind, title: i.title, body: i.body, url: i.url, read: Boolean(i.read), createdAt: i.createdAt }) as AppNotification);
+  const items = (r.Items ?? [])
+    .filter((i) => i.kind !== "agent_run") // build updates aren't bell notifications any more
+    .map((i) => ({ id: String(i.id), kind: i.kind, title: i.title, body: i.body, url: i.url, read: Boolean(i.read), createdAt: i.createdAt }) as AppNotification);
   return { items, unread: items.filter((i) => !i.read).length };
 }
 
