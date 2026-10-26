@@ -6,6 +6,7 @@ import { Activity, Check, Cloud, Copy, Database, ExternalLink, Globe, KeyRound, 
 import { formatUsd } from "@codaq/core";
 import { Alert } from "@codaq/ui";
 import type { Generation, Project, SecurityBlockedDetails } from "@/lib/api";
+import { confirmDialog } from "@/components/app/confirm";
 import { DeployPanel } from "./deploy-panel";
 import { KeysPanel } from "./keys-panel";
 import { DomainsPanel, MonitoringPanel } from "./cloud-panels";
@@ -34,6 +35,7 @@ export function CloudTools({
   buildHtml,
   onAsk,
   onRulesSaved,
+  onUnpublished,
 }: {
   open: boolean;
   onClose: () => void;
@@ -49,7 +51,30 @@ export function CloudTools({
   /** Sends a request to Codaq (e.g. "add a database") and closes the sheet. */
   onAsk?: (prompt: string) => void;
   onRulesSaved?: (rules: string) => void;
+  /** Called after the owner unpublishes the app. */
+  onUnpublished?: () => void;
 }) {
+  const [unpublishing, setUnpublishing] = useState(false);
+  const [unpublishError, setUnpublishError] = useState<string | null>(null);
+  const unpublish = async () => {
+    const ok = await confirmDialog({
+      title: "Unpublish this app?",
+      body: `${project.publishedUrl} stops working within a minute. Your project and its history stay. You can publish again any time, and it gets the same address.`,
+      confirmLabel: "Unpublish",
+      danger: true,
+    });
+    if (!ok) return;
+    setUnpublishing(true);
+    setUnpublishError(null);
+    try {
+      await api(`/projects/${project.projectId}/publish`, { method: "DELETE" });
+      onUnpublished?.();
+    } catch (e) {
+      setUnpublishError((e as Error).message);
+    } finally {
+      setUnpublishing(false);
+    }
+  };
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("publish");
   const [copied, setCopied] = useState(false);
   if (!open) return null;
@@ -121,6 +146,12 @@ export function CloudTools({
                 {project.publishedUrl ? "Publish update" : "Publish"}
               </button>
               <p className="text-xs text-slate">Published apps are public. Free SSL is included.</p>
+              {unpublishError && <Alert>{unpublishError}</Alert>}
+              {project.publishedUrl && project.role !== "editor" && (
+                <button type="button" onClick={() => void unpublish()} disabled={unpublishing || publishing} className="btn-ghost w-full py-2 text-sm text-[#ffb3c1] hover:text-danger">
+                  {unpublishing ? <Loader2 className="size-4 animate-spin" /> : null} Unpublish
+                </button>
+              )}
             </div>
           )}
           {tab === "deploy" && <DeployPanel projectId={project.projectId} buildHtml={buildHtml} onSecurityFix={onSecurityFix} />}
