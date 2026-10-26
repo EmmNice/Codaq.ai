@@ -15,6 +15,7 @@ import { referralReviewQueue, staffReferralAction, staffReferralsFor } from "../
 import { z } from "zod";
 import { handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
 import { Reason } from "./common.js";
+import { RunRegressionBody, StopRegressionBody, startRegression, stopRegression } from "./regression.js";
 import { aiOperations, evalRuns, generationDetail, listGenerations, listRuns, overview, recentLogs, runLogs, stopRun } from "./operations.js";
 import {
   auditLog,
@@ -97,6 +98,8 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
   "GET /v1/ai": ["ai:read", () => aiOperations()],
   "GET /v1/ai/usage": [["ai:read", "billing:read"], ({ q }) => aiUsage(Number(q.days ?? 30))],
   "GET /v1/evals": ["ai:read", () => evalRuns()],
+  "POST /v1/evals/run": [["settings:write", "plans:write"], ({ staff, event }) => startRegression(staff, parseBody(event, RunRegressionBody))],
+  "POST /v1/evals/stop": [["settings:write", "plans:write"], ({ staff, event }) => stopRegression(staff, parseBody(event, StopRegressionBody))],
   "GET /v1/generations": ["ai:read", ({ q }) => listGenerations(q.day, q.cursor)],
   "GET /v1/generations/detail": ["ai:read", ({ q }) => generationDetail(q.key ?? "")],
   "GET /v1/logs": ["logs:read", ({ q }) => recentLogs(q.fn, q.level, Number(q.hours ?? 24))],

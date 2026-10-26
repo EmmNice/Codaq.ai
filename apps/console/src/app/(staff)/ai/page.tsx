@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { Shell } from "@/components/shell";
 import { Card, ErrorNote, Loading, Metric, MetricGrid, Pill, RefreshButton, Table, Td, num, pct, usd, useLoad, when } from "@/components/ui";
 import { useStaff } from "@/components/staff-session";
@@ -10,6 +11,31 @@ export default function AiOperationsPage() {
   const { staff } = useStaff();
   const { data, error, loading, refresh } = useLoad(() => Promise.all([adminApi.ai(), adminApi.evals()]), []);
   const [ai, evals] = data ?? [];
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const start = async (suite: "quick" | "full") => {
+    setBusy(true);
+    try {
+      await adminApi.runRegression(suite);
+      setNotice(`${suite === "full" ? "Full suite" : "Quick check"} started. It takes a few minutes to show up here.`);
+      setTimeout(() => void refresh(), 8000);
+    } catch (e) {
+      setNotice((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const stop = async (runId: string) => {
+    setBusy(true);
+    try {
+      await adminApi.stopRegression(runId);
+      await refresh();
+    } catch (e) {
+      setNotice((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   const builds = ai ? ai.quality.buildPassed + ai.quality.buildFailed : 0;
   const totalRouted = ai ? ai.routing.chat + ai.routing.agent : 0;
 
@@ -94,23 +120,64 @@ export default function AiOperationsPage() {
               </Card>
             </div>
 
-            <Card title={`Agent evaluation runs (${evals.runs.length})`}>
-              <Table head={["When", "Split", "Cases", "Task success", "Build pass", "Unverified claims", "p50 / p90", "Avg cost"]} empty={evals.runs.length === 0 && "No eval runs recorded yet. Run: STACK=Codaq<Stage> npm run eval (services/api)."} minWidth={820}>
+            <Card
+              title={`Regression runs (${evals.runs.length})`}
+              actions={
+                can.runRegression(staff.role) && !evals.active ? (
+                  <div className="flex gap-2">
+                    <button type="button" disabled={busy} onClick={() => void start("quick")} className="rounded-md border border-line-soft px-2 py-1 text-xs text-white hover:bg-white/5 disabled:opacity-50">
+                      Run quick check
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => void start("full")} className="rounded-md border border-line-soft px-2 py-1 text-xs text-white hover:bg-white/5 disabled:opacity-50">
+                      Run full suite
+                    </button>
+                  </div>
+                ) : undefined
+              }
+            >
+              {notice && <p className="border-b border-line-soft px-4 py-2 text-xs text-slate-2">{notice}</p>}
+              {evals.active && (
+                <div className="flex flex-wrap items-center gap-3 border-b border-line-soft px-4 py-3 text-xs">
+                  <Pill value="running" />
+                  <span className="text-slate-2">
+                    {evals.active.suite === "full" ? "Full suite" : "Quick check"} ({evals.active.trigger}) · {evals.active.done} of {evals.active.total} tasks done, {evals.active.passed} passed
+                    {evals.active.current ? ` · now: ${evals.active.current}` : ""} · charged {usd(evals.active.chargedMicro)} · started {when(evals.active.startedAt)}
+                  </span>
+                  {can.runRegression(staff.role) && !evals.active.stopRequested && (
+                    <button type="button" disabled={busy} onClick={() => void stop(evals.active!.runId)} className="ml-auto rounded-md border border-warning/40 px-2 py-1 text-warning hover:bg-warning/10 disabled:opacity-50">
+                      Stop after this task
+                    </button>
+                  )}
+                  {evals.active.stopRequested && <span className="ml-auto text-warning">Stopping after this task…</span>}
+                </div>
+              )}
+              <Table
+                head={["When", "Run", "Tasks", "Passed", "Newly failing", "Flaky", "Charged", "Real cost", "Time", "p50 / p90"]}
+                empty={evals.runs.length === 0 && "No runs yet. They start after the next deploy that changes the code, or use Run quick check."}
+                minWidth={980}
+              >
                 {evals.runs.map((r) => (
                   <tr key={r.createdAt}>
                     <Td className="text-xs whitespace-nowrap">{when(r.createdAt)}</Td>
-                    <Td>{String(r.metrics.split)}</Td>
+                    <Td className="text-xs whitespace-nowrap">
+                      {r.suite ? (r.suite === "full" ? "Full" : "Quick") : String(r.metrics.split)} · {r.trigger ?? "manual"}
+                    </Td>
                     <Td mono>{String(r.metrics.cases)}</Td>
                     <Td mono>{String(r.metrics.taskSuccess)}</Td>
-                    <Td mono>{String(r.metrics.buildPassRate)}</Td>
-                    <Td mono>{String(r.metrics.casesWithUnverifiedClaims)}</Td>
+                    <Td mono className={r.regressions?.length ? "text-danger" : undefined}>
+                      {r.regressions ? (r.regressions.length ? r.regressions.join(", ") : "none") : "-"}
+                    </Td>
+                    <Td mono>{r.metrics.flaky === undefined ? "-" : String(r.metrics.flaky)}</Td>
+                    <Td mono>{String(r.metrics.chargedTotal ?? "-")}</Td>
+                    <Td mono>{typeof r.metrics.rawCostMicro === "number" ? usd(r.metrics.rawCostMicro) : "-"}</Td>
+                    <Td mono>{typeof r.metrics.durationS === "number" ? `${Math.round(r.metrics.durationS / 60)} min` : "-"}</Td>
                     <Td mono>
                       {String(r.metrics.latencyP50s)}s / {String(r.metrics.latencyP90s)}s
                     </Td>
-                    <Td mono>{String(r.metrics.avgChargedPerTask)}</Td>
                   </tr>
                 ))}
               </Table>
+              {evals.runs[0]?.note && <p className="border-t border-line-soft px-4 py-2 text-xs text-slate">Latest run: {evals.runs[0].note}</p>}
               {evals.runs[0] && evals.runs[0].results.some((x) => !x.passed) && (
                 <div className="border-t border-line-soft px-4 py-3 text-xs">
                   <p className="mb-1.5 text-slate">Failures in the latest run:</p>

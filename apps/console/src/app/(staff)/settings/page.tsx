@@ -356,6 +356,39 @@ export default function SettingsPage() {
                       Real cost per second of video: $0.75 at 540p, $1.50 at 720p. A 5-second 540p clip is ${(3.75 * draft.videoClips.markupX).toFixed(2)} to the customer at this price. Its own line on their balance; Ask-first tasks ask before each clip. Clips are 5 s at 540p unless the customer asks for longer or HD.
                     </span>
                   </fieldset>
+                  <fieldset className="space-y-2 rounded-lg border border-line-soft p-3">
+                    <legend className="px-1 text-xs font-medium text-slate-2">Regression runs (recorded agent tasks)</legend>
+                    {(
+                      [
+                        ["afterDeploy", "After each deploy that changes the code"],
+                        ["scheduled", "On a timer"],
+                      ] as const
+                    ).map(([k, label]) => (
+                      <label key={k} className="block max-w-xs">
+                        <span className="text-xs text-slate-2">{label}</span>
+                        <select value={draft.regression[k]} onChange={(e) => setDraft({ ...draft, regression: { ...draft.regression, [k]: e.target.value as "off" | "quick" | "full" } })} className={cn(inputClass, "mt-1.5")}>
+                          <option value="off">Off</option>
+                          <option value="quick">Quick check (cheap, fast tasks)</option>
+                          <option value="full">Full suite (every task, incl. full builds)</option>
+                        </select>
+                      </label>
+                    ))}
+                    <label className="block max-w-xs">
+                      <span className="text-xs text-slate-2">Timer: every (hours)</span>
+                      <input type="number" min={6} max={720} step={1} value={draft.regression.everyHours} onChange={(e) => setDraft({ ...draft, regression: { ...draft.regression, everyHours: Number(e.target.value) } })} className={cn(inputClass, "mt-1.5 font-mono")} />
+                    </label>
+                    <label className="block max-w-xs">
+                      <span className="text-xs text-slate-2">Budget per run (USD charged)</span>
+                      <input type="number" min={1} max={200} step={1} value={draft.regression.maxUsdPerRun} onChange={(e) => setDraft({ ...draft, regression: { ...draft.regression, maxUsdPerRun: Number(e.target.value) } })} className={cn(inputClass, "mt-1.5 font-mono")} />
+                    </label>
+                    <label className="flex items-center gap-2 text-xs text-slate-2">
+                      <input type="checkbox" checked={draft.regression.retryFailures} onChange={(e) => setDraft({ ...draft, regression: { ...draft.regression, retryFailures: e.target.checked } })} />
+                      Run a failed task once more (passing the second time marks it flaky)
+                    </label>
+                    <span className="block text-[11px] text-slate">
+                      Runs use a throwaway test account with test credit, so the charge is real AI cost times the markup. The run stops starting tasks at the budget. A task that passed last time and fails now emails the alert list. Results are in AI operations.
+                    </span>
+                  </fieldset>
                   <p className="text-[11px] text-slate">Customers pick their own monthly AI limit from these options in Settings → Usage. It&apos;s enforced on the server for every task (including several at once), and AI tasks pause when it&apos;s reached. Free security fixes don&apos;t count.</p>
                 </div>
               </Card>

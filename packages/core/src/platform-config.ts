@@ -79,6 +79,8 @@ export interface PlatformConfig {
    * the agent may make them, how many per task, whether 720p is offered, and whether Free can.
    */
   videoClips: { enabled: boolean; maxPerTask: number; allowHd: boolean; paidPlansOnly: boolean; markupX: number };
+  /** Automatic regression runs of the recorded agent tasks (services/api/eval). */
+  regression: RegressionPolicy;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -102,8 +104,23 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   supportDailyCapUsd: 5,
   diagnosticsMarkupX: 3,
   videoClips: { enabled: true, maxPerTask: 2, allowHd: true, paidPlansOnly: true, markupX: 3 },
+  regression: { afterDeploy: "quick", scheduled: "full", everyHours: 168, maxUsdPerRun: 15, retryFailures: true },
   spendingCaps: { enabled: true, presetsUsd: [50, 60, 100], minUsd: 5, maxUsd: 5000, allowCustom: true, defaultWarnPct: [50, 80, 100], maxWarnings: 5 },
 };
+
+export const REGRESSION_SUITES = ["off", "quick", "full"] as const;
+export type RegressionSuite = (typeof REGRESSION_SUITES)[number];
+export interface RegressionPolicy {
+  /** Run after each deploy that changed the code: the quick set (cheap, fast cases), all, or none. */
+  afterDeploy: RegressionSuite;
+  /** Run on a timer as well. */
+  scheduled: RegressionSuite;
+  everyHours: number;
+  /** Stop starting new cases once a run has been charged this much (test credit, real cost behind it). */
+  maxUsdPerRun: number;
+  /** Run a failed case once more; passing the second time marks it flaky instead of failed. */
+  retryFailures: boolean;
+}
 
 export interface SpendingCapPolicy {
   /** Off: customers can't set caps (existing caps aren't enforced either). */
@@ -175,6 +192,7 @@ export function normalizeConfig(stored: Partial<PlatformConfig> | null | undefin
     spendingCaps: normalizeSpendingCaps(s.spendingCaps),
     diagnosticsMarkupX: typeof s.diagnosticsMarkupX === "number" && Number.isFinite(s.diagnosticsMarkupX) ? Math.min(10, Math.max(1, s.diagnosticsMarkupX)) : DEFAULT_PLATFORM_CONFIG.diagnosticsMarkupX,
     videoClips: normalizeVideoClips(s.videoClips),
+    regression: normalizeRegression(s.regression),
   };
 }
 
@@ -224,6 +242,18 @@ export function rateFor(
   const mode = config.modeMarkupX?.[codaqMode] ?? DEFAULT_PLATFORM_CONFIG.modeMarkupX[codaqMode];
   const payg = plan === "PAYG" ? Math.max(base, config.paygMarkupX ?? DEFAULT_PAYG_MARKUP_X) / base : 1;
   return rateFromMultiplier(Math.max(floor, mode * payg));
+}
+
+function normalizeRegression(v: Partial<RegressionPolicy> | undefined): RegressionPolicy {
+  const d = DEFAULT_PLATFORM_CONFIG.regression;
+  const suite = (x: unknown, fallback: RegressionSuite) => ((REGRESSION_SUITES as readonly unknown[]).includes(x) ? (x as RegressionSuite) : fallback);
+  return {
+    afterDeploy: suite(v?.afterDeploy, d.afterDeploy),
+    scheduled: suite(v?.scheduled, d.scheduled),
+    everyHours: typeof v?.everyHours === "number" && Number.isFinite(v.everyHours) ? Math.min(24 * 30, Math.max(6, Math.round(v.everyHours))) : d.everyHours,
+    maxUsdPerRun: typeof v?.maxUsdPerRun === "number" && Number.isFinite(v.maxUsdPerRun) ? Math.min(200, Math.max(1, v.maxUsdPerRun)) : d.maxUsdPerRun,
+    retryFailures: typeof v?.retryFailures === "boolean" ? v.retryFailures : d.retryFailures,
+  };
 }
 
 function normalizeVideoClips(v: Partial<PlatformConfig["videoClips"]> | undefined): PlatformConfig["videoClips"] {
