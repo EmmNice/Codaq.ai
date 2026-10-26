@@ -1,3 +1,5 @@
+// Server only: model endpoints and real prices (never shipped to clients).
+import "@codaq/core/endpoints";
 function required(name: string): string {
   const v = process.env[name];
   if (!v) throw new Error(`Missing required env var ${name}`);

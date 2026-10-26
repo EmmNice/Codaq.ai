@@ -13,6 +13,10 @@
     "./preview": {
       "types": "./dist/preview/build.d.ts",
       "default": "./dist/preview/build.js"
+    },
+    "./endpoints": {
+      "types": "./dist/endpoints.d.ts",
+      "default": "./dist/endpoints.js"
     }
   },
   "scripts": {

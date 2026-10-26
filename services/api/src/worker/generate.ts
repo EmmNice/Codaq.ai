@@ -1,3 +1,5 @@
+// Server only: model endpoints and real prices (never shipped to clients).
+import "@codaq/core/endpoints";
 import {
   ConverseCommand,
   ConverseStreamCommand,

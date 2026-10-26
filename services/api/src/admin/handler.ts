@@ -1,3 +1,5 @@
+// Server only: model endpoints and real prices (never shipped to clients).
+import "@codaq/core/endpoints";
 /**
  * Codaq Admin API (v1): the only interface the staff console uses.
  *
