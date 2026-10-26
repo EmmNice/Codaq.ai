@@ -585,7 +585,9 @@ export function Chat({
         ) : null}
 
         {generations.map((g, gi) => (stream?.generationId === g.generationId ? null : (
-          <View key={g.generationId} testID={`turn-${g.generationId}`} collapsable={false}>
+          <View key={g.generationId}>
+            {/* Accessible 1px marker: Android drops plain container Views from the accessibility tree, so device tests count saved turns by this. */}
+            <View testID={`turn-${g.generationId}`} accessible accessibilityLabel={`turn-${g.generationId}`} importantForAccessibility="yes" style={{ width: 1, height: 1 }} />
             <Turn prompt={g.prompt}>
               {g.intent === "plan" ? (
                 <PlanCard
