@@ -37,7 +37,7 @@ declared once in `admin/routes.ts`; the Lambda and API Gateway both read that li
 | Billing & credits | Plans, revenue counters (Bachs payments), ledger (GSI1 `LEDGER`), customer balances | none |
 | FraudShield & security | Fraud alerts, blocked IPs, scan counters | resolve alerts (SUPPORT), block/unblock IPs (ADMIN) |
 | Audit log | `AUDIT#<day>`, GSI1 `ACTOR#<actor>` | none (ADMIN only) |
-| Platform settings | `CONFIG/PLATFORM` item, Bedrock access, Bachs/SNS/WAF status, Connect Bachs (SUPER_ADMIN), staff pool | feature switches, models, lower spend caps, maintenance message (ADMIN) |
+| Platform settings | `CONFIG/PLATFORM` item, Bedrock access, Bachs/SNS/WAF status, Connect Bachs (super/technical admin), staff pool | feature switches, models, lower spend caps, maintenance message (ADMIN) |
 
 Settings take effect on every Lambda within about 15 seconds. Spend caps set in the console
 can only **lower** the hard caps deployed in `infra/config/stages.ts`. If the settings item
@@ -98,7 +98,7 @@ Lambdas cache the secret for up to 5 minutes.
 ## Bachs (payments)
 
 Easiest: staff console → Settings → Integrations → **Bachs payments** → paste the secret key
-(SUPER_ADMIN only; production only accepts `sk_live_…`). The API checks the key with Bachs, stores
+(super admins and technical admins; production only accepts `sk_live_…`; every change emails the ops alert topic). The API checks the key with Bachs, stores
 it as `bachsSecretKey`, registers `<HttpApiUrl>/billing/webhook` (or rotates its secret) and stores
 `bachsWebhookSecret`. The key is never returned or logged; the audit log keeps its last 4 characters.
 
