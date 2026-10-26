@@ -55,7 +55,38 @@ async function customerView(ticketId: string, sub: string) {
   };
 }
 
+/** Every route this function serves (API Gateway sends /support/* and /community/* here). */
+const SUPPORT_ROUTES = [
+  ["GET", "/support/tickets"],
+  ["POST", "/support/tickets"],
+  ["GET", "/support/tickets/{ticketId}"],
+  ["POST", "/support/tickets/{ticketId}/messages"],
+  ["POST", "/support/tickets/{ticketId}/status"],
+  ["GET", "/support/live"],
+  ["POST", "/support/live"],
+  ["GET", "/community/ambassador"],
+  ["POST", "/community/ambassador"],
+] as const;
+const MATCHERS = SUPPORT_ROUTES.map(([method, path]) => ({ key: `${method} ${path}`, method, pattern: new RegExp(`^${path.replace(/\{ticketId\}/, "([A-Za-z0-9_-]{1,64})")}$`) }));
+
+/** Turns a catch-all request into the exact route key and path parameters (404 for anything else). */
+function resolve(event: AuthedEvent): void {
+  if (SUPPORT_ROUTES.some(([m, p]) => event.routeKey === `${m} ${p}`)) return;
+  const method = event.requestContext.http.method;
+  const path = event.rawPath.replace(/\/+$/, "");
+  for (const m of MATCHERS) {
+    const hit = m.method === method ? m.pattern.exec(path) : null;
+    if (hit) {
+      (event as { routeKey: string }).routeKey = m.key;
+      if (hit[1]) event.pathParameters = { ...(event.pathParameters ?? {}), ticketId: decodeURIComponent(hit[1]) };
+      return;
+    }
+  }
+  throw new HttpError(404, "NOT_FOUND");
+}
+
 export const main = handler(async (event: AuthedEvent) => {
+  resolve(event);
   const me = await liveCaller(event);
   if ((await hit("SUPPORT", me.sub, MINUTE)) > 30) throw new HttpError(429, "RATE_LIMITED", "Too many requests. Please wait a moment.");
   const ticketId = event.pathParameters?.ticketId;
