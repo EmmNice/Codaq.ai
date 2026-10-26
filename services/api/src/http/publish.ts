@@ -1,6 +1,7 @@
-import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront";
+import { DeleteObjectsCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
-import { PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { DeleteCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { isPaidPlan, keys } from "@codaq/core";
 import { audit } from "../lib/audit.js";
 import { recordActivity } from "../lib/activity.js";
@@ -64,6 +65,7 @@ export const main = handler(async (event: AuthedEvent) => {
   // The paid "Check project" scan runs here too: same browser check, scanners and Inspector access.
   if (event.routeKey === "POST /projects/{projectId}/diagnose") return json(200, { report: await diagnose(me, event) });
   const projectId = event.pathParameters?.projectId ?? "";
+  if (event.routeKey === "DELETE /projects/{projectId}/publish") return json(200, await unpublishOwn(me.sub, projectId));
   if ((await hit("PUBLISH", me.sub, HOUR)) > 20) throw new HttpError(429, "RATE_LIMITED", "Too many publishes. Try again later.");
 
   const [profile, project] = await Promise.all([getProfile(me.sub), getProject(me.sub, projectId)]);
@@ -130,3 +132,39 @@ export const main = handler(async (event: AuthedEvent) => {
   await recordActivity({ sub: me.sub, kind: "published", projectId, projectName: project.name, workspaceId: (project as { workspaceId?: string }).workspaceId });
   return json(200, { url, slug });
 });
+
+/**
+ * DELETE /projects/{projectId}/publish: the owner takes their live app down. Deletes the files
+ * from the apps CDN, clears its cache so the link stops working within seconds, and forgets the
+ * address (publishing again gives the same address back, since it comes from the project name and id).
+ */
+export async function unpublishOwn(sub: string, projectId: string) {
+  const project = (await getProject(sub, projectId)) as Awaited<ReturnType<typeof getProject>> & { publishedSlug?: string };
+  const slug = project.publishedSlug;
+  if (!slug) throw new HttpError(404, "NOT_PUBLISHED", "This app isn't published.");
+  let removed = 0;
+  let token: string | undefined;
+  do {
+    const listed = await s3.send(new ListObjectsV2Command({ Bucket: env.appsBucketName, Prefix: `${slug}/`, ContinuationToken: token }));
+    const objects = (listed.Contents ?? []).map((o) => ({ Key: o.Key! }));
+    if (objects.length) await s3.send(new DeleteObjectsCommand({ Bucket: env.appsBucketName, Delete: { Objects: objects } }));
+    removed += objects.length;
+    token = listed.IsTruncated ? listed.NextContinuationToken : undefined;
+  } while (token);
+  if (env.appsDistributionIdOrNull) {
+    await new CloudFrontClient({})
+      .send(new CreateInvalidationCommand({ DistributionId: env.appsDistributionIdOrNull, InvalidationBatch: { CallerReference: `unpublish-${projectId}-${Date.now()}`, Paths: { Quantity: 1, Items: [`/${slug}/*`] } } }))
+      .catch((e) => console.warn("CDN invalidation failed (files already deleted)", e));
+  }
+  await ddb.send(
+    new UpdateCommand({
+      TableName: env.tableName,
+      Key: keys.project(sub, projectId),
+      UpdateExpression: "REMOVE publishedSlug, publishedUrl, publishedAt, publishedVersion SET unpublishedAt = :now",
+      ExpressionAttributeValues: { ":now": nowIso() },
+    }),
+  );
+  await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: { PK: "PUBLISHED", SK: projectId } }));
+  await audit({ actor: sub, action: "UNPUBLISH", target: projectId, details: { slug, objects: removed } });
+  return { ok: true, removedFiles: removed };
+}

@@ -952,6 +952,10 @@ function Workspace() {
         onPublish={() => void publish()}
         buildHtml={() => previewDocument(buildApp(files, "publish"), { reportErrors: false })}
         onRulesSaved={(rules) => setProject((p) => (p ? { ...p, rules } : p))}
+        onUnpublished={() => {
+          setProject((p) => (p ? { ...p, publishedUrl: undefined, publishedAt: undefined, publishedVersion: undefined } : p));
+          void refreshProjects();
+        }}
           onAsk={(p) => {
             setCloudOpen(false);
             void sendRef.current?.(p, modelRef.current);

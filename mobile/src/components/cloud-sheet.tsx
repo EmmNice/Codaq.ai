@@ -1,8 +1,8 @@
 import * as Clipboard from "expo-clipboard";
 import * as WebBrowser from "expo-web-browser";
-import { Activity, Check, Cloud, Copy, Database, Globe, KeyRound, Lock, ScrollText, Trash2, X } from "lucide-react-native";
+import { Activity, Check, Cloud, Copy, Database, ExternalLink, Globe, KeyRound, Lock, Rocket, ScrollText, Share2, Trash2, X } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Modal, Pressable, ScrollView, TextInput, View } from "react-native";
+import { ActivityIndicator, Modal, Pressable, ScrollView, Share, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { isUserKeyName, SERVICE_KEY_PRESETS, type ServiceKeyPreset } from "@codaq/core";
 import { Button, Text } from "@/components/ui";
@@ -11,8 +11,9 @@ import { userMessage } from "@/lib/errors";
 import { radius, useTheme } from "@/lib/theme";
 import { DialogHost, showDialog } from "./dialog";
 
-type Tab = "keys" | "monitoring" | "domains" | "database" | "rules";
+type Tab = "publish" | "keys" | "monitoring" | "domains" | "database" | "rules";
 const TABS: { id: Tab; label: string; Icon: typeof KeyRound }[] = [
+  { id: "publish", label: "Publishing", Icon: Rocket },
   { id: "keys", label: "Keys & tokens", Icon: KeyRound },
   { id: "monitoring", label: "Monitoring", Icon: Activity },
   { id: "domains", label: "Domains", Icon: Globe },
@@ -30,6 +31,10 @@ export function CloudSheet({
   onClose,
   onAsk,
   onRulesSaved,
+  publishedUrl,
+  publishing,
+  onPublish,
+  onUnpublished,
 }: {
   projectId: string;
   published: boolean;
@@ -40,10 +45,14 @@ export function CloudSheet({
   /** Sends a request to Codaq (e.g. "add a database") and closes the sheet. */
   onAsk?: (prompt: string) => void;
   onRulesSaved?: (rules: string) => void;
+  publishedUrl?: string;
+  publishing?: boolean;
+  onPublish?: () => void;
+  onUnpublished?: () => void;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const [tab, setTab] = useState<Tab>("keys");
+  const [tab, setTab] = useState<Tab>("publish");
   return (
     <Modal visible={open} animationType="slide" onRequestClose={onClose} presentationStyle="pageSheet">
       <View style={{ flex: 1, backgroundColor: t.charcoal, paddingTop: 12, paddingBottom: insets.bottom + 12 }}>
@@ -71,7 +80,9 @@ export function CloudSheet({
           ))}
         </ScrollView>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 14 }}>
-          {tab === "keys" ? (
+          {tab === "publish" ? (
+            <PublishTab projectId={projectId} owner={owner} url={publishedUrl} publishing={Boolean(publishing)} onPublish={onPublish} onUnpublished={onUnpublished} />
+          ) : tab === "keys" ? (
             <Keys projectId={projectId} />
           ) : tab === "monitoring" ? (
             <Monitoring projectId={projectId} published={published} />
@@ -454,6 +465,50 @@ function RulesTab({ projectId, owner, initial, onSaved }: { projectId: string; o
           onPress={() => void save()}
         />
       ) : null}
+    </View>
+  );
+}
+
+/** Publishing: the live link (Open / Copy / Share), Publish update, and Unpublish for the owner. */
+function PublishTab({ projectId, owner, url, publishing, onPublish, onUnpublished }: { projectId: string; owner: boolean; url?: string; publishing: boolean; onPublish?: () => void; onUnpublished?: () => void }) {
+  const t = useTheme();
+  const [copied, setCopied] = useState(false);
+  const unpublish = () =>
+    showDialog("Unpublish this app?", `${url} stops working within a minute. Your project and its history stay. You can publish again any time, and it gets the same address.`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Unpublish", style: "destructive", onPress: () => api(`/projects/${projectId}/publish`, { method: "DELETE" }).then(() => onUnpublished?.()) },
+    ]);
+  return (
+    <View style={{ gap: 14 }}>
+      <Text style={{ fontSize: 13, lineHeight: 19 }}>Publish the current version to a public link. Publish again any time to update it.</Text>
+      {url ? (
+        <View testID="publish-live" style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: `${t.success}4d`, backgroundColor: `${t.success}0d`, padding: 16, gap: 10 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: t.success }} />
+            <Text tone="success" weight="500" style={{ fontSize: 12 }}>Live</Text>
+          </View>
+          <Text selectable mono style={{ fontSize: 12, color: t.white }}>{url}</Text>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Button title="Open" variant="outline" icon={<ExternalLink size={14} color={t.white} />} onPress={() => void WebBrowser.openBrowserAsync(url)} style={{ flex: 1, minHeight: 38, paddingVertical: 6 }} textStyle={{ fontSize: 13 }} />
+            <Button
+              title={copied ? "Copied" : "Copy"}
+              variant="outline"
+              icon={copied ? <Check size={14} color={t.white} /> : <Copy size={14} color={t.white} />}
+              onPress={() => void Clipboard.setStringAsync(url).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))}
+              style={{ flex: 1, minHeight: 38, paddingVertical: 6 }}
+              textStyle={{ fontSize: 13 }}
+            />
+            <Button title="Share" variant="outline" icon={<Share2 size={14} color={t.white} />} onPress={() => void Share.share({ message: url, url })} style={{ flex: 1, minHeight: 38, paddingVertical: 6 }} textStyle={{ fontSize: 13 }} />
+          </View>
+        </View>
+      ) : (
+        <View style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.obsidian, padding: 16 }}>
+          <Text tone="slate" style={{ fontSize: 13 }}>Not published yet.</Text>
+        </View>
+      )}
+      {onPublish ? <Button testID="publish-button" title={url ? "Publish update" : "Publish"} busy={publishing} icon={<Rocket size={16} color="#ffffff" />} onPress={onPublish} /> : null}
+      <Text tone="slate" style={{ fontSize: 12 }}>Published apps are public. Free SSL is included.</Text>
+      {url && owner ? <Button testID="unpublish-button" title="Unpublish" variant="ghost" disabled={publishing} textStyle={{ color: t.dangerText }} onPress={unpublish} /> : null}
     </View>
   );
 }

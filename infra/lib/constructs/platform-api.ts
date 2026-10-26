@@ -52,6 +52,8 @@ export interface PlatformApiProps {
   projectsBucket: s3.IBucket;
   appsBucket: s3.IBucket;
   appsBaseUrl: string;
+  /** Lets the owner's Unpublish clear the apps CDN cache. */
+  appsDistributionId: string;
   appSecret: secrets.ISecret;
   userSecretsKey: kms.IKey;
   userPool: cognito.IUserPool;
@@ -194,6 +196,12 @@ export class PlatformApi extends Construct {
     props.projectsBucket.grantRead(publish);
     const publishInt = new integrations.HttpLambdaIntegration("PublishInt", publish);
     route("/projects/{projectId}/publish", apigw.HttpMethod.POST, publishInt);
+    // Unpublish (owner): delete the live files and clear the CDN cache.
+    route("/projects/{projectId}/publish", apigw.HttpMethod.DELETE, publishInt);
+    props.appsBucket.grantDelete(publish);
+    props.appsBucket.grantRead(publish);
+    publish.addEnvironment("APPS_DISTRIBUTION_ID", props.appsDistributionId);
+    publish.addToRolePolicy(new iam.PolicyStatement({ actions: ["cloudfront:CreateInvalidation"], resources: [`arn:aws:cloudfront::${Aws.ACCOUNT_ID}:distribution/${props.appsDistributionId}`] }));
     // Paid "Check project" scan (same function: browser check, scanners, Inspector).
     route("/projects/{projectId}/diagnose", apigw.HttpMethod.POST, publishInt);
 
