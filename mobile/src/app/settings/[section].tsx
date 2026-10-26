@@ -3,11 +3,11 @@ import { Redirect, router, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { Check, Copy, ExternalLink, RefreshCw, Search } from "lucide-react-native";
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, Switch, View, Alert as RNAlert, ScrollView, TextInput } from "react-native";
+import { Pressable, Share, Switch, View, Alert as RNAlert, ScrollView, TextInput } from "react-native";
 import { getAppConfig, useAppConfig } from "@/lib/app-config";
 import { Panel, Row, SettingsPage } from "@/components/settings-ui";
 import { Alert, Button, Input, PasswordInput, Spinner, Text } from "@/components/ui";
-import { accountApi } from "@/lib/api";
+import { accountApi, api } from "@/lib/api";
 import { changePassword } from "@/lib/auth";
 import { config } from "@/lib/config";
 import { userMessage } from "@/lib/errors";
@@ -629,8 +629,89 @@ function DataSection() {
   );
 }
 
+interface ReferralDashboard {
+  welcome: { status: ReferralStatus; statusText: string; rewardMicro: number } | null;
+  code: string;
+  link: string;
+  rewardMicro: number;
+  totals: { signups: number; pending: number; active: number; pendingMicro: number; earnedMicro: number };
+  referrals: { email: string; status: ReferralStatus; statusText: string; joinedAt: string; activatedAt: string | null }[];
+}
+type ReferralStatus = "pending" | "review" | "active" | "rejected" | "revoked";
+const REFERRAL_LABEL: Record<ReferralStatus, { label: string; tone: "warning" | "success" | "slate" | "danger" }> = {
+  pending: { label: "Pending", tone: "warning" },
+  review: { label: "Checking", tone: "warning" },
+  active: { label: "Credit added", tone: "success" },
+  rejected: { label: "Not eligible", tone: "slate" },
+  revoked: { label: "Removed", tone: "danger" },
+};
+const usd0 = (micro: number) => `$${Math.round(micro / 1e6)}`;
+
+function ReferralsSection() {
+  const t = useTheme();
+  const [data, setData] = useState<ReferralDashboard | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    api<ReferralDashboard>("/me/referrals").then(setData, (e) => setError(userMessage(e)));
+  }, []);
+  if (error) return <Alert>{error}</Alert>;
+  if (!data) return <Spinner />;
+  const reward = usd0(data.rewardMicro);
+  return (
+    <>
+      {data.welcome ? (
+        <Panel title="Your welcome reward" description={`You joined with a friend's link, so you both get ${reward}.`}>
+          <Text tone={REFERRAL_LABEL[data.welcome.status].tone} weight="600" style={{ fontSize: 14 }}>{REFERRAL_LABEL[data.welcome.status].label}</Text>
+          <Text tone="slate2" style={{ marginTop: 4, fontSize: 14 }}>{data.welcome.statusText}</Text>
+        </Panel>
+      ) : null}
+      <Panel title="Your referral link" description={`When a friend signs up with it, you each get ${reward} in building credit as soon as either of you subscribes to a paid plan.`}>
+        <View style={{ borderRadius: radius.lg, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.obsidian, padding: 12 }}>
+          <Text tone="white" selectable style={{ fontFamily: fonts.mono, fontSize: 13 }}>{data.link}</Text>
+        </View>
+        <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
+          <Button
+            title={copied ? "Copied" : "Copy link"}
+            variant="outline"
+            icon={copied ? <Check size={14} color={t.white} /> : <Copy size={14} color={t.white} />}
+            onPress={async () => {
+              await Clipboard.setStringAsync(data.link);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            }}
+            style={{ flex: 1 }}
+          />
+          <Button
+            title="Share"
+            onPress={() => void Share.share({ message: `Build apps with AI on Codaq. Join with my link and we both get ${reward} in building credit: ${data.link}` })}
+            style={{ flex: 1 }}
+          />
+        </View>
+      </Panel>
+      <Panel title="Your referrals">
+        <Row label="Sign-ups">{String(data.totals.signups)}</Row>
+        <Row label="Pending">{`${data.totals.pending} (${usd0(data.totals.pendingMicro)})`}</Row>
+        <Row label="Activated">{String(data.totals.active)}</Row>
+        <Row label="Credit earned" last={data.referrals.length === 0}>{usd0(data.totals.earnedMicro)}</Row>
+        {data.referrals.map((r, i) => (
+          <Row key={i} label={r.email} last={i === data.referrals.length - 1}>
+            <Text tone={REFERRAL_LABEL[r.status].tone} style={{ fontSize: 14 }}>{`${REFERRAL_LABEL[r.status].label} · ${timeAgo(r.activatedAt ?? r.joinedAt)}`}</Text>
+          </Row>
+        ))}
+      </Panel>
+      <Panel title="How it works">
+        <Text tone="slate2" style={{ fontSize: 14, lineHeight: 21 }}>
+          {`• For each friend who signs up with your link, you both get ${reward}, once.\n• It stays pending until either of you has a paid subscription, then it's added to both balances automatically.\n• The credit is for building on Codaq. It isn't paid out as cash and stays when your plan renews.\n• If the qualifying payment is refunded or disputed, the reward is removed. Referring yourself isn't allowed.`}
+        </Text>
+      </Panel>
+    </>
+  );
+}
+
 const PAGES: Record<string, () => React.ReactElement> = {
   profile: ProfileSection,
+  referrals: ReferralsSection,
   account: AccountSection,
   security: SecuritySection,
   agent: AgentSection,

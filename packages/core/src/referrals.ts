@@ -1,17 +1,22 @@
 /**
- * Referrals: every account has one unique, unguessable code. Someone who signs up with it creates
- * a PENDING $10 reward for the person who shared it; the reward becomes building credit
- * automatically when the new account's first paid subscription payment succeeds. Credit is used
- * only for building on Codaq (it is never paid out), each referred account rewards once, and the
- * server decides everything (amount, status, checks).
+ * Referrals: every account has one unique, unguessable code. When someone signs up with it, BOTH
+ * people get a PENDING $10; both rewards become building credit automatically as soon as EITHER
+ * of them has a paid subscription (the new account subscribes, or the person who shared the link
+ * is subscribed). Credit is used only for building on Codaq (never paid out), each referred
+ * account rewards once, and the server decides everything (amount, status, checks).
  */
 import { usd, type MicroUsd } from "./money.js";
 
 export const REFERRAL = {
-  /** What the person who shared the link earns per qualifying referral. */
+  /** What each of the two people gets per qualifying referral (the sharer and the new account). */
   rewardMicro: usd(10) as MicroUsd,
-  /** Rewards one account can activate automatically per 30 days; more go to staff review. */
+  /** Referrals one sharer can have activated automatically per 30 days; more go to staff review. */
   maxActivationsPer30Days: 20,
+  /**
+   * Of those, how many may be activated by the SHARER's own subscription (no payment from the new
+   * account). Kept low: otherwise one paid account could create free accounts to collect credit.
+   */
+  maxSharerTriggeredPer30Days: 5,
   /** Sign-ups through one link per day before the rest are held for review. */
   maxSignupsPerDay: 25,
   /** A refund or chargeback of the qualifying payment within this many days takes the reward back. */
@@ -63,11 +68,11 @@ export function maskEmail(email: string): string {
 export function referralStatusText(status: ReferralStatus): string {
   switch (status) {
     case "pending":
-      return "Signed up. Your $10 activates when they subscribe to a paid plan.";
+      return "Signed up. You both get $10 when either of you subscribes to a paid plan.";
     case "review":
-      return "Subscribed. We're doing a quick check before the $10 is added.";
+      return "Qualified. We're doing a quick check before the $10 is added.";
     case "active":
-      return "$10 building credit added to your balance.";
+      return "$10 building credit added to each of you.";
     case "rejected":
       return "Not eligible (for example, the email had an account before).";
     case "revoked":

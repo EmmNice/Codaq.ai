@@ -95,17 +95,18 @@ async function run() {
   check("nothing is credited at sign-up", before.balanceMicro === 5_000_000 && !(await ledgerOf("alice", "REFERRAL_CREDIT")).length);
   const s1 = await subscribe("bob", "ref-bob-1");
   const a1 = await profile("alice");
-  check("the referred account's first paid subscription activates $10 automatically", s1.applied && (await referral("bob"))?.status === "active" && a1.balanceMicro === 15_000_000, { s1, bal: a1.balanceMicro, st: (await referral("bob"))?.status });
-  check("it's recorded on the referrer's ledger as building credit", (await ledgerOf("alice", "REFERRAL_CREDIT")).length === 1);
-  check("the referred customer's own plan was applied normally", (await profile("bob")).plan === "PRO");
+  const b1 = await profile("bob");
+  check("the referred account subscribing activates $10 for the sharer automatically", s1.applied && (await referral("bob"))?.status === "active" && a1.balanceMicro === 15_000_000, { s1, bal: a1.balanceMicro, st: (await referral("bob"))?.status });
+  check("…and $10 for the new account too, on top of its plan credit", b1.plan === "PRO" && Number(b1.purchasedMicro) === 10_000_000 && (await ledgerOf("bob", "REFERRAL_CREDIT")).length === 1, { plan: b1.plan, purchased: b1.purchasedMicro });
+  check("both are on the ledgers as building credit", (await ledgerOf("alice", "REFERRAL_CREDIT")).length === 1);
   await subscribe("bob", "ref-bob-2");
-  check("a later subscription (plan switch) pays nothing more", (await profile("alice")).balanceMicro === 15_000_000 && (await ledgerOf("alice", "REFERRAL_CREDIT")).length === 1);
+  check("a later subscription (plan switch) pays nothing more", (await profile("alice")).balanceMicro === 15_000_000 && (await ledgerOf("alice", "REFERRAL_CREDIT")).length === 1 && (await ledgerOf("bob", "REFERRAL_CREDIT")).length === 1);
 
   // ── One-time issuance under concurrency ──
   await user("dan", { signupIp: "105.112.7.7" });
   await refs.recordReferral({ refereeSub: "dan", refereeEmail: "dan@example.com", code, signupIp: "105.112.7.7", credited: true });
   const par = await Promise.all(Array.from({ length: 8 }, (_, i) => refs.activateReferral({ refereeSub: "dan", reference: `ref-dan-${i}` })));
-  check("8 parallel activations pay exactly one reward", (await ledgerOf("alice", "REFERRAL_CREDIT")).length === 2 && (await profile("alice")).balanceMicro === 25_000_000, par);
+  check("8 parallel activations pay exactly one reward to each side", (await ledgerOf("alice", "REFERRAL_CREDIT")).length === 2 && (await profile("alice")).balanceMicro === 25_000_000 && (await ledgerOf("dan", "REFERRAL_CREDIT")).length === 1 && (await profile("dan")).balanceMicro === 15_000_000, par);
 
   // ── Credit survives renewal and the end of the plan (it isn't plan credit) ──
   const pa = await profile("alice");
@@ -114,7 +115,7 @@ async function run() {
 
   // ── Refund of the qualifying payment takes the reward back, once ──
   const rv = await refs.revokeReferralForPayment("ref-bob-1", "refund");
-  check("a refund of the qualifying payment removes the $10", rv.revoked && (await referral("bob"))?.status === "revoked" && (await profile("alice")).balanceMicro === 30_000_000, rv);
+  check("a refund of the qualifying payment removes the $10 from both", rv.revoked && (await referral("bob"))?.status === "revoked" && (await profile("alice")).balanceMicro === 30_000_000 && (await ledgerOf("bob", "REFERRAL_REVOKE")).length === 1, rv);
   check("the same refund webhook again changes nothing", !(await refs.revokeReferralForPayment("ref-bob-1", "refund")).revoked && (await profile("alice")).balanceMicro === 30_000_000);
   check("a revoked referral can't be paid again", (await refs.activateReferral({ refereeSub: "bob", reference: "ref-bob-3" })).status === "revoked" && (await profile("alice")).balanceMicro === 30_000_000);
 
@@ -128,7 +129,7 @@ async function run() {
   const queue = await refs.referralReviewQueue();
   check("it appears in the staff review queue", queue.items.some((i) => i.refereeSub === "eve"), queue.items.map((i) => i.refereeSub));
   await refs.staffReferralAction("staff-1", "eve", "approve", "");
-  check("staff approval pays it once and clears the queue", (await referral("eve"))?.status === "active" && (await profile("alice")).balanceMicro === 40_000_000 && !(await referral("eve"))?.GSI2PK);
+  check("staff approval pays both once and clears the queue", (await referral("eve"))?.status === "active" && (await profile("alice")).balanceMicro === 40_000_000 && (await ledgerOf("eve", "REFERRAL_CREDIT")).length === 1 && !(await referral("eve"))?.GSI2PK);
   const again = await refs.staffReferralAction("staff-1", "eve", "approve", "").then(() => "ok", (e) => e.code);
   check("approving twice is refused", again === "NOT_IN_REVIEW", again);
   const conflict = await refs.staffReferralAction("alice", "eve", "revoke", "x").then(() => "ok", (e) => e.code);
@@ -136,6 +137,9 @@ async function run() {
 
   // Same card: alice subscribes, then someone she referred pays with alice's card.
   await subscribe("alice", "ref-alice-sub", "card-alice");
+  // Her plan has since ended (the card stays on file), so the new sign-up isn't activated by her.
+  const aliceSub = (await ddb.send(new GetCommand({ TableName: T, Key: { PK: "USER#alice", SK: "SUBSCRIPTION" }, ConsistentRead: true }))).Item!;
+  await ddb.send(new PutCommand({ TableName: T, Item: { ...aliceSub, status: "ended" } }));
   await user("fred", { signupIp: "105.112.3.3" });
   await refs.recordReferral({ refereeSub: "fred", refereeEmail: "fred@example.com", code, signupIp: "105.112.3.3", credited: true });
   const balBeforeFred = (await profile("alice")).balanceMicro;
@@ -164,11 +168,37 @@ async function run() {
   await ddb.send(new PutCommand({ TableName: T, Item: { ...jp, balanceMicro: 3_000_000 } })); // jon spent $7
   const rk = await refs.revokeReferralForPayment("ref-kim-1", "dispute");
   const jp2 = await profile("jon");
-  check("a dispute after the credit was spent: balance to zero, $7 shortfall, never negative", rk.revoked && rk.takenMicro === 3_000_000 && rk.shortfallMicro === 7_000_000 && jp2.balanceMicro === 0, { rk, bal: jp2.balanceMicro });
+  check("a dispute after the sharer spent it: their balance to zero, $7 shortfall, never negative", rk.revoked && jp2.balanceMicro === 0 && (await referral("kim"))?.shortfallMicro === 7_000_000, { rk, bal: jp2.balanceMicro });
+
+  // ── Either side subscribing activates both ──
+  await user("mia", { signupIp: "102.1.1.1" });
+  const mcode = await refs.ensureReferralCode("mia");
+  await user("ned", { signupIp: "105.112.8.8" });
+  await refs.recordReferral({ refereeSub: "ned", refereeEmail: "ned@example.com", code: mcode, signupIp: "105.112.8.8", credited: true });
+  check("pending while neither has a paid plan", (await referral("ned"))?.status === "pending");
+  await subscribe("mia", "ref-mia-1");
+  const mia = await profile("mia");
+  const ned = await profile("ned");
+  check("the SHARER subscribing activates both rewards", (await referral("ned"))?.status === "active" && (await referral("ned"))?.triggeredBy === "referrer" && Number(mia.purchasedMicro) === 10_000_000 && ned.balanceMicro === 15_000_000, { st: (await referral("ned"))?.status, ned: ned.balanceMicro });
+  // A sharer who already pays: a new sign-up's rewards activate right away.
+  await user("ola", { signupIp: "105.112.11.11" });
+  const ro = await refs.recordReferral({ refereeSub: "ola", refereeEmail: "ola@example.com", code: mcode, signupIp: "105.112.11.11", credited: true });
+  check("a sign-up through a paying sharer's link activates both at once", ro?.status === "active" && (await profile("ola")).balanceMicro === 15_000_000, ro?.status);
+  // Farming: a paying sharer creating free accounts is capped (5 sharer-triggered per 30 days).
+  const farm: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    await user(`farm${i}`, { signupIp: `105.113.${i}.1` });
+    farm.push(String((await refs.recordReferral({ refereeSub: `farm${i}`, refereeEmail: `farm${i}@example.com`, code: mcode, signupIp: `105.113.${i}.1`, credited: true }))?.status));
+  }
+  check("free accounts made to farm a paying sharer's link go to review after the cap", farm.filter((x) => x === "review").length >= 2 && farm.filter((x) => x === "active").length <= 4, farm);
+  const rm = await refs.revokeReferralForPayment("ref-mia-1", "refund");
+  check("refunding the sharer's payment takes back every reward it activated", rm.count >= 2 && (await referral("ned"))?.status === "revoked" && (await referral("ola"))?.status === "revoked", rm);
 
   // ── Dashboard ──
   const dash = await refs.referralDashboard("alice");
   check("dashboard: link, sign-ups, pending and activated credit", dash.link === `https://getcodaq.com/signup?ref=${code}` && dash.totals.signups === 5 && dash.totals.active === 2 && dash.totals.earnedMicro === 20_000_000, dash.totals);
+  const dd = await refs.referralDashboard("dan");
+  check("the new account's dashboard shows its own $10 as credited", dd.welcome?.status === "active" && dd.welcome.rewardMicro === 10_000_000, dd.welcome);
   check("dashboard never shows full emails", !JSON.stringify(dash).includes("bob.okafor@"));
 }
 

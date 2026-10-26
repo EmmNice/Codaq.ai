@@ -551,10 +551,10 @@ export async function settlePayment(tx: PaymentResult, client?: Bachs): Promise<
       updatedAt: now,
     });
     await addStats({ revenueMicro: paidMicro, [`revenue_${expected.plan}`]: paidMicro, invoices_paid: 1 });
-    // A referred account's first paid subscription activates the referrer's reward (once).
+    // Referrals: a paid subscription by either person activates both $10 rewards (once).
     if (purpose === "subscribe") {
-      const { activateReferral } = await import("./referrals.js");
-      await activateReferral({ refereeSub: sub, reference: tx.reference, cardSignature: cardIdentity(card) }).catch((e) => console.error("referral activation failed", e));
+      const { onPaidSubscription } = await import("./referrals.js");
+      await onPaidSubscription({ sub, reference: tx.reference, cardSignature: cardIdentity(card) }).catch((e) => console.error("referral activation failed", e));
     }
     await audit({ actor: "bachs", action: purpose === "renewal" ? "SUBSCRIPTION_RENEWED" : "SUBSCRIPTION_STARTED", target: sub, details: { plan: expected.plan, interval: expected.interval, reference: tx.reference, chargeId: tx.chargeId, amountMinor: tx.amountMinor, currency: tx.currency } });
     await sendEmail({
