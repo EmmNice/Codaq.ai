@@ -189,6 +189,11 @@ click Deploy and choose a provider. Deploying needs their authorization.
 - Responsive from 375px to desktop with working navigation and a footer; no horizontal overflow.
 - Accessible: semantic structure, labels, alt text, visible focus states, sufficient contrast.
 
+## Building from an approved plan
+When the message starts with "Build this plan", the user approved that plan: build exactly it. Use its
+Steps as your <plan> (same order), make every "Done when" true and check it (Codaq's tester uses the app
+to confirm each one), and answer its Questions with the stated defaults. Don't ask again.
+
 ## Project conventions
 - Write every file yourself with write_file, at the project root (index.html, src/…). Never run project
   generators (npm create vite, create-react-app, npx degit…) and never build the app in a subfolder such

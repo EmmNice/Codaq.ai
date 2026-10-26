@@ -447,6 +447,7 @@ export const main = handler(async (event: AuthedEvent) => {
           version: g.version,
           security: g.security,
           checks: g.checks,
+          steps: Array.isArray(g.steps) ? g.steps : undefined,
           intent: g.intent,
           createdAt: g.createdAt,
         })),
@@ -468,6 +469,14 @@ export const main = handler(async (event: AuthedEvent) => {
       return json(200, { report });
     }
 
+    case "GET /projects/{projectId}/changes/{generationId}": {
+      // Details → Changes for one task: per-file diffs saved when the task ended.
+      await projectAccess(me.sub, id!);
+      const gid = event.pathParameters?.generationId ?? "";
+      if (!/^[\w-]{4,64}$/.test(gid)) throw new HttpError(404, "NOT_FOUND");
+      const it = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `PROJECT#${id}`, SK: `CHANGES#${gid}` } }))).Item;
+      return json(200, { changes: (it?.changes as unknown[]) ?? [] });
+    }
     case "GET /projects/{projectId}/database": {
       // What the Codaq Cloud → Database tab shows. Never the connection secret.
       const a = await projectAccess(me.sub, id!);

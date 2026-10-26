@@ -142,6 +142,8 @@ export interface Generation {
   /** Platform-verified checks run after the reply (not claims made by the model). */
   checks?: BuildChecks;
   intent?: string;
+  /** The task's steps, for Details (agent tasks since step history is kept). */
+  steps?: string[];
   createdAt: string;
 }
 

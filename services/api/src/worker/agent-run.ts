@@ -65,6 +65,7 @@ import { vetDependencies, weeklyDownloads } from "../agent/packages.js";
 import type { BrowserReport, BrowserRequest } from "../agent/browser-check.js";
 import { runAgentLoop, securityFixText, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
 import { featureFailures, testFeatures, TESTER_MODEL, type FeatureTestReport } from "../agent/feature-test.js";
+import { formatUsd, libraryNotes, taskChanges } from "@codaq/core";
 import { TOOL_AGENT_SYSTEM_PROMPT } from "../agent/tool-prompt.js";
 import { gitCredential } from "../lib/git-auth.js";
 import { recordActivity } from "../lib/activity.js";
@@ -120,6 +121,8 @@ export interface AgentJob {
 }
 
 const WEB_LANGS = /\.(jsx|tsx)$/;
+/** Credit check-in step for Ask-first tasks. */
+const CHECK_IN_MICRO = 3_000_000;
 const hasWebEntry = (files: FileMap) => Boolean(buildApp(files, "preview").entry);
 const workspaceLanguage = (files: FileMap): "node" | "python" | "go" =>
   Object.keys(files).some((p) => p.endsWith("go.mod")) ? "go" : Object.keys(files).some((p) => p.endsWith("requirements.txt") || p.endsWith(".py")) ? "python" : "node";
@@ -315,8 +318,17 @@ export async function runToolAgent(
   // One poller is shared by steering and ask_user, so each message is consumed exactly once.
   const pollSteer = steerPoller(job.sub, job.generationId);
   const pendingMessages: { id: string; text: string }[] = [];
+  // Credit check-in (Ask first): a long task pauses each time it crosses another CHECK_IN_MICRO of
+  // credit and asks whether to keep going or wrap up, instead of quietly spending to the budget.
+  let nextCheckIn = CHECK_IN_MICRO;
   const pollMessages = async () => {
     pendingMessages.push(...(await pollSteer()));
+    const spent = lastModelCharge + review.chargeMicro + media.chargeMicro;
+    if (!autonomous && !freeTask && spent >= nextCheckIn && reservedMicro > nextCheckIn) {
+      while (nextCheckIn <= spent) nextCheckIn += CHECK_IN_MICRO;
+      const a = await ask({ question: `This task has used ${formatUsd(spent)} of credit so far. Keep going?`, options: ["Keep going", "Wrap up now"] });
+      if (a && /wrap|stop|finish|enough/i.test(a)) pendingMessages.push({ id: newId(), text: "Wrap up now: finish the step you're on, run the checks, and summarize what's done and what's left. Don't start anything new." });
+    }
     return pendingMessages.splice(0);
   };
   /** How long the agent may wait for the user: up to 3 minutes, never into the finishing reserve. */
@@ -446,7 +458,12 @@ export async function runToolAgent(
   let planStreamed = false;
   /** The plan's steps, for the feature tester. */
   let planSteps: string[] = [];
-  const stream = (text: string) => send(job.connectionId, { type: "delta", generationId: job.generationId, text, costMicro: 0 });
+  /** Every activity line, kept for the task's Details view after it ends. */
+  const activityLog: string[] = [];
+  const stream = (text: string) => {
+    for (const l of text.split("\n")) if (l.trim() && !l.startsWith("<") && activityLog.length < 300) activityLog.push(l.trim().slice(0, 200));
+    return send(job.connectionId, { type: "delta", generationId: job.generationId, text, costMicro: 0 });
+  };
   const toolLabel: Record<string, string> = {
     list_files: "Looking at the project", read_file: "Reading", search_files: "Searching the code", write_file: "Writing", edit_file: "Editing", delete_file: "Deleting",
     run_command: "Running", start_server: "Starting the server", http_request: "Testing an endpoint", server_logs: "Reading server logs",
@@ -638,6 +655,9 @@ export async function runToolAgent(
   // "Fix with Codaq": scan first, then hand the agent exactly the blocking findings.
   let securityOnly: { fingerprints: string[] } | undefined;
   let userText = withRules((project as { rules?: string }).rules, withToday(withStatus(await deploymentStatusBlock(owner, job.projectId, project, files), withTemplateHint(job.prompt, files, route.intent))));
+  // Current library versions and usage for what this request needs (only those; keeps it short).
+  const libNotes = libraryNotes(job.prompt, files);
+  if (libNotes) userText = `${userText}\n\n${libNotes}`;
   if (freeTask) {
     await onEvent({ kind: "verify", text: "Scanning for security problems" });
     const first = await securityGate(ctx.files, "build", { withInspector: true, inspector: inspectOnce }).catch(() => null);
@@ -919,6 +939,15 @@ export async function runToolAgent(
 
   const iso = nowIso();
   const created = changed.filter((f) => !(f in startFiles));
+  // Details → Changes: what this task changed in each file (kept apart from the generation item).
+  await ddb
+    .send(
+      new PutCommand({
+        TableName: env.tableName,
+        Item: { PK: `PROJECT#${job.projectId}`, SK: `CHANGES#${job.generationId}`, type: "CHANGES", changes: taskChanges(startFiles, ctx.files, changed, [...ctx.deleted]), createdAt: iso, ttl: ttlIn(180 * 86400) },
+      }),
+    )
+    .catch((e) => console.warn("changes not saved", (e as Error).name));
   await ddb.send(
     new PutCommand({
       TableName: env.tableName,
@@ -934,6 +963,7 @@ export async function runToolAgent(
         files: changed,
         created,
         plan: result.plan,
+        steps: activityLog.slice(0, 300),
         deletes: [...ctx.deleted],
         model: result.modelsUsed[0] ?? model.id,
         modelsUsed: result.modelsUsed,
