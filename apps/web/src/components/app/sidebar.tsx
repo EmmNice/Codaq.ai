@@ -52,6 +52,7 @@ const MORE = [
   { href: "/workspaces", label: "Workspaces", icon: Users },
   { href: "/support", label: "Help & support", icon: LifeBuoy },
   { href: "/docs", label: "Documentation", icon: FileText },
+  { href: "/community", label: "Join our community", icon: Users },
 ];
 
 const PIN_KEY = "codaq:pinned-projects";

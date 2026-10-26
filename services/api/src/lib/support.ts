@@ -29,6 +29,8 @@ export interface TicketHeader {
   messageCount: number;
   lastAuthor: "customer" | "staff";
   assignee?: string;
+  /** "live": a live chat (paid plans), answered in real time from the console's Live tab. */
+  channel?: "live";
   createdAt: string;
   updatedAt: string;
 }
@@ -57,6 +59,7 @@ function headerView(i: Record<string, any>): TicketHeader {
     messageCount: i.messageCount ?? 0,
     lastAuthor: i.lastAuthor,
     assignee: i.assignee ?? undefined,
+    channel: i.channel === "live" ? "live" : undefined,
     createdAt: i.createdAt,
     updatedAt: i.updatedAt,
   };
@@ -72,6 +75,7 @@ export async function createTicket(input: {
   priority: TicketPriority;
   projectId?: string;
   context?: string;
+  channel?: "live";
 }): Promise<TicketHeader> {
   const id = newId();
   const iso = nowIso();
@@ -87,6 +91,7 @@ export async function createTicket(input: {
     priority: input.priority,
     status: "open" as TicketStatus,
     projectId: input.projectId ?? null,
+    ...(input.channel ? { channel: input.channel } : {}),
     messageCount: 1,
     lastAuthor: "customer" as const,
     createdAt: iso,
@@ -260,16 +265,18 @@ export async function listCustomerTickets(sub: string): Promise<TicketHeader[]> 
   return (res.Items ?? []).map(headerView);
 }
 
-export async function listInbox(status: string | undefined, cursor?: string) {
+export async function listInbox(status: string | undefined, cursor?: string, channel?: string) {
   const valid = status && ["open", "pending_customer", "resolved", "closed"].includes(status);
+  const live = channel === "live";
+  const filters = [valid ? "#s = :st" : "", live ? "#c = :live" : ""].filter(Boolean);
   const res = await ddb.send(
     new QueryCommand({
       TableName: env.tableName,
       IndexName: "GSI2",
       KeyConditionExpression: "GSI2PK = :pk",
-      FilterExpression: valid ? "#s = :st" : undefined,
-      ExpressionAttributeNames: valid ? { "#s": "status" } : undefined,
-      ExpressionAttributeValues: { ":pk": "TICKETS", ...(valid ? { ":st": status } : {}) },
+      FilterExpression: filters.length ? filters.join(" AND ") : undefined,
+      ExpressionAttributeNames: filters.length ? { ...(valid ? { "#s": "status" } : {}), ...(live ? { "#c": "channel" } : {}) } : undefined,
+      ExpressionAttributeValues: { ":pk": "TICKETS", ...(valid ? { ":st": status } : {}), ...(live ? { ":live": "live" } : {}) },
       ScanIndexForward: false,
       Limit: 100,
       ExclusiveStartKey: cursor ? JSON.parse(Buffer.from(cursor, "base64url").toString()) : undefined,

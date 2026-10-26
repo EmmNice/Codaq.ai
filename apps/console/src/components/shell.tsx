@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
+  Award,
   Activity,
   BarChart3,
   BookOpen,
@@ -41,6 +42,7 @@ const NAV: { href: string; label: string; icon: typeof Activity; group: string; 
   { href: "/subscriptions", label: "Subscriptions", icon: Repeat, group: "Customers", perm: "billing:read" },
   { href: "/support", label: "Support inbox", icon: LifeBuoy, group: "Customers", perm: "support:read" },
   { href: "/cases", label: "Cases", icon: Briefcase, group: "Customers", perm: "cases:read" },
+  { href: "/ambassadors", label: "Ambassadors", icon: Award, group: "Customers", perm: "support:read" },
   { href: "/knowledge", label: "Knowledge base", icon: BookOpen, group: "Customers", perm: ["kb:write", "support:read"] },
   { href: "/plans", label: "Plans & models", icon: Layers, group: "AI", perm: ["plans:write", "billing:read", "ai:read"] },
   { href: "/usage", label: "AI usage", icon: BarChart3, group: "AI", perm: ["ai:read", "billing:read"] },

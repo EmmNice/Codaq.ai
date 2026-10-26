@@ -28,7 +28,7 @@ export function FinalCta() {
 }
 
 const COLUMNS = [
-  { title: "Product", links: [["Features", "/features"], ["Platform", "/platform"], ["Pricing", "/pricing"], ["Docs", "/docs"]] },
+  { title: "Product", links: [["Features", "/features"], ["Platform", "/platform"], ["Pricing", "/pricing"], ["Docs", "/docs"], ["Community", "/community"]] },
   { title: "Get started", links: [["Sign up free", "/signup"], ["Log in", "/login"], ["Contact us", "/contact"]] },
   {
     title: "Legal",

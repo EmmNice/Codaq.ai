@@ -14,7 +14,7 @@ import "@codaq/core/endpoints";
 import { referralReviewQueue, staffReferralAction, staffReferralsFor } from "../lib/referrals.js";
 import { z } from "zod";
 import { handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
-import { Reason } from "./common.js";
+import { Reason, staffAudit } from "./common.js";
 import { RunRegressionBody, StopRegressionBody, startRegression, stopRegression } from "./regression.js";
 import { aiOperations, evalRuns, generationDetail, listGenerations, listRuns, overview, recentLogs, runLogs, stopRun } from "./operations.js";
 import {
@@ -38,6 +38,7 @@ import {
   updateSettings,
 } from "./platform.js";
 import { connectBachs, PaymentKeysBody } from "./payment-keys.js";
+import { decide as decideAmbassador, DecisionBody as AmbassadorDecisionBody, listApplications } from "../lib/ambassadors.js";
 import { requirePermission, staffFrom, type Staff } from "./rbac.js";
 import { addSecurityNote, analyseNow, clearSubjectScore, getPolicy, NoteBody, parseSubject, PolicyBody, RestrictionBody, restrictionDecision, securityEvents, securityOverview, subjectDetail, updatePolicy } from "./security.js";
 import type { Permission } from "@codaq/core";
@@ -168,7 +169,18 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
   "POST /v1/credit-requests/{id}/revoke": ["credit:approve", ({ staff, event, p }) => revokeCreditAllocation(staff, p.id!, parseBody(event, DecisionBody).reason)],
 
   // Support inbox: customers' bug reports and questions.
-  "GET /v1/support/tickets": ["support:read", ({ q }) => supportInbox(q.status, q.cursor)],
+  // Community: Ambassador applications (support team decides; every decision is audited).
+  "GET /v1/ambassadors": ["support:read", ({ q }) => listApplications(q.status, q.cursor)],
+  "POST /v1/ambassadors/{sub}/decision": [
+    "support:write",
+    async ({ staff, event, p }) => {
+      const body = parseBody(event, AmbassadorDecisionBody);
+      const application = await decideAmbassador(p.sub!, staff.email, body);
+      await staffAudit(staff, `AMBASSADOR_${body.decision.toUpperCase()}`, p.sub!, { reason: body.reason, email: application.email });
+      return { application };
+    },
+  ],
+  "GET /v1/support/tickets": ["support:read", ({ q }) => supportInbox(q.status, q.cursor, q.channel)],
   "GET /v1/support/tickets/{ticketId}": ["support:read", ({ p }) => ticketDetail(p.ticketId!)],
   "POST /v1/support/tickets/{ticketId}/reply": ["support:write", ({ staff, event, p }) => staffReply(staff, p.ticketId!, parseBody(event, StaffReplyBody))],
   "POST /v1/support/tickets/{ticketId}/update": ["support:write", ({ staff, event, p }) => updateTicket(staff, p.ticketId!, parseBody(event, TicketUpdateBody))],

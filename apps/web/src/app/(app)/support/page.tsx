@@ -8,6 +8,7 @@ import { TICKET_CATEGORIES } from "@codaq/core";
 import { useSession } from "@/components/app/session";
 import { ApiError, support, type SupportMessage, type SupportTicket, type TicketStatus } from "@/lib/api";
 import { useBack } from "@/lib/nav";
+import { LiveChat } from "@/components/support/live-chat";
 import { timeAgo } from "@/lib/time";
 
 const STATUS: Record<TicketStatus, { label: string; cls: string }> = {
@@ -72,6 +73,9 @@ export default function SupportPage() {
               <button type="button" className="btn-primary px-4 py-2 text-sm" onClick={() => setView("new")}>
                 <Plus className="size-4" /> New request
               </button>
+            </div>
+            <div className="mt-6">
+              <LiveChat />
             </div>
             {error && <p className="mt-6 rounded-xl border border-danger/40 bg-danger/10 p-3 text-sm text-[#ffb3c1]">{error}</p>}
             {tickets === null ? (
