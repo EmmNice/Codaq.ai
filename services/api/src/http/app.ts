@@ -2,6 +2,9 @@ import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } fr
 import { activeRestriction, notificationPrefs, buildAppConfig, MODE_ORDER, MODES, minPlanForMode, modesForPlan, isPaidPlan, keys, USERNAME_PATTERN, USERNAME_RULE, purchasablePlanForModel, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
 import { z } from "zod";
 import { referralDashboard } from "../lib/referrals.js";
+import { setSpendingCap, spendingStatus } from "../lib/spending-caps.js";
+
+const SpendingBody = z.object({ capUsd: z.number().positive().max(100_000).nullable(), warnAtPct: z.array(z.number().int().min(1).max(100)).max(10).optional(), maxConcurrent: z.number().int().min(1).max(50).nullable().optional() });
 import { getSecurityReport, listSecurityReports } from "../lib/security-reports.js";
 import { recordActivity } from "../lib/activity.js";
 import { listNotifications, markRead } from "../lib/notifications.js";
@@ -283,6 +286,13 @@ export const main = handler(async (event: AuthedEvent) => {
       );
       return json(200, { ok: true, step: body.step });
     }
+    case "GET /me/spending":
+      return json(200, await spendingStatus(me.sub));
+    case "PUT /me/spending": {
+      const b = parseBody(event, SpendingBody);
+      return json(200, await setSpendingCap(me.sub, b));
+    }
+
     case "GET /me/referrals":
       return json(200, await referralDashboard(me.sub));
 

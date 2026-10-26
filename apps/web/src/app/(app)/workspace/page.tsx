@@ -40,6 +40,7 @@ const ERROR_MESSAGES: Record<string, Notice["kind"]> = {
   AGENT_NOT_IN_PLAN: "upgrade",
   MODE_NOT_IN_PLAN: "upgrade",
   MODEL_NOT_IN_PLAN: "upgrade",
+  SPENDING_CAP: "upgrade",
   NOTHING_TO_FIX: "info",
   SECRET_REMOVED: "info",
 };

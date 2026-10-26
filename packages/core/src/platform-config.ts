@@ -67,6 +67,11 @@ export interface PlatformConfig {
   supportModel: ModelId;
   /** Daily ceiling on the assistant's raw AWS cost (USD); past it, it points people to email. */
   supportDailyCapUsd: number;
+  /**
+   * Customer spending caps (staff-controlled in Console → Settings). Customers choose their own
+   * monthly AI limit from these options; the server enforces it in every reservation.
+   */
+  spendingCaps: SpendingCapPolicy;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -88,7 +93,43 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   usdExchangeRate: 1,
   supportModel: "claude-haiku-4-5",
   supportDailyCapUsd: 5,
+  spendingCaps: { enabled: true, presetsUsd: [50, 60, 100], minUsd: 5, maxUsd: 5000, allowCustom: true, defaultWarnPct: [50, 80, 100], maxWarnings: 5 },
 };
+
+export interface SpendingCapPolicy {
+  /** Off: customers can't set caps (existing caps aren't enforced either). */
+  enabled: boolean;
+  /** Quick choices shown to customers, in USD. */
+  presetsUsd: number[];
+  /** Range a custom amount must be in, in USD. */
+  minUsd: number;
+  maxUsd: number;
+  allowCustom: boolean;
+  /** Warning levels (% of the cap) a new cap starts with; customers can change them. */
+  defaultWarnPct: number[];
+  /** Most warning levels a customer may set. */
+  maxWarnings: number;
+}
+
+/** Cleans a stored spending-cap policy: sane ranges, sorted unique presets inside them. */
+export function normalizeSpendingCaps(s: Partial<SpendingCapPolicy> | null | undefined): SpendingCapPolicy {
+  const d = DEFAULT_PLATFORM_CONFIG.spendingCaps;
+  const num = (v: unknown, lo: number, hi: number, dflt: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : dflt);
+  const minUsd = num(s?.minUsd, 1, 100_000, d.minUsd);
+  const maxUsd = Math.max(minUsd, num(s?.maxUsd, 1, 100_000, d.maxUsd));
+  const presets = (Array.isArray(s?.presetsUsd) ? s!.presetsUsd : d.presetsUsd).filter((x) => typeof x === "number" && Number.isFinite(x) && x >= minUsd && x <= maxUsd).map((x) => Math.round(x * 100) / 100);
+  const maxWarnings = Math.round(num(s?.maxWarnings, 1, 10, d.maxWarnings));
+  const warn = (Array.isArray(s?.defaultWarnPct) ? s!.defaultWarnPct : d.defaultWarnPct).filter((x) => typeof x === "number" && x > 0 && x <= 100).map(Math.round);
+  return {
+    enabled: typeof s?.enabled === "boolean" ? s.enabled : d.enabled,
+    presetsUsd: [...new Set(presets)].sort((a, b) => a - b).slice(0, 8),
+    minUsd,
+    maxUsd,
+    allowCustom: typeof s?.allowCustom === "boolean" ? s.allowCustom : d.allowCustom,
+    defaultWarnPct: [...new Set(warn)].sort((a, b) => a - b).slice(0, maxWarnings),
+    maxWarnings,
+  };
+}
 
 /** Clamps the margin floor into [MIN_MARKUP_X, MAX_MARKUP_X]; invalid input → the hard minimum. */
 export function clampMinMarkupX(x: number | null | undefined): number {
@@ -122,6 +163,7 @@ export function normalizeConfig(stored: Partial<PlatformConfig> | null | undefin
     usdExchangeRate: typeof s.usdExchangeRate === "number" && s.usdExchangeRate > 0 ? s.usdExchangeRate : 1,
     supportModel: s.supportModel && s.supportModel in MODELS && MODELS[s.supportModel].selectable ? s.supportModel : DEFAULT_PLATFORM_CONFIG.supportModel,
     supportDailyCapUsd: typeof s.supportDailyCapUsd === "number" && s.supportDailyCapUsd >= 0 ? Math.min(s.supportDailyCapUsd, 1000) : DEFAULT_PLATFORM_CONFIG.supportDailyCapUsd,
+    spendingCaps: normalizeSpendingCaps(s.spendingCaps),
   };
 }
 

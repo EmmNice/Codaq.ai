@@ -56,6 +56,7 @@ import {
   settle,
   TooManyConcurrentError,
   SpendPausedError,
+  SpendingCapError,
 } from "../lib/ledger.js";
 import { signal } from "../lib/security.js";
 import { platformConfig, spendCaps } from "../lib/platform-config.js";
@@ -391,6 +392,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
       return void (await fail(job, "TOO_MANY_CONCURRENT", "Your plan's limit of tasks running at once is reached. Wait for one to finish (Scale runs up to 4 at once)."));
     }
     if (e instanceof AccountBlockedError) return void (await fail(job, "ACCOUNT_BLOCKED", "Your account is paused."));
+    if (e instanceof SpendingCapError) return void (await fail(job, "SPENDING_CAP", e.message));
     if (e instanceof SpendPausedError) return void (await fail(job, e.code, e.userMessage));
     throw e;
   }
