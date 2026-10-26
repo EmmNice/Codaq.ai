@@ -7,6 +7,7 @@
  * any workspace container time. Everything that stops the task (budget, time, limit, loop, model
  * error) is reported, never hidden.
  */
+import { wantsNoFileChanges } from "../agent/scope.js";
 import { chargeUsage, refundUsage } from "../lib/ledger.js";
 import { isPaidPlan } from "@codaq/core";
 import { platformConfig } from "../lib/platform-config.js";
@@ -546,7 +547,10 @@ export async function runToolAgent(
     return { saved };
   };
 
+  // "Don't change the app's files": project files are read-only for this task (agent/scope.ts).
+  const readOnly = !freeTask && !job.securityFix && wantsNoFileChanges(job.prompt);
   const ctx: ToolContext = {
+    readOnly,
     media: mediaTools,
     files,
     workspace: getWorkspace,
@@ -635,6 +639,12 @@ export async function runToolAgent(
   const verify = async (): Promise<Verification> => {
     const failures: string[] = [];
     const report: Record<string, unknown> = {};
+    // Nothing in the project changed and the task wasn't a fix: the app is exactly what the user
+    // already had, so checking it would only push repair rounds (and edits) nobody asked for.
+    if ((ctx.changed.size === 0 && ctx.deleted.size === 0 && route.intent !== "debug" && route.intent !== "test" && !job.prompt.match(/\b(fix|bug|broken|error|not working)\b/i)) || readOnly) {
+      report.skipped = readOnly ? "read-only request" : "no project changes";
+      return { ok: true, failures: [], report };
+    }
     // Instant fixes first, so the platform never fails a build over a slip it can fix itself.
     const autoFixed = applyAutofix(ctx);
     if (autoFixed.length) {
@@ -771,6 +781,7 @@ export async function runToolAgent(
   const libNotes = libraryNotes(job.prompt, files);
   if (libNotes) userText = `${userText}\n\n${libNotes}`;
   if (job.attached?.preamble) userText = `${userText}\n\n${job.attached.preamble}`;
+  if (readOnly) userText = `${userText}\n\n(Codaq: the user asked for no changes to the project, so its files are read-only in this task. Deliver what they asked without editing files.)`;
   if (freeTask) {
     await onEvent({ kind: "verify", text: "Scanning for security problems" });
     const first = await securityGate(ctx.files, "build", { withInspector: true, inspector: inspectOnce }).catch(() => null);
@@ -868,7 +879,8 @@ export async function runToolAgent(
       {
         try {
           const snap = await workspace.snapshot();
-          syncResult = syncBack(ctx, snap.files, LIMITS);
+          // A read-only request keeps the project exactly as it was, whatever commands wrote.
+          if (!readOnly) syncResult = syncBack(ctx, snap.files, LIMITS);
         } catch (e) {
           console.warn("workspace sync-back failed", e);
         }

@@ -92,10 +92,13 @@ try {
   }
 
   if (parts.has("video")) {
-    const r = await run(pid, "Make a short narrated promo video (about 10 seconds, 3 scenes) for Lagos Loaves bakery and give me the MP4 link. Don't change the app's files.");
+    const r = await run(pid, process.env.VIDEO_PROMPT ?? "Make a short narrated promo video (about 10 seconds, 3 scenes) for Lagos Loaves bakery and give me the MP4 link. Don't change the app's files.");
     const g = await latest(pid);
     const msg = `${g?.message ?? ""} ${r.transcript}`;
     const url = msg.match(/https:\/\/[\w.-]+\/p\/[\w-]+\/[0-9a-f]{24}\.mp4/)?.[0];
+    const files = await h.project(pid);
+    console.log(`  METRICS changed-files=${(g?.files ?? []).length} version=${files.version} repairRounds=${g?.repairRounds ?? g?.checks?.repairRounds ?? "?"} charged=$${((g?.chargedMicro ?? 0) / 1e6).toFixed(3)} url=${url}`);
+    check("the app's files were left alone", JSON.stringify(files.files) === JSON.stringify(APP), Object.keys(files.files));
     check("the agent returned an MP4 link", Boolean(url), String(g?.message ?? "").slice(0, 400));
     if (url) {
       const res = await fetch(url);
@@ -126,6 +129,16 @@ try {
       check("the MP4 is served with a voice-over track", res.ok && bytes.includes(Buffer.from("mp4a")), { status: res.status, bytes: bytes.length });
       writeFileSync(new URL("../../../../logs/clip-final.mp4", import.meta.url), bytes);
     }
+  }
+
+  if (parts.has("change")) {
+    // Regression for read-only scoping: an ordinary change still edits files and is verified.
+    const r = await run(pid, "Change the page heading to 'Lagos Loaves Bakery' and make it deep green.");
+    const g = await latest(pid);
+    const files = await h.project(pid);
+    console.log(`  METRICS change: files=${(g?.files ?? []).length} version=${files.version} verified=${JSON.stringify(g?.checks?.evidence ?? g?.checks?.build ?? null).slice(0, 120)} charged=$${((g?.chargedMicro ?? 0) / 1e6).toFixed(3)}`);
+    check("a normal change edits the app", /Lagos Loaves Bakery/.test(files.files["src/App.jsx"] ?? ""), r.done.type);
+    check("and the platform still checked it", Boolean(g?.checks?.build?.status === "passed" || g?.checks?.evidence?.browserVerified), g?.checks?.build);
   }
 
   if (parts.has("analytics")) {

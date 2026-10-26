@@ -57,6 +57,9 @@ export interface VideoResult {
   /** What it cost Codaq (Lambda time + Polly characters), in micro-USD. */
   rawMicro?: number;
   pageErrors?: string[];
+  /** The voice and Polly engine(s) actually used. */
+  voice?: string;
+  engines?: string[];
 }
 
 /** Lambda x86 price per GB-second, and Polly per character by engine (AWS Price List, us-east-1). */
@@ -276,7 +279,8 @@ export async function renderVideo(req: VideoRequest): Promise<VideoResult> {
     const gbSeconds = (Number(process.env.AWS_LAMBDA_FUNCTION_MEMORY_SIZE ?? 3008) / 1024) * ((Date.now() - started) / 1000);
     const voiceMicro = Object.entries(charsByEngine).reduce((sum, [engine, n]) => sum + n * (POLLY_CHAR_MICRO[engine] ?? POLLY_CHAR_MICRO["long-form"]!), 0);
     const rawMicro = Math.ceil(gbSeconds * LAMBDA_GBS_MICRO + voiceMicro);
-    return { ok: true, url, posterUrl, durationSec: duration, width: fmt.width, height: fmt.height, segments: timeline.segments, rawMicro, pageErrors };
+    console.log(JSON.stringify({ rendered: url, voice, engines: Object.keys(charsByEngine), seconds: duration }));
+    return { ok: true, url, posterUrl, durationSec: duration, width: fmt.width, height: fmt.height, segments: timeline.segments, rawMicro, pageErrors, voice, engines: Object.keys(charsByEngine) };
   } catch (e) {
     console.error("video render failed", e);
     return { ok: false, error: `The video couldn't be rendered: ${(e as Error).message.slice(0, 300)}`, pageErrors };
