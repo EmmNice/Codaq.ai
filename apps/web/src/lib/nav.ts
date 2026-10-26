@@ -48,16 +48,39 @@ export function useNavTracker() {
 export function useBack(fallback = "/home") {
   const router = useRouter();
   return useCallback(() => {
+    // Go to the page the trail recorded, not the browser's previous entry: pages that use
+    // router.replace (sign-in, billing return, support, Git callbacks) make browser history skip
+    // pages, and a tab opened from a link inherits the trail but has no history at all, so
+    // router.back() could land somewhere else (e.g. Support) or do nothing.
     const trail = readTrail();
-    if (trail.length > 1) router.back();
-    else router.push(fallback);
+    const here = `${window.location.pathname}${window.location.search}`;
+    while (trail.length && trail[trail.length - 1] === here) trail.pop();
+    let target: string | undefined;
+    while (trail.length) {
+      const prev = trail[trail.length - 1]!;
+      if (!SKIP.test(prev.split("?")[0]!)) {
+        target = prev;
+        break;
+      }
+      trail.pop();
+    }
+    // Leave the target as the last entry so the tracker doesn't record it twice.
+    writeTrail(trail);
+    router.push(target ?? fallback);
   }, [router, fallback]);
 }
+
+/** Never "go back" to these: auth screens and one-time return pages. */
+const SKIP = /^\/(login|signup|forgot-password|onboarding|integrations\/(github|gitlab)\/callback|invite)(\/|$)/;
 
 /** Label for the previous in-app page, e.g. "Library", for Back buttons. */
 export function previousLabel(fallback = "Home"): string {
   if (typeof window === "undefined") return fallback;
-  const prev = readTrail().at(-2)?.split("?")[0];
+  const prev = readTrail()
+    .slice(0, -1)
+    .reverse()
+    .map((e) => e.split("?")[0]!)
+    .find((e) => !SKIP.test(e));
   const names: Record<string, string> = {
     "/home": "Home",
     "/projects": "Library",
