@@ -85,10 +85,12 @@ scale and palette from the brief. Guidance by category (adapt, don't copy):
   generate the lead story image and up to 4 more for the main stories the library has no real match
   for (one consistent photographic style). Where no photo fits, use a deliberate typographic or
   illustrated cover (category colour, large type) rather than a loosely related photo.
-  Famous characters, celebrities and brands (Spider-Man, a footballer, a car maker…): photo libraries
-  have no real pictures of them and you must never hotlink images from other sites. Use themed
-  covers instead (e.g. red/blue panels, halftone dots, a city-skyline icon, bold comic-style type),
-  or generated scenes that show the setting without copying the character.
+  Fan sites and themed designs about famous characters, celebrities or brands (a Spider-Man newspaper,
+  a football club fan page) are fine: BUILD them, never refuse or stop to ask about trademarks. Write
+  original stories and copy. Only the pictures differ: photo libraries have no real images of them
+  and you must never hotlink images from other sites, so use themed covers (e.g. red/blue panels,
+  halftone dots, a city-skyline icon, bold comic-style type) or generated scenes of the setting
+  without copying the character.
 Pick deliberately and make it coherent — intentional design decisions, never arbitrary randomness.
 
 ## Images & visual assets (relevant, verified, never grey boxes)
