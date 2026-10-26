@@ -1640,6 +1640,7 @@ function DeleteAccountPanel() {
 }
 
 interface ReferralDashboard {
+  welcome: { status: ReferralDashboard["referrals"][number]["status"]; statusText: string; rewardMicro: number; joinedAt: string; activatedAt: string | null } | null;
   code: string;
   link: string;
   rewardMicro: number;
@@ -1666,7 +1667,13 @@ function ReferralsSection() {
   const reward = formatUsd(data.rewardMicro, { precision: 0 });
   return (
     <>
-      <Panel title="Your referral link" description={`Share it with friends. When someone signs up with it and subscribes to any paid plan, you get ${reward} in building credit.`}>
+      {data.welcome && (
+        <Panel title="Your welcome reward" description={`You joined with a friend's link, so you both get ${reward}.`}>
+          <p className={`text-sm font-medium ${REFERRAL_STATUS[data.welcome.status].cls}`}>{REFERRAL_STATUS[data.welcome.status].label}</p>
+          <p className="mt-1 text-sm text-slate-2">{data.welcome.statusText}</p>
+        </Panel>
+      )}
+      <Panel title="Your referral link" description={`Share it with friends. When someone signs up with it, you each get ${reward} in building credit as soon as either of you subscribes to a paid plan.`}>
         <div className="flex items-center rounded-lg border border-line-soft bg-obsidian/60 px-3 py-2">
           <span className="truncate font-mono text-sm text-white">{data.link}</span>
           <CopyButton value={data.link} />
@@ -1708,8 +1715,8 @@ function ReferralsSection() {
       </Panel>
       <Panel title="How it works">
         <ul className="list-disc space-y-1.5 pl-5 text-sm text-slate-2">
-          <li>Each person you refer can earn you {reward} once, when their first paid subscription payment goes through.</li>
-          <li>Until then the reward shows as pending.</li>
+          <li>For each friend who signs up with your link, you both get {reward}, once.</li>
+          <li>It stays pending until either of you has a paid subscription, then it&apos;s added to both balances automatically. If you already pay for a plan, it&apos;s added as soon as they sign up.</li>
           <li>The credit is for building on Codaq. It isn&apos;t paid out as cash and stays in your balance when your plan renews.</li>
           <li>If their payment is refunded or disputed, the reward is removed. Referring yourself or creating accounts to collect rewards isn&apos;t allowed.</li>
         </ul>

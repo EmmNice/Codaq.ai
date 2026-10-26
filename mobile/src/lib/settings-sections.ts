@@ -1,4 +1,4 @@
-import { Bell, Bot, Database, KeyRound, ShieldCheck, User, UserCog } from "lucide-react-native";
+import { Bell, Bot, Database, Gift, KeyRound, ShieldCheck, User, UserCog } from "lucide-react-native";
 
 /**
  * Settings sections. Things the sidebar already has are not repeated here: Integrations (GitHub,
@@ -19,6 +19,7 @@ export const SECTIONS: { title: string; items: SettingsItem[] }[] = [
       { id: "profile", label: "Profile", icon: User, description: "Your name and how you appear" },
       { id: "account", label: "Account", icon: UserCog, description: "Email, plan and account ID" },
       { id: "security", label: "Security", icon: ShieldCheck, description: "Password and sessions" },
+      { id: "referrals", label: "Refer & earn $10", icon: Gift, description: "You and a friend each get $10 in building credit" },
     ],
   },
   {

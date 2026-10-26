@@ -20,6 +20,12 @@ interface SignupDraft {
 }
 
 function SignupForm() {
+  // Read after mount (static export): whether this visit came through a referral link.
+  const [invited, setInvited] = useState(false);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setInvited(Boolean(referralCode()));
+  }, []);
   // Hidden from people (and from autofill): only bots fill it in.
   const [honeypot, setHoneypot] = useState("");
   // Turnstile, only when the server asks for it (high-risk sign-ups with keys configured).
@@ -233,6 +239,11 @@ function SignupForm() {
           onToken={(t) => (captcha.resolve(t), setCaptcha(null))}
           onClose={() => (captcha.resolve(null), setCaptcha(null))}
         />
+      )}
+      {invited && (
+        <p className="mb-4 rounded-xl border border-pink/30 bg-pink/[0.07] px-4 py-3 text-sm text-slate-2">
+          You were invited by a friend. You both get <span className="font-medium text-white">$10 in building credit</span> as soon as either of you subscribes to a paid plan.
+        </p>
       )}
       <form onSubmit={onSignup} className="space-y-4">
         {error && (
