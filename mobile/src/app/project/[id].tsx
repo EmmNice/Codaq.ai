@@ -112,14 +112,16 @@ export default function ProjectScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per project
   }, [projectId]);
 
-  // When the agent finishes building, show the result.
+  // Like the web: on tablets (chat beside the preview) the preview comes forward as soon as a task
+  // starts; on phones the chat stays up while Codaq works and Preview opens when the build lands.
   const wasBusy = useRef(false);
   const lastGeneration = agent.generations[agent.generations.length - 1];
   useEffect(() => {
     const isBusy = Boolean(agent.stream);
+    if (!wasBusy.current && isBusy && wide) setPane("preview");
     if (wasBusy.current && !isBusy && lastGeneration?.mode === "agent" && lastGeneration.files?.length) setPane("preview");
     wasBusy.current = isBusy;
-  }, [agent.stream, lastGeneration]);
+  }, [agent.stream, lastGeneration, wide]);
 
   const publish = async () => {
     // Staff can switch publishing off from the console (maintenance); say why instead of failing.
