@@ -325,6 +325,11 @@ export default function SettingsPage() {
                       Allow a custom amount
                     </label>
                   </div>
+                  <label className="block max-w-xs">
+                    <span className="text-xs font-medium text-slate-2">&quot;Check project&quot; price (× real AWS cost)</span>
+                    <input type="number" min={1} max={10} step={0.5} value={draft.diagnosticsMarkupX} onChange={(e) => setDraft({ ...draft, diagnosticsMarkupX: Number(e.target.value) })} className={cn(inputClass, "mt-1.5 font-mono")} />
+                    <span className="mt-1 block text-[11px] text-slate">Charged to the customer&apos;s balance as its own line, outside their spending limit.</span>
+                  </label>
                   <p className="text-[11px] text-slate">Customers pick their own monthly AI limit from these options in Settings → Usage. It&apos;s enforced on the server for every task (including several at once), and AI tasks pause when it&apos;s reached. Free security fixes don&apos;t count.</p>
                 </div>
               </Card>

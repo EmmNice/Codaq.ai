@@ -3,6 +3,7 @@ import { activeRestriction, notificationPrefs, buildAppConfig, MODE_ORDER, MODES
 import { z } from "zod";
 import { referralDashboard } from "../lib/referrals.js";
 import { setSpendingCap, spendingStatus } from "../lib/spending-caps.js";
+import { listDiagnostics } from "./diagnose.js";
 
 const SpendingBody = z.object({ capUsd: z.number().positive().max(100_000).nullable(), warnAtPct: z.array(z.number().int().min(1).max(100)).max(10).optional(), maxConcurrent: z.number().int().min(1).max(50).nullable().optional() });
 import { getSecurityReport, listSecurityReports } from "../lib/security-reports.js";
@@ -286,6 +287,9 @@ export const main = handler(async (event: AuthedEvent) => {
       );
       return json(200, { ok: true, step: body.step });
     }
+    case "GET /projects/{projectId}/diagnostics":
+      return json(200, await listDiagnostics(me, event.pathParameters?.projectId ?? ""));
+
     case "GET /me/spending":
       return json(200, await spendingStatus(me.sub));
     case "PUT /me/spending": {

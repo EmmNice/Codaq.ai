@@ -410,6 +410,7 @@ export interface PlatformConfig {
   usdExchangeRate: number;
   supportModel: string;
   supportDailyCapUsd: number;
+  diagnosticsMarkupX: number;
   spendingCaps: { enabled: boolean; presetsUsd: number[]; minUsd: number; maxUsd: number; allowCustom: boolean; defaultWarnPct: number[]; maxWarnings: number };
   updatedAt?: string;
   updatedBy?: string;

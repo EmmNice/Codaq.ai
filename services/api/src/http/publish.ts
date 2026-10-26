@@ -16,6 +16,7 @@ import { requireFeature } from "../lib/platform-config.js";
 import { buildPublishArtifact, PublishValidationError, showsBadge, withBadge } from "./publish-build.js";
 import type { BrowserReport } from "../agent/browser-check.js";
 import { assertDeployable } from "../lib/deploy-gate.js";
+import { diagnose } from "./diagnose.js";
 
 const s3 = new S3Client({});
 const lambda = new LambdaClient({});
@@ -48,6 +49,8 @@ async function assertRenders(html: string, files: Record<string, string>): Promi
 /** POST /projects/{projectId}/publish — server-builds the project and uploads it to the apps CDN. */
 export const main = handler(async (event: AuthedEvent) => {
   const me = await liveCaller(event);
+  // The paid "Check project" scan runs here too: same browser check, scanners and Inspector access.
+  if (event.routeKey === "POST /projects/{projectId}/diagnose") return json(200, { report: await diagnose(me, event) });
   const projectId = event.pathParameters?.projectId ?? "";
   if ((await hit("PUBLISH", me.sub, HOUR)) > 20) throw new HttpError(429, "RATE_LIMITED", "Too many publishes. Try again later.");
 

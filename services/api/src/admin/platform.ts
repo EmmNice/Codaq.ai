@@ -312,6 +312,7 @@ export const SettingsBody = z.object({
   usdExchangeRate: z.number().positive().max(1_000_000).optional(),
   supportModel: z.enum(SELECTABLE_MODELS.map((m) => m.id) as [string, ...string[]]).optional(),
   supportDailyCapUsd: z.number().min(0).max(1000).optional(),
+  diagnosticsMarkupX: z.number().min(1).max(10).optional(),
   /** Options customers choose their own monthly spending limit from. */
   spendingCaps: z
     .object({

@@ -72,6 +72,8 @@ export interface PlatformConfig {
    * monthly AI limit from these options; the server enforces it in every reservation.
    */
   spendingCaps: SpendingCapPolicy;
+  /** Price of a "Check project" scan = its real AWS cost × this (its own line, same balance). */
+  diagnosticsMarkupX: number;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -93,6 +95,7 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   usdExchangeRate: 1,
   supportModel: "claude-haiku-4-5",
   supportDailyCapUsd: 5,
+  diagnosticsMarkupX: 3,
   spendingCaps: { enabled: true, presetsUsd: [50, 60, 100], minUsd: 5, maxUsd: 5000, allowCustom: true, defaultWarnPct: [50, 80, 100], maxWarnings: 5 },
 };
 
@@ -164,6 +167,7 @@ export function normalizeConfig(stored: Partial<PlatformConfig> | null | undefin
     supportModel: s.supportModel && s.supportModel in MODELS && MODELS[s.supportModel].selectable ? s.supportModel : DEFAULT_PLATFORM_CONFIG.supportModel,
     supportDailyCapUsd: typeof s.supportDailyCapUsd === "number" && s.supportDailyCapUsd >= 0 ? Math.min(s.supportDailyCapUsd, 1000) : DEFAULT_PLATFORM_CONFIG.supportDailyCapUsd,
     spendingCaps: normalizeSpendingCaps(s.spendingCaps),
+    diagnosticsMarkupX: typeof s.diagnosticsMarkupX === "number" && Number.isFinite(s.diagnosticsMarkupX) ? Math.min(10, Math.max(1, s.diagnosticsMarkupX)) : DEFAULT_PLATFORM_CONFIG.diagnosticsMarkupX,
   };
 }
 

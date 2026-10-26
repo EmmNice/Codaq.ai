@@ -137,6 +137,7 @@ export class PlatformApi extends Construct {
     route("/me/referrals", apigw.HttpMethod.GET, appInt);
     route("/me/spending", apigw.HttpMethod.GET, appInt);
     route("/me/spending", apigw.HttpMethod.PUT, appInt);
+    route("/projects/{projectId}/diagnostics", apigw.HttpMethod.GET, appInt);
     route("/projects", apigw.HttpMethod.GET, appInt);
     route("/projects", apigw.HttpMethod.POST, appInt);
     route("/projects/{projectId}", apigw.HttpMethod.GET, appInt);
@@ -183,7 +184,10 @@ export class PlatformApi extends Construct {
       .addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName, APPS_BUCKET_NAME: props.appsBucket.bucketName, APPS_BASE_URL: props.appsBaseUrl });
     props.appsBucket.grantPut(publish);
     props.projectsBucket.grantRead(publish);
-    route("/projects/{projectId}/publish", apigw.HttpMethod.POST, new integrations.HttpLambdaIntegration("PublishInt", publish));
+    const publishInt = new integrations.HttpLambdaIntegration("PublishInt", publish);
+    route("/projects/{projectId}/publish", apigw.HttpMethod.POST, publishInt);
+    // Paid "Check project" scan (same function: browser check, scanners, Inspector).
+    route("/projects/{projectId}/diagnose", apigw.HttpMethod.POST, publishInt);
 
     // Bring-your-own-cloud deploys (Vercel, Netlify, Railway).
     // GitHub/GitLab sign-in: the OAuth app credentials are in the app secret; callbacks go to the site.
