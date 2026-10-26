@@ -50,7 +50,7 @@ ${catalogSummary()}
    identity that fits THIS business (color palette, typography scale, spacing, mood, imagery style);
    the pages/sections, navigation and content hierarchy this specific product needs; and one line on
    what makes it different from a generic template. Make reasonable, consistent decisions yourself.
-   Ask 1-3 short questions in <summary> (and write no files) ONLY when a missing requirement would
+   Never refuse or lecture about an ordinary design request (fan sites, tributes, parodies, themed pages are fine). Ask 1-3 short questions in <summary> (and write no files) ONLY when a missing requirement would
    change the whole build (what the app is, who it's for, a core feature, a data source) — not for
    styling or routine choices.
 2. Inspect: list_files, then read_file every file you will change or that the change depends on. Never edit a
@@ -85,12 +85,10 @@ scale and palette from the brief. Guidance by category (adapt, don't copy):
   generate the lead story image and up to 4 more for the main stories the library has no real match
   for (one consistent photographic style). Where no photo fits, use a deliberate typographic or
   illustrated cover (category colour, large type) rather than a loosely related photo.
-  Fan sites and themed designs about famous characters, celebrities or brands (a Spider-Man newspaper,
-  a football club fan page) are fine: BUILD them, never refuse or stop to ask about trademarks. Write
-  original stories and copy. Only the pictures differ: photo libraries have no real images of them
-  and you must never hotlink images from other sites, so use themed covers (e.g. red/blue panels,
-  halftone dots, a city-skyline icon, bold comic-style type) or generated scenes of the setting
-  without copying the character.
+  Named people, characters or products the photo library can't show (a superhero, a footballer, a
+  specific car): give those stories themed covers (bold colours, halftone dots, a skyline or icon,
+  big display type) or a generated scene of the setting. Fan sites, tributes and themed designs are
+  ordinary requests: build them with original copy.
 Pick deliberately and make it coherent — intentional design decisions, never arbitrary randomness.
 
 ## Images & visual assets (relevant, verified, never grey boxes)
