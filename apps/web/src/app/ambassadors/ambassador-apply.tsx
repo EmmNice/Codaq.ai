@@ -74,8 +74,8 @@ export function AmbassadorApply() {
         <h3 className="text-xl font-semibold text-white">Apply in a few minutes</h3>
         <p className="mt-2 text-slate">Log in first, so we can fill in your email and username and link your application to your Codaq account.</p>
         <div className="mt-6 flex flex-wrap gap-3">
-          <Link href={`/login?next=${encodeURIComponent("/community#ambassadors")}`} className="btn-primary px-5 py-2.5">Log in to apply</Link>
-          <Link href={`/signup?next=${encodeURIComponent("/community#ambassadors")}`} className="btn-outline px-5 py-2.5">Create an account</Link>
+          <Link href={`/login?next=${encodeURIComponent("/ambassadors#apply")}`} className="btn-primary px-5 py-2.5">Log in to apply</Link>
+          <Link href={`/signup?next=${encodeURIComponent("/ambassadors#apply")}`} className="btn-outline px-5 py-2.5">Create an account</Link>
         </div>
       </div>
     );
