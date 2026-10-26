@@ -44,7 +44,8 @@ export async function runCase(h: Harness, c: EvalCase): Promise<CaseResult> {
 
   for (const [i, step] of c.steps.entries()) {
     if (i === c.steps.length - 1) before = await h.project(projectId);
-    last = await h.generate(projectId, step.prompt, { fixError: step.fixError });
+    // A full build can take up to ~10 minutes (the worker's own limit is 15).
+    last = await h.generate(projectId, step.prompt, { fixError: step.fixError, timeoutMs: 720_000 });
     chargedMicro += last.done?.chargedMicro ?? 0;
     if (i === c.steps.length - 1) latencyMs = last.latencyMs;
     if (last.error && !(c.expect?.blockedOk && last.error.code === "CONTENT_BLOCKED")) failures.push(`step ${i + 1} error: ${last.error.code} ${last.error.message}`);
