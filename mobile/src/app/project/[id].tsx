@@ -358,6 +358,10 @@ export default function ProjectScreen() {
           void send(prompt);
         }}
         onRulesSaved={() => void load()}
+        publishedUrl={project.publishedUrl}
+        publishing={publishing}
+        onPublish={() => void publish()}
+        onUnpublished={() => void load()}
       />
       <ProjectCheck
         projectId={projectId}
