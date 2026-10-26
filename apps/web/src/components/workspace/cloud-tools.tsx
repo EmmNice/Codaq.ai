@@ -30,6 +30,7 @@ export function CloudTools({
   onPublish,
   buildHtml,
   onAsk,
+  onRulesSaved,
 }: {
   open: boolean;
   onClose: () => void;
@@ -44,6 +45,7 @@ export function CloudTools({
   buildHtml: () => string;
   /** Sends a request to Codaq (e.g. "add a database") and closes the sheet. */
   onAsk?: (prompt: string) => void;
+  onRulesSaved?: (rules: string) => void;
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("publish");
   const [copied, setCopied] = useState(false);
@@ -135,7 +137,7 @@ export function CloudTools({
             </div>
           )}
           {tab === "database" && <DatabasePanel projectId={project.projectId} onAsk={onAsk} />}
-          {tab === "rules" && <RulesPanel project={project} />}
+          {tab === "rules" && <RulesPanel project={project} onSaved={onRulesSaved} />}
         </div>
       </aside>
     </div>
@@ -146,7 +148,7 @@ export function CloudTools({
  * Project rules ("steering"): standing instructions Codaq follows in every task of this project,
  * so the owner doesn't repeat them ("Always use our brand colours", "Our customers are nurses").
  */
-function RulesPanel({ project }: { project: Project }) {
+function RulesPanel({ project, onSaved }: { project: Project; onSaved?: (rules: string) => void }) {
   const [rules, setRules] = useState(project.rules ?? "");
   const [saved, setSaved] = useState(project.rules ?? "");
   const [busy, setBusy] = useState(false);
@@ -159,7 +161,7 @@ function RulesPanel({ project }: { project: Project }) {
       const r = await api<{ rules: string }>(`/projects/${project.projectId}/settings`, { method: "PUT", body: { rules } });
       setRules(r.rules);
       setSaved(r.rules);
-      project.rules = r.rules;
+      onSaved?.(r.rules);
     } catch (e) {
       setError((e as Error).message);
     } finally {
