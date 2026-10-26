@@ -68,6 +68,9 @@ export const ADMIN_ROUTES = [
   ["GET", "/v1/support/tickets/{ticketId}"],
   ["POST", "/v1/support/tickets/{ticketId}/reply"],
   ["POST", "/v1/support/tickets/{ticketId}/update"],
+  // Community: Codaq Ambassador applications
+  ["GET", "/v1/ambassadors"],
+  ["POST", "/v1/ambassadors/{sub}/decision"],
   // Knowledge base (support assistant)
   ["GET", "/v1/knowledge"],
   ["POST", "/v1/knowledge"],

@@ -6,12 +6,14 @@
  *   GET  /support/tickets/{ticketId}      a ticket and its messages (internal staff notes hidden)
  *   POST /support/tickets/{ticketId}/messages   reply
  *   POST /support/tickets/{ticketId}/status     close / reopen
+ *   GET  /support/live                    live chat (paid plans): the open conversation, if any
+ *   POST /support/live                    send a live chat message (starts the chat if needed)
  *
  * Customers only ever see their own tickets (ownership checked on every call; another user's ticket
  * id returns 404, never 403, so ids can't be probed). New tickets notify on-call staff and send the
  * customer a branded confirmation email (when SES sending is enabled for the stage).
  */
-import { bugReport, canSetStatus, supportConfirmation, SUPPORT_LIMITS, TICKET_CATEGORIES, TICKET_PRIORITIES, type TicketStatus } from "@codaq/core";
+import { bugReport, canSetStatus, isPaidPlan, supportConfirmation, SUPPORT_LIMITS, TICKET_CATEGORIES, TICKET_PRIORITIES, type TicketStatus } from "@codaq/core";
 import { z } from "zod";
 import { emailLinks, sendEmail } from "../lib/email.js";
 import { caller, liveCaller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
@@ -20,6 +22,7 @@ import { notifyStaff } from "../lib/notify.js";
 import { getProject } from "../lib/projects.js";
 import { hit, MINUTE } from "../lib/rate.js";
 import { platformConfig } from "../lib/platform-config.js";
+import { AmbassadorBody, COMMUNITY_URL, getApplication, submitApplication } from "../lib/ambassadors.js";
 import { addMessage, bumpDailyTicketCount, createTicket, getTicket, listCustomerTickets, setTicketFields } from "../lib/support.js";
 
 const L = SUPPORT_LIMITS;
@@ -33,6 +36,12 @@ const CreateTicket = z.object({
   context: z.string().max(L.contextMax).optional(),
 });
 const Reply = z.object({ body: z.string().trim().min(1).max(L.bodyMax) });
+const LiveMessage = z.object({ body: z.string().trim().min(1).max(4000) });
+
+/** The customer's open live chat (one at a time). */
+async function openLiveChat(sub: string) {
+  return (await listCustomerTickets(sub)).find((t) => t.channel === "live" && t.status !== "closed" && t.status !== "resolved");
+}
 const SetStatus = z.object({ status: z.enum(["open", "closed"]) });
 
 /** Customer-safe view of a ticket: no internal notes, no diagnostic context, no assignee. */
@@ -52,6 +61,53 @@ export const main = handler(async (event: AuthedEvent) => {
   const ticketId = event.pathParameters?.ticketId;
 
   switch (event.routeKey) {
+    // Codaq Ambassador program (Community page): the form is filled in for signed-in people.
+    case "GET /community/ambassador": {
+      const profile = await getProfile(me.sub);
+      if (!profile) throw new HttpError(404, "PROFILE_NOT_FOUND");
+      const p = profile as typeof profile & { username?: string; firstName?: string; lastName?: string };
+      return json(200, {
+        community: COMMUNITY_URL,
+        prefill: { email: p.email, username: p.username ?? null, fullName: [p.firstName, p.lastName].filter(Boolean).join(" ") || p.name || "" },
+        application: await getApplication(me.sub),
+      });
+    }
+    case "POST /community/ambassador": {
+      if ((await hit("AMBASSADOR", me.sub, MINUTE)) > 3) throw new HttpError(429, "RATE_LIMITED", "Please wait a moment and try again.");
+      const body = parseBody(event, AmbassadorBody);
+      const profile = await getProfile(me.sub);
+      if (!profile) throw new HttpError(404, "PROFILE_NOT_FOUND");
+      if (profile.status === "BANNED") throw new HttpError(403, "ACCOUNT_BLOCKED", "This account is closed.");
+      const p = profile as typeof profile & { username?: string };
+      const application = await submitApplication(me.sub, { email: p.email, username: p.username }, body);
+      await notifyStaff(`Codaq: new Ambassador application (${p.email})`, `${body.fullName} (${p.email}, ${body.country}, ${body.role}) applied to be a Codaq Ambassador.\n\nReview it in the console: Community → Ambassadors.`);
+      return json(201, { application });
+    }
+
+    // Live chat with the Codaq team: paid plans only (Free is told to upgrade).
+    case "GET /support/live":
+    case "POST /support/live": {
+      const profile = await getProfile(me.sub);
+      if (!profile) throw new HttpError(404, "PROFILE_NOT_FOUND");
+      const available = isPaidPlan(profile.plan);
+      if (event.routeKey === "GET /support/live") {
+        const chat = available ? await openLiveChat(me.sub) : undefined;
+        return json(200, { available, chat: chat ? await customerView(chat.id, me.sub) : null });
+      }
+      if (!available) throw new HttpError(402, "LIVE_SUPPORT_PAID", "Live support is included in the paid plans. Upgrade to chat with our team.");
+      if (profile.status === "BANNED") throw new HttpError(403, "ACCOUNT_BLOCKED", "This account is closed.");
+      if ((await hit("LIVE_CHAT", me.sub, MINUTE)) > 20) throw new HttpError(429, "RATE_LIMITED", "You're sending messages very fast. Please wait a moment.");
+      const { body } = parseBody(event, LiveMessage);
+      const chat = await openLiveChat(me.sub);
+      if (chat) {
+        await addMessage({ id: chat.id, author: "customer", authorName: profile.name || profile.email, body });
+        return json(200, await customerView(chat.id, me.sub));
+      }
+      const ticket = await createTicket({ sub: me.sub, email: profile.email, name: profile.name, subject: "Live chat", body, category: "other", priority: "high", channel: "live" });
+      await notifyStaff(`Codaq live chat: ${profile.email} (#${ticket.ref})`, `${profile.email} (${profile.plan}) started a live chat:\n\n${body.slice(0, 500)}\n\nAnswer it in the console: Support → Live.`);
+      return json(201, await customerView(ticket.id, me.sub));
+    }
+
     case "GET /support/tickets":
       return json(200, { tickets: (await listCustomerTickets(me.sub)).map(({ assignee: _a, sub: _s, ...t }) => t), categories: TICKET_CATEGORIES, priorities: TICKET_PRIORITIES.filter((p) => p !== "urgent") });
 

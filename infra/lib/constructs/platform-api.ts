@@ -194,6 +194,12 @@ export class PlatformApi extends Construct {
     route("/support/tickets/{ticketId}", apigw.HttpMethod.GET, supportInt);
     route("/support/tickets/{ticketId}/messages", apigw.HttpMethod.POST, supportInt);
     route("/support/tickets/{ticketId}/status", apigw.HttpMethod.POST, supportInt);
+    // Live chat (paid plans).
+    route("/support/live", apigw.HttpMethod.GET, supportInt);
+    route("/support/live", apigw.HttpMethod.POST, supportInt);
+    // Codaq Ambassador applications (Community page).
+    route("/community/ambassador", apigw.HttpMethod.GET, supportInt);
+    route("/community/ambassador", apigw.HttpMethod.POST, supportInt);
 
     // Publishing
     const publish = fn("Publish", "http/publish.ts", "main", { memorySize: 1024, timeout: Duration.seconds(29) })

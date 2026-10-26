@@ -574,8 +574,11 @@ export const adminApi = {
   rejectCredit: (id: string, reason: string) => call<{ request: CreditRequest }>(`/v1/credit-requests/${enc(id)}/reject`, { body: { reason } }),
   revokeCredit: (id: string, reason: string) => call<{ request: CreditRequest; reclaimedMicro: number }>(`/v1/credit-requests/${enc(id)}/revoke`, { body: { reason } }),
 
-  tickets: (p: { status?: string; cursor?: string | null } = {}) => call<{ tickets: Ticket[]; cursor: Cursor }>(`/v1/support/tickets${qs(p)}`),
+  tickets: (p: { status?: string; cursor?: string | null; channel?: "live" } = {}) => call<{ tickets: Ticket[]; cursor: Cursor }>(`/v1/support/tickets${qs(p)}`),
   ticket: (id: string) => call<{ ticket: Ticket; messages: TicketMessage[] }>(`/v1/support/tickets/${enc(id)}`),
+  ambassadors: (p: { status?: string; cursor?: string | null } = {}) => call<{ applications: AmbassadorApplication[]; cursor: Cursor }>(`/v1/ambassadors${qs(p)}`),
+  decideAmbassador: (sub: string, body: { decision: "approved" | "rejected"; note?: string; reason: string }) =>
+    call<{ application: AmbassadorApplication }>(`/v1/ambassadors/${encodeURIComponent(sub)}/decision`, { body }),
   replyTicket: (id: string, body: string, internal: boolean) =>
     call<{ ticket: Ticket; messages: TicketMessage[] }>(`/v1/support/tickets/${enc(id)}/reply`, { body: { body, internal } }),
   updateTicket: (id: string, body: { status?: string; priority?: string; assignToMe?: boolean; unassign?: boolean }) =>
@@ -611,6 +614,28 @@ export const adminApi = {
   revokeStaff: (sub: string, reason: string) => call<{ ok: true; email: string }>(`/v1/staff/${enc(sub)}/revoke`, { body: { reason } }),
 };
 
+export interface AmbassadorApplication {
+  sub: string;
+  email: string;
+  username?: string;
+  fullName: string;
+  country: string;
+  role: string;
+  building: string;
+  goals: string;
+  howCodaqHelps: string;
+  whyAmbassador: string;
+  community?: string;
+  hoursPerWeek: string;
+  links: string[];
+  status: "pending" | "approved" | "rejected";
+  createdAt: string;
+  updatedAt: string;
+  decidedBy?: string;
+  decidedAt?: string;
+  note?: string;
+}
+
 export interface Ticket {
   id: string;
   ref: string;
@@ -626,6 +651,8 @@ export interface Ticket {
   assignee?: string;
   createdAt: string;
   updatedAt: string;
+  /** "live": live chat (paid plans), answered on screen in real time. */
+  channel?: "live";
 }
 export interface TicketMessage {
   id: string;

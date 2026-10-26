@@ -11,6 +11,7 @@ import { Card, ErrorNote, inputClass, Loading, Pill, Table, Tabs, Td, useLoad, w
 import { adminApi, can, type Ticket, type TicketMessage } from "@/lib/admin-api";
 
 const TABS = [
+  { id: "live", label: "Live chats" },
   { id: "open", label: "Needs reply" },
   { id: "pending_customer", label: "Waiting on customer" },
   { id: "resolved", label: "Resolved" },
@@ -37,7 +38,12 @@ function SupportInbox() {
   const allowed = can.readSupport(staff.role);
   const [tab, setTab] = useState<Tab>("open");
   const [selected, setSelected] = useState<string | null>(fromUrl);
-  const { data, error, loading, refresh } = useLoad(() => (allowed ? adminApi.tickets(tab === "all" ? {} : { status: tab }) : Promise.resolve(null)), [allowed, tab]);
+  // Live chats refresh every few seconds so a new conversation shows up while you watch.
+  const { data, error, loading, refresh } = useLoad(
+    () => (allowed ? adminApi.tickets(tab === "all" ? {} : tab === "live" ? { channel: "live" } : { status: tab }) : Promise.resolve(null)),
+    [allowed, tab],
+    tab === "live" ? 4000 : undefined,
+  );
 
   if (!allowed) {
     return (
@@ -75,7 +81,7 @@ function SupportInbox() {
                   {data.tickets.map((t) => (
                     <tr key={t.id} className="cursor-pointer hover:bg-white/[0.03]" onClick={() => setSelected(t.id)}>
                       <Td className="font-mono text-xs">#{t.ref}</Td>
-                      <Td className="max-w-[280px] truncate text-white">{t.subject}{t.lastAuthor === "customer" && t.status === "open" && <span className="ml-2 inline-block size-1.5 rounded-full bg-accent align-middle" title="Customer is waiting" />}</Td>
+                      <Td className="max-w-[280px] truncate text-white">{t.channel === "live" && <span className="mr-2 rounded bg-success/20 px-1.5 py-0.5 text-[10px] font-semibold text-success">LIVE</span>}{t.subject}{t.lastAuthor === "customer" && t.status === "open" && <span className="ml-2 inline-block size-1.5 rounded-full bg-accent align-middle" title="Customer is waiting" />}</Td>
                       <Td className="text-xs">{t.email}</Td>
                       <Td className="text-xs">{t.category}</Td>
                       <Td className={cn("text-xs font-medium capitalize", PRIORITY_TONE[t.priority])}>{t.priority}</Td>
@@ -105,6 +111,13 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
   useEffect(() => {
     adminApi.ticket(id).then(setData).catch((e) => setError((e as Error).message));
   }, [id]);
+  // Live chat: new customer messages appear within a few seconds, no refresh needed.
+  const live = data?.ticket.channel === "live" && data.ticket.status !== "closed";
+  useEffect(() => {
+    if (!live) return;
+    const timer = setInterval(() => void adminApi.ticket(id).then((d) => setData((cur) => (cur && cur.messages.length === d.messages.length && cur.ticket.status === d.ticket.status ? cur : d))).catch(() => undefined), 3000);
+    return () => clearInterval(timer);
+  }, [id, live]);
 
   const act = async (fn: () => Promise<{ ticket: Ticket; messages: TicketMessage[] }>) => {
     setBusy(true);
@@ -150,7 +163,7 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
       </div>
       {error && <Alert kind="error">{error}</Alert>}
       <div className="grid gap-4 xl:grid-cols-[1fr_300px]">
-        <Card title={`#${t.ref} · ${t.subject}`}>
+        <Card title={`#${t.ref} · ${t.subject}${live ? " · live" : ""}`}>
           <ol className="divide-y divide-line-soft">
             {data.messages.map((m) => (
               <li key={m.id} className={cn("px-4 py-3", m.internal && "bg-warning/[0.06]")}>
@@ -165,7 +178,7 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
           </ol>
           {canWrite ? (
             <div className="border-t border-line-soft p-4">
-              <textarea value={reply} rows={4} maxLength={8000} onChange={(e) => setReply(e.target.value)} placeholder={internal ? "Internal note (customer won't see this)…" : "Reply to the customer (they'll get it by email)…"} className={cn(inputClass, "resize-y")} />
+              <textarea value={reply} rows={4} maxLength={8000} onChange={(e) => setReply(e.target.value)} placeholder={internal ? "Internal note (customer won't see this)…" : t.channel === "live" ? "Reply in the live chat (the customer sees it within seconds)…" : "Reply to the customer (they'll get it by email)…"} className={cn(inputClass, "resize-y")} />
               <div className="mt-2 flex items-center justify-between gap-2">
                 <label className="flex items-center gap-2 text-xs text-slate-2">
                   <input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Internal note
