@@ -9,6 +9,7 @@
  * Every route declares the minimum role it needs. Every change requires a written reason and
  * is written to the audit log (see common.staffAudit).
  */
+import { referralReviewQueue, staffReferralAction, staffReferralsFor } from "../lib/referrals.js";
 import { z } from "zod";
 import { handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
 import { Reason } from "./common.js";
@@ -67,6 +68,8 @@ const ReasonBody = z.object({ reason: Reason });
  * role" (e.g. /v1/me). The type forces every declared route to be handled. Authorisation is by
  * PERMISSION, so each role reaches only the features its permissions allow.
  */
+const ReferralActionBody = z.object({ action: z.enum(["approve", "reject", "revoke"]), note: z.string().trim().max(300).optional() });
+
 const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Promise<unknown>]> = {
   "GET /v1/me": [null, async ({ staff }) => ({ staff: { sub: staff.sub, email: staff.email, role: staff.role, roles: staff.roles, permissions: [...staff.perms] } })],
   "GET /v1/overview": ["analytics:read", () => overview()],
@@ -76,6 +79,16 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
   "POST /v1/users/{sub}/actions": [
     "users:write",
     async ({ staff, event, p }) => ({ user: await userAction(staff, p.sub!, parseBody(event, UserActionBody), event.headers["idempotency-key"]) }),
+  ],
+
+  "GET /v1/users/{sub}/referrals": ["users:read", ({ p }) => staffReferralsFor(p.sub!)],
+  "GET /v1/referrals/review": ["fraud:read", () => referralReviewQueue()],
+  "POST /v1/referrals/{sub}/actions": [
+    "credit:approve",
+    async ({ staff, event, p }) => {
+      const b = parseBody(event, ReferralActionBody);
+      return { referral: await staffReferralAction(staff.sub, p.sub!, b.action, b.note ?? "") };
+    },
   ],
 
   "GET /v1/ai": ["ai:read", () => aiOperations()],

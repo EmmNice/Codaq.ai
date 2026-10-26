@@ -1,6 +1,7 @@
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { activeRestriction, notificationPrefs, buildAppConfig, MODE_ORDER, MODES, minPlanForMode, modesForPlan, isPaidPlan, keys, USERNAME_PATTERN, USERNAME_RULE, purchasablePlanForModel, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
 import { z } from "zod";
+import { referralDashboard } from "../lib/referrals.js";
 import { getSecurityReport, listSecurityReports } from "../lib/security-reports.js";
 import { recordActivity } from "../lib/activity.js";
 import { listNotifications, markRead } from "../lib/notifications.js";
@@ -279,6 +280,9 @@ export const main = handler(async (event: AuthedEvent) => {
       );
       return json(200, { ok: true, step: body.step });
     }
+    case "GET /me/referrals":
+      return json(200, await referralDashboard(me.sub));
+
     case "GET /me/ledger": {
       const res = await ddb.send(
         new QueryCommand({

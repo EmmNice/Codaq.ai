@@ -5,7 +5,7 @@ import {
   SignUpCommand,
 } from "@aws-sdk/client-cognito-identity-provider";
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
-import { automationClient, canonicalEmail, decideSignup, farmedEmailPattern, ipAllowed, isDisposableEmail, subnetOf, type SecurityPolicy } from "@codaq/core";
+import { automationClient, canonicalEmail, normalizeReferralCode, decideSignup, farmedEmailPattern, ipAllowed, isDisposableEmail, subnetOf, type SecurityPolicy } from "@codaq/core";
 import { requireFeature } from "../lib/platform-config.js";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { z } from "zod";
@@ -52,6 +52,8 @@ const Body = z.object({
   website: z.string().max(200).optional(),
   /** Cloudflare Turnstile token, when the previous answer asked for a CAPTCHA. */
   captchaToken: z.string().max(2048).optional(),
+  /** Referral code from a shared link (?ref=). Checked when the account is created. */
+  ref: z.string().max(32).optional(),
 });
 
 export interface GateInput {
@@ -119,13 +121,13 @@ const PENDING_HOLD_SECONDS = 24 * 3600;
  * user. Two variants of one inbox ("john.doe@" / "johndoe+x@gmail.com") or two simultaneous
  * requests can therefore never both create an account. Re-sending for the same address is fine.
  */
-async function reservePending(email: string, ip: string, replacesDeleted = false, termsVersion?: string): Promise<boolean> {
+async function reservePending(email: string, ip: string, replacesDeleted = false, termsVersion?: string, referralCode?: string | null): Promise<boolean> {
   const now = Math.floor(Date.now() / 1000);
   try {
     await ddb.send(
       new PutCommand({
         TableName: env.tableName,
-        Item: { PK: `PENDING#${canonicalEmail(email)}`, SK: "SIGNUP", email: email.toLowerCase(), ip, createdAtEpoch: now, ttl: ttlIn(7 * 86400), ...(replacesDeleted ? { replacesDeleted: true } : {}), ...(termsVersion ? { termsVersion, termsAcceptedAt: new Date().toISOString() } : {}) },
+        Item: { PK: `PENDING#${canonicalEmail(email)}`, SK: "SIGNUP", email: email.toLowerCase(), ip, createdAtEpoch: now, ttl: ttlIn(7 * 86400), ...(replacesDeleted ? { replacesDeleted: true } : {}), ...(termsVersion ? { termsVersion, termsAcceptedAt: new Date().toISOString() } : {}), ...(referralCode ? { referralCode } : {}) },
         ConditionExpression: "attribute_not_exists(PK) OR attribute_not_exists(email) OR email = :email OR createdAtEpoch < :cutoff",
         ExpressionAttributeValues: { ":email": email.toLowerCase(), ":cutoff": now - PENDING_HOLD_SECONDS },
       }),
@@ -171,7 +173,7 @@ async function emailOwners(email: string): Promise<{ sub: string; status: string
 }
 
 export const main = handler(async (event: APIGatewayProxyEventV2) => {
-  const { email, password, name, replaceDeleted, termsVersion, challenge, website, captchaToken } = parseBody(event, Body);
+  const { email, password, name, replaceDeleted, termsVersion, challenge, website, captchaToken, ref } = parseBody(event, Body);
   await requireFeature("signups");
   const ip = clientIp(event);
   const net = subnetOf(ip);
@@ -276,7 +278,7 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
     });
   }
 
-  if (!(await reservePending(email, ip, Boolean(closed.length && replaceDeleted), termsVersion))) {
+  if (!(await reservePending(email, ip, Boolean(closed.length && replaceDeleted), termsVersion, normalizeReferralCode(ref)))) {
     throw new HttpError(409, "EMAIL_EXISTS", "An account with this email is already being set up. Check your inbox for the verification code, or log in.");
   }
 

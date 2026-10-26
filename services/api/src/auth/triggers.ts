@@ -1,4 +1,5 @@
 import { AdminDeleteUserCommand, CognitoIdentityProviderClient } from "@aws-sdk/client-cognito-identity-provider";
+import { recordReferral } from "../lib/referrals.js";
 import { DeleteCommand, GetCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { canonicalEmail, isDisposableEmail, passwordResetCode, verifyEmailCode, welcome } from "@codaq/core";
 import type { CustomMessageTriggerEvent, PostAuthenticationTriggerEvent, PostConfirmationTriggerEvent, PreAuthenticationTriggerEvent, PreSignUpTriggerEvent } from "aws-lambda";
@@ -113,11 +114,15 @@ export async function postConfirmation(event: PostConfirmationTriggerEvent): Pro
     for (const c of closed) await supersedeDeletedAccount(c.sub, sub);
   }
 
-  const { created } = await createProfileWithSignupCredit({ sub, email, name: attrs.name, signupIp: mine?.ip as string | undefined, termsVersion: mine?.termsVersion as string | undefined, termsAcceptedAt: mine?.termsAcceptedAt as string | undefined });
+  const { created, credited } = await createProfileWithSignupCredit({ sub, email, name: attrs.name, signupIp: mine?.ip as string | undefined, termsVersion: mine?.termsVersion as string | undefined, termsAcceptedAt: mine?.termsAcceptedAt as string | undefined });
   // Not created and no profile of our own: the atomic email-owner record belongs to someone else.
   if (!created && !(await getProfile(sub))) await rejectDuplicate("email-owner-record");
   // The sign-up hold on this email has done its job once the account exists.
   if (mine) await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: { PK: `PENDING#${canonicalEmail(email)}`, SK: "SIGNUP" }, ConditionExpression: "email = :e", ExpressionAttributeValues: { ":e": email.toLowerCase() } })).catch(() => undefined);
+  if (created && mine?.referralCode) {
+    // Never let a referral problem stop the sign-up.
+    await recordReferral({ refereeSub: sub, refereeEmail: email, code: mine.referralCode, signupIp: mine.ip as string | undefined, credited }).catch((e) => console.error("referral not recorded", e));
+  }
   if (created) await sendWelcome(sub, email, attrs.name);
   return event;
 }

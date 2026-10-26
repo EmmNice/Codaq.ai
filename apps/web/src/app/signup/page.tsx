@@ -73,7 +73,7 @@ function SignupForm() {
       // When the network looks busy or automated, the server asks for a quick proof-of-work check
       // (428 CHALLENGE_REQUIRED); the browser solves it in a second or two and sends again.
       await withPowChallenge(
-        (proofs) => api("/auth/signup", { auth: false, body: { email, password, name: name || undefined, termsVersion: TERMS_VERSION, ...(replaceDeleted ? { replaceDeleted: true } : {}), ...proofs, ...(honeypot ? { website: honeypot } : {}) } }),
+        (proofs) => api("/auth/signup", { auth: false, body: { email, password, name: name || undefined, termsVersion: TERMS_VERSION, ...(replaceDeleted ? { replaceDeleted: true } : {}), ...proofs, ...(honeypot ? { website: honeypot } : {}), ...(referralCode() ? { ref: referralCode() } : {}) } }),
         powChallengeFromError,
         () => setInfo("Checking your connection, one moment…"),
         (siteKey) => new Promise<string | null>((resolve) => setCaptcha({ siteKey, resolve })),
@@ -288,6 +288,26 @@ function PasswordChecklist({ password }: { password: string }) {
     </ul>
   );
 }
+
+const REF_KEY = "codaq-ref";
+/** A ?ref= code from a shared link, remembered for 30 days in this browser (the server checks it). */
+function rememberReferral() {
+  try {
+    const ref = new URLSearchParams(window.location.search).get("ref");
+    if (ref && /^[0-9A-Za-z-]{6,16}$/.test(ref)) localStorage.setItem(REF_KEY, JSON.stringify({ ref, at: Date.now() }));
+  } catch {
+    /* storage unavailable */
+  }
+}
+function referralCode(): string | undefined {
+  try {
+    const v = JSON.parse(localStorage.getItem(REF_KEY) ?? "null") as { ref: string; at: number } | null;
+    return v && Date.now() - v.at < 30 * 86400_000 ? v.ref : undefined;
+  } catch {
+    return undefined;
+  }
+}
+if (typeof window !== "undefined") rememberReferral();
 
 export default function SignupPage() {
   return (
