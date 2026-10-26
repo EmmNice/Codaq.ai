@@ -95,10 +95,10 @@ export async function submitApplication(sub: string, who: { email: string; usern
           paragraph("Our team reads every application personally. We'll get back to you by email soon."),
           paragraph("In the meantime, come and say hello in the community:"),
           button(COMMUNITY_URL, "Join the Codaq community"),
-          muted("You can check your application any time on the Community page."),
+          muted("You can check your application any time on the Ambassadors page."),
         ].join("\n"),
       }),
-      text: `Thank you, ${first}!\n\nWe're so happy you want to be a Codaq Ambassador. Our team reads every application personally and will get back to you by email soon.\n\nJoin the community: ${COMMUNITY_URL}\n\nYou can check your application on the Community page: ${links.appUrl}/community`,
+      text: `Thank you, ${first}!\n\nWe're so happy you want to be a Codaq Ambassador. Our team reads every application personally and will get back to you by email soon.\n\nJoin the community: ${COMMUNITY_URL}\n\nYou can check your application on the Ambassadors page. ${links.appUrl}/ambassadors`,
     },
   }).catch(() => undefined);
   return view(item);
