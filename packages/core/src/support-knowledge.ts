@@ -62,7 +62,7 @@ Codaq builds web apps from a description. You describe the app; the Codaq agent 
     a("plans", "Plans, prices and what each includes", ["plans", "pricing", "billing", "models", "upgrade"], plansArticle(planModels)),
     a("models", "Auto and the AI modes", ["models", "ai", "auto", "mode", "fast", "max"], `
 The picker next to the prompt box has Auto and three AI modes.
-- Auto (the default): Codaq picks the best model for each task. It never uses the Max models. On Free it's called "Free" and builds with Claude Haiku 4.5 and a smaller step budget.
+- Auto (the default): Codaq picks the best model for each task. It never uses the Max models. On Free it's called "Free" and builds with GPT-OSS 120B and a smaller step budget.
 - Codaq Fast: quickest and cheapest, for small edits and simple pages. Costs less than Auto.
 - Codaq Pro: balanced; costs the same as Auto.
 - Codaq Max: strongest models with deeper reasoning and more steps, for complex apps and hard bugs. Costs more.
@@ -113,7 +113,7 @@ Settings → Profile: change your first and last name and your username. The use
     a("customer-id", "Your customer ID", ["customer id", "account id", "support"], `
 Every account has a customer ID like cdq_7Kp4N9xQ2mR8, shown in Settings → Profile. It never changes. Quote it when you contact support.`),
     a("build", "Building and changing apps", ["build", "agent", "change", "fix", "error", "preview"], `
-Every plan, Free included, has the building agent (Free builds with Claude Haiku 4.5 and a smaller budget). Describe what you want in the chat. The agent shows a plan, writes files, runs the app and checks it in a browser before reporting done. Ask for changes the same way. If the preview shows an error, use "Fix with AI" (it stops after 5 attempts at the same error). Every change makes a version; use Restore to go back. You can message the agent while it works to steer it. "Ask first" mode makes it ask before sensitive steps; "Autonomous" lets it carry on.
+Every plan, Free included, has the building agent (Free builds with GPT-OSS 120B and a smaller budget). Describe what you want in the chat. The agent shows a plan, writes files, runs the app and checks it in a browser before reporting done. Ask for changes the same way. If the preview shows an error, use "Fix with AI" (it stops after 5 attempts at the same error). Every change makes a version; use Restore to go back. You can message the agent while it works to steer it. "Ask first" mode makes it ask before sensitive steps; "Autonomous" lets it carry on.
 What Codaq can build and run:
 ${CAPABILITIES.map((c) => `- ${c.stack}: preview ${c.preview ? "yes" : "no"}, run in Console ${c.run ? "yes" : "no"}, deploy: ${c.deploy}`).join("\n")}
 Not available yet: ${NOT_YET_AVAILABLE.filter((n) => !n.startsWith("a managed database")).join("; ")}.`),

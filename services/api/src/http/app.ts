@@ -174,10 +174,10 @@ export const main = handler(async (event: AuthedEvent) => {
           const ids = new Set<string>();
           for (const mm of [...modesForPlan(plan)].reverse())
             for (const id of [...MODES[mm].models.agent.heavy, ...MODES[mm].models.agent.standard, ...MODES[mm].models.agent.light, ...MODES[mm].models.chat])
-              if (planAllowsModel(plan, id, pm ?? undefined) && modelReachable(id, approved)) ids.add(id);
+              if (planAllowsModel(plan, id, pm ?? undefined) && modelReachable(id, approved) && !planAllowsModel(p.plan, id, pm ?? undefined)) ids.add(id);
           for (const c of ["light", "standard", "heavy"] as const) {
             const id = modeModelFor(m, plan, "agent", c, approved, pm ?? undefined);
-            if (id) ids.add(id);
+            if (id && !planAllowsModel(p.plan, id, pm ?? undefined)) ids.add(id);
           }
           return { id: MODES[m].id, label: MODES[m].label, description: MODES[m].description, models: [...ids].map((id) => MODELS[id as keyof typeof MODELS].label), available: modesForPlan(p.plan).includes(m), minPlan: minPlanForMode(m) };
         }),

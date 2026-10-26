@@ -87,7 +87,7 @@ const CHAT_CONTEXT_CHARS = 40_000;
  * Tried in order on "Auto" when the routed model is unavailable. Only models cheaper than the
  * routed one are used, so the credit already reserved always covers the fallback.
  */
-const FALLBACK_MODELS: ModelId[] = ["claude-haiku-4-5", "nova-pro"];
+const FALLBACK_MODELS: ModelId[] = ["claude-haiku-4-5", "nova-pro", "gpt-oss-120b", "llama-4-maverick"];
 const UNAVAILABLE_ERRORS = ["ResourceNotFoundException", "AccessDeniedException", "ServiceUnavailableException", "ModelNotReadyException"];
 const FLUSH_MS = 80;
 const CANCEL_CHECK_MS = 1500;
@@ -346,7 +346,13 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   if (planning && !byok && (job.model === "auto" || isModeChoice(job.model))) model = getModel(autoModelFor(profile.plan, "chat", "heavy", approved, config.planModels ?? undefined));
   // Plans with a fixed agent model (Free) build with it; their own picks apply to chat.
   const agentModel = limitsFor(profile.plan).agentModel;
-  if (!byok && !chat && agentModel && !config.disabledModels.includes(agentModel)) model = getModel(agentModel);
+  if (!byok && !chat && agentModel && !config.disabledModels.includes(agentModel) && planAllowsModel(profile.plan, agentModel, config.planModels ?? undefined)) model = getModel(agentModel);
+  // Last line of defence: whatever picked it, a model the plan doesn't include never runs.
+  if (!byok && !planAllowsModel(profile.plan, model.id, config.planModels ?? undefined)) {
+    const alt = autoModelFor(profile.plan, chat ? "chat" : "agent", route.complexity, approved, config.planModels ?? undefined);
+    console.warn(JSON.stringify({ generationId: job.generationId, event: "MODEL_NOT_IN_PLAN", plan: profile.plan, picked: model.id, using: alt }));
+    model = getModel(alt);
+  }
   // Auto never routes to a model staff switched off; it steps down to the next enabled one.
   if (!byok && (job.model === "auto" || isModeChoice(job.model)) && config.disabledModels.includes(model.id)) {
     const alt = FALLBACK_MODELS.find((m) => !config.disabledModels.includes(m) && planAllowsModel(profile.plan, m, config.planModels ?? undefined) && (chat || limitsFor(profile.plan).agent));
