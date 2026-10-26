@@ -76,7 +76,8 @@ export interface DiscoveredModel extends ModelAccessEntry {
 }
 export type Discovered = Record<string, DiscoveredModel>;
 /** Bound the hourly cost and run time; refused calls are free, an answer costs a fraction of a cent. */
-const MAX_DISCOVERY_PROBES = 25;
+const MAX_DISCOVERY_PROBES = 80;
+const DISCOVERY_PARALLEL = 8;
 const control = new BedrockClient({ maxAttempts: 2 });
 
 export async function discoveredModels(): Promise<Discovered> {
@@ -112,16 +113,24 @@ async function discover(before: Discovered, now: string): Promise<{ discovered: 
   if (!list) return { discovered: before, newlyCallable: [] };
   const discovered: Discovered = {};
   const newlyCallable: string[] = [];
-  // Newest-looking ids first so the cap never hides a fresh release behind old ones.
-  for (const m of [...list].sort((a, b) => b.id.localeCompare(a.id)).slice(0, MAX_DISCOVERY_PROBES)) {
-    const prev = before[m.id];
-    const r = await probe(m.callId);
-    if (!r.ok && r.transient && prev) {
-      discovered[m.id] = { ...prev, checkedAt: now, error: r.error };
-      continue;
-    }
-    discovered[m.id] = { name: m.name, provider: m.provider, callId: m.callId, ok: r.ok, checkedAt: now, ...(r.ok ? { since: prev?.ok ? prev.since : now } : { error: r.error }) };
-    if (r.ok && !prev?.ok) newlyCallable.push(m.id);
+  // Providers Codaq already offers come first (a new Claude matters more than an unknown vendor),
+  // newest-looking ids first within each, so the cap never hides the releases that matter.
+  const ours = new Set(Object.values(MODELS).map((m) => m.bedrockModelId?.replace(/^(us|global)\./, "").split(".")[0]).filter(Boolean));
+  const rank = (id: string) => (ours.has(id.split(".")[0]!) ? 0 : 1);
+  const todo = [...list].sort((a, b) => rank(a.id) - rank(b.id) || b.id.localeCompare(a.id)).slice(0, MAX_DISCOVERY_PROBES);
+  for (let i = 0; i < todo.length; i += DISCOVERY_PARALLEL) {
+    const batch = todo.slice(i, i + DISCOVERY_PARALLEL);
+    const results = await Promise.all(batch.map((m) => probe(m.callId)));
+    batch.forEach((m, j) => {
+      const r = results[j]!;
+      const prev = before[m.id];
+      if (!r.ok && r.transient && prev) {
+        discovered[m.id] = { ...prev, checkedAt: now, error: r.error };
+        return;
+      }
+      discovered[m.id] = { name: m.name, provider: m.provider, callId: m.callId, ok: r.ok, checkedAt: now, ...(r.ok ? { since: prev?.ok ? prev.since : now } : { error: r.error }) };
+      if (r.ok && !prev?.ok) newlyCallable.push(m.id);
+    });
   }
   return { discovered, newlyCallable };
 }

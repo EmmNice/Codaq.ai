@@ -58,6 +58,8 @@ describe("discovery of models that aren't in Codaq's list", () => {
     expect(r.discovered["anthropic.claude-opus-4-8"]).toMatchObject({ ok: false, name: "Claude Opus 4.8" });
     expect(r.discovered["acme.open-1"]).toMatchObject({ ok: true, callId: "acme.open-1" });
     expect(r.newlyCallable).toEqual(["acme.open-1"]);
+    // A provider Codaq already uses is checked before an unknown vendor.
+    expect(m.calls.indexOf("us.anthropic.claude-opus-4-8")).toBeLessThan(m.calls.indexOf("acme.open-1"));
     expect(m.stored?.discovered).toBeTruthy();
   });
   it("reports a model once when it starts answering", async () => {
