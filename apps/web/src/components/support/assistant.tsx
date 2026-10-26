@@ -147,12 +147,14 @@ export function SupportAssistant() {
                     Talk to a person
                   </button>
                 ) : last.handoff.reason === "sign_in" ? (
-                  <p>
-                    <Link href="/login" className="text-pink hover:underline">
-                      Sign in
-                    </Link>{" "}
-                    so we can look at your account.
-                  </p>
+                  <VisitorContact
+                    transcript={state.turns.filter((t) => t !== GREETING).slice(-12).map((t) => `${t.role === "user" ? "Me" : "Assistant"}: ${t.text}`).join("\n")}
+                    onSent={(ref) => {
+                      setTicket(ref);
+                      setState((s) => ({ ...s, turns: [...s.turns, { role: "assistant", text: `Sent to our team (request #${ref}). They'll reply to your email, usually within a day.` }] }));
+                      setLast(null);
+                    }}
+                  />
                 ) : (
                   <p>{NO_HANDOFF[last.handoff.reason ?? "plan"]}</p>
                 )}
@@ -180,5 +182,50 @@ export function SupportAssistant() {
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * Someone who can't sign in (locked out, forgot the email…) still reaches a person: their email
+ * and a few words go to the team's inbox with the conversation so far. No account needed.
+ */
+function VisitorContact({ transcript, onSent }: { transcript: string; onSent: (ref: string) => void }) {
+  const [email, setEmail] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ok = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const send = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<{ ref: string }>("/contact", {
+        auth: false,
+        body: {
+          name: email.trim().split("@")[0]!.slice(0, 80) || "Visitor",
+          email: email.trim(),
+          topic: "support",
+          subject: "Help from the support chat (not signed in)",
+          message: `${note.trim() || "I need help and can't sign in."}\n\n--- Support chat ---\n${transcript}`.slice(0, 5000),
+        },
+      });
+      onSent(r.ref);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "That didn't send. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-2">
+      <p className="font-medium text-white">Talk to a person</p>
+      <p>Can&apos;t sign in? Leave your email and our team will reply there. Or <Link href="/login" className="text-pink hover:underline">sign in</Link> if you can.</p>
+      <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Your email" autoComplete="email" className="block w-full rounded-lg border border-line bg-obsidian px-3 py-2 text-sm text-white outline-none focus:border-pink/60" />
+      <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={1000} placeholder="What do you need help with? (optional)" className="block w-full resize-none rounded-lg border border-line bg-obsidian px-3 py-2 text-sm text-white outline-none focus:border-pink/60" />
+      {error && <p className="text-[#ffb3c1]">{error}</p>}
+      <button type="button" disabled={!ok || busy} onClick={() => void send()} className="btn-primary w-full px-3 py-1.5 text-xs disabled:opacity-50">
+        {busy ? <Loader2 className="size-3.5 animate-spin" /> : null} Send to the team
+      </button>
+    </div>
   );
 }
