@@ -68,3 +68,23 @@ Limit: detection is phrase-based; unusual wording falls back to the previous beh
 ## 4. Security and cost notes
 No new external dependencies. Read-only mode only removes capabilities. The cost reduction comes from
 skipping model turns that weren't requested.
+
+## Result: checks matched to the task (fix 2)
+
+Before this change, the final browser check counted every problem on the page, including ones the app already had. A small edit to an app that already had a dead button and a broken image turned into a repair round that rewrote both.
+
+What changed:
+- The worker runs one browser check on the files as they were before the task and subtracts those failures from the final check. This is skipped for fix and debug requests, where the old problems are the job.
+- The builder gets a short note listing what was already wrong, with a pointer to Check project.
+- The agent's own browser tool reports images that were already broken as a note, not as a fix it must make.
+- Summaries drop `<thinking>` and `<response>` wrappers some models add.
+
+Measured with `eval/scope-live.ts` (prompt: change the footer text; the app has a dead button and a broken image):
+
+| Run | Repair rounds | Tool calls | Charge | Time | Old button and image |
+|---|---|---|---|---|---|
+| Before (dev) | 1 | 8 | $0.359 | 90 s | both rewritten |
+| After (dev) | 0 | 5 | $0.172 | 66 s | left alone, mentioned |
+| After (prod) | 0 | 5 | $0.173 | 83 s | left alone, mentioned |
+
+The charge for this task dropped by about half and the agent stopped changing things nobody asked for.
