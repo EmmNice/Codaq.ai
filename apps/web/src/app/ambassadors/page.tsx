@@ -34,7 +34,7 @@ export default function AmbassadorsPage() {
   return (
     <MarketingPage eyebrow="Ambassador program" title="Become a Codaq Ambassador" intro="Ambassadors are the heart of the Codaq community. They help new builders, share what they make and bring Codaq to their schools, companies and cities." cta={false}>
       <div className="mx-auto mt-10 flex max-w-4xl flex-wrap justify-center gap-3 px-5">
-        <a href="#apply" className="btn-primary px-6 py-3 text-base">Apply now</a>
+        <a href="#apply" className="btn-primary px-6 py-3 text-base">How to apply</a>
         <Link href="/community" className="btn-outline px-6 py-3 text-base">About the community</Link>
       </div>
 
