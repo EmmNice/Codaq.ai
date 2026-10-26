@@ -301,3 +301,15 @@ describe("tools", () => {
     expect(lineDiff("a\nb\nc", "a\nB\nc", "f")).toBe("--- f\n+++ f\n@@ -2,1 +2,1 @@\n-b\n+B");
   });
 });
+
+describe("summaryText keeps internal tool names out of what builders read", () => {
+  it("turns tool names (plain or in backticks) into words", async () => {
+    const { summaryText } = await import("./loop.js");
+    const out = summaryText("<summary>Checked with `check_build` (no errors) and check_in_browser — the counter went to 3.</summary>");
+    expect(out).toBe("Checked with a build check (no errors) and a browser test — the counter went to 3.");
+  });
+  it("leaves ordinary words alone", async () => {
+    const { summaryText } = await import("./loop.js");
+    expect(summaryText("<summary>I added a build step and a checklist.</summary>")).toBe("I added a build step and a checklist.");
+  });
+});

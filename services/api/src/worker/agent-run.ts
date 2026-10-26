@@ -69,7 +69,7 @@ import { checkBackend } from "../agent/backend-check.js";
 import { send } from "../lib/ws.js";
 import { vetDependencies, weeklyDownloads } from "../agent/packages.js";
 import type { BrowserReport, BrowserRequest } from "../agent/browser-check.js";
-import { runAgentLoop, securityFixText, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
+import { plainToolNames, runAgentLoop, securityFixText, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
 import { featureFailures, testFeatures, TESTER_MODEL, type FeatureTestReport } from "../agent/feature-test.js";
 import { formatUsd, libraryNotes, taskChanges } from "@codaq/core";
 import { TOOL_AGENT_SYSTEM_PROMPT } from "../agent/tool-prompt.js";
@@ -1165,13 +1165,13 @@ export async function runToolAgent(
     await recordActivity({ sub: job.sub, kind: "agent_task", projectId: job.projectId, projectName: project.name, workspaceId: (project as { workspaceId?: string }).workspaceId, detail: job.prompt.slice(0, 200), count: changedCount });
     if (changedCount > 0) {
       const url = `/workspace?p=${job.projectId}`;
-      await notify(job.sub, { kind: "agent_run", title: `Codaq finished: ${project.name}`, body: (result.finalText || job.prompt).replace(/<\/?summary>/g, "").trim().slice(0, 300), url });
+      await notify(job.sub, { kind: "agent_run", title: `Codaq finished: ${project.name}`, body: plainToolNames((result.finalText || job.prompt).replace(/<\/?summary>/g, "").trim()).slice(0, 300), url });
       const runSeconds = (Date.now() - startedAt) / 1000;
       if (runSeconds >= 60 && profile?.email && mayEmail((profile as { notificationPrefs?: object }).notificationPrefs, "agentRun")) {
         const links = emailLinks();
         await sendEmail({
           to: profile.email,
-          content: buildComplete({ projectName: project.name, projectUrl: `${links.appUrl}${url}`, summary: (result.finalText || "").replace(/<\/?summary>/g, "").trim().slice(0, 600) || undefined, preferencesUrl: `${links.appUrl}/settings?tab=notifications` }, links),
+          content: buildComplete({ projectName: project.name, projectUrl: `${links.appUrl}${url}`, summary: plainToolNames((result.finalText || "").replace(/<\/?summary>/g, "").trim()).slice(0, 600) || undefined, preferencesUrl: `${links.appUrl}/settings?tab=notifications` }, links),
           category: "noreply",
           idempotencyKey: `run#${job.generationId}`,
         }).catch((e) => console.warn("run-complete email failed", e));
