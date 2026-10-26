@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { cn } from "@codaq/ui";
@@ -35,12 +35,17 @@ export function AmbassadorApply() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  // The form only opens after "Apply now", and only for signed-in Codaq accounts.
+  const [applying, setApplying] = useState(false);
+  const router = useRouter();
 
   useEffect(() => {
     void idToken()
       .catch(() => null)
       .then(async (t) => {
         setSignedIn(Boolean(t));
+        // Back from sign-in (?apply=1): open the form straight away.
+        if (t && new URLSearchParams(window.location.search).get("apply") === "1") setApplying(true);
         if (!t) return;
         const r = await api<Info>("/community/ambassador").catch(() => null);
         if (r) {
@@ -68,18 +73,11 @@ export function AmbassadorApply() {
 
   const box = "card p-6 sm:p-8";
   if (signedIn === null) return <div className={cn(box, "flex min-h-64 items-center justify-center")}><Loader2 className="size-5 animate-spin text-slate" /></div>;
-  if (!signedIn)
-    return (
-      <div className={box}>
-        <h3 className="text-xl font-semibold text-white">Apply in a few minutes</h3>
-        <p className="mt-2 text-slate">Log in first, so we can fill in your email and username and link your application to your Codaq account.</p>
-        <div className="mt-6 flex flex-wrap gap-3">
-          <Link href={`/login?next=${encodeURIComponent("/ambassadors#apply")}`} className="btn-primary px-5 py-2.5">Log in to apply</Link>
-          <Link href={`/signup?next=${encodeURIComponent("/ambassadors#apply")}`} className="btn-outline px-5 py-2.5">Create an account</Link>
-        </div>
-      </div>
-    );
   const status = done ? "pending" : info?.application?.status;
+  const start = () => {
+    if (signedIn) return setApplying(true);
+    router.push(`/login?members=1&next=${encodeURIComponent("/ambassadors?apply=1#apply")}`);
+  };
   if (status === "pending" || status === "approved")
     return (
       <div className={cn(box, "text-center")}>
@@ -91,6 +89,18 @@ export function AmbassadorApply() {
       </div>
     );
 
+  if (!applying && status !== "rejected")
+    return (
+      <div className={cn(box, "text-center")}>
+        <h3 className="text-xl font-semibold text-white">Ready to apply?</h3>
+        <p className="mx-auto mt-2 max-w-md text-slate">
+          {signedIn ? "We'll fill in your email and username from your Codaq account." : "Sign in with your Codaq account and we'll fill in your email and username for you."}
+        </p>
+        <button type="button" onClick={start} className="btn-primary mt-6 px-6 py-3">
+          Apply now
+        </button>
+      </div>
+    );
   return (
     <form onSubmit={(e) => void submit(e)} className={cn(box, "space-y-4")}>
       <h3 className="text-xl font-semibold text-white">{status === "rejected" ? "Apply again" : "Apply to become an Ambassador"}</h3>
