@@ -291,6 +291,8 @@ export default function ProjectScreen() {
             onAutonomyChange={setAutonomy}
             onSend={(p, plan) => void send(p, plan ? { plan: true } : {})}
             onBuildPlan={(plan) => void send(`Build this plan.\n\n${plan}`)}
+            projectId={projectId}
+            onStillBroken={(g) => void send(`It's still broken after your last fix ("${g.prompt.slice(0, 200)}"). Don't guess: reproduce it again, add temporary logging around the suspect code, read the values, find the real cause, then make the smallest fix and check it.`)}
             onSteer={agent.steer}
             onStop={agent.stop}
             onDecide={agent.decide}

@@ -188,6 +188,8 @@ export interface Generation {
   checks?: BuildChecks;
   /** "plan" for a Plan-mode reply (shown as a plan card with Build this plan). */
   intent?: string;
+  /** The task's steps, for Details. */
+  steps?: string[];
   createdAt: string;
 }
 
@@ -215,6 +217,9 @@ export const projectsApi = {
   putFiles: (id: string, files: FileMap) => api<{ version: number }>(`/projects/${encodeURIComponent(id)}/files`, { method: "PUT", body: { files, baseVersion: 0 }, timeoutMs: 60_000 }),
   /** `active`: a task is running on the project right now (the socket attaches to it). */
   get: (id: string) => api<{ project: Project; files: FileMap; active?: { generationId: string; prompt: string; startedAt: string } }>(`/projects/${encodeURIComponent(id)}`),
+  /** Details → Changes of one task: per-file diffs. */
+  changes: (id: string, generationId: string) =>
+    api<{ changes: { path: string; status: "created" | "edited" | "deleted"; added: number; removed: number; diff: string; truncated?: boolean }[] }>(`/projects/${encodeURIComponent(id)}/changes/${encodeURIComponent(generationId)}`),
   generations: (id: string) => api<{ generations: Generation[] }>(`/projects/${encodeURIComponent(id)}/generations`),
   publish: (id: string, html: string) => api<{ url: string }>(`/projects/${encodeURIComponent(id)}/publish`, { body: { html } }),
   remove: (id: string) => api<{ ok: true }>(`/projects/${encodeURIComponent(id)}`, { method: "DELETE" }),
