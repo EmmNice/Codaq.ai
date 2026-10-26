@@ -3,11 +3,11 @@ import { Redirect, router, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { Check, Copy, ExternalLink, RefreshCw, Search } from "lucide-react-native";
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, Share, Switch, View, ScrollView, TextInput } from "react-native";
+import { Pressable, Share, View, ScrollView, TextInput } from "react-native";
 import { formatUsd } from "@codaq/core";
 import { getAppConfig, useAppConfig } from "@/lib/app-config";
 import { Panel, Row, SettingsPage } from "@/components/settings-ui";
-import { Alert, Button, Input, PasswordInput, Spinner, Text } from "@/components/ui";
+import { Alert, Button, Input, PasswordInput, Spinner, Text, Toggle } from "@/components/ui";
 import { accountApi, api } from "@/lib/api";
 import { changePassword } from "@/lib/auth";
 import { config } from "@/lib/config";
@@ -206,7 +206,7 @@ function AgentSection() {
         <Panel title="Autonomous mode" description="Off: Codaq asks before sensitive steps (deleting your files, new packages, destructive commands). On: it does them without asking.">
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
             <Text tone="white" style={{ fontSize: 14 }}>Autonomous mode</Text>
-            <Switch value={autonomy === "auto"} onValueChange={(v) => setAutonomy(v ? "auto" : "ask")} trackColor={{ true: t.pink, false: t.line }} thumbColor="#ffffff" accessibilityLabel="Autonomous mode" />
+            <Toggle value={autonomy === "auto"} onValueChange={(v) => setAutonomy(v ? "auto" : "ask")} trackColor={{ true: t.pink, false: t.line }} thumbColor="#ffffff" accessibilityLabel="Autonomous mode" />
           </View>
         </Panel>
       ) : (
@@ -379,7 +379,7 @@ function ModelChooser({ saved, busy, onPick, onRefresh }: { saved: ByokKey; busy
         {hasFree ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <Text style={{ fontSize: 12 }}>Free only</Text>
-            <Switch value={freeOnly} onValueChange={setFreeOnly} trackColor={{ true: t.pink, false: t.line }} thumbColor="#ffffff" accessibilityLabel="Free models only" />
+            <Toggle value={freeOnly} onValueChange={setFreeOnly} trackColor={{ true: t.pink, false: t.line }} thumbColor="#ffffff" accessibilityLabel="Free models only" />
           </View>
         ) : null}
       </View>
@@ -447,7 +447,7 @@ function ByokCard({ info, saved, inUse, onChanged }: { info: ByokProviderInfo; s
             {saved ? `${saved.hint} · checked ${timeAgo(saved.validatedAt)}${saved.lastUsedAt ? ` · last used ${timeAgo(saved.lastUsedAt)}` : ""}` : "Not added"}
           </Text>
         </View>
-        {saved ? <Switch value={saved.enabled} disabled={busy} onValueChange={(v) => void run(() => byokApi.update(info.id, { enabled: v }), v)} trackColor={{ true: t.pink, false: t.line }} thumbColor="#ffffff" accessibilityLabel={`Use my ${info.label} key`} /> : null}
+        {saved ? <Toggle value={saved.enabled} disabled={busy} onValueChange={(v) => void run(() => byokApi.update(info.id, { enabled: v }), v)} trackColor={{ true: t.pink, false: t.line }} thumbColor="#ffffff" accessibilityLabel={`Use my ${info.label} key`} /> : null}
       </View>
       {saved?.problem ? <Alert>{saved.problem.message}</Alert> : null}
       {error ? <Alert>{error}</Alert> : null}
@@ -528,7 +528,7 @@ function NotificationsSection() {
         <Text tone="white" weight="500" style={{ fontSize: 14 }}>{title}</Text>
         <Text tone="slate" style={{ marginTop: 2, fontSize: 12, lineHeight: 17 }}>{description}</Text>
       </View>
-      <Switch value={value} disabled={opts.disabled} onValueChange={onChange} trackColor={{ true: t.pink, false: t.line }} thumbColor="#ffffff" accessibilityLabel={title} />
+      <Toggle value={value} disabled={opts.disabled} onValueChange={onChange} trackColor={{ true: t.pink, false: t.line }} thumbColor="#ffffff" accessibilityLabel={title} />
     </View>
   );
   return (
@@ -616,7 +616,7 @@ function DataSection() {
                   Your <Text tone="white" style={{ fontSize: 14 }}>{renewal.planName}</Text> plan renews on {renewal.renewsOn}. Closing your account doesn&apos;t cancel it: your card is still charged unless you cancel renewal.
                 </Text>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                  <Switch value={cancelRenewal} onValueChange={setCancelRenewal} trackColor={{ true: t.pink, false: t.line }} thumbColor="#ffffff" accessibilityLabel="Cancel my plan's renewal too" />
+                  <Toggle value={cancelRenewal} onValueChange={setCancelRenewal} trackColor={{ true: t.pink, false: t.line }} thumbColor="#ffffff" accessibilityLabel="Cancel my plan's renewal too" />
                   <Text tone="white" style={{ flex: 1, fontSize: 14 }}>Cancel my plan&apos;s renewal too</Text>
                 </View>
               </View>
