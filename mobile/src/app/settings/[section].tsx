@@ -3,7 +3,7 @@ import { Redirect, router, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { Check, Copy, ExternalLink, RefreshCw, Search } from "lucide-react-native";
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, Share, Switch, View, Alert as RNAlert, ScrollView, TextInput } from "react-native";
+import { Pressable, Share, Switch, View, ScrollView, TextInput } from "react-native";
 import { formatUsd } from "@codaq/core";
 import { getAppConfig, useAppConfig } from "@/lib/app-config";
 import { Panel, Row, SettingsPage } from "@/components/settings-ui";
@@ -20,6 +20,7 @@ import { timeAgo } from "@/lib/time";
 import { byokApi, refreshByok, type ByokKey, type ByokModel, type ByokProviderInfo } from "@/lib/byok";
 import { notificationsApi, useAgentBuzz } from "@/lib/notifications";
 import { SECTIONS } from "@/lib/settings-sections";
+import { showDialog } from "@/components/dialog";
 
 const planName = (plan: string) => getAppConfig().plans[plan as keyof ReturnType<typeof getAppConfig>["plans"]]?.name ?? plan;
 type Msg = { kind: "error" | "success"; text: string } | null;
@@ -57,7 +58,7 @@ function ProfileSection() {
   // A new username is a public identity change: say what happens before doing it.
   const confirmSave = () => {
     if (!(changed && handle && me.username)) return void save();
-    RNAlert.alert(
+    showDialog(
       "Change your username?",
       `@${me.username} → @${handle}\n\nLinks and invites that use @${me.username} will stop working, and someone else can take it.`,
       [
@@ -462,7 +463,7 @@ function ByokCard({ info, saved, inUse, onChanged }: { info: ByokProviderInfo; s
               textStyle={{ fontSize: 12, color: t.dangerText }}
               style={{ minHeight: 34, paddingVertical: 6 }}
               onPress={() =>
-                RNAlert.alert(`Delete your ${info.label} key from Codaq?`, undefined, [
+                showDialog(`Delete your ${info.label} key from Codaq?`, undefined, [
                   { text: "Cancel", style: "cancel" },
                   { text: "Delete", style: "destructive", onPress: () => void run(() => byokApi.remove(info.id), false) },
                 ])

@@ -1,5 +1,4 @@
 import { router, usePathname, useGlobalSearchParams } from "expo-router";
-import * as WebBrowser from "expo-web-browser";
 import { Check, ChevronDown, ChevronsUpDown, Download, Home, Layers, LifeBuoy, Library, Lock, LogOut, Menu, Monitor, Moon, Pin, PinOff, Plus, Rocket, Search, Settings, Settings2, Sparkles, Sun, Users, X } from "lucide-react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -8,7 +7,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { formatUsd } from "@codaq/core";
 import { firstPlanWith, useAppConfig } from "@/lib/app-config";
 import { workspacesApi } from "@/lib/api";
-import { config } from "@/lib/config";
 import { useDeviceLayout } from "@/lib/device";
 import { userMessage } from "@/lib/errors";
 import { PERSONAL, useSession } from "@/lib/session";
@@ -39,7 +37,6 @@ const Ctx = createContext<ShellValue>({ openMenu: () => undefined, openNewProjec
 export const useShell = () => useContext(Ctx);
 
 const PIN_KEY = "codaq:pinned-projects";
-const openWeb = (path: string) => void WebBrowser.openBrowserAsync(`${config.siteUrl}${path}`);
 
 function NavItem({ label, icon: Icon, active, onPress, external }: { label: string; icon: typeof Home; active?: boolean; onPress: () => void; external?: boolean }) {
   const t = useTheme();
@@ -341,7 +338,7 @@ function SidebarBody({ onClose, onNew, persistent }: { onClose: () => void; onNe
         </View>
 
         <View style={{ marginTop: 20, borderTopWidth: 1, borderTopColor: t.lineSoft, paddingTop: 12, gap: 2 }}>
-          <NavItem label="Help & support" icon={LifeBuoy} external onPress={() => openWeb("/support")} />
+          <NavItem label="Help & support" icon={LifeBuoy} active={pathname === "/support"} onPress={() => go("/support")} />
         </View>
       </ScrollView>
 

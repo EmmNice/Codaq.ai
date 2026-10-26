@@ -2,11 +2,12 @@ import { File } from "expo-file-system";
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from "expo-audio";
 import { Mic, Square } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert as RNAlert, Pressable } from "react-native";
+import { ActivityIndicator, Pressable } from "react-native";
 import { Text } from "@/components/ui";
 import { api } from "@/lib/api";
 import { userMessage } from "@/lib/errors";
 import { radius, useTheme } from "@/lib/theme";
+import { showDialog } from "./dialog";
 
 const MAX_SECONDS = 60;
 
@@ -29,9 +30,9 @@ export function VoiceButton({ onText, disabled }: { onText: (text: string) => vo
       let r = await api<{ id: string; pending: boolean; text?: string }>("/voice", { method: "POST", body: { audio, contentType: "audio/mp4" }, timeoutMs: 35_000 });
       for (let i = 0; r.pending && i < 4; i++) r = { ...r, ...(await api<{ pending: boolean; text?: string }>(`/voice/${r.id}`, { method: "POST", body: {}, timeoutMs: 35_000 })) };
       if (r.text) onText(r.text);
-      else RNAlert.alert("Voice", "We couldn't hear anything. Try again a little closer to the microphone.");
+      else showDialog("Voice", "We couldn't hear anything. Try again a little closer to the microphone.");
     } catch (e) {
-      RNAlert.alert("Voice", userMessage(e));
+      showDialog("Voice", userMessage(e));
     } finally {
       setWorking(false);
       new File(uri).delete?.();
@@ -58,7 +59,7 @@ export function VoiceButton({ onText, disabled }: { onText: (text: string) => vo
   const start = async () => {
     const perm = await AudioModule.requestRecordingPermissionsAsync();
     if (!perm.granted) {
-      RNAlert.alert("Microphone", "Allow microphone access in Settings to speak your messages.");
+      showDialog("Microphone", "Allow microphone access in Settings to speak your messages.");
       return;
     }
     await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });

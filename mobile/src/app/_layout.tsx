@@ -10,6 +10,7 @@ import { AlertTriangle } from "lucide-react-native";
 import { useEffect } from "react";
 import { Linking, Platform, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { DialogHost } from "@/components/dialog";
 import { LogoMark } from "@/components/logo";
 import { ShellProvider } from "@/components/sidebar";
 import { Button, Text } from "@/components/ui";
@@ -101,6 +102,7 @@ function RootStack() {
           <Stack.Screen name="integrations" />
           <Stack.Screen name="workspaces" />
           <Stack.Screen name="plans" />
+          <Stack.Screen name="support" />
         </Stack.Protected>
         <Stack.Screen name="diagnostics" options={{ headerShown: true, title: "Diagnostics" }} />
         <Stack.Screen name="oauth-return" options={{ animation: "none" }} />
@@ -126,6 +128,7 @@ export default function RootLayout() {
       <SessionProvider>
         <ShellProvider>
           <RootStack />
+          <DialogHost />
         </ShellProvider>
       </SessionProvider>
     </SafeAreaProvider>

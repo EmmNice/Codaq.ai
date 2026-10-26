@@ -1,12 +1,13 @@
 import * as WebBrowser from "expo-web-browser";
 import { CheckCircle2, ExternalLink } from "lucide-react-native";
 import { useState } from "react";
-import { Alert as RNAlert, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { config } from "@/lib/config";
 import { userMessage } from "@/lib/errors";
 import { integrationsApi, signInWithGit, type Connected, type GitHost, type ProviderId } from "@/lib/integrations";
 import { radius, useTheme } from "@/lib/theme";
 import { Alert, Button, PasswordInput, Text } from "./ui";
+import { showDialog } from "./dialog";
 
 /**
  * Connect / disconnect an account (web: git-connect.tsx and the integrations ProviderCard).
@@ -80,12 +81,12 @@ export function TokenConnect({
           accessibilityLabel={`Disconnect ${label}`}
           hitSlop={8}
           onPress={() =>
-            RNAlert.alert(`Disconnect ${label}?`, isGit && connected.authType === "oauth" ? "Codaq will stop working on your repositories." : "Codaq will delete the stored token.", [
+            showDialog(`Disconnect ${label}?`, isGit && connected.authType === "oauth" ? "Codaq will stop working on your repositories." : "Codaq will delete the stored token.", [
               { text: "Cancel", style: "cancel" },
               {
                 text: "Disconnect",
                 style: "destructive",
-                onPress: () => void integrationsApi.disconnect(provider).then(onChange, (e: unknown) => RNAlert.alert("Couldn't disconnect", userMessage(e))),
+                onPress: () => integrationsApi.disconnect(provider).then(onChange),
               },
             ])
           }

@@ -1,7 +1,7 @@
 import * as WebBrowser from "expo-web-browser";
 import { Check, CreditCard } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert as RNAlert, Pressable, TextInput, View } from "react-native";
+import { Pressable, TextInput, View } from "react-native";
 import { planCreditLine, planFeatures, formatUsd, yearlyPriceMicro, type PlanId } from "@codaq/core";
 import { Badge, Page, SectionLabel, Tabs } from "@/components/page";
 import { Alert, Button, Card, Text } from "@/components/ui";
@@ -14,6 +14,7 @@ import { openLegal } from "@/lib/legal";
 import { useMe, useSession } from "@/lib/session";
 import { fonts, radius, useTheme } from "@/lib/theme";
 import { timeAgo } from "@/lib/time";
+import { showDialog } from "@/components/dialog";
 
 /**
  * Plans & billing: the one place for your plan, subscribing, Pay as you go credit, credits left and
@@ -147,7 +148,7 @@ export default function Billing() {
       setBusy(null);
     }
   };
-  const confirm = (title: string, body: string, yes: string, fn: () => void) => RNAlert.alert(title, body, [{ text: "Keep it", style: "cancel" }, { text: yes, style: "destructive", onPress: fn }]);
+  const confirm = (title: string, body: string, yes: string, fn: () => void) => showDialog(title, body, [{ text: "Keep it", style: "cancel" }, { text: yes, style: "destructive", onPress: fn }]);
 
   const paid = cfg.planOrder.filter((id): id is PaidPlanId => cfg.paidPlans.includes(id) && Boolean(cfg.plans[id]));
   const columns = d.width >= 1000 ? 3 : d.large ? 2 : 1;
