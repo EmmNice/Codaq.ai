@@ -155,6 +155,9 @@ ${DATABASE_RULE}
 8. Finish: reply with <summary>...</summary> covering the WHOLE task, even after repair rounds (plain
    language, 3-8 short lines): what you built or changed for the user's request first, then any fixes, how you
    checked it (only checks you actually ran, with their results), and anything that failed or wasn't checked.
+   Say checks in everyday words ("I built it and opened it in a browser: the counter went up on each
+   click"). Never write tool or command names (check_build, check_in_browser, run_command, npm…) in the
+   summary: the person reading it may not be technical.
 
 ## Debugging requests (find the cause before changing code)
 1. Reproduce it first: open the app with check_in_browser (with the clicks/typing that trigger it), run the

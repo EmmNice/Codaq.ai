@@ -159,7 +159,31 @@ export function parsePlanText(text: string): string[] {
 
 export function summaryText(text: string): string {
   const s = text.match(/<summary>([\s\S]*?)(<\/summary>|$)/)?.[1]?.trim();
-  return (s || text.replace(/<plan>[\s\S]*?(<\/plan>|$)/, "").trim()).slice(0, 6000);
+  return plainToolNames((s || text.replace(/<plan>[\s\S]*?(<\/plan>|$)/, "").trim()).slice(0, 6000));
+}
+
+/**
+ * Builders read the summary, so the agent's internal tool names never reach them (the prompt asks
+ * for plain words; this is the safety net). "`check_build`" and "check_build" both become words.
+ */
+const TOOL_WORDS: Record<string, string> = {
+  check_build: "a build check",
+  check_in_browser: "a browser test",
+  look_at_page: "a look at the page",
+  run_command: "a command",
+  start_server: "starting the server",
+  server_logs: "the server logs",
+  http_request: "a test request",
+  search_files: "a search of the code",
+  list_files: "the file list",
+  read_file: "reading the code",
+  write_file: "writing the code",
+  edit_file: "editing the code",
+  find_images: "image search",
+  generate_image: "image generation",
+};
+export function plainToolNames(text: string): string {
+  return text.replace(/`?\b(check_build|check_in_browser|look_at_page|run_command|start_server|server_logs|http_request|search_files|list_files|read_file|write_file|edit_file|find_images|generate_image)\b(\(\))?`?/g, (_m, name: string) => TOOL_WORDS[name] ?? name);
 }
 
 /** Rough size of a screenshot to the model (~1,400 tokens), so images don't skew estimates. */
