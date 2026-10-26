@@ -1,5 +1,6 @@
 "use client";
 
+import { ModelLogo } from "@/components/prompt/model-logo";
 import { formatCredits, formatElapsed, MODELS, MODES } from "@codaq/core";
 import { AttachmentChips, useAttachments } from "@/components/prompt/attachments";
 import { PlanPill, PlusMenu } from "@/components/prompt/plus-menu";
@@ -505,7 +506,10 @@ function ReplyFooter({ g, onDetails, onRestore }: { g: Generation; onDetails?: (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-white/[0.06] bg-white/[0.02] px-2.5 py-1.5 tabular-nums">
           <span title="1 credit = $0.01">Credits used: {formatCredits(g.chargedMicro ?? 0)}</span>
           {g.latencyMs ? <span>Worked for {formatElapsed(g.latencyMs)}</span> : null}
-          <span>{modelLabel(g.model)}</span>
+          <span className="inline-flex items-center gap-1.5">
+            {g.model && g.model in MODELS && <ModelLogo name={modelLabel(g.model)} className="size-4 rounded bg-transparent [&_img]:size-3.5" />}
+            {modelLabel(g.model)}
+          </span>
           {onDetails && (
             <button type="button" onClick={onDetails} className="hover:text-white" title="Every step and change this task made">
               Details

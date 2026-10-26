@@ -7,6 +7,7 @@ import { MODE_ORDER, MODES, PLANS, type ByokProvider, type ModeChoiceId, type Mo
 import { Cpu } from "lucide-react";
 import { UnlockDialog } from "./unlock-dialog";
 import { cn } from "@codaq/ui";
+import { ModelLogo } from "./model-logo";
 
 /**
  * What the customer picks: Auto (the default: Codaq picks the best model for each task) or one of
@@ -148,7 +149,7 @@ export function ModelPicker({
                   }}
                   className={cn("flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-white/5", lock && "opacity-70", selected && "bg-pink/10")}
                 >
-                  <Icon className="mt-0.5 size-4 shrink-0 text-pink" />
+                  {modelOptions.some((m) => m.id === o.id) ? <ModelLogo name={o.label} className="size-5 rounded" /> : <Icon className="mt-0.5 size-4 shrink-0 text-pink" />}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-white">
                       {o.label}
