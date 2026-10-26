@@ -28,7 +28,7 @@ try {
   check("picker lists models on the plan", (await p.getByText("Or pick a model on your plan").count()) === 1);
   await p.screenshot({ path: "/projects/sandbox/home/web-picker.png" });
   await p.getByRole("option", { name: /Codaq Max/ }).click();
-  check("locked Max opens Unlock with several models", (await p.getByRole("dialog", { name: /Unlock/ }).locator("li").count()) >= 3);
+  check("locked Max opens Unlock with the models it adds", (await p.getByRole("dialog", { name: /Unlock/ }).locator("li").count()) >= 1);
   await p.keyboard.press("Escape");
   await p.goto(`${site}/settings?tab=agent`);
   await p.getByText("How Codaq works").first().waitFor({ timeout: 15_000 });

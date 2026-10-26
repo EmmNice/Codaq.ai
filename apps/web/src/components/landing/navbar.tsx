@@ -10,6 +10,7 @@ const links = [
   { href: "/features", label: "Product" },
   { href: "/platform", label: "Platform" },
   { href: "/pricing", label: "Pricing" },
+  { href: "/community", label: "Community" },
   { href: "/docs", label: "Docs" },
 ];
 
