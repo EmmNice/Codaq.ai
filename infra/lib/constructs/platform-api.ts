@@ -70,6 +70,8 @@ export class PlatformApi extends Construct {
   readonly wsUrl: string;
   /** CDN for agent-generated images, when the stage has image generation. */
   assetsBaseUrl?: string;
+  /** Bucket + CDN for agent-generated images and videos, when the stage has them. */
+  assets?: GeneratedAssets;
   readonly functions: Record<"app" | "worker" | "support" | "workerFailure" | "sweeper" | "publish" | "deploy" | "billing" | "webhook" | "renewals" | "assistant" | "export" | "recap", ServiceFunction>;
   /** Functions that record security signals and may alert staff (granted the alert topic by the stack). */
   readonly securityFunctions: ServiceFunction[];
@@ -291,9 +293,14 @@ export class PlatformApi extends Construct {
         resources: [
           ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:*::foundation-model/${m}`),
           ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.${m}`),
+          // Attached videos (and images for models without vision): Amazon Nova 2 Lite, lib/attachments.ts.
+          "arn:aws:bedrock:*::foundation-model/amazon.nova-2-lite-v1:0",
+          `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.amazon.nova-2-lite-v1:0`,
         ],
       }),
     );
+    // Speech in attached videos (lib/attachments.ts).
+    worker.addToRolePolicy(new iam.PolicyStatement({ actions: ["transcribe:StartTranscriptionJob", "transcribe:GetTranscriptionJob"], resources: ["*"] }));
 
     // ── Bedrock Guardrail on agent input (capability "guardrails") ───────────
     // Blocks prompt attacks and abusive content, masks leaked credentials before they reach a
@@ -373,6 +380,7 @@ export class PlatformApi extends Construct {
         new iam.PolicyStatement({ actions: ["bedrock:InvokeModel"], resources: IMAGE_MODELS.map((m) => `arn:aws:bedrock:${IMAGE_MODEL_REGION}::foundation-model/${m}`) }),
       );
       this.assetsBaseUrl = assets.baseUrl;
+      this.assets = assets;
     }
 
     // ── WebSocket API ─────────────────────────────────────────────────────────
@@ -380,6 +388,8 @@ export class PlatformApi extends Construct {
     const wsDisconnect = fn("WsDisconnect", "ws/handlers.ts", "disconnect");
     const wsMessage = fn("WsMessage", "ws/handlers.ts", "message")
       .addEnvironments({ ...cognitoEnv, BUCKET_NAME: props.projectsBucket.bucketName, WORKER_FUNCTION_NAME: worker.functionName, SECRETS_KEY_ID: props.userSecretsKey.keyArn });
+    // Checks that attached files exist (HeadObject needs read) before a task starts.
+    props.projectsBucket.grantRead(wsMessage, "attachments/*");
     worker.grantInvoke(wsMessage);
     // request_secret: the value the user types is encrypted into the project env here, so it never passes through the worker.
     props.userSecretsKey.grantEncryptDecrypt(wsMessage);

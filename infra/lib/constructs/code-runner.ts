@@ -1,6 +1,7 @@
 import {
   Duration,
   Fn,
+  NestedStack,
   RemovalPolicy,
   Stack,
   aws_apigatewayv2 as apigw,
@@ -26,6 +27,14 @@ const RUN_USER = "1000:1000";
 /** Writable task-storage volumes; everything else in the container is read-only. */
 const RUN_VOLUMES = { tmp: "/tmp", app: "/app", home: "/home/codaq" } as const;
 import { Egress } from "./egress.js";
+
+/**
+ * us-east-1 AZs beyond the VPC's first two (a, b), on free /22s after the VPC's own subnets.
+ * Not us-east-1e (use1-az3): Fargate has no ARM64 (Graviton) capacity there, and every Codaq task
+ * is ARM64 (tested 2026-10-26: "Capacity is unavailable" there, tasks start fine in a-d and f).
+ * 10.0.24.0/22 stays free for it.
+ */
+const EXTRA_ISOLATED_SUBNETS = [["c", "10.0.16.0/22"], ["d", "10.0.20.0/22"], ["f", "10.0.28.0/22"]] as const;
 
 /** Base images from the AWS-hosted mirror of Docker Official Images (no Docker Hub rate limits). */
 const IMAGES = {
@@ -87,7 +96,21 @@ export class CodeRunner extends Construct {
         s3: { service: ec2.GatewayVpcEndpointAwsService.S3 },
       },
     }));
-    this.isolatedSubnets = vpc.selectSubnets({ subnetType: ec2.SubnetType.PRIVATE_ISOLATED }).subnetIds;
+    // Untrusted tasks launch across every us-east-1 Availability Zone with ARM64 Fargate (five of six) (Fargate's requirement for
+    // sustained launch-rate increases, and capacity during launch bursts). The VPC's own subnets
+    // cover the first two AZs; the other three isolated subnets are added in a nested stack with
+    // fixed CIDRs (raising maxAzs would renumber and replace the existing subnets). They share the
+    // first isolated subnet's route table, so they get the same S3/DynamoDB gateway routes and no
+    // internet route.
+    const base = vpc.selectSubnets({ subnetType: ec2.SubnetType.PRIVATE_ISOLATED });
+    const extra = new NestedStack(this, "ExtraAzs");
+    const routeTableId = base.subnets[0]!.routeTable.routeTableId;
+    const extraSubnets = EXTRA_ISOLATED_SUBNETS.map(([az, cidr]) => {
+      const sn = new ec2.CfnSubnet(extra, `Isolated-${az}`, { vpcId: vpc.vpcId, availabilityZone: `${Stack.of(this).region}${az}`, cidrBlock: cidr, mapPublicIpOnLaunch: false, tags: [{ key: "Name", value: resourceName(config, `runner-isolated-${az}`) }, { key: "aws-cdk:subnet-name", value: "isolated" }] });
+      new ec2.CfnSubnetRouteTableAssociation(extra, `Isolated-${az}-Rt`, { subnetId: sn.attrSubnetId, routeTableId });
+      return sn.attrSubnetId;
+    });
+    this.isolatedSubnets = [...base.subnetIds, ...extraSubnets];
 
     // Flow logs: a record of everything untrusted code (agent workspaces and Console runs) connects
     // to. The audit found none; they're the detection layer under the egress controls still to come.

@@ -46,6 +46,18 @@ async function assertRenders(html: string, files: Record<string, string>): Promi
   if (report.pageErrors.length) throw new HttpError(400, "RUNTIME_ERROR", `The app throws an error when it loads, so it wasn't published: ${report.pageErrors[0]!.split("\n")[0]}`);
 }
 
+/**
+ * Visitor counts for Codaq Cloud → Monitoring: one view per page load and up to three JavaScript
+ * errors, sent with sendBeacon (text/plain, so no CORS preflight; no cookies, nothing personal).
+ */
+export function withBeacon(html: string, projectId: string): string {
+  const base = process.env.BEACON_URL;
+  if (!base) return html;
+  const url = JSON.stringify(`${base.replace(/\/$/, "")}/${projectId}`);
+  const script = `<script>(function(){try{var u=${url},n=0;function s(t,m){try{navigator.sendBeacon&&navigator.sendBeacon(u,JSON.stringify({t:t,m:m||"",p:location.pathname+(location.hash||"").slice(0,40)}))}catch(e){}}s("v");addEventListener("error",function(e){if(n++<3)s("e",String(e.message||"Error"))});addEventListener("unhandledrejection",function(e){if(n++<3){var r=e.reason;s("e",String(r&&r.message||r||"Unhandled promise rejection"))}})}catch(e){}})();</script>`;
+  return /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `${script}</head>`) : `${script}${html}`;
+}
+
 /** POST /projects/{projectId}/publish — server-builds the project and uploads it to the apps CDN. */
 export const main = handler(async (event: AuthedEvent) => {
   const me = await liveCaller(event);
@@ -92,7 +104,7 @@ export const main = handler(async (event: AuthedEvent) => {
     new PutObjectCommand({
       Bucket: env.appsBucketName,
       Key: `${slug}/index.html`,
-      Body: html,
+      Body: withBeacon(html, projectId),
       ContentType: "text/html; charset=utf-8",
       CacheControl: "public, max-age=60",
       Metadata: { owner: me.sub, project: projectId },

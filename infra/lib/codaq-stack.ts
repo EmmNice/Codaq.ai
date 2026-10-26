@@ -13,6 +13,7 @@ import {
   aws_events_targets as targets,
   aws_iam as iam,
   aws_logs as logs,
+  aws_s3 as s3,
   aws_sns as sns,
 } from "aws-cdk-lib";
 import type { Construct } from "constructs";
@@ -21,6 +22,8 @@ import { AdminApi } from "./constructs/admin-api.js";
 import { AgentWorkspace } from "./constructs/agent-workspace.js";
 import { CodeRunner } from "./constructs/code-runner.js";
 import { CustomerAuth } from "./constructs/customer-auth.js";
+import { Backups } from "./constructs/backups.js";
+import { MediaStack } from "./constructs/media-stack.js";
 import { Monitoring } from "./constructs/monitoring.js";
 import { Data } from "./constructs/data.js";
 import { SesEmail } from "./constructs/email.js";
@@ -49,6 +52,8 @@ export class CodaqStack extends Stack {
     Tags.of(this).add("stage", config.stage);
 
     const data = new Data(this, "Data", config);
+    // AWS Backup: table, project files (versioned on prod) and app databases, copied to us-west-2.
+    new Backups(this, "Backups", { config, table: data.table, buckets: config.retainData ? [data.projectsBucket] : [] });
     const customers = new CustomerAuth(this, "Customers", { config, table: data.table, appSecret: data.appSecret });
     const staff = new StaffAuth(this, "Staff", config);
     const apps = new PublishedApps(this, "PublishedApps", config);
@@ -157,6 +162,26 @@ export class CodaqStack extends Stack {
     // Publish renders the built app in the browser-check Lambda before going live.
     agent.browserCheck.grantInvoke(platform.functions.publish);
     platform.functions.publish.addEnvironment("BROWSER_CHECK_FUNCTION", agent.browserCheck.functionName);
+    // Attachments, published-app analytics, custom domains and the video renderer (nested stack).
+    const media = new MediaStack(this, "Media", {
+      config,
+      table: data.table,
+      projectsBucket: data.projectsBucket,
+      appsBucket: apps.bucket,
+      assetsBucket: platform.assets?.bucket,
+      assetsBaseUrl: platform.assets?.baseUrl,
+      http: platform.http,
+      authorizer: platform.authorizer,
+      appsHeadersPolicyId: apps.headersPolicyId,
+    });
+    if (media.videoRender) {
+      media.videoRender.grantInvoke(platform.functions.worker);
+      platform.functions.worker.addEnvironment("VIDEO_RENDER_FUNCTION", media.videoRender.functionName);
+    }
+    // Published apps report visits and errors to the extras API.
+    platform.functions.publish.addEnvironment("BEACON_URL", `${platform.httpUrl}/a`);
+    // Chat attachments are uploaded from the browser straight to S3 (presigned PUT).
+    data.projectsBucket.addCorsRule({ allowedMethods: [s3.HttpMethods.PUT], allowedOrigins: [web.url, ...config.extraPlatformOrigins], allowedHeaders: ["content-type"], maxAge: 3600 });
     agent.grantStopWorkspaces(platform.functions.workerFailure);
     agent.grantStopWorkspaces(platform.functions.sweeper);
     data.projectsBucket.grantRead(platform.functions.worker);
@@ -196,7 +221,10 @@ export class CodaqStack extends Stack {
     const purgeName = resourceName(config, "accountpurge"); // ServiceFunction names itself from its id
     const purge = new ServiceFunction(this, "AccountPurge", { config, table: data.table, entry: "jobs/account-purge.ts", handler: "main", timeout: Duration.minutes(10) });
     new events.Rule(this, "AccountPurgeSchedule", { schedule: events.Schedule.rate(Duration.hours(1)), targets: [new targets.LambdaFunction(purge, { retryAttempts: 2 })] });
-    for (const fn of [platform.functions.app, admin.handler, purge]) grantDeletion(fn, deletionProps);
+    for (const fn of [platform.functions.app, admin.handler, purge]) {
+      grantDeletion(fn, deletionProps);
+      media.grantDomainRemoval(fn);
+    }
     // The sign-up trigger only needs to start the purge. Referenced by name: a reference to the
     // function would create a dependency cycle with the user pool.
     for (const fn of customers.emailTriggers) {

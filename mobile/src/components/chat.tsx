@@ -1,4 +1,5 @@
 import { ArrowUp, Check, ChevronDown, ClipboardList, Hammer, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, ShieldAlert, ShieldCheck, Zap } from "lucide-react-native";
+import { AttachButton, AttachmentChips, useAttachments } from "@/components/attachments";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Pressable, ScrollView, TextInput, View, type ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -490,7 +491,7 @@ export function Chat({
   autonomy: Autonomy;
   onAutonomyChange: (a: Autonomy) => void;
   /** plan: Plan mode (a plan to approve, nothing is changed). */
-  onSend: (prompt: string, plan?: boolean) => void;
+  onSend: (prompt: string, plan?: boolean, attachments?: string[]) => void;
   onSteer: (text: string) => void;
   onStop: () => void;
   onDecide: (requestId: string, decision: "approved" | "denied") => void;
@@ -520,6 +521,7 @@ export function Chat({
   const [fixed, setFixed] = useState<string | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
   const busy = Boolean(stream);
+  const attach = useAttachments();
 
   useEffect(() => {
     const id = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50);
@@ -528,9 +530,12 @@ export function Chat({
 
   const submit = () => {
     const p = prompt.trim();
-    if (!p || disabled) return;
+    if (!p || disabled || attach.uploading) return;
     if (busy) onSteer(p);
-    else onSend(p, planMode);
+    else {
+      onSend(p, planMode, attach.ready.length ? attach.ready : undefined);
+      attach.clear();
+    }
     setPrompt("");
   };
 
@@ -707,6 +712,7 @@ export function Chat({
 
       <View style={{ padding: 12 }}>
         <View style={{ borderRadius: radius["2xl"], borderWidth: 1, borderColor: t.line, backgroundColor: t.obsidian, padding: 10 }}>
+          <AttachmentChips items={attach.items} onRemove={attach.remove} />
           <TextInput
             value={prompt}
             onChangeText={setPrompt}
@@ -728,6 +734,7 @@ export function Chat({
               ) : null}
               <ModelPicker value={model} onChange={onModelChange} disabled={busy} />
               <VoiceButton disabled={busy} onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />
+              {!busy ? <AttachButton disabled={disabled || attach.items.length >= 4} onPress={() => void attach.pick()} /> : null}
               <Pressable
                 accessibilityRole="switch"
                 accessibilityState={{ checked: planMode }}

@@ -127,6 +127,7 @@ export const main = handler(async (event: AuthedEvent) => {
           required: required.some((r) => r.key === key),
           hint: required.find((r) => r.key === key)?.hint,
           set: key in stored,
+          managed: key.startsWith("CODAQ_"),
           preview: key in stored ? maskSecret(stored[key]!) : undefined,
         })),
       });
@@ -139,6 +140,8 @@ export const main = handler(async (event: AuthedEvent) => {
       const current = await loadProjectEnv(me.sub, projectId);
       for (const [key, value] of Object.entries(vars)) {
         if (!isValidEnvKey(key)) throw new HttpError(400, "INVALID_KEY", `"${key}" is not a valid variable name (use UPPER_SNAKE_CASE).`);
+        // CODAQ_* are Codaq's own (the managed database connection): changing them would cut the app off.
+        if (key.startsWith("CODAQ_")) throw new HttpError(400, "RESERVED_KEY", `${key} is managed by Codaq and can't be changed here.`);
         if (value === null) delete current[key];
         else current[key] = value;
       }

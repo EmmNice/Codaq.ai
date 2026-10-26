@@ -39,3 +39,4 @@ export * from "./secret-mask.js";
 export * from "./autofix.js";
 export * from "./diff.js";
 export * from "./library-notes.js";
+export * from "./service-keys.js";

@@ -399,7 +399,7 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
   }, [projectId]);
 
   const send = useCallback(
-    async (rawPrompt: string, opts: { fixError?: string; auto?: boolean; model?: string; securityFix?: boolean; plan?: boolean } = {}) => {
+    async (rawPrompt: string, opts: { fixError?: string; auto?: boolean; model?: string; securityFix?: boolean; plan?: boolean; attachments?: string[] } = {}) => {
       if (streamRef.current) return;
       // A pasted key never leaves the phone (the server checks again).
       if (onlySecrets(rawPrompt)) {
@@ -428,7 +428,7 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
       lastPrompt.current = prompt;
       setStream({ generationId: null, stage: "connecting", prompt, plan: [], message: "", writing: null, filesWritten: [], created: [], summarizing: false, costMicro: 0 });
       try {
-        await socket.current!.send({ action: "generate", projectId, prompt, model: opts.model ?? modelRef.current, fixError: opts.fixError, autonomy: autonomyRef.current, ...(opts.securityFix ? { securityFix: true } : {}), ...(opts.plan ? { plan: true } : {}) });
+        await socket.current!.send({ action: "generate", projectId, prompt, model: opts.model ?? modelRef.current, fixError: opts.fixError, autonomy: autonomyRef.current, ...(opts.securityFix ? { securityFix: true } : {}), ...(opts.plan ? { plan: true } : {}), ...(opts.attachments?.length ? { attachments: opts.attachments } : {}) });
       } catch (e) {
         task.current = null;
         setStream(null);

@@ -1,6 +1,7 @@
 import { Stack, router, useLocalSearchParams } from "expo-router";
+import { CloudSheet } from "@/components/cloud-sheet";
 import * as WebBrowser from "expo-web-browser";
-import { ArrowLeft, Check, Code2, Eye, FileCode2, GitPullRequest, Globe, MessageSquare, Rocket, Stethoscope, UploadCloud } from "lucide-react-native";
+import { ArrowLeft, Check, Cloud, Code2, Eye, FileCode2, GitPullRequest, Globe, MessageSquare, Rocket, Stethoscope, UploadCloud } from "lucide-react-native";
 import { ProjectCheck } from "@/components/project-check";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert as RNAlert, Pressable, ScrollView, Share, View } from "react-native";
@@ -83,6 +84,7 @@ export default function ProjectScreen() {
   const [model, setModel] = useModelChoice();
   const [autonomy, setAutonomy] = useAutonomy();
   const [checkOpen, setCheckOpen] = useState(false);
+  const [cloudOpen, setCloudOpen] = useState(false);
   const byokKeys = useByokKeys(me.plan !== "FREE");
   const agent = useAgent(projectId, validChoice(me, model, byokKeys), autonomy);
   const [pane, setPane] = useState<Pane>("chat");
@@ -207,6 +209,9 @@ export default function ProjectScreen() {
               </View>
             )}
           </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Codaq Cloud: keys, monitoring and domains" onPress={() => setCloudOpen(true)} style={{ padding: 8 }}>
+            <Cloud size={18} color={t.slate2} />
+          </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Check project for problems" onPress={() => setCheckOpen(true)} style={{ padding: 8 }}>
             <Stethoscope size={18} color={t.slate2} />
           </Pressable>
@@ -289,7 +294,7 @@ export default function ProjectScreen() {
             onModelChange={setModel}
             autonomy={autonomy}
             onAutonomyChange={setAutonomy}
-            onSend={(p, plan) => void send(p, plan ? { plan: true } : {})}
+            onSend={(p, plan, attachments) => void send(p, { ...(plan ? { plan: true } : {}), ...(attachments ? { attachments } : {}) })}
             onBuildPlan={(plan) => void send(`Build this plan.\n\n${plan}`)}
             projectId={projectId}
             onStillBroken={(g) => void send(`It's still broken after your last fix ("${g.prompt.slice(0, 200)}"). Don't guess: reproduce it again, add temporary logging around the suspect code, read the values, find the real cause, then make the smallest fix and check it.`)}
@@ -336,6 +341,7 @@ export default function ProjectScreen() {
       </View>
 
       {/* An empty project takes the repository; one with files starts a new project from it. */}
+      <CloudSheet projectId={project.projectId} published={Boolean(project.publishedUrl)} owner={project.role !== "editor"} open={cloudOpen} onClose={() => setCloudOpen(false)} />
       <ProjectCheck
         projectId={projectId}
         open={checkOpen}

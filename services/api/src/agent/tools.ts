@@ -130,6 +130,20 @@ export interface MediaTools {
   generateImage?: (req: { prompt: string; negativePrompt?: string; aspectRatio: string }) => Promise<{ url: string }>;
   /** Images still allowed in this task. */
   imagesLeft?: () => number;
+  /** Names of the files the user attached to this message. */
+  attachmentNames?: string[];
+  /** Publishes one attached image to the permanent assets CDN so the app can show it. */
+  useAttachment?: (name: string) => Promise<{ url: string }>;
+  /** Renders a narrated motion video (media/video-render.ts). Throws with a user-safe message. */
+  createVideo?: (req: {
+    title: string;
+    html: string;
+    format: "landscape" | "vertical" | "square";
+    narration: { text: string }[];
+    voice: string;
+    durationSec?: number;
+    captions?: boolean;
+  }) => Promise<{ url: string; posterUrl: string; durationSec: number; width: number; height: number; segments: { start: number; end: number; text: string }[]; pageErrors: string[] }>;
   /** Creates/returns the project's managed Postgres database (capability "appDatabases"). */
   /**
    * The project is linked to a GitHub/GitLab repository the owner connected: push the current files
@@ -611,6 +625,71 @@ export const TOOLS = [
         };
       } catch (e) {
         return { ok: false, error: `${(e as Error).message} Rephrase the prompt, or use find_images / a designed block instead.` };
+      }
+    },
+  }),
+
+  define({
+    name: "use_attachment",
+    description:
+      "Put an image the user attached to this message into the app: publishes it to a permanent CDN URL you can use in <img src> (logos, product photos, team photos). Only for images the user wants shown in the app, not for screenshots they sent as reference.",
+    schema: z.object({ name: z.string().min(1).max(200) }),
+    jsonSchema: { type: "object", properties: { name: { type: "string", description: "The attached file's name, exactly as listed in the message" } }, required: ["name"] },
+    summary: (i) => `use attached image ${i.name}`,
+    available: (ctx) => Boolean(ctx.media?.useAttachment && ctx.media.attachmentNames?.length),
+    handler: async (input, ctx) => {
+      try {
+        const r = await ctx.media!.useAttachment!(input.name);
+        return { ok: true, url: r.url, usage: "Use the url as-is in <img src> with a descriptive alt. It is permanent." };
+      } catch (e) {
+        return { ok: false, error: (e as Error).message, attached: ctx.media?.attachmentNames ?? [] };
+      }
+    },
+  }),
+
+  define({
+    name: "create_video",
+    description: [
+      "Make a narrated motion video (MP4 with a voice-over and captions), e.g. a product promo, an explainer, an animated intro or a social clip. You write the video as ONE self-contained HTML page and the narration as short segments; Codaq speaks the narration with a natural voice, renders the page frame by frame and returns a permanent MP4 URL (plus a poster image). Costs a few cents of credit; up to 90 seconds.",
+      "The page: a full HTML document sized for the format (landscape 1280x720, vertical 720x1280, square 1080x1080), html/body margin 0, overflow hidden, no scrolling, no user interaction. Animate with CSS @keyframes/transitions, the Web Animations API or JS (timers, requestAnimationFrame and Date all follow the video clock). Libraries from https CDNs (e.g. GSAP from cdn.jsdelivr.net) and Google Fonts work. Use big, bold type, strong contrast, motion on every scene, and brand colours.",
+      "Timing: window.codaq.segments is [{start,end,text}] in seconds for each narration segment and window.codaq.duration the total. Change scenes with codaq.onSegment((seg, i) => …) or codaq.at(seconds, fn); codaq.onFrame(t => …) runs every frame. Write one scene per segment so visuals match the voice.",
+      "Captions of the narration are added at the bottom automatically (keep the bottom 15% free) unless captions is false.",
+    ].join("\n"),
+    schema: z.object({
+      title: z.string().min(1).max(120),
+      html: z.string().min(50).max(300_000),
+      format: z.enum(["landscape", "vertical", "square"]).default("landscape"),
+      narration: z.array(z.object({ text: z.string().min(1).max(600) })).min(1).max(24),
+      voice: z.enum(["ruth", "matthew", "danielle", "stephen", "amy", "brian", "olivia", "kajal", "ayanda", "lea", "camila", "lucia"]).default("ruth"),
+      durationSec: z.number().min(3).max(90).optional(),
+      captions: z.boolean().optional(),
+    }),
+    jsonSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "What the video is, e.g. 'Lagos Loaves promo'" },
+        html: { type: "string", description: "The complete HTML document of the video (see the description)" },
+        format: { type: "string", enum: ["landscape", "vertical", "square"], description: "landscape for websites/YouTube, vertical for Reels/TikTok/Status, square for feeds" },
+        narration: { type: "array", items: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, description: "What the voice says, one short segment per scene (1-2 sentences each)" },
+        voice: { type: "string", enum: ["ruth", "matthew", "danielle", "stephen", "amy", "brian", "olivia", "kajal", "ayanda", "lea", "camila", "lucia"], description: "ruth/matthew/danielle/stephen US English, amy/brian British, olivia Australian, kajal Indian, ayanda South African English, lea French, camila Brazilian Portuguese, lucia Spanish" },
+        durationSec: { type: "number", description: "Minimum length in seconds (the video always covers the whole narration)" },
+        captions: { type: "boolean", description: "Burned-in captions (default true)" },
+      },
+      required: ["title", "html", "narration"],
+    },
+    summary: (i) => `create video: ${i.title}`,
+    available: (ctx) => Boolean(ctx.media?.createVideo),
+    handler: async (input, ctx) => {
+      if ((ctx.timeLeftMs?.() ?? Infinity) < 240_000) return { ok: false, error: "Not enough time left in this task to render a video. Tell the user to ask again in a new message." };
+      try {
+        const v = await ctx.media!.createVideo!({ ...input, format: input.format ?? "landscape", voice: input.voice ?? "ruth" });
+        return {
+          ok: true,
+          ...v,
+          usage: `Show it with <video src="${v.url}" poster="${v.posterUrl}" controls playsinline preload="metadata"> (add muted autoplay loop only for a silent background). Give the user the link to download it. Look at pageErrors: if any, fix the page and render again.`,
+        };
+      } catch (e) {
+        return { ok: false, error: (e as Error).message };
       }
     },
   }),

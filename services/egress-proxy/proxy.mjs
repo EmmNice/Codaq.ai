@@ -31,6 +31,13 @@ const DEFAULT_ALLOW = [
   // Preview/runtime CDNs the generated apps and the builder use
   "esm.sh", ".esm.sh", "cdn.jsdelivr.net", ".jsdelivr.net", "cdn.tailwindcss.com", "unpkg.com",
   "fonts.googleapis.com", "fonts.gstatic.com", "picsum.photos", ".picsum.photos", "images.unsplash.com",
+  // APIs of the clouds and databases users connect with their own keys (Codaq Cloud → Keys &
+  // tokens), so the agent can manage the user's project there. HTTPS only.
+  "backboard.railway.app", "backboard.railway.com",
+  "api.supabase.com", ".supabase.co",
+  "console.neon.tech", ".neon.tech",
+  "api.vercel.com", "api.netlify.com", "api.render.com", "api.cloudflare.com",
+  "api.planetscale.com", "api.turso.tech", ".turso.io", ".upstash.io",
   // No wildcard AWS domain: "*.amazonaws.com" would let untrusted code send data to ANY
   // attacker-owned S3 bucket, API Gateway or Lambda. Codaq's own API (the app-database token
   // broker) is added per stage through EXTRA_ALLOWED_HOSTS; S3 downloads use the gateway endpoint,
@@ -42,9 +49,26 @@ const ALLOW = [...(process.env.ALLOWED_HOSTS ? list(process.env.ALLOWED_HOSTS) :
   // Never allow a whole cloud provider's domain, even by configuration.
   .filter((h) => ![".amazonaws.com", "amazonaws.com", ".on.aws", ".cloudfront.net", ".azurewebsites.net", ".appspot.com", ".herokuapp.com"].includes(h));
 
-function hostAllowed(host) {
+const matches = (list, host) => {
   const h = host.toLowerCase().replace(/\.$/, "");
-  return ALLOW.some((a) => (a.startsWith(".") ? h === a.slice(1) || h.endsWith(a) : h === a));
+  return list.some((a) => (a.startsWith(".") ? h === a.slice(1) || h.endsWith(a) : h === a));
+};
+function hostAllowed(host) {
+  return matches(ALLOW, host) || matches(DB_HOSTS, host);
+}
+
+/**
+ * Hosted databases the user connects with their own connection string. Database protocols aren't
+ * HTTP, so these hosts may also be tunnelled (CONNECT) on database ports, not only 443. The
+ * workspace reaches them through `codaq-db-tunnel` (services/sandbox/daemon.mjs).
+ */
+const DB_HOSTS = [".rlwy.net", ".neon.tech", ".supabase.co", ".supabase.com", ".render.com", ".psdb.cloud", ".aivencloud.com", ".upstash.io"];
+const DB_PORTS = new Set([3306, 5432, 6379, 6543, 27017]);
+/** Railway's public TCP proxy uses a random high port per database. */
+function portAllowed(host, port) {
+  if (port === 443 || port === 80) return true;
+  if (!matches(DB_HOSTS, host)) return false;
+  return DB_PORTS.has(port) || (matches([".rlwy.net"], host) && port >= 1024 && port <= 65535);
 }
 
 /** A resolved address that untrusted code must never reach through us. */
@@ -92,7 +116,7 @@ server.on("request", async (req, res) => {
   }
   const host = target.hostname;
   const port = Number(target.port || 80);
-  if (!hostAllowed(host)) {
+  if (!hostAllowed(host) || !portAllowed(host, port)) {
     log("deny", host, port, "not-allowlisted");
     res.writeHead(403, { "content-type": "text/plain" }).end(`Codaq egress proxy: ${host} is not on the allowlist.\n`);
     return;
@@ -127,7 +151,7 @@ server.on("connect", async (req, clientSocket, head) => {
     clientSocket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
   };
   if (!host || !hostAllowed(host)) return deny("not-allowlisted");
-  if (port !== 443 && port !== 80) return deny("port-not-allowed");
+  if (!portAllowed(host, port)) return deny("port-not-allowed");
   const address = await safeAddress(host);
   if (!address) return deny("private-or-unresolvable");
   log("allow", host, port);

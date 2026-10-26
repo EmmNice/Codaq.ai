@@ -56,6 +56,9 @@ export class Data extends Construct {
         // Voice clips and their transcripts are deleted right after use; this is the backstop.
         { id: "voice", prefix: "voice/", expiration: Duration.days(1), ...(config.retainData ? { noncurrentVersionExpiration: Duration.days(1) } : {}) },
         { id: "voice-out", prefix: "voice-out/", expiration: Duration.days(1), ...(config.retainData ? { noncurrentVersionExpiration: Duration.days(1) } : {}) },
+        // Images and videos attached to chat messages: read by the agent, then kept a week for retries.
+        { id: "attachments", prefix: "attachments/", expiration: Duration.days(7), ...(config.retainData ? { noncurrentVersionExpiration: Duration.days(1) } : {}) },
+        { id: "video-work", prefix: "video-work/", expiration: Duration.days(1), ...(config.retainData ? { noncurrentVersionExpiration: Duration.days(1) } : {}) },
       ],
     });
 

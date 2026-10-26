@@ -136,7 +136,7 @@ function Workspace() {
   /** True between a finished build and the preview reporting whether it runs. */
   const awaitingCheck = useRef(false);
   const autoFixRef = useRef<((problems: string[]) => void) | null>(null);
-  const sendRef = useRef<((prompt: string, model: ModelChoice, fixError?: string, auto?: boolean, securityFix?: boolean, plan?: boolean) => Promise<void>) | null>(null);
+  const sendRef = useRef<((prompt: string, model: ModelChoice, fixError?: string, auto?: boolean, securityFix?: boolean, plan?: boolean, attachments?: string[]) => Promise<void>) | null>(null);
   /** Plan mode: the next message gets a plan to approve instead of a build. */
   const [planMode, setPlanMode] = useState(false);
   /** The finished task whose Details are open. */
@@ -432,7 +432,7 @@ function Workspace() {
   }, [projectId, settleMissed]);
 
   const send = useCallback(
-    async (rawPrompt: string, model: ModelChoice, fixError?: string, auto = false, securityFix = false, plan = false) => {
+    async (rawPrompt: string, model: ModelChoice, fixError?: string, auto = false, securityFix = false, plan = false, attachments?: string[]) => {
       if (streamRef.current) return;
       // A pasted key never leaves the browser (the server checks again).
       if (onlySecrets(rawPrompt)) {
@@ -464,7 +464,7 @@ function Workspace() {
       setTab("preview");
       setMobilePane("chat");
       try {
-        await socket.current!.send({ action: "generate", projectId, prompt, model, fixError, autonomy: autonomyRef.current, ...(securityFix ? { securityFix: true } : {}), ...(plan ? { plan: true } : {}) });
+        await socket.current!.send({ action: "generate", projectId, prompt, model, fixError, autonomy: autonomyRef.current, ...(securityFix ? { securityFix: true } : {}), ...(plan ? { plan: true } : {}), ...(attachments?.length ? { attachments } : {}) });
       } catch (e) {
         updateStream(null);
         setNotice({ kind: "error", text: (e as Error).message });
@@ -789,7 +789,7 @@ function Workspace() {
             stream={stream}
             notice={notice}
             disabled={me.status !== "ACTIVE"}
-            onSend={(p, m) => void send(p, m, undefined, false, false, planMode)}
+            onSend={(p, m, a) => void send(p, m, undefined, false, false, planMode, a)}
             planMode={planMode}
             onDetails={setDetails}
             onStillBroken={(g) => {

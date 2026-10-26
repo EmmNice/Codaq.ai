@@ -1,5 +1,6 @@
 "use client";
 
+import { AttachButton, AttachmentChips, useAttachments } from "@/components/prompt/attachments";
 import { VoiceButton } from "@/components/prompt/voice-button";
 import { useByokKeys } from "@/lib/byok";
 import { useSession } from "@/components/app/session";
@@ -120,7 +121,7 @@ export function AgentPanel({
   stream: StreamState | null;
   notice: Notice | null;
   disabled: boolean;
-  onSend: (prompt: string, model: ModelChoice) => void;
+  onSend: (prompt: string, model: ModelChoice, attachments?: string[]) => void;
   /** New, empty project: offer to work on a GitHub/GitLab repository instead. */
   onPickRepo?: () => void;
   /** A first message handed over from the dashboard that is about to start (shown at once, no empty screen). */
@@ -163,6 +164,7 @@ export function AgentPanel({
   const [model, setModel] = useModelChoice();
   const scroller = useRef<HTMLDivElement>(null);
   const busy = Boolean(stream);
+  const attach = useAttachments();
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
@@ -170,12 +172,13 @@ export function AgentPanel({
 
   const submit = () => {
     const p = prompt.trim();
-    if (!p || disabled) return;
+    if (!p || disabled || attach.uploading) return;
     if (busy) {
       if (!onSteer) return;
       onSteer(p); // the running task applies it at its next step
     } else {
-      onSend(p, model);
+      onSend(p, model, attach.ready.length ? attach.ready : undefined);
+      attach.clear();
     }
     setPrompt("");
   };
@@ -367,7 +370,20 @@ export function AgentPanel({
           submit();
         }}
       >
-        <div className="rounded-2xl border border-line bg-obsidian p-2.5 transition focus-within:border-pink/60">
+        <div
+          className="rounded-2xl border border-line bg-obsidian p-2.5 transition focus-within:border-pink/60"
+          onDragOver={(e) => !busy && e.preventDefault()}
+          onDrop={(e) => {
+            if (busy || !e.dataTransfer.files.length) return;
+            e.preventDefault();
+            void attach.add(e.dataTransfer.files);
+          }}
+          onPaste={(e) => {
+            if (busy || !e.clipboardData.files.length) return;
+            void attach.add(e.clipboardData.files);
+          }}
+        >
+          <AttachmentChips items={attach.items} onRemove={attach.remove} />
           <label htmlFor="agent-prompt" className="sr-only">
             Message Codaq
           </label>
@@ -391,6 +407,7 @@ export function AgentPanel({
             <div className="flex items-center gap-1.5">
               <ModelPicker value={model} onChange={setModel} direction="up" modes={me.modes} byok={byokKeys ?? undefined} />
               <VoiceButton disabled={disabled} onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />
+              {!busy && <AttachButton disabled={disabled} count={attach.items.length} onFiles={(f) => void attach.add(f)} />}
               {onPlanModeChange && (
                 <button
                   type="button"

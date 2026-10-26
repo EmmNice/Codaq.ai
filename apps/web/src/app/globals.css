@@ -29,3 +29,11 @@
   }
   .js [data-reveal] { opacity: 1; transform: none; }
 }
+
+/* Horizontal tab rows that scroll by touch without showing a scrollbar. */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
