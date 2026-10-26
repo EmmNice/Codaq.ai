@@ -662,12 +662,12 @@ function ReferralsSection() {
   return (
     <>
       {data.welcome ? (
-        <Panel title="Your welcome reward" description={`You joined with a friend's link, so you both get ${reward}.`}>
+        <Panel title="Your welcome reward" description={`You joined with a friend's link, so ${reward} in building credit is waiting for you. It activates when you subscribe to a paid plan.`}>
           <Text tone={REFERRAL_LABEL[data.welcome.status].tone} weight="600" style={{ fontSize: 14 }}>{REFERRAL_LABEL[data.welcome.status].label}</Text>
           <Text tone="slate2" style={{ marginTop: 4, fontSize: 14 }}>{data.welcome.statusText}</Text>
         </Panel>
       ) : null}
-      <Panel title="Your referral link" description={`When a friend signs up with it, you each get ${reward} in building credit as soon as either of you subscribes to a paid plan.`}>
+      <Panel title="Your referral link" description={`Each friend who joins with it gets ${reward} when they subscribe. You get ${reward} once they've subscribed and you're on a paid plan too.`}>
         <View style={{ borderRadius: radius.lg, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.obsidian, padding: 12 }}>
           <Text tone="white" selectable style={{ fontFamily: fonts.mono, fontSize: 13 }}>{data.link}</Text>
         </View>
@@ -685,7 +685,7 @@ function ReferralsSection() {
           />
           <Button
             title="Share"
-            onPress={() => void Share.share({ message: `Build apps with AI on Codaq. Join with my link and we both get ${reward} in building credit: ${data.link}` })}
+            onPress={() => void Share.share({ message: `Build apps with AI on Codaq. Join with my link and get ${reward} in building credit when you subscribe: ${data.link}` })}
             style={{ flex: 1 }}
           />
         </View>
@@ -703,7 +703,7 @@ function ReferralsSection() {
       </Panel>
       <Panel title="How it works">
         <Text tone="slate2" style={{ fontSize: 14, lineHeight: 21 }}>
-          {`• For each friend who signs up with your link, you both get ${reward}, once.\n• It stays pending until either of you has a paid subscription, then it's added to both balances automatically.\n• The credit is for building on Codaq. It isn't paid out as cash and stays when your plan renews.\n• If the qualifying payment is refunded or disputed, the reward is removed. Referring yourself isn't allowed.`}
+          {`• Each friend who signs up with your link gets ${reward} when they subscribe to a paid plan.\n• You get ${reward} for that friend once they've paid and you're on a paid plan too. If you already pay, yours activates as soon as they pay.\n• The credit is for building on Codaq. It isn't paid out as cash and stays when your plan renews.\n• If a payment that unlocked a reward is refunded or disputed, that reward is removed. Referring yourself isn't allowed.`}
         </Text>
       </Panel>
     </>

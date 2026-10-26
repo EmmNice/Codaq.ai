@@ -23,12 +23,12 @@ export function ReferralsCard({ sub, canDecide }: { sub: string; canDecide: bool
   useEffect(() => {
     void load();
   }, [load]);
-  const act = async (r: StaffReferral, action: "approve" | "reject" | "revoke") => {
-    const note = action === "approve" ? "" : (prompt(`Reason to ${action} this referral?`) ?? "");
+  const act = async (r: StaffReferral, side: "referrer" | "referee", action: "approve" | "reject" | "revoke") => {
+    const note = action === "approve" ? "" : (prompt(`Reason to ${action} this reward?`) ?? "");
     if (action !== "approve" && !note) return;
-    setBusy(r.refereeSub + action);
+    setBusy(r.refereeSub + side + action);
     try {
-      await adminApi.referralAction(r.refereeSub, action, note);
+      await adminApi.referralAction(r.refereeSub, action, note, side);
       await load();
     } catch (e) {
       setError((e as Error).message);
@@ -36,26 +36,36 @@ export function ReferralsCard({ sub, canDecide }: { sub: string; canDecide: bool
       setBusy(null);
     }
   };
-  const total = data?.referrals.filter((r) => r.status === "active").reduce((t, r) => t + r.rewardMicro, 0) ?? 0;
-  const row = (r: StaffReferral, mine: boolean) => (
-    <li key={r.refereeSub} className="flex flex-wrap items-start justify-between gap-2 py-2 text-xs">
-      <div className="min-w-0">
-        <p className="text-white">{mine ? `Referred by ${r.referrerSub}` : r.refereeEmailMasked} <span className="text-slate">· {r.status}</span></p>
-        <p className="text-slate">
-          joined {new Date(r.createdAt).toLocaleDateString()}
-          {r.activatedAt ? ` · credited ${new Date(r.activatedAt).toLocaleDateString()}` : ""}
-          {r.flags?.length ? ` · ${r.flags.map((f) => FLAG[f] ?? f).join("; ")}` : ""}
-          {r.note ? ` · ${r.note}` : ""}
-          {r.shortfallMicro ? ` · shortfall ${formatUsd(r.shortfallMicro)}` : ""}
-        </p>
+  const sideOf = (r: StaffReferral, side: "referrer" | "referee") => r[side] ?? { status: r.status ?? "pending" };
+  const total = data?.referrals.filter((r) => sideOf(r, "referrer").status === "active").reduce((t, r) => t + r.rewardMicro, 0) ?? 0;
+  const sideRow = (r: StaffReferral, side: "referrer" | "referee", label: string) => {
+    const st = sideOf(r, side);
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-slate-2">
+          {label}: <span className="text-white">{st.status}</span>
+          {st.activatedAt ? ` · credited ${new Date(st.activatedAt).toLocaleDateString()}` : ""}
+          {st.flags?.length ? ` · ${st.flags.map((f) => FLAG[f] ?? f).join("; ")}` : ""}
+          {st.note ? ` · ${st.note}` : ""}
+          {st.shortfallMicro ? ` · shortfall ${formatUsd(st.shortfallMicro)}` : ""}
+        </span>
+        {canDecide && (
+          <span className="flex gap-1.5">
+            {st.status === "review" && <button type="button" className="btn-primary px-2 py-1 text-xs" disabled={!!busy} onClick={() => void act(r, side, "approve")}>Approve</button>}
+            {(st.status === "review" || st.status === "pending") && <button type="button" className="btn-outline px-2 py-1 text-xs" disabled={!!busy} onClick={() => void act(r, side, "reject")}>Reject</button>}
+            {st.status === "active" && <button type="button" className="btn-outline px-2 py-1 text-xs text-danger" disabled={!!busy} onClick={() => void act(r, side, "revoke")}>Revoke</button>}
+          </span>
+        )}
       </div>
-      {canDecide && (
-        <div className="flex gap-1.5">
-          {r.status === "review" && <button type="button" className="btn-primary px-2 py-1 text-xs" disabled={!!busy} onClick={() => void act(r, "approve")}>Approve</button>}
-          {(r.status === "review" || r.status === "pending") && <button type="button" className="btn-outline px-2 py-1 text-xs" disabled={!!busy} onClick={() => void act(r, "reject")}>Reject</button>}
-          {r.status === "active" && <button type="button" className="btn-outline px-2 py-1 text-xs text-danger" disabled={!!busy} onClick={() => void act(r, "revoke")}>Revoke</button>}
-        </div>
-      )}
+    );
+  };
+  const row = (r: StaffReferral, mine: boolean) => (
+    <li key={r.refereeSub} className="space-y-1 py-2 text-xs">
+      <p className="text-white">
+        {mine ? `Referred by ${r.referrerSub}` : r.refereeEmailMasked} <span className="text-slate">· joined {new Date(r.createdAt).toLocaleDateString()}{r.flags?.length ? ` · ${r.flags.map((f) => FLAG[f] ?? f).join("; ")}` : ""}</span>
+      </p>
+      {sideRow(r, "referrer", "Sharer's $10")}
+      {sideRow(r, "referee", "New account's $10")}
     </li>
   );
   return (
