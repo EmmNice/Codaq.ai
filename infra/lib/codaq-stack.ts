@@ -106,6 +106,7 @@ export class CodaqStack extends Stack {
       projectsBucket: data.projectsBucket,
       appsBucket: apps.bucket,
       appsBaseUrl: apps.baseUrl,
+      appsDistributionId: apps.distributionId,
       appSecret: data.appSecret,
       userSecretsKey: data.userSecretsKey,
       userPool: customers.userPool,
