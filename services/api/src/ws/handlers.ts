@@ -1,6 +1,6 @@
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { DeleteCommand, GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { activeRestriction, AUP_BLOCK_MESSAGE, errorSignature, isModeChoice, promptInjection, screenPrompt, isModelId, parseByokChoice, keys, modelReachable, MODELS, shouldBreakLoop } from "@codaq/core";
+import { activeRestriction, AUP_BLOCK_MESSAGE, maskChatSecrets, onlySecrets, SECRET_REMOVED_MESSAGE, errorSignature, isModeChoice, promptInjection, screenPrompt, isModelId, parseByokChoice, keys, modelReachable, MODELS, shouldBreakLoop } from "@codaq/core";
 import type { APIGatewayProxyResultV2, APIGatewayProxyWebsocketEventV2 } from "aws-lambda";
 import { CognitoJwtVerifier } from "aws-jwt-verify";
 import { z } from "zod";
@@ -11,7 +11,8 @@ import { getProfile } from "../lib/ledger.js";
 import { projectAccess } from "../lib/workspaces.js";
 import { DAY, HOUR, hit, MINUTE, slidingHit } from "../lib/rate.js";
 import { getSecurityReport } from "../lib/security-reports.js";
-import { send } from "../lib/ws.js";
+import { send, sendTo } from "../lib/ws.js";
+import { attach, startLive } from "../lib/live.js";
 import { pendingSecretRequest, putDecision, putSteer, resolveSecretRequest, type SecretOutcome } from "../lib/interaction.js";
 import { MAX_VALUE, ProjectEnvError, setProjectVar } from "../lib/project-env.js";
 import { cancelKey, type GenerateJob } from "../worker/generate.js";
@@ -82,6 +83,8 @@ const Generate = z.object({
   securityFix: z.boolean().optional(),
 });
 const Stop = z.object({ action: z.literal("stop"), generationId: z.string().min(1).max(64) });
+/** An editor opened (or came back to) a project: attach it to the task running there, if any. */
+const Subscribe = z.object({ action: z.literal("subscribe"), projectId: z.string().min(1).max(64) });
 /** A message for a task that is already running ("live steering"). */
 const Steer = z.object({ action: z.literal("steer"), generationId: z.string().min(1).max(64), clientId: z.string().regex(/^[\w-]{4,64}$/), text: z.string().trim().min(1).max(4000) });
 /** The user's answer to a permission request. */
@@ -148,6 +151,36 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     return ok;
   }
 
+  const subscribe = Subscribe.safeParse(body);
+  if (subscribe.success) {
+    const { projectId } = subscribe.data;
+    if ((await hit("WS_SUBSCRIBE", sub, MINUTE)) > 60) return ok;
+    try {
+      await projectAccess(sub, projectId);
+    } catch {
+      await sendTo(connectionId, { type: "idle", projectId });
+      return ok;
+    }
+    const t = await attach(projectId, connectionId);
+    if (!t) {
+      await sendTo(connectionId, { type: "idle", projectId });
+      return ok;
+    }
+    await sendTo(connectionId, {
+      type: "resume",
+      generationId: t.generationId,
+      projectId,
+      prompt: t.prompt,
+      startedAt: t.startedAt,
+      mode: t.mode,
+      stage: t.stage,
+      modelLabel: t.modelLabel,
+      transcript: t.transcript ?? "",
+      pending: Object.values(t.pending ?? {}),
+    });
+    return ok;
+  }
+
   const steer = Steer.safeParse(body);
   if (steer.success) {
     if ((await hit("STEER", sub, MINUTE)) > 20) {
@@ -179,6 +212,16 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     return ok;
   }
   const req = parsed.data;
+  // Secrets pasted into the chat never go further: not stored, not shown again, not sent to a
+  // model. A message that is only a key gets an explanation instead of a task.
+  const masked = maskChatSecrets(req.prompt);
+  if (masked.found) {
+    if (onlySecrets(req.prompt)) {
+      await send(connectionId, { type: "error", code: "SECRET_REMOVED", message: SECRET_REMOVED_MESSAGE });
+      return ok;
+    }
+    req.prompt = masked.text;
+  }
   if (
     req.model !== "auto" &&
     !isModeChoice(req.model) &&
@@ -289,6 +332,11 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     autonomy: req.autonomy,
     ...(req.securityFix ? { securityFix: true, model: "auto" } : {}),
   };
+  if (masked.found) await send(connectionId, { type: "notice", generationId: job.generationId, message: SECRET_REMOVED_MESSAGE });
+  // So an editor that leaves and comes back (or another tab) can follow the task (lib/live.ts).
+  await startLive({ generationId: job.generationId, projectId: req.projectId, sub, prompt: req.securityFix ? "Fix the security problems found by the security check." : req.prompt, connectionId }).catch((e) =>
+    console.warn("live start failed", (e as Error).name),
+  );
   // Async hand-off: the worker can stream for minutes; this route must answer within 29s.
   await lambda.send(
     new InvokeCommand({

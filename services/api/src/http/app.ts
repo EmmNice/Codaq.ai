@@ -47,6 +47,9 @@ import {
 import { emailLinks, sendEmail } from "../lib/email.js";
 import { ensureCustomerId } from "../lib/customer-id.js";
 import { workspaceInvite } from "@codaq/core";
+import { activeTask } from "../lib/live.js";
+import { capability } from "../lib/env.js";
+import { getAppDatabase, MAX_DATABASES } from "../lib/app-db.js";
 
 const CreateProject = z.object({
   name: z.string().trim().min(1).max(80),
@@ -356,7 +359,9 @@ export const main = handler(async (event: AuthedEvent) => {
     }
     case "GET /projects/{projectId}": {
       const a = await projectAccess(me.sub, id!);
-      return json(200, { project: { ...a.project, role: a.role }, files: await getFiles(a.ownerSub, id!) });
+      const [files, active] = await Promise.all([getFiles(a.ownerSub, id!), activeTask(id!).catch(() => null)]);
+      // `active`: a task is running on the project now (the editor attaches to it over the socket).
+      return json(200, { project: { ...a.project, role: a.role }, files, ...(active ? { active } : {}) });
     }
     case "PUT /projects/{projectId}/files": {
       const a = await projectAccess(me.sub, id!);
@@ -420,6 +425,18 @@ export const main = handler(async (event: AuthedEvent) => {
       return json(200, { report });
     }
 
+    case "GET /projects/{projectId}/database": {
+      // What the Codaq Cloud → Database tab shows. Never the connection secret.
+      const a = await projectAccess(me.sub, id!);
+      if (!capability("appDatabases")) return json(200, { available: false, database: null });
+      const db = await getAppDatabase(id!);
+      const owner = await getProfile(a.ownerSub);
+      return json(200, {
+        available: true,
+        database: db && db.sub === a.ownerSub ? { engine: "PostgreSQL (Aurora DSQL)", host: db.host, createdAt: db.createdAt } : null,
+        included: MAX_DATABASES[owner?.plan ?? "FREE"] ?? 1,
+      });
+    }
     case "POST /projects/{projectId}/restore/{version}": {
       const a = await projectAccess(me.sub, id!);
       const v = Number(event.pathParameters?.version);

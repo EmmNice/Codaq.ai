@@ -1,6 +1,7 @@
 import { ApiGatewayManagementApiClient, PostToConnectionCommand } from "@aws-sdk/client-apigatewaymanagementapi";
 import type { Finding, GateReportView } from "@codaq/core";
 import { env } from "./env.js";
+import { markGone, record, targets } from "./live.js";
 
 let client: ApiGatewayManagementApiClient | null = null;
 function api() {
@@ -52,10 +53,25 @@ export type ServerMessage =
   | { type: "question_resolved"; generationId: string; requestId: string; answered: boolean }
   /** The agent needs a secret (API key); the editor shows a secure box. The value goes back as {action:"secret"}. */
   | { type: "secret_request"; generationId: string; requestId: string; name: string; description: string; link?: string; expiresAt: string }
-  | { type: "secret_resolved"; generationId: string; requestId: string; name: string; saved: boolean };
+  | { type: "secret_resolved"; generationId: string; requestId: string; name: string; saved: boolean }
+  /** Answer to {action:"subscribe"}: the task running on the project, so far. */
+  | {
+      type: "resume";
+      generationId: string;
+      projectId: string;
+      prompt: string;
+      startedAt: string;
+      mode?: "chat" | "agent";
+      stage?: string;
+      modelLabel?: string;
+      transcript: string;
+      pending: Record<string, unknown>[];
+    }
+  /** Answer to {action:"subscribe"}: nothing is running on the project. */
+  | { type: "idle"; projectId: string };
 
-/** Returns false if the client is gone (closed tab) so the caller can stop paying for tokens. */
-export async function send(connectionId: string, msg: ServerMessage): Promise<boolean> {
+/** One connection only (answers to the connection's own request). False when it is gone. */
+export async function sendTo(connectionId: string, msg: ServerMessage): Promise<boolean> {
   try {
     await api().send(new PostToConnectionCommand({ ConnectionId: connectionId, Data: Buffer.from(JSON.stringify(msg)) }));
     return true;
@@ -64,4 +80,24 @@ export async function send(connectionId: string, msg: ServerMessage): Promise<bo
     console.warn("ws send failed", e);
     return true;
   }
+}
+
+/**
+ * Sends a task event. Events that belong to a task (they carry a generationId) go to every editor
+ * attached to it, not just the one that started it, and are recorded so an editor that comes back
+ * later can catch up (lib/live.ts). Returns false only when nobody received it.
+ */
+export async function send(connectionId: string, msg: ServerMessage): Promise<boolean> {
+  const generationId = "generationId" in msg && msg.generationId ? msg.generationId : null;
+  if (!generationId) return sendTo(connectionId, msg);
+  const to = await targets(generationId, connectionId).catch(() => [connectionId]);
+  const results = await Promise.all(
+    to.map(async (c) => {
+      const delivered = await sendTo(c, msg);
+      if (!delivered) markGone(generationId, c);
+      return delivered;
+    }),
+  );
+  await record(msg as { type: string; generationId: string }).catch((e) => console.warn("live record failed", (e as Error).name));
+  return results.some(Boolean);
 }

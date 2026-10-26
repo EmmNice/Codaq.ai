@@ -1,10 +1,10 @@
-import { ArrowUp, Check, ChevronDown, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, ShieldAlert, ShieldCheck, Wrench, Zap } from "lucide-react-native";
+import { ArrowUp, Check, ChevronDown, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, ShieldAlert, ShieldCheck, Zap } from "lucide-react-native";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Linking, Pressable, ScrollView, TextInput, View, type ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { formatUsd } from "@codaq/core";
 import type { BuildChecks, Generation, SecurityReport } from "@/lib/api";
 import { config } from "@/lib/config";
+import { useSession } from "@/lib/session";
 import type { Autonomy } from "@/lib/prefs";
 import { fonts, radius, useTheme } from "@/lib/theme";
 import type { Notice, PendingPermission, PendingQuestion, PendingSecret, SentMessage, StreamState } from "@/lib/use-agent";
@@ -25,12 +25,25 @@ export function neutralUpgradeText(text: string): string {
   return kept || "This isn't included in your current plan.";
 }
 
+/** Paid plans: the clean layout (quiet user messages, replies on the page, steps folded away). */
+function useClean() {
+  const { me } = useSession();
+  return Boolean(me && me.plan !== "FREE");
+}
+
 function Turn({ prompt, children }: { prompt: string; children: ReactNode }) {
   const t = useTheme();
+  const clean = useClean();
   return (
     <View style={{ gap: 16 }}>
       <View style={{ alignItems: "flex-end" }}>
-        <View style={{ maxWidth: "85%", borderRadius: radius["2xl"], borderBottomRightRadius: 6, backgroundColor: t.pinkTint, borderWidth: 1, borderColor: t.pinkRing, paddingHorizontal: 16, paddingVertical: 10 }}>
+        <View
+          style={
+            clean
+              ? { maxWidth: "88%", borderRadius: radius.xl, backgroundColor: t.fill, borderWidth: 1, borderColor: t.line, paddingHorizontal: 16, paddingVertical: 10 }
+              : { maxWidth: "85%", borderRadius: radius["2xl"], borderBottomRightRadius: 6, backgroundColor: t.pinkTint, borderWidth: 1, borderColor: t.pinkRing, paddingHorizontal: 16, paddingVertical: 10 }
+          }
+        >
           <Text testID="chat-prompt" selectable selectionColor={`${t.pink}55`} tone="white" style={{ fontSize: 15, lineHeight: 22 }}>{prompt}</Text>
         </View>
       </View>
@@ -48,14 +61,14 @@ function BuildCheckBadge({ checks }: { checks: BuildChecks }) {
     return (
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
         <CircleCheck size={14} color={t.success} />
-        <Text tone="success" style={{ fontSize: 12 }}>Build check passed</Text>
+        <Text tone="success" style={{ fontSize: 12 }}>Checked: the app builds</Text>
       </View>
     );
   return (
     <View style={{ borderRadius: radius.lg, borderWidth: 1, borderColor: `${t.danger}4d`, backgroundColor: `${t.danger}0f` }}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((v) => !v)} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 6 }}>
         <CircleX size={14} color={t.danger} />
-        <Text style={{ fontSize: 12, color: t.danger, flex: 1 }}>Build check failed: {errors.length} problem{errors.length === 1 ? "" : "s"}</Text>
+        <Text style={{ fontSize: 12, color: t.danger, flex: 1 }}>The app didn&apos;t build ({errors.length} problem{errors.length === 1 ? "" : "s"})</Text>
         <ChevronDown size={14} color={t.danger} style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }} />
       </Pressable>
       {open ? (
@@ -69,36 +82,89 @@ function BuildCheckBadge({ checks }: { checks: BuildChecks }) {
   );
 }
 
+type AnyFinding = { severity?: string; title?: string; message?: string; fix?: string; package?: { name: string; version: string } };
+
+/** Counts from either report shape (chat replies: summary; builds: the security gate's counts). */
+function securityCounts(report: SecurityReport): { serious: number; minor: number; findings: AnyFinding[] } {
+  const r = report as unknown as { summary?: { high?: number; medium?: number; low?: number }; counts?: { critical?: number; high?: number; medium?: number; low?: number }; findings?: AnyFinding[] };
+  const findings = r.findings ?? [];
+  if (r.counts) return { serious: (r.counts.critical ?? 0) + (r.counts.high ?? 0), minor: (r.counts.medium ?? 0) + (r.counts.low ?? 0), findings };
+  if (r.summary) return { serious: r.summary.high ?? 0, minor: (r.summary.medium ?? 0) + (r.summary.low ?? 0), findings };
+  const sev = (f: AnyFinding) => String(f.severity ?? "").toLowerCase();
+  return { serious: findings.filter((f) => sev(f) === "high" || sev(f) === "critical").length, minor: findings.filter((f) => sev(f) === "medium" || sev(f) === "low").length, findings };
+}
+
+/** The security result in plain words; technical details stay folded away for developers. */
 function SecurityBadge({ report }: { report: SecurityReport }) {
   const t = useTheme();
   const [open, setOpen] = useState(false);
-  const { high, medium, low } = report.summary;
-  if (high + medium + low === 0)
+  const { serious, minor, findings } = securityCounts(report);
+  const details = open ? (
+    <View style={{ borderTopWidth: 1, borderTopColor: t.lineSoft, marginTop: 6, paddingTop: 6, gap: 4 }}>
+      {findings.slice(0, 10).map((f, i) => (
+        <Text key={i} style={{ fontSize: 11 }}>
+          <Text weight="600" style={{ fontSize: 11, color: /high|critical/i.test(String(f.severity)) ? t.danger : t.slate }}>{String(f.severity ?? "").toLowerCase()} </Text>
+          {f.package ? `${f.package.name} ${f.package.version}` : String(f.title ?? f.message ?? "").split(":")[0]}
+          {f.fix ? `: ${f.fix}` : ""}
+        </Text>
+      ))}
+    </View>
+  ) : null;
+  if (serious === 0)
     return (
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <ShieldCheck size={14} color={t.success} />
-        <Text tone="success" style={{ fontSize: 12 }}>Security scan passed</Text>
+      <View style={{ gap: 2 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <ShieldCheck size={14} color={t.success} />
+          <Text tone="success" style={{ fontSize: 12 }}>Security check passed</Text>
+        </View>
+        {minor > 0 ? (
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((v) => !v)} hitSlop={6}>
+            <Text tone="slate" style={{ fontSize: 11 }}>{open ? "Hide" : "Show"} {minor} minor note{minor === 1 ? "" : "s"} for developers</Text>
+          </Pressable>
+        ) : null}
+        {details}
       </View>
     );
-  const color = high ? t.danger : t.warning;
   return (
-    <View style={{ borderRadius: radius.lg, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.obsidian }}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((v) => !v)} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 6 }}>
-        {high ? <ShieldAlert size={14} color={color} /> : <Wrench size={14} color={color} />}
-        <Text style={{ fontSize: 12, color, flex: 1 }}>Security scan: {[high && `${high} high`, medium && `${medium} medium`, low && `${low} low`].filter(Boolean).join(", ")}</Text>
-        <ChevronDown size={14} color={color} style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }} />
+    <View style={{ borderRadius: radius.lg, borderWidth: 1, borderColor: `${t.danger}4d`, backgroundColor: `${t.danger}0f`, padding: 12 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <ShieldAlert size={16} color={t.danger} />
+        <Text tone="white" weight="500" style={{ fontSize: 14, flex: 1 }}>{serious} security problem{serious === 1 ? "" : "s"} to fix before publishing</Text>
+      </View>
+      <Text tone="slate2" style={{ fontSize: 12, marginTop: 4 }}>Ask Codaq to fix {serious === 1 ? "it" : "them"}: security fixes are free.</Text>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((v) => !v)} hitSlop={6} style={{ marginTop: 6 }}>
+        <Text tone="slate" style={{ fontSize: 11 }}>{open ? "Hide" : "Show"} technical details</Text>
+      </Pressable>
+      {details}
+    </View>
+  );
+}
+
+/** What the agent is doing, folded into one line; tap to see every step. */
+function Steps({ lines, clean }: { lines: string[]; clean: boolean }) {
+  const t = useTheme();
+  const [open, setOpen] = useState(false);
+  if (!lines.length) return null;
+  const last = lines[lines.length - 1]!.replace(/^[+!?]\s*/, "");
+  return (
+    <View style={clean ? { borderLeftWidth: 2, borderLeftColor: `${t.pink}80`, backgroundColor: t.fill, borderRadius: radius.lg } : { borderRadius: radius.lg, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.obsidian }}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((v) => !v)} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 8 }}>
+        <ActivityIndicator size="small" color={t.pink} />
+        <Text numberOfLines={1} style={{ fontSize: 13, flex: 1 }}>{last}</Text>
+        <Text tone="slate" style={{ fontSize: 11 }}>{lines.length} step{lines.length === 1 ? "" : "s"}</Text>
+        <ChevronDown size={14} color={t.slate} style={{ transform: [{ rotate: open ? "0deg" : "-90deg" }] }} />
       </Pressable>
       {open ? (
-        <View style={{ borderTopWidth: 1, borderTopColor: t.lineSoft, paddingHorizontal: 10, paddingVertical: 8, gap: 6 }}>
-          {report.findings.map((f, i) => (
-            <View key={i}>
-              <Text style={{ fontSize: 11 }}>
-                <Text weight="600" style={{ fontSize: 11, color: f.severity === "HIGH" ? t.danger : f.severity === "MEDIUM" ? t.warning : t.slate }}>{f.severity} </Text>
-                <Text mono tone="slate" style={{ fontSize: 11 }}>{f.file}:{f.line}</Text>
-              </Text>
-              <Text selectable selectionColor={`${t.pink}55`} style={{ fontSize: 11 }}>{f.message}</Text>
-            </View>
-          ))}
+        <View style={{ paddingHorizontal: 12, paddingBottom: 8, gap: 4 }}>
+          {lines.slice(-40).map((line, i) => {
+            const failed = line.startsWith("!");
+            return (
+              <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                {failed ? <ShieldAlert size={14} color={t.warning} /> : line.startsWith("?") ? <MessageCircleQuestion size={14} color={t.pink} /> : <Check size={14} color={t.success} />}
+                <Text numberOfLines={1} style={{ fontSize: 12.5, flex: 1 }}>{line.replace(/^[+!?]\s*/, "")}</Text>
+              </View>
+            );
+          })}
         </View>
       ) : null}
     </View>
@@ -135,36 +201,38 @@ function AgentReply({
   onOpenFile: (path: string) => void;
 }) {
   const t = useTheme();
-  const [showFiles, setShowFiles] = useState(true);
-  const activityLines = (activity ?? "").split("\n").map((l) => l.trim()).filter(Boolean).slice(-8);
+  const clean = useClean();
+  // Live: details open. A finished task folds them so the conversation stays readable.
+  const [showFiles, setShowFiles] = useState(Boolean(live));
+  const [showPlan, setShowPlan] = useState(Boolean(live));
+  const activityLines = (activity ?? "").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("<"));
   return (
-    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
-      <LogoMark size={24} style={{ marginTop: 4 }} />
-      <View style={{ flex: 1, minWidth: 0, maxWidth: "92%", gap: 8 }}>
-        <View style={{ gap: 12, borderRadius: radius["2xl"], borderTopLeftRadius: 6, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.fill, paddingHorizontal: 16, paddingVertical: 12 }}>
+    <View style={clean ? { gap: 6 } : { flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+      {clean ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <LogoMark size={16} />
+          <Text tone="slate2" weight="500" style={{ fontSize: 12 }}>Codaq</Text>
+        </View>
+      ) : (
+        <LogoMark size={24} style={{ marginTop: 4 }} />
+      )}
+      <View style={clean ? { gap: 8 } : { flex: 1, minWidth: 0, maxWidth: "92%", gap: 8 }}>
+        <View style={clean ? { gap: 12 } : { gap: 12, borderRadius: radius["2xl"], borderTopLeftRadius: 6, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.fill, paddingHorizontal: 16, paddingVertical: 12 }}>
           {live && status ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }} accessibilityLiveRegion="polite">
               <ActivityIndicator size="small" color={t.pink} />
               <Text tone="pink" testID="task-status" style={{ fontSize: 14 }}>{status}</Text>
             </View>
           ) : null}
-          {live && activityLines.length ? (
-            <View style={{ overflow: "hidden", borderRadius: radius.lg, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.obsidian }}>
-              <Text tone="slate" weight="600" style={{ borderBottomWidth: 1, borderBottomColor: t.lineSoft, paddingHorizontal: 12, paddingVertical: 6, fontSize: 10, letterSpacing: 1.2, textTransform: "uppercase" }}>Activity</Text>
-              <View style={{ paddingHorizontal: 12, paddingVertical: 8, gap: 4 }}>
-                {activityLines.map((line, i) => {
-                  const failed = line.startsWith("!");
-                  return (
-                    <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      {failed ? <ShieldAlert size={14} color={t.warning} /> : <Check size={14} color={t.success} />}
-                      <Text style={{ fontSize: 13, flex: 1 }}>{line.replace(/^[+!?]\s*/, "")}</Text>
-                    </View>
-                  );
-                })}
-              </View>
-            </View>
+          {live ? <Steps lines={activityLines} clean={clean} /> : null}
+          {plan.length && !live ? (
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: showPlan }} onPress={() => setShowPlan((v) => !v)} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Check size={14} color={t.success} />
+              <Text tone="slate" style={{ fontSize: 12 }}>Plan: {plan.length} step{plan.length === 1 ? "" : "s"} done</Text>
+              <ChevronDown size={14} color={t.slate} style={{ transform: [{ rotate: showPlan ? "0deg" : "-90deg" }] }} />
+            </Pressable>
           ) : null}
-          {plan.length ? (
+          {plan.length && showPlan ? (
             <View style={{ gap: 6 }}>
               {plan.map((step, i) => {
                 const done = i < doneSteps;
@@ -174,7 +242,7 @@ function AgentReply({
                     <View style={{ marginTop: 2, width: 16, height: 16, borderRadius: 8, borderWidth: 1, borderColor: done ? t.success : current ? t.pink : t.line, backgroundColor: done ? `${t.success}26` : "transparent", alignItems: "center", justifyContent: "center" }}>
                       {done ? <Check size={10} strokeWidth={3} color={t.success} /> : current ? <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: t.pink }} /> : null}
                     </View>
-                    <Text tone={done ? "slate2" : current ? "white" : "slate"} style={{ fontSize: 14, flex: 1 }}>{step}</Text>
+                    <Text tone={done ? "slate2" : current ? "white" : "slate"} numberOfLines={2} style={{ fontSize: 14, flex: 1 }}>{step}</Text>
                   </View>
                 );
               })}
@@ -207,7 +275,7 @@ function AgentReply({
           {checks ? <BuildCheckBadge checks={checks} /> : null}
           {security ? <SecurityBadge report={security} /> : null}
         </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 4 }}>{footer}</View>
+        {footer ? <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 4 }}>{footer}</View> : null}
       </View>
     </View>
   );
@@ -372,7 +440,7 @@ export function Chat({
           </View>
         ) : null}
 
-        {generations.map((g) => (
+        {generations.map((g) => (stream?.generationId === g.generationId ? null : (
           <View key={g.generationId} testID={`turn-${g.generationId}`}>
             <Turn prompt={g.prompt}>
               <AgentReply
@@ -387,7 +455,6 @@ export function Chat({
                 onOpenFile={onOpenFile}
                 footer={
                   <>
-                    <Text tone="slate" mono style={{ fontSize: 11 }}>{formatUsd(g.chargedMicro, { precision: 4 })}</Text>
                     {g.stopped === "balance" ? <Text tone="warning" style={{ fontSize: 11 }}>stopped: out of credit</Text> : null}
                     {g.stopped === "user" ? <Text tone="slate" style={{ fontSize: 11 }}>stopped</Text> : null}
                     {g.stopped === "limit" ? <Text tone="warning" style={{ fontSize: 11 }}>hit length limit</Text> : null}
@@ -396,7 +463,7 @@ export function Chat({
               />
             </Turn>
           </View>
-        ))}
+        )))}
 
         {stream ? (
           <Turn prompt={stream.prompt}>
@@ -411,12 +478,12 @@ export function Chat({
               message={stream.mode === "chat" ? stream.message : ""}
               activity={stream.mode !== "chat" ? stream.message : ""}
               onOpenFile={onOpenFile}
-              footer={<Text tone="slate" style={{ fontSize: 11 }}>Working…</Text>}
+              footer={null}
             />
             <View testID={`task-stage-${stream.stage}`} accessible accessibilityLabel={`task-stage-${stream.stage}`} style={{ width: 1, height: 1 }} />
             {steers.map((m) => (
               <View key={m.id} style={{ alignItems: "flex-end", gap: 4 }}>
-                <View style={{ maxWidth: "85%", borderRadius: radius["2xl"], borderBottomRightRadius: 6, backgroundColor: `${t.pink}1a`, borderWidth: 1, borderColor: `${t.pink}33`, paddingHorizontal: 14, paddingVertical: 8 }}>
+                <View style={{ maxWidth: "85%", borderRadius: radius.xl, backgroundColor: t.fill, borderWidth: 1, borderColor: t.line, paddingHorizontal: 14, paddingVertical: 8 }}>
                   <Text selectable selectionColor={`${t.pink}55`} tone="white" style={{ fontSize: 14 }}>{m.text}</Text>
                 </View>
                 <Text tone="slate" style={{ fontSize: 11 }}>{m.status === "applied" ? "Applied" : m.status === "sent" ? "Codaq will apply this at its next step" : stream.mode === "chat" ? "Will be sent when this reply finishes" : "Sending…"}</Text>

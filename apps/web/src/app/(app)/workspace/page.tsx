@@ -26,6 +26,8 @@ import { useBack } from "@/lib/nav";
 import { buildApp } from "@/lib/preview/build";
 import { previewDocument } from "@/lib/preview/html";
 import { CodaqSocket, type ServerMessage } from "@/lib/ws-client";
+import { confirmDialog } from "@/components/app/confirm";
+import { maskChatSecrets, onlySecrets, SECRET_REMOVED_MESSAGE } from "@codaq/core";
 
 type FileMap = Record<string, string>;
 type Tab = "preview" | "code" | "console";
@@ -39,7 +41,28 @@ const ERROR_MESSAGES: Record<string, Notice["kind"]> = {
   MODE_NOT_IN_PLAN: "upgrade",
   MODEL_NOT_IN_PLAN: "upgrade",
   NOTHING_TO_FIX: "info",
+  SECRET_REMOVED: "info",
 };
+
+/** What GET /projects/{id} says about a task running on the project right now. */
+interface ActiveTask {
+  generationId: string;
+  prompt: string;
+  startedAt: string;
+}
+
+const emptyStream = (prompt: string, generationId: string | null = null): StreamState => ({
+  generationId,
+  stage: generationId ? "generating" : "connecting",
+  prompt,
+  plan: [],
+  message: "",
+  writing: null,
+  filesWritten: [],
+  created: [],
+  summarizing: false,
+  costMicro: 0,
+});
 
 function pickDefaultFile(paths: string[]) {
   return ["src/App.jsx", "src/App.tsx", "src/main.jsx", "index.html"].find((p) => paths.includes(p)) ?? paths[0] ?? null;
@@ -54,6 +77,10 @@ function Workspace() {
 
   const [project, setProject] = useState<Project | null>(null);
   const [files, setFiles] = useState<FileMap>({});
+  const filesRef = useRef<FileMap>({});
+  useEffect(() => {
+    filesRef.current = files;
+  }, [files]);
   const [generations, setGenerations] = useState<Generation[]>([]);
   const [activeFile, setActiveFile] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("preview");
@@ -127,9 +154,11 @@ function Workspace() {
     setStream(s);
   }, []);
 
+  /** When the last event of the running task arrived (the watchdog checks on silent tasks). */
+  const lastEvent = useRef(0);
   const load = useCallback(async () => {
     const [p, g] = await Promise.all([
-      api<{ project: Project; files: FileMap }>(`/projects/${projectId}`),
+      api<{ project: Project; files: FileMap; active?: ActiveTask }>(`/projects/${projectId}`),
       api<{ generations: Generation[] }>(`/projects/${projectId}/generations`),
     ]);
     setProject(p.project);
@@ -141,10 +170,69 @@ function Workspace() {
   }, [projectId]);
 
   // ── Live stream handling ─────────────────────────────────────────────
+  /** Rebuilds the live view from the server's snapshot of a task that is still running. */
+  const resumeFrom = useCallback(
+    (m: Extract<ServerMessage, { type: "resume" }>) => {
+      const cur = streamRef.current;
+      if (cur?.generationId && cur.generationId !== m.generationId) return; // this tab runs another task
+      if (!cur) {
+        baseFiles.current = filesRef.current;
+        setStreamBase(baseFiles.current);
+      }
+      // The snapshot is the whole feed so far: it replaces what this tab had (it may have missed some).
+      if (m.transcript.length >= streamText.current.length || !cur) streamText.current = m.transcript;
+      const mode = m.mode ?? cur?.mode;
+      const base = cur ?? emptyStream(m.prompt, m.generationId);
+      if (mode === "chat") {
+        updateStream({ ...base, generationId: m.generationId, stage: "generating", mode, modelLabel: m.modelLabel ?? base.modelLabel, message: streamText.current });
+      } else {
+        const parsed = liveParse(streamText.current);
+        updateStream({ ...base, generationId: m.generationId, stage: m.stage === "routing" ? "routing" : "generating", mode, modelLabel: m.modelLabel ?? base.modelLabel, plan: parsed.plan, message: parsed.message, summarizing: parsed.summarizing });
+      }
+      for (const r of m.pending) {
+        if (r.type === "permission_request") setPermission({ requestId: String(r.requestId), kind: String(r.kind), title: String(r.title), detail: String(r.detail), expiresAt: String(r.expiresAt) });
+        if (r.type === "question") setQuestion({ requestId: String(r.requestId), question: String(r.question), options: (r.options as string[]) ?? [], expiresAt: String(r.expiresAt) });
+        if (r.type === "secret_request") setSecret({ requestId: String(r.requestId), name: String(r.name), description: String(r.description), link: r.link as string | undefined, expiresAt: String(r.expiresAt) });
+      }
+      setStarting(null);
+    },
+    [updateStream],
+  );
+
+  /** The task ended while this tab wasn't listening: show the saved result. */
+  const settleMissed = useCallback(async () => {
+    const cur = streamRef.current;
+    if (!cur?.generationId) return;
+    try {
+      await load();
+    } finally {
+      if (streamRef.current?.generationId === cur.generationId) {
+        updateStream(null);
+        streamText.current = "";
+        setPermission(null);
+        setQuestion(null);
+        setSecret(null);
+        updateSteers([]);
+      }
+      void refreshProjects();
+      void refresh();
+    }
+  }, [load, refresh, refreshProjects, updateStream, updateSteers]);
+
   const onServerMessage = useCallback(
     async (m: ServerMessage) => {
+      if (m.type === "resume") {
+        if (m.projectId === projectId) resumeFrom(m);
+        return;
+      }
+      if (m.type === "idle") {
+        // Nothing runs on the project. If this tab still shows a task that had started, it ended.
+        if (m.projectId === projectId && streamRef.current?.generationId) void settleMissed();
+        return;
+      }
       const cur = streamRef.current;
       if (!cur) return;
+      lastEvent.current = Date.now();
       if (cur.generationId && m.type !== "error" && m.generationId !== cur.generationId) return;
 
       if (m.type === "notice" && m.requestId) {
@@ -249,20 +337,24 @@ function Workspace() {
       }
       if (m.type === "done") {
         setBalance(m.balanceMicro);
-        updateStream(null);
-        streamText.current = "";
         setPermission(null);
         setQuestion(null);
         setSecret(null);
         // Messages the task didn't get to (it finished first, or it was a chat reply) become the next request.
         const unapplied = m.stopped === "user" ? [] : steersRef.current.filter((x) => x.status !== "applied");
-        updateSteers([]);
         if (m.stopped === "balance") {
           setNotice({ kind: "upgrade", text: "Generation paused: balance depleted. Upgrade your plan to resume." });
         } else if (m.stopped === "limit") {
           setNotice({ kind: "info", text: "The response hit its length limit. Ask Codaq to continue to finish the remaining files." });
         }
-        await load();
+        // The saved turn replaces the live one (the panel hides the live copy once it is there),
+        // so the message never disappears in between.
+        await load().catch(() => undefined);
+        if (streamRef.current?.generationId === m.generationId || !streamRef.current?.generationId) {
+          updateStream(null);
+          streamText.current = "";
+          updateSteers([]);
+        }
         void refreshProjects();
         if (unapplied.length) {
           void sendRef.current?.(unapplied.map((x) => x.text).join("\n\n"), modelRef.current);
@@ -294,22 +386,52 @@ function Workspace() {
         if (!byokNoticeRef.current) setNotice({ kind: ERROR_MESSAGES[m.code] ?? "error", text: m.message });
       }
     },
-    [load, refreshProjects, setBalance, updateStream, updateSteers, flushSteers],
+    [load, refreshProjects, setBalance, updateStream, updateSteers, flushSteers, projectId, resumeFrom, settleMissed],
   );
-
+  const onServerMessageRef = useRef(onServerMessage);
   useEffect(() => {
+    onServerMessageRef.current = onServerMessage;
+  }, [onServerMessage]);
+
+  // One socket per open project, for as long as the page is open. It follows the project, so a
+  // task that's running (started here, in another tab, or before the phone slept) shows up live.
+  useEffect(() => {
+    if (!projectId) return;
     const s = new CodaqSocket();
     socket.current = s;
-    const off = s.onMessage((m) => void onServerMessage(m));
+    const off = s.onMessage((m) => void onServerMessageRef.current(m));
+    s.watch(projectId);
     return () => {
       off();
       s.close();
     };
-  }, [onServerMessage]);
+  }, [projectId]);
+
+  // Watchdog: a task that has gone quiet for a while may have ended while the socket was down.
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      const cur = streamRef.current;
+      if (!cur?.generationId || Date.now() - lastEvent.current < 45_000) return;
+      lastEvent.current = Date.now();
+      void api<{ active?: ActiveTask }>(`/projects/${projectId}`)
+        .then((r) => {
+          if (!r.active || r.active.generationId !== cur.generationId) void settleMissed();
+          else void socket.current?.ensure();
+        })
+        .catch(() => undefined);
+    }, 15_000);
+    return () => window.clearInterval(t);
+  }, [projectId, settleMissed]);
 
   const send = useCallback(
-    async (prompt: string, model: ModelChoice, fixError?: string, auto = false, securityFix = false) => {
+    async (rawPrompt: string, model: ModelChoice, fixError?: string, auto = false, securityFix = false) => {
       if (streamRef.current) return;
+      // A pasted key never leaves the browser (the server checks again).
+      if (onlySecrets(rawPrompt)) {
+        setNotice({ kind: "info", text: SECRET_REMOVED_MESSAGE });
+        return;
+      }
+      const prompt = maskChatSecrets(rawPrompt).text;
       if (!auto) {
         autoFixUsed.current = false;
         byokNoticeRef.current = false;
@@ -324,18 +446,8 @@ function Workspace() {
       // An automatic fix starts from the freshly loaded files (load() already set them).
       if (!auto) baseFiles.current = files;
       setStreamBase(baseFiles.current);
-      const s: StreamState = {
-        generationId: null,
-        stage: "connecting",
-        prompt,
-        plan: [],
-        message: "",
-        writing: null,
-        filesWritten: [],
-        created: [],
-        summarizing: false,
-        costMicro: 0,
-      };
+      const s = emptyStream(prompt);
+      lastEvent.current = Date.now();
       updateSteers([]);
       setPermission(null);
       setQuestion(null);
@@ -392,7 +504,17 @@ function Workspace() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (auto) setStarting(auto.prompt);
     load()
-      .then(() => {
+      .then((p) => {
+        // A task is already running here (left and came back, another tab): show it at once;
+        // the socket's resume fills in what it has done so far.
+        if (p.active && !streamRef.current) {
+          baseFiles.current = p.files;
+          setStreamBase(p.files);
+          lastEvent.current = Date.now();
+          updateStream(emptyStream(p.active.prompt, p.active.generationId));
+          setStarting(null);
+          return;
+        }
         if (auto && !started) {
           started = true;
           void send(auto.prompt, auto.model as ModelChoice).finally(() => setStarting(null));
@@ -459,7 +581,12 @@ function Workspace() {
   const restore = async (index: number) => {
     const g = generations[index];
     if (!g?.version || stream) return;
-    if (!confirm("Restore the project to this point? Later changes stay in history and can be restored again.")) return;
+    const ok = await confirmDialog({
+      title: "Restore this version?",
+      body: "Your project goes back to how it was at this point. Nothing is lost: later versions stay in the history and you can restore them too.",
+      confirmLabel: "Restore",
+    });
+    if (!ok) return;
     await api(`/projects/${projectId}/restore/${g.version}`, { method: "POST" });
     await load();
   };
@@ -487,9 +614,37 @@ function Workspace() {
     );
   }
   if (!project) {
+    // Opening a project (or one just created from the dashboard): the chat appears at once with
+    // the message being sent, rather than a blank screen.
     return (
-      <div className="flex h-dvh items-center justify-center">
-        <Spinner className="size-7" />
+      <div className="flex h-dvh flex-col bg-obsidian">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line-soft px-2 sm:px-3">
+          <button type="button" onClick={goBack} className="btn-ghost p-2" aria-label="Back">
+            <ArrowLeft className="size-4" />
+          </button>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium text-white">{starting ? "New project" : "Opening project"}</p>
+            <p className="inline-flex items-center gap-1.5 text-[11px] text-slate">
+              <Loader2 className="size-3 animate-spin" /> {starting ? "Starting…" : "Loading…"}
+            </p>
+          </div>
+        </header>
+        <div className="flex-1 space-y-4 overflow-hidden px-4 py-5 lg:max-w-[420px]">
+          {starting ? (
+            <>
+              <div className="flex justify-end">
+                <div className="max-w-[85%] rounded-xl border border-white/10 bg-white/[0.05] px-4 py-2.5 text-[15px] break-words whitespace-pre-wrap text-white">{starting}</div>
+              </div>
+              <p className="flex items-center gap-2 px-1 text-sm text-slate-2">
+                <LogoMark className="size-5 animate-logo-pulse" glow={false} /> Getting your project ready…
+              </p>
+            </>
+          ) : (
+            <div className="flex justify-center pt-16">
+              <Spinner className="size-6" />
+            </div>
+          )}
+        </div>
       </div>
     );
   }
@@ -743,7 +898,11 @@ function Workspace() {
         onSecurityFix={fixSecurity}
         onPublish={() => void publish()}
         buildHtml={() => previewDocument(buildApp(files, "publish"), { reportErrors: false })}
-      />
+        onAsk={(p) => {
+            setCloudOpen(false);
+            void sendRef.current?.(p, modelRef.current);
+          }}
+        />
     </div>
   );
 }

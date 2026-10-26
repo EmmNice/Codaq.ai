@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog } from "@/components/app/confirm";
 import Link from "next/link";
 import { useState } from "react";
 import { Globe, Loader2, Search, Settings2, Trash2, Users } from "lucide-react";
@@ -15,7 +16,7 @@ export default function ProjectsPage() {
   const [settingsFor, setSettingsFor] = useState<Project | null>(null);
   const [error, setError] = useState<string | null>(null);
   const remove = async (id: string, name: string) => {
-    if (!confirm(`Delete "${name}"? Its files, published app and database are deleted for good.`)) return;
+    if (!(await confirmDialog({ title: `Delete "${name}"?`, body: "Its files, published app and database are deleted for good.", confirmLabel: "Delete project", danger: true }))) return;
     setDeleting(id);
     setError(null);
     try {
