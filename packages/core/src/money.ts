@@ -58,3 +58,27 @@ export function formatUsd(micro: MicroUsd, opts: { precision?: number } = {}): s
 export function assertSafeMicro(value: number, label = "amount"): asserts value is MicroUsd {
   if (!Number.isSafeInteger(value)) throw new RangeError(`${label} must be an integer micro-USD value`);
 }
+
+/**
+ * Codaq credits, the unit builders see for AI use in the chat. 1 credit = $0.01 (10,000 micro-USD),
+ * so a $20 plan is 2,000 credits. Payments, receipts and invoices stay in real currency.
+ */
+export const MICRO_PER_CREDIT = 10_000;
+
+/** micro-USD → credits, e.g. 23_100 → "2.31", 6_420_000 → "642". Never shows "0" for a charge. */
+export function formatCredits(micro: MicroUsd): string {
+  const credits = Math.max(0, micro) / MICRO_PER_CREDIT;
+  if (credits === 0) return "0";
+  if (credits < 0.01) return "<0.01";
+  if (credits < 100) return (Math.round(credits * 100) / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  return Math.round(credits).toLocaleString("en-US");
+}
+
+/** Milliseconds → "16s", "2m 05s", "1h 03m". */
+export function formatElapsed(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}

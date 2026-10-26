@@ -1,3 +1,4 @@
+import { formatCredits, formatElapsed } from "@codaq/core";
 import { ArrowUp, Check, ChevronDown, ClipboardList, Hammer, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, ShieldAlert, ShieldCheck, Zap } from "lucide-react-native";
 import { AttachButton, AttachmentChips, useAttachments } from "@/components/attachments";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -606,6 +607,11 @@ export function Chat({
                 onOpenFile={onOpenFile}
                 footer={
                   <>
+                    {g.chargedMicro || g.latencyMs ? (
+                      <Text testID="usage-line" tone="slate" style={{ fontSize: 11, fontVariant: ["tabular-nums"] }}>
+                        Credits used: {formatCredits(g.chargedMicro ?? 0)}{g.latencyMs ? `   Time: ${formatElapsed(g.latencyMs)}` : ""}
+                      </Text>
+                    ) : null}
                     {g.stopped === "balance" ? <Text tone="warning" style={{ fontSize: 11 }}>stopped: out of credit</Text> : null}
                     {g.stopped === "user" ? <Text tone="slate" style={{ fontSize: 11 }}>stopped</Text> : null}
                     {g.stopped === "limit" ? <Text tone="warning" style={{ fontSize: 11 }}>hit length limit</Text> : null}
