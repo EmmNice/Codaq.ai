@@ -104,7 +104,7 @@ export interface Me {
   activeGenerations?: number;
   models: ModelOption[];
   /** Codaq modes (Fast / Pro / Max) next to Auto; the plan decides which are usable. Missing on older API deploys. */
-  modes?: { id: string; label: string; description: string; model?: string; available: boolean; minPlan?: PlanId }[];
+  modes?: { id: string; label: string; description: string; available: boolean; minPlan?: PlanId }[];
   limits?: { agent: boolean; extraWorkspaces: number; membersPerWorkspace: number; removeBadge: boolean; parallelTasks: number; boost: boolean };
   firstName?: string;
   lastName?: string;

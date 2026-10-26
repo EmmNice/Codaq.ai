@@ -52,7 +52,7 @@ export interface Me {
   restriction?: { level: "throttled" | "restricted"; until: string; appealed: boolean } | null;
   models: { id: string; label: string; provider: string; description: string; tier: string; available: boolean; minPlan: Me["plan"] }[];
   notificationPrefs?: { productEmails: boolean; agentRunEmail: boolean; recapEmail: boolean };
-  modes?: { id: string; label: string; description: string; model?: string; available: boolean; minPlan: Me["plan"] }[];
+  modes?: { id: string; label: string; description: string; models?: string[]; available: boolean; minPlan: Me["plan"] }[];
   limits: { agent: boolean; extraWorkspaces: number; membersPerWorkspace: number; removeBadge: boolean; parallelTasks: number; boost: boolean };
   onboardedAt?: string;
   onboardingStep?: OnboardingStep;

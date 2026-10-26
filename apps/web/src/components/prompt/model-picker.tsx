@@ -3,7 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Gauge, KeyRound, Lock, Rocket, Sparkles, Zap } from "lucide-react";
 import Link from "next/link";
-import { MODE_ORDER, MODELS, MODES, PLANS, minPlanForMode, modeModelFor, type ByokProvider, type ModeChoiceId, type PlanId } from "@codaq/core";
+import { MODE_ORDER, MODES, PLANS, type ByokProvider, type ModeChoiceId, type PlanId } from "@codaq/core";
+import { UnlockDialog } from "./unlock-dialog";
 import { cn } from "@codaq/ui";
 
 /**
@@ -17,8 +18,8 @@ export interface ModeAccess {
   id: string;
   label: string;
   description: string;
-  /** The model this mode builds with on the user's plan. */
-  model?: string;
+  /** Models the mode builds with on the plan that unlocks it (shown in the upgrade dialog). */
+  models?: string[];
   available: boolean;
   minPlan: string;
 }
@@ -26,10 +27,7 @@ export interface ModeAccess {
 const ICONS: Record<string, typeof Zap> = { auto: Sparkles, "codaq-fast": Zap, "codaq-pro": Gauge, "codaq-max": Rocket };
 const AUTO: ModeAccess = { id: "auto", label: "Auto", description: "Codaq picks the best model for each task", available: true, minPlan: "FREE" };
 /** Signed out: show the modes without locks (people choose after signing in). */
-const PUBLIC: ModeAccess[] = MODE_ORDER.map((m) => {
-  const id = modeModelFor(m, minPlanForMode(m), "agent", "standard");
-  return { id: MODES[m].id, label: MODES[m].label, description: MODES[m].description, model: id ? MODELS[id].label : undefined, available: true, minPlan: "PRO" };
-});
+const PUBLIC: ModeAccess[] = MODE_ORDER.map((m) => ({ id: MODES[m].id, label: MODES[m].label, description: MODES[m].description, available: true, minPlan: "PRO" }));
 
 export function ModelPicker({
   value,
@@ -38,6 +36,7 @@ export function ModelPicker({
   direction = "down",
   modes,
   byok,
+  currentPlan,
 }: {
   value: ModelChoice;
   onChange: (v: ModelChoice) => void;
@@ -47,8 +46,11 @@ export function ModelPicker({
   modes?: ModeAccess[];
   /** The customer's own API keys that are turned on (paid plans). Choosing one runs on that key. */
   byok?: { provider: ByokProvider; label: string; model: string }[];
+  /** For "Stay on <plan>" in the upgrade dialog. */
+  currentPlan?: PlanId;
 }) {
   const [open, setOpen] = useState(false);
+  const [unlock, setUnlock] = useState<ModeAccess | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLUListElement>(null);
   const [shift, setShift] = useState(0);
@@ -132,11 +134,12 @@ export function ModelPicker({
                   aria-selected={selected}
                   aria-disabled={Boolean(lock)}
                   onClick={() => {
-                    if (lock) return;
-                    onChange(o.id as ModeChoice);
                     setOpen(false);
+                    // A locked mode explains what the upgrade unlocks instead of doing nothing.
+                    if (lock) return setUnlock(o);
+                    onChange(o.id as ModeChoice);
                   }}
-                  className={cn("flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition", lock ? "cursor-not-allowed opacity-60" : "hover:bg-white/5", selected && "bg-pink/10")}
+                  className={cn("flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-white/5", lock && "opacity-70", selected && "bg-pink/10")}
                 >
                   <Icon className="mt-0.5 size-4 shrink-0 text-pink" />
                   <span className="min-w-0 flex-1">
@@ -144,7 +147,6 @@ export function ModelPicker({
                       {o.label}
                       {o.id === "auto" && <span className="ml-1.5 text-[10px] font-normal text-slate">default</span>}
                     </span>
-                    {o.model && <span className="block truncate text-[11px] text-pink-300">{o.model}</span>}
                     <span className="line-clamp-2 block text-xs leading-snug text-slate">{o.description}</span>
                   </span>
                   {lock ? (
@@ -168,6 +170,7 @@ export function ModelPicker({
           )}
         </ul>
       )}
+      {unlock && <UnlockDialog mode={unlock.label} plan={unlock.minPlan as PlanId} currentPlan={currentPlan} models={unlock.models ?? []} onClose={() => setUnlock(null)} />}
     </div>
   );
 }

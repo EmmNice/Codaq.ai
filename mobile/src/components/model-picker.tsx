@@ -37,7 +37,7 @@ export function ModelPicker({ value, onChange, disabled }: { value: string; onCh
   const [open, setOpen] = useState(false);
   const cfg = useAppConfig();
   const byModes = Boolean(me?.modes?.length);
-  const models: { id: string; label: string; description: string; model?: string; available: boolean; minPlan?: string }[] = (byModes ? me?.modes : me?.models) ?? [];
+  const models: { id: string; label: string; description: string; available: boolean; minPlan?: string }[] = (byModes ? me?.modes : me?.models) ?? [];
   // On Free (no modes) the only choice is Codaq's free setup, so it's called "Free", not "Auto" (as on the web).
   const auto = byModes && !models.some((m) => m.available) ? { ...AUTO, label: "Free", description: "Codaq's free setup. It picks the model for each task." } : AUTO;
   const paid = Boolean(me && me.plan !== "FREE");
@@ -109,7 +109,6 @@ export function ModelPicker({ value, onChange, disabled }: { value: string; onCh
                       {o.label}
                       {o.id === "auto" ? <Text tone="slate" style={{ fontSize: 11 }}>  default</Text> : null}
                     </Text>
-                    {"model" in o && o.model ? <Text tone="pink300" numberOfLines={1} style={{ fontSize: 11 }}>{o.model}</Text> : null}
                     <Text tone="slate" numberOfLines={2} style={{ fontSize: 12, lineHeight: 16 }}>{o.description}</Text>
                   </View>
                   {lock ? (

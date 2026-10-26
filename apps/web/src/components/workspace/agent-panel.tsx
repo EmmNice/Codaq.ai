@@ -406,7 +406,7 @@ export function AgentPanel({
           />
           <div className="mt-1.5 flex items-center justify-between">
             <div className="flex items-center gap-1.5">
-              <ModelPicker value={model} onChange={setModel} direction="up" modes={me.modes} byok={byokKeys ?? undefined} />
+              <ModelPicker value={model} onChange={setModel} direction="up" modes={me.modes} byok={byokKeys ?? undefined} currentPlan={me.plan} />
               <VoiceButton disabled={disabled} onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />
               {!busy && <AttachButton disabled={disabled} count={attach.items.length} onFiles={(f) => void attach.add(f)} />}
               {onPlanModeChange && (

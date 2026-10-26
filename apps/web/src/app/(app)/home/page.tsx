@@ -210,7 +210,7 @@ export default function HomePage() {
                 </button>
               </div>
               <div className="flex items-center gap-2">
-                <ModelPicker value={model} onChange={setModel} align="right" direction="up" modes={me.modes} byok={byokKeys ?? undefined} />
+                <ModelPicker value={model} onChange={setModel} align="right" direction="up" modes={me.modes} byok={byokKeys ?? undefined} currentPlan={me.plan} />
                 <button
                   type="submit"
                   disabled={!canSend}
