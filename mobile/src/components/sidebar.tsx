@@ -1,5 +1,5 @@
 import { router, usePathname, useGlobalSearchParams } from "expo-router";
-import { Check, ChevronDown, ChevronsUpDown, Download, Home, Layers, LifeBuoy, Library, Lock, LogOut, Menu, Monitor, Moon, Pin, PinOff, Plus, Rocket, Search, Settings, Settings2, Sparkles, Sun, Users, X } from "lucide-react-native";
+import { Check, ChevronDown, ChevronsUpDown, Download, Home, Layers, LifeBuoy, Library, Lock, LogOut, Menu, MoreHorizontal, Monitor, Moon, Pin, PinOff, Plus, Rocket, Search, Settings, Settings2, Sparkles, Sun, Users, X } from "lucide-react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Animated, Modal, Pressable, ScrollView, TextInput, View, useWindowDimensions } from "react-native";
@@ -212,6 +212,7 @@ function SidebarBody({ onClose, onNew, persistent }: { onClose: () => void; onNe
   const [query, setQuery] = useState<string | null>(null);
   const [pinned, setPinned] = useState<string[]>([]);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   useEffect(() => {
     void AsyncStorage.getItem(PIN_KEY).then((v) => {
@@ -289,15 +290,22 @@ function SidebarBody({ onClose, onNew, persistent }: { onClose: () => void; onNe
           style={({ pressed }) => ({ marginTop: 10, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: radius.lg, backgroundColor: t.invert, paddingVertical: 10, opacity: pressed ? 0.9 : 1 })}
         >
           <Plus size={16} color={t.onInvert} />
-          <Text weight="500" style={{ color: t.onInvert, fontSize: 15 }}>New project</Text>
+          <Text weight="500" style={{ color: t.onInvert, fontSize: 15 }}>New</Text>
         </Pressable>
 
+        {/* Like Replit: the few pages people use every day, the rest under More. The logo goes Home. */}
         <View style={{ marginTop: 12, gap: 2 }}>
-          <NavItem label="Home" icon={Home} active={pathname === "/"} onPress={() => go("/")} />
-          <NavItem label="Library" icon={Library} active={pathname === "/projects"} onPress={() => go("/projects")} />
           <NavItem label="Import" icon={Download} active={pathname === "/import"} onPress={() => go("/import")} />
-          <NavItem label="Deployments" icon={Rocket} active={pathname === "/deployments"} onPress={() => go("/deployments")} />
+          <NavItem label="Library" icon={Library} active={pathname === "/projects"} onPress={() => go("/projects")} />
           <NavItem label="Integrations" icon={Layers} active={pathname === "/integrations"} onPress={() => go("/integrations")} />
+          <NavItem label="More" icon={MoreHorizontal} onPress={() => setMoreOpen((v) => !v)} />
+          {moreOpen || ["/deployments", "/workspaces", "/support"].includes(pathname) ? (
+            <View style={{ paddingLeft: 12, gap: 2 }}>
+              <NavItem label="Deployments" icon={Rocket} active={pathname === "/deployments"} onPress={() => go("/deployments")} />
+              <NavItem label="Workspaces" icon={Users} active={pathname === "/workspaces"} onPress={() => go("/workspaces")} />
+              <NavItem label="Help & support" icon={LifeBuoy} active={pathname === "/support"} onPress={() => go("/support")} />
+            </View>
+          ) : null}
         </View>
 
         <View style={{ marginTop: 20 }}>
@@ -337,9 +345,6 @@ function SidebarBody({ onClose, onNew, persistent }: { onClose: () => void; onNe
           ) : null}
         </View>
 
-        <View style={{ marginTop: 20, borderTopWidth: 1, borderTopColor: t.lineSoft, paddingTop: 12, gap: 2 }}>
-          <NavItem label="Help & support" icon={LifeBuoy} active={pathname === "/support"} onPress={() => go("/support")} />
-        </View>
       </ScrollView>
 
       <View style={{ borderTopWidth: 1, borderTopColor: t.lineSoft, padding: 12, gap: 8 }}>
@@ -350,7 +355,6 @@ function SidebarBody({ onClose, onNew, persistent }: { onClose: () => void; onNe
               <Text tone="slate" numberOfLines={1} style={{ fontSize: 12 }}>{me.email}</Text>
             </View>
             <View style={{ paddingTop: 6 }}>
-              <NavItem label="Settings" icon={Settings} onPress={() => go("/settings")} />
               <ThemeRow />
               <NavItem label="Log out" icon={LogOut} onPress={() => (close(), void signOut())} />
             </View>
@@ -362,8 +366,8 @@ function SidebarBody({ onClose, onNew, persistent }: { onClose: () => void; onNe
           style={{ flexDirection: "row", alignItems: "center", gap: 12, borderRadius: radius.xl, borderWidth: 1, borderColor: t.line, backgroundColor: t.fill, paddingHorizontal: 12, paddingVertical: 10 }}
         >
           <View style={{ flex: 1 }}>
-            <Text tone="white" weight="500" style={{ fontSize: 14 }}>{me.plan === "FREE" ? "Your plan" : "Manage your plan"}</Text>
-            <Text tone="slate" style={{ fontSize: 12 }}>{formatUsd(me.balanceMicro)} credit left</Text>
+            <Text tone="white" weight="500" style={{ fontSize: 14 }}>{me.plan === "FREE" ? "Upgrade your plan" : "Manage your plan"}</Text>
+            <Text tone="slate" style={{ fontSize: 12 }}>{me.plan === "FREE" ? "Unlock more credits" : `${formatUsd(me.balanceMicro)} credit left`}</Text>
           </View>
           <View style={{ width: 32, height: 32, borderRadius: radius.lg, backgroundColor: t.pink, alignItems: "center", justifyContent: "center" }}>
             <Sparkles size={16} color="#fff" />
@@ -377,7 +381,9 @@ function SidebarBody({ onClose, onNew, persistent }: { onClose: () => void; onNe
             <Text tone="white" numberOfLines={1} style={{ fontSize: 15 }}>{displayName}</Text>
             <Text tone="slate" numberOfLines={1} style={{ fontSize: 12 }}>{me.username ? `@${me.username} · ` : ""}{plan?.name ?? me.plan} plan</Text>
           </View>
-          <ChevronDown size={16} color={t.slate} style={{ transform: [{ rotate: accountOpen ? "0deg" : "180deg" }] }} />
+          <Pressable testID="menu-settings" accessibilityRole="button" accessibilityLabel="Settings" hitSlop={8} onPress={() => go("/settings")} style={{ padding: 6 }}>
+            <Settings size={18} color={t.slate2} />
+          </Pressable>
         </Pressable>
       </View>
     </View>

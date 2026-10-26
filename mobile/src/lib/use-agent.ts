@@ -61,7 +61,7 @@ export interface PendingSecret {
 export interface SentMessage {
   id: string;
   text: string;
-  status: "queued" | "sent" | "applied";
+  status: "queued" | "sent" | "applied" | "waiting";
 }
 
 const UPGRADE_CODES = new Set(["INSUFFICIENT_BALANCE", "FREE_CAPACITY", "AGENT_NOT_IN_PLAN", "MODEL_NOT_IN_PLAN"]);
@@ -447,10 +447,15 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
 
   /** A message typed while the agent works: steering, or the answer to its question. */
   const steer = useCallback(
-    (text: string) => {
+    (text: string, opts: { queue?: boolean } = {}) => {
       const cur = streamRef.current;
       if (!cur) return;
       const id = newId();
+      // Queue (Settings → AI & agent): held back and run as the next task when this one ends.
+      if (opts.queue) {
+        setSteers([...steersRef.current, { id, text, status: "waiting" }]);
+        return;
+      }
       const canSend = Boolean(cur.generationId) && cur.mode === "agent";
       if (canSend) void socket.current?.send({ action: "steer", generationId: cur.generationId!, clientId: id, text });
       setSteers([...steersRef.current, { id, text, status: canSend ? "sent" : "queued" }]);

@@ -648,7 +648,7 @@ export function Chat({
                 <View style={{ maxWidth: "85%", borderRadius: radius.xl, backgroundColor: t.fill, borderWidth: 1, borderColor: t.line, paddingHorizontal: 14, paddingVertical: 8 }}>
                   <Text selectable selectionColor={`${t.pink}55`} tone="white" style={{ fontSize: 14 }}>{m.text}</Text>
                 </View>
-                <Text tone="slate" style={{ fontSize: 11 }}>{m.status === "applied" ? "Applied" : m.status === "sent" ? "Codaq will apply this at its next step" : stream.mode === "chat" ? "Will be sent when this reply finishes" : "Sending…"}</Text>
+                <Text tone="slate" style={{ fontSize: 11 }}>{m.status === "waiting" ? "Queued: runs when this task finishes" : m.status === "applied" ? "Applied" : m.status === "sent" ? "Codaq will apply this at its next step" : stream.mode === "chat" ? "Will be sent when this reply finishes" : "Sending…"}</Text>
               </View>
             ))}
             {permission ? (
