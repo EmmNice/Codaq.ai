@@ -2,7 +2,7 @@ import * as WebBrowser from "expo-web-browser";
 import { Check, CreditCard } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert as RNAlert, Pressable, TextInput, View } from "react-native";
-import { formatUsd, yearlyPriceMicro, type PlanId } from "@codaq/core";
+import { planCreditLine, planFeatures, formatUsd, yearlyPriceMicro, type PlanId } from "@codaq/core";
 import { Badge, Page, SectionLabel, Tabs } from "@/components/page";
 import { Alert, Button, Card, Text } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -247,13 +247,13 @@ export default function Billing() {
                     {usd(price)}
                     <Text tone="slate" style={{ fontSize: 13 }}>/{yearly ? "year" : "mo"}</Text>
                   </Text>
-                  {yearly ? <Text tone="slate" style={{ fontSize: 12 }}>{formatUsd(Math.round(price / 12))}/mo, 12 months of credit at once</Text> : null}
+                  {yearly ? <Text tone="slate" style={{ fontSize: 12 }}>{`Works out at ${formatUsd(Math.round(price / 12))} a month, billed once a year`}</Text> : null}
                 </View>
               ) : null}
-              <Text tone="pink300" style={{ fontSize: 13 }}>{formatUsd(plan.creditsMicro)} AI credits / month</Text>
+              <Text tone="pink300" style={{ fontSize: 13 }}>{planCreditLine(id, yearly ? "year" : "month", (m) => formatUsd(m))}</Text>
               <Text tone="slate" style={{ fontSize: 13 }}>{plan.tagline}</Text>
               <View style={{ gap: 8 }}>
-                {plan.features.map((f) => (
+                {planFeatures(id, yearly ? "year" : "month", (m) => formatUsd(m)).map((f) => (
                   <View key={f} style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
                     <Check size={16} color={t.pink} style={{ marginTop: 2 }} />
                     <Text style={{ flex: 1, fontSize: 14, lineHeight: 20 }}>{f}</Text>

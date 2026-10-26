@@ -3,7 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { Check, CreditCard, Loader2, Sparkles } from "lucide-react";
-import { formatUsd, PAID_PLANS, PLANS, toUsd, yearlyPriceMicro, type PaidPlanId } from "@codaq/core";
+import { planCreditLine, planFeatures, formatUsd, PAID_PLANS, PLANS, toUsd, yearlyPriceMicro, type PaidPlanId } from "@codaq/core";
 import { useSession } from "@/components/app/session";
 import { Alert, cn } from "@codaq/ui";
 import { api } from "@/lib/api";
@@ -268,10 +268,10 @@ function BillingInner() {
                 ${yearly ? toUsd(yearlyPriceMicro(plan.priceMicro)) : toUsd(plan.priceMicro)}
                 <span className="text-sm font-normal text-slate">/{yearly ? "year" : "mo"}</span>
               </p>
-              {yearly && <p className="text-xs text-slate">${(toUsd(yearlyPriceMicro(plan.priceMicro)) / 12).toFixed(2)}/mo, 12 months of credit at once</p>}
-              <p className="mt-1 text-sm text-pink-300">{formatUsd(plan.creditsMicro)} AI credits / month</p>
+              {yearly && <p className="text-xs text-slate">Works out at ${(toUsd(yearlyPriceMicro(plan.priceMicro)) / 12).toFixed(2)} a month, billed once a year</p>}
+              <p className="mt-1 text-sm text-pink-300">{planCreditLine(id, yearly ? "year" : "month", (m) => formatUsd(m))}</p>
               <ul className="mt-5 flex-1 space-y-2 text-sm">
-                {plan.features.map((f) => (
+                {planFeatures(id, yearly ? "year" : "month", (m) => formatUsd(m)).map((f) => (
                   <li key={f} className="flex gap-2 text-slate-2">
                     <Check className="mt-0.5 size-4 shrink-0 text-pink" /> {f}
                   </li>
