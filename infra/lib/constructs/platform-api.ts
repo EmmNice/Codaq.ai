@@ -189,17 +189,14 @@ export class PlatformApi extends Construct {
     // Customer support (bug reports, questions) → staff console Support inbox.
     const support = fn("Support", "http/support.ts", "main");
     const supportInt = new integrations.HttpLambdaIntegration("SupportInt", support, API_SCOPED);
-    route("/support/tickets", apigw.HttpMethod.GET, supportInt);
-    route("/support/tickets", apigw.HttpMethod.POST, supportInt);
-    route("/support/tickets/{ticketId}", apigw.HttpMethod.GET, supportInt);
-    route("/support/tickets/{ticketId}/messages", apigw.HttpMethod.POST, supportInt);
-    route("/support/tickets/{ticketId}/status", apigw.HttpMethod.POST, supportInt);
-    // Live chat (paid plans).
-    route("/support/live", apigw.HttpMethod.GET, supportInt);
-    route("/support/live", apigw.HttpMethod.POST, supportInt);
-    // Codaq Ambassador applications (Community page).
-    route("/community/ambassador", apigw.HttpMethod.GET, supportInt);
-    route("/community/ambassador", apigw.HttpMethod.POST, supportInt);
+    // Support tickets, live chat (/support/*) and Ambassador applications (/community/*): two
+    // catch-all routes (the stack is at CloudFormation's 500-resource limit); the function matches
+    // the exact path itself (http/support.ts SUPPORT_ROUTES).
+    // GET/POST, not ANY: an ANY route with the JWT authorizer would also catch CORS preflights.
+    for (const m of [apigw.HttpMethod.GET, apigw.HttpMethod.POST]) {
+      route("/support/{proxy+}", m, supportInt);
+      route("/community/{proxy+}", m, supportInt);
+    }
 
     // Publishing
     const publish = fn("Publish", "http/publish.ts", "main", { memorySize: 1024, timeout: Duration.seconds(29) })
