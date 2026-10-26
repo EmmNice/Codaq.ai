@@ -31,26 +31,44 @@ export type ServerMessage =
   | { type: "secret_request"; generationId: string; requestId: string; name: string; description: string; link?: string; expiresAt: string }
   | { type: "secret_resolved"; generationId: string; requestId: string; name: string; saved: boolean }
   /** The customer's own API key was refused (out of credit, revoked, model gone). */
-  | { type: "byok_problem"; generationId: string; provider: string; code: string; message: string };
+  | { type: "byok_problem"; generationId: string; provider: string; code: string; message: string }
+  /** The task running on the project, so far (answer to subscribe, sent again after each reconnect). */
+  | {
+      type: "resume";
+      generationId: string;
+      projectId: string;
+      prompt: string;
+      startedAt: string;
+      mode?: "chat" | "agent";
+      stage?: string;
+      modelLabel?: string;
+      transcript: string;
+      pending: ({ type: "permission_request" | "question" | "secret_request" } & Record<string, unknown>)[];
+    }
+  /** Nothing is running on the project (answer to subscribe). */
+  | { type: "idle"; projectId: string };
 
 export type ClientMessage =
   | { action: "generate"; projectId: string; prompt: string; model: string; fixError?: string; autonomy: "ask" | "auto" }
   | { action: "stop"; generationId: string }
+  /** Follow a project: the server answers resume (a task is running, with what it did so far) or idle. */
+  | { action: "subscribe"; projectId: string }
   | { action: "steer"; generationId: string; clientId: string; text: string }
   | { action: "permission"; generationId: string; requestId: string; decision: "approved" | "denied" }
   /** value null = skip. Never log this message: it carries the secret. */
   | { action: "secret"; generationId: string; requestId: string; value: string | null };
 
 /**
- * One socket per open project. It connects lazily on the first send with a fresh ID token
- * (`?token=`, verified by the $connect handler) and reconnects the same way after the OS drops
- * it (backgrounding, network change). `onDrop` fires when a connection closes unexpectedly.
+ * One socket per open project. It connects with a fresh ID token (`?token=`, verified by the
+ * $connect handler), subscribes to the project, and reconnects the same way after the OS drops it
+ * (backgrounding, network change). `onDrop` fires when a connection closes unexpectedly.
  */
 export class CodaqSocket {
   private ws: WebSocket | null = null;
   private opening: Promise<WebSocket> | null = null;
   private listeners = new Set<(m: ServerMessage) => void>();
   private closedByUser = false;
+  private projectId: string | null = null;
 
   constructor(private onDrop?: () => void) {}
 
@@ -78,6 +96,9 @@ export class CodaqSocket {
         ws.onopen = () => {
           clearTimeout(timer);
           this.ws = ws;
+          // The worker sends a task's events to every connection that follows the project, so a
+          // reconnect (or reopening the screen) picks a running build back up.
+          if (this.projectId) ws.send(JSON.stringify({ action: "subscribe", projectId: this.projectId }));
           resolve(ws);
         };
         ws.onerror = () => {
@@ -108,6 +129,12 @@ export class CodaqSocket {
     this.closedByUser = false;
     const ws = await this.open();
     ws.send(JSON.stringify(msg));
+  }
+
+  /** Follows this project from now on (connects now, and re-subscribes after every reconnect). */
+  watch(projectId: string) {
+    this.projectId = projectId;
+    void this.open().catch(() => undefined);
   }
 
   /** Re-opens after the app returns to the foreground so live events keep arriving. */
