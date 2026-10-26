@@ -8,6 +8,7 @@
  *   - `files`: the project as Codaq stores it (what gets saved as a new version),
  *   - the workspace container: where commands, installs, tests and servers actually run.
  */
+import { FILE_WRITE_TOOLS, READ_ONLY_REFUSAL } from "./scope.js";
 import { VIDEO_VOICES, voiceGuide, type VideoVoice } from "../media/voices.js";
 import { autofix } from "@codaq/core";
 import type { Tool } from "@aws-sdk/client-bedrock-runtime";
@@ -88,6 +89,8 @@ export function lineDiff(before: string, after: string, path: string, maxLines =
 
 export interface ToolContext {
   files: FileMap;
+  /** Set when the user asked for no project changes in this request (agent/scope.ts). */
+  readOnly?: boolean;
   /** Lazily started; tools that don't need execution never start a container. */
   workspace: () => Promise<Workspace>;
   browser: (req: BrowserRequest) => Promise<BrowserReport>;
@@ -1099,6 +1102,10 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
     return { result: { ok: false, error }, ok: false, summary: name };
   }
   const summary = (tool.summary as (i: unknown) => string)(parsed.data);
+  if (ctx.readOnly && FILE_WRITE_TOOLS.has(name)) {
+    ctx.log({ tool: name, summary: `${summary} (read-only request)`, ok: false, durationMs: 0 });
+    return { result: { ok: false, error: READ_ONLY_REFUSAL }, ok: false, summary: `${summary} (read-only request)` };
+  }
   if (ctx.approve) {
     const risk = await assessRisk(name, parsed.data as Record<string, unknown>, { startFiles: ctx.startFiles ?? {}, files: ctx.files, popularity: ctx.popularity });
     if (risk) {

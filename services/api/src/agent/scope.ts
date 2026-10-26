@@ -1,0 +1,26 @@
+/**
+ * What a task may touch. When the user says plainly that the project must not change ("don't
+ * change the app's files", "read-only", "just answer"), the task runs read-only: tools that write
+ * project files are refused, workspace changes aren't saved, and the app checks don't push
+ * repair rounds onto an app the task never touched.
+ *
+ * Measured before this existed (26 Oct 2026, 4 media tasks on dev/prod, each saying "Don't change
+ * the app's files"): 4 of 4 edited src/App.jsx anyway, driven by verification repair rounds on the
+ * unchanged app, adding about $1 of task cost each.
+ */
+const NO_CHANGES = [
+  /\b(don'?t|do not|never|without)\s+(change|changing|modify|modifying|edit|editing|touch|touching|alter|altering)\b[^.!?\n]{0,40}\b(app|apps|files?|code|project|site|website|anything)\b/i,
+  /\bno\s+(code|file|app)\s+changes\b/i,
+  /\bread[- ]only\b/i,
+  /\b(leave|keep)\s+(the|my)\s+(app|code|files|project|site)\s+(as it is|as is|unchanged|alone)\b/i,
+];
+
+export function wantsNoFileChanges(prompt: string): boolean {
+  return NO_CHANGES.some((re) => re.test(prompt));
+}
+
+/** Tools that create, change or delete project files (or push them). */
+export const FILE_WRITE_TOOLS = new Set(["write_file", "edit_file", "delete_file", "rename_file", "add_module", "use_template", "create_logo", "push_to_repo"]);
+
+export const READ_ONLY_REFUSAL =
+  "The user asked for no changes to the project in this request, so project files are read-only. Don't change files; do what they asked (answer, make the video or image, check their cloud) and give them the result.";
