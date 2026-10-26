@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
-import { describe, expect, it } from "vitest";
-import { baseUrlFor, toDecimal, toMinor, verifyBachsWebhook } from "./bachs.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Bachs, baseUrlFor, toDecimal, toMinor, verifyBachsWebhook } from "./bachs.js";
 
 process.env.TABLE_NAME = "test";
 const { fromCheckout, fromPayment } = await import("./subscriptions.js");
@@ -75,5 +75,28 @@ describe("payment normalisation (shapes recorded from the Bachs sandbox)", () =>
   it("an unpaid checkout is pending while open and abandoned once closed", () => {
     expect(fromCheckout({ checkout_id: "c", status: "open" }).status).toBe("pending");
     expect(fromCheckout({ checkout_id: "c", status: "expired" }).status).toBe("abandoned");
+  });
+});
+
+describe("webhook signing secret (shapes recorded from the Bachs sandbox)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+
+  it("rotate-secret returns only the endpoint, so the new secret is read from GET …/secret", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      calls.push(`${init.method} ${new URL(url).pathname}`);
+      return url.endsWith("/secret") ? reply({ endpoint_id: "whe_1", secret: "whsec_new" }) : reply({ endpoint_id: "whe_1", enabled: true });
+    });
+    const r = await new Bachs("sk_sandbox_test1234").rotateWebhookSecret("whe_1");
+    expect(r).toEqual({ endpoint_id: "whe_1", signing_secret: "whsec_new" });
+    expect(calls).toEqual(["POST /v1/webhooks/endpoints/whe_1/rotate-secret", "GET /v1/webhooks/endpoints/whe_1/secret"]);
+  });
+
+  it("uses the secret from the create response when Bachs includes it", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => (calls.push(`${init.method} ${new URL(url).pathname}`), reply({ endpoint_id: "whe_2", signing_secret: "whsec_c" })));
+    expect(await new Bachs("sk_sandbox_test1234").createWebhookEndpoint({ name: "n", url: "https://x/billing/webhook", eventTypes: ["checkout.completed"] })).toEqual({ endpoint_id: "whe_2", signing_secret: "whsec_c" });
+    expect(calls).toEqual(["POST /v1/webhooks/endpoints"]);
   });
 });
