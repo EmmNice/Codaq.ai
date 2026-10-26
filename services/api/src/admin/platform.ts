@@ -7,7 +7,7 @@ import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-clo
 import { ListSubscriptionsByTopicCommand, SNSClient } from "@aws-sdk/client-sns";
 import { DeleteCommand, GetCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { ADMIN_ROLE_DESCRIPTIONS, BILLING_CURRENCIES, FEATURES, MAX_MARKUP_X, MIN_MARKUP_X, MODELS, PLANS, ROLE_PERMISSIONS, SELECTABLE_MODELS, keys, minPlanForModel, normalizeConfig, type AdminRole, type PlatformConfig } from "@codaq/core";
-import { modelAccess as recordedModelAccess } from "../lib/model-access.js";
+import { discoveredModels, modelAccess as recordedModelAccess } from "../lib/model-access.js";
 import { z } from "zod";
 import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
@@ -397,7 +397,7 @@ async function alertSubscriptions() {
 }
 
 export async function settings() {
-  const [config, caps, alarms, models, staff, alerts, s] = await Promise.all([
+  const [config, caps, alarms, models, staff, alerts, s, found] = await Promise.all([
     platformConfig(),
     spendCaps(),
     alarmStates(),
@@ -405,7 +405,11 @@ export async function settings() {
     staffMembers(),
     alertSubscriptions(),
     appSecret().catch(() => ({}) as Record<string, string | undefined>),
+    discoveredModels(),
   ]);
+  const newModels = Object.entries(found)
+    .map(([id, d]) => ({ id, name: d.name, provider: d.provider, ok: d.ok, checkedAt: d.checkedAt, since: d.since }))
+    .sort((a, b) => Number(b.ok) - Number(a.ok) || a.name.localeCompare(b.name));
   const secrets = s as { bachsSecretKey?: string; bachsWebhookSecret?: string };
   return {
     config,
@@ -419,6 +423,7 @@ export async function settings() {
     effectiveCaps: { globalDailyRawCapMicro: caps.globalMicro, freeDailyRawCapMicro: caps.freeMicro },
     capsToday: await getDayStats().then((d) => ({ rawCostMicro: d.rawCostMicro ?? 0, freeRawCostMicro: d.freeRawCostMicro ?? 0 })).catch(() => null),
     markupBounds: { min: MIN_MARKUP_X, max: MAX_MARKUP_X },
+    newModels,
     integrations: [
       { name: "Amazon Bedrock (AI models)", status: models.every((m) => m.access === "available" || ("pending" in m && m.pending)) ? "ok" : "attention", detail: models },
       {

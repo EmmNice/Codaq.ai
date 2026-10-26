@@ -250,6 +250,15 @@ export class CodaqStack extends Stack {
         ],
       }),
     );
+    // Discovery of models not in Codaq's list: one tiny call each, from this staff-only job. A model
+    // that answers here is still not offered to anyone until staff add it to the catalog.
+    modelAccess.addToRolePolicy(new iam.PolicyStatement({ actions: ["bedrock:ListFoundationModels"], resources: ["*"] }));
+    modelAccess.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["bedrock:InvokeModel"],
+        resources: ["arn:aws:bedrock:*::foundation-model/*", `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.*`],
+      }),
+    );
     new events.Rule(this, "ModelAccessSchedule", { schedule: events.Schedule.rate(Duration.hours(1)), targets: [new targets.LambdaFunction(modelAccess, { retryAttempts: 1 })] });
 
     web.deploy(path.join(REPO_ROOT, "apps/web/out"), {

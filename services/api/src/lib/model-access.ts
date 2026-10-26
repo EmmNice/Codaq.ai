@@ -6,9 +6,10 @@
  * each pending model and records the result. A model appears for customers (on the plans
  * entitlements.ts gives it) only after a call succeeds, and disappears again if access is lost.
  */
+import { BedrockClient, ListFoundationModelsCommand } from "@aws-sdk/client-bedrock";
 import { ConverseCommand } from "@aws-sdk/client-bedrock-runtime";
 import { GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
-import { PENDING_MODELS } from "@codaq/core";
+import { MODELS, PENDING_MODELS } from "@codaq/core";
 import { audit } from "./audit.js";
 import { bedrock } from "./bedrock.js";
 import { ddb, nowIso } from "./db.js";
@@ -62,10 +63,74 @@ async function probe(bedrockModelId: string): Promise<{ ok: boolean; error?: str
   }
 }
 
+/**
+ * Models AWS offers that are NOT in Codaq's catalog (e.g. a new Claude release). They can't be
+ * offered automatically, because each needs a label, a verified price and a plan, so the job only
+ * tells staff which ones actually answer a call; staff then add the ones worth offering.
+ */
+export interface DiscoveredModel extends ModelAccessEntry {
+  name: string;
+  provider: string;
+  /** The id that answered (or was tried): the `us.` profile when the model needs one. */
+  callId: string;
+}
+export type Discovered = Record<string, DiscoveredModel>;
+/** Bound the hourly cost and run time; refused calls are free, an answer costs a fraction of a cent. */
+const MAX_DISCOVERY_PROBES = 25;
+const control = new BedrockClient({ maxAttempts: 2 });
+
+export async function discoveredModels(): Promise<Discovered> {
+  try {
+    const res = await ddb.send(new GetCommand({ TableName: env.tableName, Key: MODEL_ACCESS_KEY }));
+    return (res.Item?.discovered as Discovered | undefined) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** Text chat models AWS lists as active here, minus the ones Codaq already has. */
+export async function uncataloguedModels(): Promise<{ id: string; name: string; provider: string; callId: string }[]> {
+  const known = new Set(Object.values(MODELS).map((m) => m.bedrockModelId?.replace(/^(us|global)\./, "")).filter(Boolean));
+  const r = await control.send(new ListFoundationModelsCommand({ byOutputModality: "TEXT" }));
+  return (r.modelSummaries ?? [])
+    .filter((s) => s.modelId && s.modelLifecycle?.status === "ACTIVE" && !known.has(s.modelId) && s.inputModalities?.includes("TEXT"))
+    // The SDK's type predates INFERENCE_PROFILE, which Bedrock does return.
+    .filter((s) => (s.inferenceTypesSupported as string[] | undefined)?.some((t) => t === "ON_DEMAND" || t === "INFERENCE_PROFILE"))
+    .map((s) => ({
+      id: s.modelId!,
+      name: s.modelName ?? s.modelId!,
+      provider: s.providerName ?? "",
+      callId: s.inferenceTypesSupported?.includes("ON_DEMAND") ? s.modelId! : `us.${s.modelId}`,
+    }));
+}
+
+async function discover(before: Discovered, now: string): Promise<{ discovered: Discovered; newlyCallable: string[] }> {
+  const list = await uncataloguedModels().catch((e) => {
+    console.warn("model discovery unavailable", (e as Error).name);
+    return null;
+  });
+  if (!list) return { discovered: before, newlyCallable: [] };
+  const discovered: Discovered = {};
+  const newlyCallable: string[] = [];
+  // Newest-looking ids first so the cap never hides a fresh release behind old ones.
+  for (const m of [...list].sort((a, b) => b.id.localeCompare(a.id)).slice(0, MAX_DISCOVERY_PROBES)) {
+    const prev = before[m.id];
+    const r = await probe(m.callId);
+    if (!r.ok && r.transient && prev) {
+      discovered[m.id] = { ...prev, checkedAt: now, error: r.error };
+      continue;
+    }
+    discovered[m.id] = { name: m.name, provider: m.provider, callId: m.callId, ok: r.ok, checkedAt: now, ...(r.ok ? { since: prev?.ok ? prev.since : now } : { error: r.error }) };
+    if (r.ok && !prev?.ok) newlyCallable.push(m.id);
+  }
+  return { discovered, newlyCallable };
+}
+
 /** Run by jobs/model-access.ts. Returns the models whose status changed. */
-export async function checkModelAccess(): Promise<{ access: ModelAccess; granted: string[]; lost: string[] }> {
+export async function checkModelAccess(): Promise<{ access: ModelAccess; granted: string[]; lost: string[]; discovered: Discovered; newlyCallable: string[] }> {
   cached = null;
   const before = await modelAccess();
+  const beforeDiscovered = await discoveredModels();
   const now = nowIso();
   const next: ModelAccess = {};
   const granted: string[] = [];
@@ -82,11 +147,13 @@ export async function checkModelAccess(): Promise<{ access: ModelAccess; granted
     if (r.ok && !prev?.ok) granted.push(m.id);
     if (!r.ok && prev?.ok) lost.push(m.id);
   }
-  await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...MODEL_ACCESS_KEY, type: "CONFIG", models: next, updatedAt: now } }));
+  const { discovered, newlyCallable } = await discover(beforeDiscovered, now);
+  await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...MODEL_ACCESS_KEY, type: "CONFIG", models: next, discovered, updatedAt: now } }));
   cached = { at: Date.now(), value: next };
   for (const id of granted) await audit({ actor: "system:model-access", action: "MODEL_ACCESS_GRANTED", target: id, details: {} }).catch(() => undefined);
   for (const id of lost) await audit({ actor: "system:model-access", action: "MODEL_ACCESS_LOST", target: id, details: { error: next[id]?.error } }).catch(() => undefined);
-  return { access: next, granted, lost };
+  for (const id of newlyCallable) await audit({ actor: "system:model-access", action: "MODEL_DISCOVERED", target: id, details: { name: discovered[id]?.name } }).catch(() => undefined);
+  return { access: next, granted, lost, discovered, newlyCallable };
 }
 
 /** For tests. */
