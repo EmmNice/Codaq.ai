@@ -5,17 +5,11 @@ import Link from "next/link";
 import { Gauge, LayoutGrid, ListChecks, X } from "lucide-react";
 import { formatUsd, PLANS, type PlanId } from "@codaq/core";
 import { cn } from "@codaq/ui";
+import { ModelLogo } from "./model-logo";
 
 type Tab = "models" | "usage" | "features";
 
 /** Small brand mark per model family (no supplier names, just the model's own family). */
-function ModelMark({ name }: { name: string }) {
-  const family = /^claude/i.test(name) ? "claude" : /^gpt/i.test(name) ? "gpt" : /^llama/i.test(name) ? "llama" : "other";
-  const style = { claude: "bg-[#d97757]/15 text-[#d97757]", gpt: "bg-white/10 text-white", llama: "bg-sky-400/15 text-sky-300", other: "bg-pink/15 text-pink" }[family];
-  const letter = { claude: "A", gpt: "◎", llama: "L", other: name.slice(0, 1) }[family];
-  return <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-md text-[12px] font-bold", style)}>{letter}</span>;
-}
-
 /**
  * "Unlock Codaq's full potential": opens when someone taps a mode their plan doesn't include.
  * Shows the models that mode builds with, the extra usage and the plan's features, then upgrade.
@@ -63,7 +57,7 @@ export function UnlockDialog({ mode, plan, currentPlan, models, onClose }: { mod
               {models.length ? (
                 models.map((m, i) => (
                   <li key={m} className={cn("flex items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] text-white", i === 0 && "bg-pink/10")}>
-                    <ModelMark name={m} /> {m}
+                    <ModelLogo name={m} /> {m}
                   </li>
                 ))
               ) : (
