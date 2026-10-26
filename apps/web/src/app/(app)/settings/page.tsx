@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog } from "@/components/app/confirm";
 import Link from "next/link";
 import { RestrictionNotice } from "@/components/app/restriction-notice";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -680,12 +681,7 @@ function TwoFactorPanel() {
             className="btn-outline px-4 py-2"
             disabled={busy}
             onClick={async () => {
-              if (
-                !confirm(
-                  "Turn off two-factor authentication? Your account will be protected by your password only.",
-                )
-              )
-                return;
+              if (!(await confirmDialog({ title: "Turn off two-factor authentication?", body: "Your account will be protected by your password only.", confirmLabel: "Turn off", danger: true }))) return;
               setBusy(true);
               setMsg(null);
               try {
@@ -813,7 +809,7 @@ function SessionsPanel() {
           className="btn-outline px-4 py-2"
           disabled={busy}
           onClick={async () => {
-            if (!confirm("Sign out of Codaq on every device?")) return;
+            if (!(await confirmDialog({ title: "Sign out everywhere?", body: "You'll be signed out of Codaq on every device, including this one.", confirmLabel: "Sign out" }))) return;
             setBusy(true);
             await signOut(); // global sign-out revokes every refresh token
             router.replace("/login");
@@ -1336,8 +1332,8 @@ function ByokCard({ info, saved, inUse, onChanged }: { info: ByokProviderInfo; s
               type="button"
               className="btn-ghost px-3 py-2 text-xs text-danger"
               disabled={busy}
-              onClick={() => {
-                if (confirm(`Delete your ${info.label} key from Codaq?`)) void run(() => byokApi.remove(info.id), false);
+              onClick={async () => {
+                if (await confirmDialog({ title: `Delete your ${info.label} key?`, body: "Codaq will stop using it. You can add it again any time.", confirmLabel: "Delete key", danger: true })) void run(() => byokApi.remove(info.id), false);
               }}
             >
               Delete

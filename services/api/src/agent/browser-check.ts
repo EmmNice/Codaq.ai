@@ -207,12 +207,29 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
       }
     }
 
+    // Images below the fold or marked loading="lazy" haven't started loading yet: load them all
+    // (scrolling like a reader would), then give slow hosts a few seconds. One that still hasn't
+    // loaded counts as broken: a visitor would see the same grey box.
+    await page
+      .evaluate(async () => {
+        for (const i of Array.from(document.images)) if (i.loading === "lazy") i.loading = "eager";
+        const step = Math.max(400, Math.floor(window.innerHeight * 0.8));
+        for (let y = 0; y < document.documentElement.scrollHeight && y < 30_000; y += step) {
+          window.scrollTo(0, y);
+          await new Promise((r) => setTimeout(r, 120));
+        }
+        window.scrollTo(0, 0);
+        const until = Date.now() + 6_000;
+        while (Date.now() < until && Array.from(document.images).some((i) => !i.complete)) await new Promise((r) => setTimeout(r, 200));
+      })
+      .catch(() => undefined);
     const state = await page.evaluate(() => {
       const root = document.getElementById("root");
       const errorPanel = document.getElementById("__codaq_error");
       // An <img> that finished loading with naturalWidth 0 failed (the "grey box" symptom).
       const imgs = Array.from(document.images);
-      const broken = imgs.filter((i) => i.complete && i.naturalWidth === 0).map((i) => (i.currentSrc || i.getAttribute("src") || i.alt || "image").slice(0, 160));
+      // Still not loaded after the wait above counts too (blocked host, hotlink protection, timeout).
+      const broken = imgs.filter((i) => (i.complete && i.naturalWidth === 0) || (!i.complete && Boolean(i.currentSrc || i.getAttribute("src")))).map((i) => (i.currentSrc || i.getAttribute("src") || i.alt || "image").slice(0, 160));
       // Text a user can actually see in the viewport (excludes closed drawers/modals moved off-screen).
       const seen: string[] = [];
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);

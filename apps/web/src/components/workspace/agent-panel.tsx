@@ -22,7 +22,6 @@ import { GitPullRequest,
   ShieldCheck,
   Wrench,
 } from "lucide-react";
-import { formatUsd } from "@codaq/core";
 import { cn, LogoMark } from "@codaq/ui";
 import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker";
 import { useModelChoice, type Autonomy } from "@/lib/agent-prefs";
@@ -142,6 +141,9 @@ export function AgentPanel({
   const byokKeys = useByokKeys(me.plan !== "FREE");
   // Plans without the agent get no autonomy control.
   const canBuild = me.limits?.agent !== false;
+  // Paid plans get the clean conversation layout: plain replies on the page, quiet user messages,
+  // the agent's steps folded away (like a code assistant), instead of chat bubbles.
+  const clean = me.plan !== "FREE";
   const [prompt, setPrompt] = useState("");
   // Remembered across refreshes, so a chosen model doesn't snap back to Auto.
   const [model, setModel] = useModelChoice();
@@ -188,9 +190,12 @@ export function AgentPanel({
           </div>
         )}
 
-        {generations.map((g, i) => (
-          <Turn key={g.generationId} prompt={g.prompt}>
+        {generations.map((g, i) =>
+          // The saved copy of the task that's on screen live replaces it once the live one ends.
+          stream?.generationId === g.generationId ? null : (
+          <Turn key={g.generationId} prompt={g.prompt} clean={clean}>
             <AgentReply
+              clean={clean}
               plan={g.plan ?? []}
               doneSteps={(g.plan ?? []).length}
               files={g.files}
@@ -203,8 +208,7 @@ export function AgentPanel({
               onOpenFile={onOpenFile}
               footer={
                 <>
-                  {/* Usage is shown only now the task is done — never as a live counter. */}
-                  <span className="font-mono" title="Credit used for this task">{formatUsd(g.chargedMicro, { precision: 4 })}</span>
+                  {/* Credit used is in Billing → Usage; the conversation stays about the app. */}
                   {g.stopped === "balance" && <span className="text-warning">stopped: out of credit</span>}
                   {g.stopped === "user" && <span>stopped</span>}
                   {g.stopped === "limit" && <span className="text-warning">hit length limit</span>}
@@ -217,17 +221,19 @@ export function AgentPanel({
               }
             />
           </Turn>
-        ))}
+          ),
+        )}
 
         {starting && !stream && (
-          <Turn prompt={starting}>
-            <AgentReply live status="Connecting…" plan={[]} doneSteps={0} files={[]} created={[]} writing={null} message="" footer={null} onOpenFile={onOpenFile} />
+          <Turn prompt={starting} clean={clean}>
+            <AgentReply clean={clean} live status="Connecting…" plan={[]} doneSteps={0} files={[]} created={[]} writing={null} message="" footer={null} onOpenFile={onOpenFile} />
           </Turn>
         )}
 
         {stream && (
-          <Turn prompt={stream.prompt}>
+          <Turn prompt={stream.prompt} clean={clean}>
             <AgentReply
+              clean={clean}
               live
               status={
                 stream.stage === "connecting"
@@ -252,11 +258,11 @@ export function AgentPanel({
               message={stream.mode === "chat" ? stream.message : ""}
               activity={stream.mode !== "chat" ? stream.message : ""}
               onOpenFile={onOpenFile}
-              footer={<span className="text-slate">Working…</span>}
+              footer={null}
             />
             {steers.map((m) => (
               <div key={m.id} className="flex flex-col items-end gap-1">
-                <div className="max-w-[85%] rounded-2xl rounded-br-md bg-pink/[0.10] px-3.5 py-2 text-sm break-words whitespace-pre-wrap text-white ring-1 ring-pink/20">{m.text}</div>
+                <div className={cn("max-w-[85%] px-3.5 py-2 text-sm break-words whitespace-pre-wrap text-white", clean ? "rounded-xl border border-white/10 bg-white/[0.05]" : "rounded-2xl rounded-br-md bg-pink/[0.10] ring-1 ring-pink/20")}>{m.text}</div>
                 <span className="text-[11px] text-slate">
                   {m.status === "applied" ? "Applied" : m.status === "sent" ? "Codaq will apply this at its next step" : stream.mode === "chat" ? "Will be sent when this reply finishes" : "Sending…"}
                 </span>
@@ -393,11 +399,16 @@ export function AgentPanel({
 }
 
 /** One exchange: the user's message on the right, Codaq's reply on the left. */
-function Turn({ prompt, children }: { prompt: string; children: React.ReactNode }) {
+function Turn({ prompt, children, clean }: { prompt: string; children: React.ReactNode; clean?: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-pink/[0.16] px-4 py-2.5 text-[15px] break-words whitespace-pre-wrap text-white ring-1 ring-pink/25">
+        <div
+          className={cn(
+            "max-w-[88%] px-4 py-2.5 text-[15px] break-words whitespace-pre-wrap",
+            clean ? "rounded-xl border border-white/10 bg-white/[0.05] text-white/90" : "rounded-2xl rounded-br-md bg-pink/[0.16] text-white ring-1 ring-pink/25",
+          )}
+        >
           {prompt}
         </div>
       </div>
@@ -406,7 +417,40 @@ function Turn({ prompt, children }: { prompt: string; children: React.ReactNode 
   );
 }
 
+/** What the agent is doing, folded into one line (open it to see every step). */
+function Steps({ lines, live, clean }: { lines: string[]; live?: boolean; clean?: boolean }) {
+  const [open, setOpen] = useState(false);
+  if (!lines.length) return null;
+  const last = lines[lines.length - 1]!.replace(/^[+!?]\s*/, "");
+  return (
+    <div className={cn("overflow-hidden rounded-lg", clean ? "border-l-2 border-pink/50 bg-white/[0.03]" : "border border-line-soft bg-obsidian/60")}>
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-slate-2 hover:text-white">
+        {live ? <Loader2 className="size-3.5 shrink-0 animate-spin text-pink" /> : <Check className="size-3.5 shrink-0 text-success" />}
+        <span className="min-w-0 flex-1 truncate">{live ? last : `${lines.length} step${lines.length === 1 ? "" : "s"}`}</span>
+        <span className="shrink-0 text-[11px] text-slate">{live ? `${lines.length} step${lines.length === 1 ? "" : "s"}` : ""}</span>
+        <ChevronDown className={cn("size-3.5 shrink-0 transition", !open && "-rotate-90")} />
+      </button>
+      {open && (
+        <ul className="max-h-64 space-y-1 overflow-y-auto border-t border-white/[0.06] px-3 py-2">
+          {lines.map((line, i) => {
+            const failed = line.startsWith("!");
+            const waiting = line.startsWith("?");
+            const label = line.replace(/^[+!?]\s*/, "");
+            return (
+              <li key={i} className="flex items-center gap-2 text-[12.5px] leading-relaxed text-slate-2">
+                {failed ? <ShieldAlert className="size-3.5 shrink-0 text-warning" /> : waiting ? <MessageCircleQuestion className="size-3.5 shrink-0 text-pink" /> : <Check className="size-3.5 shrink-0 text-success" />}
+                <span className="min-w-0 truncate">{label}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function AgentReply({
+  clean,
   live,
   status,
   plan,
@@ -422,6 +466,7 @@ function AgentReply({
   onOpenFile,
   onSecurityFix,
 }: {
+  clean?: boolean;
   live?: boolean;
   status?: string | undefined;
   plan: string[];
@@ -437,39 +482,37 @@ function AgentReply({
   onOpenFile: (path: string) => void;
   onSecurityFix?: () => void;
 }) {
-  const [showFiles, setShowFiles] = useState(true);
-  const activityLines = (activity ?? "").split("\n").map((l) => l.trim()).filter(Boolean).slice(-8);
+  // Live: everything open. A finished task folds its details so the conversation stays readable.
+  const [showFiles, setShowFiles] = useState(Boolean(live));
+  const [showPlan, setShowPlan] = useState(Boolean(live));
+  const activityLines = (activity ?? "").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("<"));
   return (
-    <div className="flex items-start gap-2.5">
-      <LogoMark className={cn("mt-1 size-6 shrink-0", live && "animate-logo-pulse")} glow={false} />
-      <div className="min-w-0 max-w-[92%] space-y-2">
-      <div className="space-y-3 rounded-2xl rounded-tl-md border border-line-soft bg-white/[0.035] px-4 py-3">
+    <div className={cn("flex items-start", clean ? "flex-col gap-1.5" : "gap-2.5")}>
+      {clean ? (
+        <p className="flex items-center gap-1.5 text-xs font-medium text-slate-2">
+          <LogoMark className={cn("size-4", live && "animate-logo-pulse")} glow={false} /> Codaq
+        </p>
+      ) : (
+        <LogoMark className={cn("mt-1 size-6 shrink-0", live && "animate-logo-pulse")} glow={false} />
+      )}
+      <div className={cn("min-w-0 space-y-2", clean ? "w-full" : "max-w-[92%]")}>
+      <div className={cn("space-y-3", !clean && "rounded-2xl rounded-tl-md border border-line-soft bg-white/[0.035] px-4 py-3")}>
         {live && status && (
           <p className="flex items-center gap-2 text-sm text-pink">
             <Loader2 className="size-3.5 animate-spin" /> {status}
           </p>
         )}
 
-        {/* Live activity: a clean, standalone log of what the agent is doing (not the summary). */}
-        {live && activityLines.length > 0 && (
-          <div className="overflow-hidden rounded-lg border border-line-soft bg-obsidian/60">
-            <p className="border-b border-line-soft px-3 py-1.5 text-[10px] font-semibold tracking-[0.12em] text-slate uppercase">Activity</p>
-            <ul className="space-y-1 px-3 py-2">
-              {activityLines.map((line, i) => {
-                const failed = line.startsWith("!");
-                const label = line.replace(/^[+!]\s*/, "");
-                return (
-                  <li key={i} className="flex items-center gap-2 text-[13px] leading-relaxed text-slate-2">
-                    {failed ? <ShieldAlert className="size-3.5 shrink-0 text-warning" /> : <Check className="size-3.5 shrink-0 text-success" />}
-                    <span>{label}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
+        {/* What the agent is doing, one line; open it for every step. Never code or raw output. */}
+        {live && <Steps lines={activityLines} live clean={clean} />}
 
-        {plan.length > 0 && (
+        {plan.length > 0 && !live && (
+          <button type="button" onClick={() => setShowPlan((v) => !v)} aria-expanded={showPlan} className="flex items-center gap-1.5 text-xs text-slate hover:text-white">
+            <Check className="size-3.5 text-success" /> Plan: {plan.length} step{plan.length === 1 ? "" : "s"} done
+            <ChevronDown className={cn("size-3.5 transition", !showPlan && "-rotate-90")} />
+          </button>
+        )}
+        {plan.length > 0 && showPlan && (
           <ol className="space-y-1.5">
             {plan.map((step, i) => {
               const done = i < doneSteps;
@@ -484,7 +527,7 @@ function AgentReply({
                   >
                     {done ? <Check className="size-2.5" strokeWidth={3} /> : current ? <span className="size-1.5 animate-pulse rounded-full bg-pink" /> : null}
                   </span>
-                  <span className={done ? "text-slate-2" : current ? "text-white" : "text-slate"}>{step}</span>
+                  <span className={cn("line-clamp-2", done ? "text-slate-2" : current ? "text-white" : "text-slate")} title={step}>{step}</span>
                 </li>
               );
             })}
@@ -517,12 +560,12 @@ function AgentReply({
           </div>
         )}
 
-        {message && <Markdown text={message} className="space-y-2.5 text-[15px] leading-relaxed break-words text-slate-2" />}
+        {message && <Markdown text={message} className={cn("space-y-2.5 text-[15px] leading-relaxed break-words", clean ? "text-white/85" : "text-slate-2")} />}
 
         {checks && <BuildCheckBadge checks={checks} />}
         {security && <SecurityBadge report={security} onFix={onSecurityFix} />}
       </div>
-        <div className="flex items-center gap-3 px-1 text-[11px] text-slate">{footer}</div>
+        {footer && <div className="flex items-center gap-3 px-1 text-[11px] text-slate">{footer}</div>}
       </div>
     </div>
   );
@@ -532,19 +575,18 @@ function AgentReply({
 function BuildCheckBadge({ checks }: { checks: BuildChecks }) {
   const [open, setOpen] = useState(false);
   const { status, errors } = checks.build;
-  const skipped = checks.skippedPaths ?? [];
-  if (status === "not-applicable" && !skipped.length) return null;
+  if (status === "not-applicable") return null;
   return (
     <div className="space-y-1.5">
       {status === "passed" && (
         <p className="inline-flex items-center gap-1.5 text-xs text-success">
-          <CircleCheck className="size-3.5" /> Build check passed
+          <CircleCheck className="size-3.5" /> Checked: the app builds
         </p>
       )}
       {status === "failed" && (
         <div className="rounded-lg border border-danger/30 bg-danger/[0.06]">
           <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-xs text-danger">
-            <CircleX className="size-3.5" /> Build check failed: {errors.length} problem{errors.length === 1 ? "" : "s"}
+            <CircleX className="size-3.5" /> The app didn&apos;t build ({errors.length} problem{errors.length === 1 ? "" : "s"})
             <ChevronDown className={cn("ml-auto size-3.5 transition", open && "rotate-180")} />
           </button>
           {open && (
@@ -556,66 +598,82 @@ function BuildCheckBadge({ checks }: { checks: BuildChecks }) {
           )}
         </div>
       )}
-      {skipped.length > 0 && <p className="text-xs text-warning">Skipped invalid file paths: {skipped.join(", ")}</p>}
+
     </div>
   );
 }
 
-/** Result of the security gate for one build: what was found, what was fixed, what blocks publishing. */
+/**
+ * Result of the security gate, in plain words. Builders only need to know: is it safe to publish,
+ * and is there anything to do? Technical details (packages, files, advisories) stay folded away
+ * for developers who want them.
+ */
 function SecurityBadge({ report, onFix }: { report: SecurityReport; onFix?: () => void }) {
-  const [open, setOpen] = useState(false);
+  const [details, setDetails] = useState(false);
   const view = securityView(report);
   const { critical, high, medium, low } = view.counts;
-  const notRun = view.tools.filter((t) => !t.ok && t.note);
+  const serious = critical + high;
+  const minor = medium + low;
   const fixed = view.autoFix?.fixed ?? 0;
-  if (critical + high + medium + low === 0) {
+  if (serious + minor === 0 || (!view.blocked && serious === 0)) {
     return (
-      <p className="inline-flex items-center gap-1.5 text-xs text-success">
-        <ShieldCheck className="size-3.5" /> Security check passed{fixed ? ` (${fixed} problem${fixed === 1 ? "" : "s"} fixed automatically)` : ""}
-      </p>
+      <div className="space-y-1">
+        <p className="inline-flex items-center gap-1.5 text-xs text-success">
+          <ShieldCheck className="size-3.5" /> Security check passed
+          {fixed ? ` · ${fixed} issue${fixed === 1 ? "" : "s"} fixed for you` : ""}
+        </p>
+        {minor > 0 && (
+          <>
+            <button type="button" onClick={() => setDetails((v) => !v)} aria-expanded={details} className="block text-[11px] text-slate hover:text-white">
+              {details ? "Hide" : "Show"} {minor} minor note{minor === 1 ? "" : "s"} for developers
+            </button>
+            {details && <TechnicalFindings findings={view.findings} />}
+          </>
+        )}
+      </div>
     );
   }
-  const label = [critical && `${critical} critical`, high && `${high} high`, medium && `${medium} medium`, low && `${low} low`].filter(Boolean).join(", ");
   return (
-    <div className={cn("rounded-lg border bg-obsidian/60", view.blocked ? "border-danger/30" : "border-line-soft")}>
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className={cn("flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-xs", view.blocked ? "text-danger" : "text-warning")}>
-        {view.blocked ? <ShieldAlert className="size-3.5" /> : <Wrench className="size-3.5" />}
-        {view.blocked ? "Publishing blocked" : "Security check"}: {label}
-        <ChevronDown className={cn("ml-auto size-3.5 transition", open && "rotate-180")} />
-      </button>
-      {open && (
-        <div className="space-y-2 border-t border-line-soft px-2.5 py-2">
-          <p className="text-[11px] leading-snug text-slate-2">{view.text}</p>
-          {fixed > 0 && <p className="text-[11px] text-success">Fixed automatically during this build: {fixed} (free).</p>}
-          <ul className="space-y-2">
-            {view.findings.map((f, i) => (
-              <li key={i} className="text-[11px] leading-snug">
-                <span className={cn("mr-1.5 font-semibold uppercase", f.severity === "critical" || f.severity === "high" ? "text-danger" : f.severity === "medium" ? "text-warning" : "text-slate")}>{f.severity}</span>
-                <span className="text-white">{f.title}</span>
-                <span className="block font-mono text-slate">
-                  {f.file}
-                  {f.line ? `:${f.line}` : ""}
-                </span>
-                {f.explanation && <span className="block text-slate-2">{f.explanation}</span>}
-                {f.fix && <span className="block text-slate-2">Fix: {f.fix}</span>}
-              </li>
-            ))}
-          </ul>
-          {view.suppressed.length > 0 && (
-            <p className="text-[11px] text-slate">
-              Marked safe in code: {view.suppressed.filter((x) => x.accepted).length} (
-              {view.suppressed.map((x) => `${x.rule} in ${x.file}: ${x.justification}`).join("; ")})
-            </p>
-          )}
-          {view.blocked && onFix && (
-            <button type="button" onClick={onFix} className="btn-primary px-3 py-1.5 text-xs">
-              <Wrench className="size-3.5" /> Fix with Codaq (free)
-            </button>
-          )}
-          {notRun.length > 0 && <p className="text-[11px] text-slate">Not checked this time: {notRun.map((t) => `${t.tool} (${t.note})`).join(", ")}</p>}
-        </div>
-      )}
+    <div className="rounded-lg border border-danger/30 bg-danger/[0.05] p-3">
+      <p className="flex items-center gap-1.5 text-sm font-medium text-white">
+        <ShieldAlert className="size-4 text-danger" /> {serious} security problem{serious === 1 ? "" : "s"} to fix before publishing
+      </p>
+      <p className="mt-1 text-xs leading-relaxed text-slate-2">Codaq can fix {serious === 1 ? "it" : "them"} for you. It&apos;s free and takes a minute or two.</p>
+      <div className="mt-2.5 flex flex-wrap items-center gap-3">
+        {onFix && (
+          <button type="button" onClick={onFix} className="btn-primary px-3 py-1.5 text-xs">
+            <Wrench className="size-3.5" /> Fix it for me (free)
+          </button>
+        )}
+        <button type="button" onClick={() => setDetails((v) => !v)} aria-expanded={details} className="text-[11px] text-slate hover:text-white">
+          {details ? "Hide" : "Show"} technical details
+        </button>
+      </div>
+      {details && <TechnicalFindings findings={view.findings} />}
     </div>
+  );
+}
+
+/** For developers: one short line per finding (what and how to fix), no advisories or paths. */
+function TechnicalFindings({ findings }: { findings: ReturnType<typeof securityView>["findings"] }) {
+  const seen = new Set<string>();
+  const rows = findings.filter((f) => {
+    const key = f.package ? `${f.package.name}@${f.package.version}` : f.title;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return (
+    <ul className="mt-2 space-y-1.5 border-t border-white/[0.06] pt-2">
+      {rows.slice(0, 12).map((f, i) => (
+        <li key={i} className="text-[11px] leading-snug text-slate-2">
+          <span className={cn("mr-1.5 font-semibold capitalize", f.severity === "critical" || f.severity === "high" ? "text-danger" : "text-slate")}>{f.severity}</span>
+          {f.package ? `${f.package.name} ${f.package.version}` : f.title.split(":")[0]}
+          {f.fix && <span className="block text-slate">{f.fix}</span>}
+        </li>
+      ))}
+      {rows.length > 12 && <li className="text-[11px] text-slate">and {rows.length - 12} more</li>}
+    </ul>
   );
 }
 

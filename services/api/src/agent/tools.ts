@@ -30,12 +30,17 @@ const BLOCKED_COMMANDS: [RegExp, string][] = [
   [/\b(docker|podman|kubectl|aws|gcloud|az)\s/, "cloud or container CLIs"],
   [/\brm\s+-rf?\s+\/(\s|$)/, "deleting the filesystem root"],
   [/:\(\)\s*\{\s*:\|:&\s*\};:/, "fork bombs"],
+  // Generators scaffold a whole boilerplate app (often into a subfolder) with old pinned tools.
+  // Codaq's preview needs none of it: write the files at the project root with write_file.
+  [/\b(npm|pnpm|yarn|bun)\s+(create|init\s+(vite|react-app|next-app|svelte|vue))\b|\bnpx\s+(-y\s+)?(create-[\w-]+|degit|giget)\b|\bcreate-(vite|react-app|next-app)\b/, "project generators (npm create, create-vite, create-react-app). Write the app's files at the project root with write_file instead; Codaq's preview builds them directly"],
 ];
 
 /** Secret-looking values are masked before any output reaches the model or the logs. */
 const SECRET_PATTERNS = [
   /\bAKIA[0-9A-Z]{16}\b/g,
-  /\bsk_(live|test)_[0-9a-zA-Z]{16,}\b/g,
+  /\b(sk|rk)_(live|test|sandbox)_[0-9a-zA-Z_-]{12,}/g,
+  /\bwhsec_[A-Za-z0-9_-]{16,}/g,
+  /\bAIza[0-9A-Za-z_-]{35}\b/g,
   /\bsk-(proj-)?[A-Za-z0-9_-]{20,}\b/g,
   /\bgh[pousr]_[A-Za-z0-9]{30,}\b/g,
   /\bxox[abpr]-[A-Za-z0-9-]{10,}\b/g,
@@ -474,10 +479,18 @@ export const TOOLS = [
     summary: (i) => `open in browser (${i.viewport ?? "desktop"}${i.actions?.length ? `, ${i.actions.length} steps` : ""})`,
     handler: async ({ viewport, actions }, ctx) => {
       const r = await ctx.browser({ files: ctx.files, viewport: viewport === "mobile" ? { width: 390, height: 844 } : { width: 1280, height: 800 }, actions: actions as BrowserRequest["actions"] });
-      if (r.ok) ctx.evidence.lastBrowserOk = ctx.evidence.seq;
+      // Broken images are a failed check, not a footnote: visitors see grey boxes with alt text.
+      const ok = r.ok && r.brokenImages.length === 0;
+      if (ok) ctx.evidence.lastBrowserOk = ctx.evidence.seq;
       const { screenshot: _s, ...rest } = r;
       // After actions, the model needs what is ON SCREEN (and where it navigated), not hidden DOM text.
-      return { ...rest, text: (actions?.length ? r.visibleText ?? r.text : r.text).slice(0, 1500), visibleText: undefined };
+      return {
+        ...rest,
+        ok,
+        ...(r.brokenImages.length ? { fix: `${r.brokenImages.length} image(s) didn't load. Replace each with a photo from find_images, a generated image, or an intentional gradient/icon/typographic block. Never hotlink images from other websites.` } : {}),
+        text: (actions?.length ? r.visibleText ?? r.text : r.text).slice(0, 1500),
+        visibleText: undefined,
+      };
     },
   }),
 
@@ -1035,6 +1048,11 @@ export function syncBack(
     const bytes = Buffer.byteLength(content);
     const isNew = !(path in ctx.files);
     const grow = bytes - (isNew ? 0 : Buffer.byteLength(ctx.files[path]!));
+    // Scratch space and caches stay in the workspace: never part of the project.
+    if (/^(tmp|temp|\.tmp|scratch|\.cache|\.npm|\.config)\//.test(path)) {
+      skipped.push(path);
+      continue;
+    }
     if (/(^|\/)\.env$/.test(path) || bytes > limits.maxFileBytes || total + grow > limits.maxProjectBytes || (isNew && Object.keys(ctx.files).length >= limits.maxFiles)) {
       skipped.push(path);
       continue;

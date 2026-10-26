@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
-import { MIN_BALANCE_TO_GENERATE, WORKER_TIMEOUT_SECONDS } from "@codaq/core";
+import { maskChatSecrets, MIN_BALANCE_TO_GENERATE, onlySecrets, SECRET_REMOVED_MESSAGE, WORKER_TIMEOUT_SECONDS } from "@codaq/core";
 import type { FileMap } from "@codaq/core/preview";
 import { accountApi, projectsApi, type Generation, type Project } from "./api";
 import { userMessage } from "./errors";
@@ -16,10 +16,10 @@ import { CodaqSocket, type ServerMessage } from "./ws";
  * saved project. Also handles permission requests, questions (answered as a steer message),
  * one automatic fix when the build or the preview reports problems.
  *
- * Losing the stream: the worker posts events to the connection that started the task, so after
- * the OS drops it (backgrounding, network change) or it goes half-open, no new connection gets
- * them. A watchdog notices (socket closed, or no event for SILENCE_MS) and checks the saved state
- * instead — see task-status.ts — until the task's result lands or the task is known to be over.
+ * Losing the stream: the socket follows the project, so after the OS drops it (backgrounding,
+ * network change) or the screen is reopened, the reconnect gets a `resume` with everything the
+ * task did so far and then its remaining events. A watchdog still checks the saved state when the
+ * stream goes quiet (task-status.ts), in case the task ended while nothing was connected.
  */
 export interface StreamState {
   generationId: string | null;
@@ -123,13 +123,21 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
 
   const load = useCallback(async () => {
     const [p, g] = await Promise.all([projectsApi.get(projectId), projectsApi.generations(projectId)]);
+    // Reopened while a task is running: show it straight away; the socket's resume fills it in.
+    if (p.active && !streamRef.current) {
+      const now = Date.now();
+      task.current = { generationId: p.active.generationId, baselineCreatedAt: g.generations[g.generations.length - 1]?.createdAt ?? null, startedAt: Date.parse(p.active.startedAt) || now };
+      lastEventAt.current = now;
+      lastCheckAt.current = now;
+      setStream({ generationId: p.active.generationId, stage: "generating", prompt: p.active.prompt, plan: [], message: "", writing: null, filesWritten: [], created: [], summarizing: false, costMicro: 0 });
+    }
     setProject(p.project);
     setFiles(p.files);
     baseFiles.current = p.files;
     setGenerations(g.generations);
     latestCreatedAt.current = g.generations[g.generations.length - 1]?.createdAt ?? null;
     return p;
-  }, [projectId]);
+  }, [projectId, setStream]);
 
   const finish = useCallback(() => {
     task.current = null;
@@ -201,6 +209,36 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
 
   const onMessage = useCallback(
     async (m: ServerMessage) => {
+      if (m.type === "resume") {
+        if (m.projectId !== projectId) return;
+        const prev = streamRef.current;
+        if (prev?.generationId && prev.generationId !== m.generationId) return;
+        lastEventAt.current = Date.now();
+        idleChecks.current = 0;
+        if (!task.current) task.current = { generationId: m.generationId, baselineCreatedAt: latestCreatedAt.current, startedAt: Date.parse(m.startedAt) || Date.now() };
+        if (!prev || m.transcript.length >= streamText.current.length) streamText.current = m.transcript;
+        const base: StreamState = prev ?? { generationId: m.generationId, stage: "generating", prompt: m.prompt, plan: [], message: "", writing: null, filesWritten: [], created: [], summarizing: false, costMicro: 0 };
+        const mode = m.mode ?? base.mode;
+        if (mode === "chat") setStream({ ...base, generationId: m.generationId, stage: "generating", mode, message: streamText.current });
+        else {
+          const parsed = liveParse(streamText.current);
+          setStream({ ...base, generationId: m.generationId, stage: "generating", mode, modelLabel: m.modelLabel ?? base.modelLabel, plan: parsed.plan, message: parsed.message, summarizing: parsed.summarizing });
+        }
+        for (const r of m.pending) {
+          if (r.type === "permission_request") setPermission({ requestId: String(r.requestId), kind: String(r.kind), title: String(r.title), detail: String(r.detail) });
+          if (r.type === "question") setQuestion({ requestId: String(r.requestId), question: String(r.question), options: (r.options as string[]) ?? [] });
+          if (r.type === "secret_request") setSecret({ requestId: String(r.requestId), name: String(r.name), description: String(r.description), link: r.link as string | undefined });
+        }
+        return;
+      }
+      if (m.type === "idle") {
+        // The task this screen shows ended while nothing was connected: show the saved result.
+        if (m.projectId === projectId && streamRef.current?.generationId) {
+          lastCheckAt.current = 0;
+          void checkSaved();
+        }
+        return;
+      }
       let cur = streamRef.current;
       if (!cur) return;
       if (m.type === "error") {
@@ -297,12 +335,13 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
         }
         case "done": {
           setBalance(m.balanceMicro);
-          finish();
           const unapplied = m.stopped === "user" ? [] : steersRef.current.filter((s) => s.status !== "applied");
-          setSteers([]);
           if (m.stopped === "balance") setNotice({ kind: "upgrade", text: "Generation paused: your balance ran out." });
           else if (m.stopped === "limit") setNotice({ kind: "info", text: "The response hit its length limit. Ask Codaq to continue to finish the remaining files." });
+          // The saved turn replaces the live one: load first, so the message never disappears.
           await load().catch(() => undefined);
+          finish();
+          setSteers([]);
           void refreshProjects();
           if (unapplied.length) {
             void sendRef.current(unapplied.map((s) => s.text).join("\n\n"));
@@ -326,7 +365,7 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
           byokProblem.current = false;
       }
     },
-    [autoFix, finish, load, refreshProjects, setBalance, setSteers, setStream],
+    [autoFix, checkSaved, finish, load, projectId, refreshProjects, setBalance, setSteers, setStream],
   );
 
   // Handlers change identity (e.g. when the balance updates); the socket must not, or a running
@@ -340,6 +379,7 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
     const s = new CodaqSocket(() => handlers.current.watch());
     socket.current = s;
     const off = s.onMessage((m) => void handlers.current.onMessage(m));
+    s.watch(projectId);
     const timer = setInterval(() => handlers.current.watch(), WATCH_MS);
     const sub = AppState.addEventListener("change", (state) => {
       if (state !== "active") return;
@@ -359,8 +399,14 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
   }, [projectId]);
 
   const send = useCallback(
-    async (prompt: string, opts: { fixError?: string; auto?: boolean; model?: string } = {}) => {
+    async (rawPrompt: string, opts: { fixError?: string; auto?: boolean; model?: string } = {}) => {
       if (streamRef.current) return;
+      // A pasted key never leaves the phone (the server checks again).
+      if (onlySecrets(rawPrompt)) {
+        setNotice({ kind: "info", text: SECRET_REMOVED_MESSAGE });
+        return;
+      }
+      const prompt = maskChatSecrets(rawPrompt).text;
       if (!opts.auto) {
         autoFixUsed.current = false;
         setNotice(null);

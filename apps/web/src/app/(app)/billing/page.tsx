@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog } from "@/components/app/confirm";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { Check, CreditCard, Loader2, Sparkles } from "lucide-react";
@@ -206,7 +207,7 @@ function BillingInner() {
   }
 
   async function act(action: "cancel" | "resume" | "card/remove") {
-    if (action === "card/remove" && !window.confirm("Remove your card? Your plan won't renew; it stays active until the period ends.")) return;
+    if (action === "card/remove" && !(await confirmDialog({ title: "Remove your card?", body: "Your plan won't renew. It stays active until the end of this period.", confirmLabel: "Remove card", danger: true }))) return;
     setBusy(action);
     setError(null);
     try {
