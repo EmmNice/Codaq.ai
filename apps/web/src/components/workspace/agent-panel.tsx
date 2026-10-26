@@ -689,7 +689,6 @@ function AgentReply({
   onSecurityFix?: () => void;
 }) {
   // Live: everything open. A finished task folds its details so the conversation stays readable.
-  const [showFiles, setShowFiles] = useState(Boolean(live));
   const [showPlan, setShowPlan] = useState(Boolean(live));
   const activityLines = (activity ?? "").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("<"));
   return (
@@ -741,31 +740,7 @@ function AgentReply({
           </ol>
         )}
 
-        {files.length > 0 && (
-          <div className="overflow-hidden rounded-xl border border-line-soft bg-obsidian/60">
-            <button type="button" onClick={() => setShowFiles((v) => !v)} aria-expanded={showFiles} className="flex w-full items-center justify-between px-3 py-2 text-xs text-slate hover:text-white">
-              {files.length} file{files.length > 1 ? "s" : ""} {live ? "so far" : "changed"}
-              <ChevronDown className={cn("size-3.5 transition", !showFiles && "-rotate-90")} />
-            </button>
-            {showFiles && (
-              <ul className="border-t border-line-soft">
-                {files.map((f) => {
-                  const isWriting = f === writing;
-                  const Icon = created.includes(f) ? FilePlus2 : FilePen;
-                  return (
-                    <li key={f}>
-                      <button type="button" onClick={() => onOpenFile(f)} className="flex w-full items-center gap-2 px-3 py-1.5 text-left font-mono text-xs text-slate-2 hover:bg-white/[0.04] hover:text-white">
-                        {isWriting ? <Loader2 className="size-3.5 animate-spin text-pink" /> : <Icon className="size-3.5 text-slate" />}
-                        <span className="truncate">{f}</span>
-                        <span className="ml-auto text-[10px] text-slate">{isWriting ? "writing" : created.includes(f) ? "created" : "edited"}</span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-        )}
+        {/* No file names or code in the conversation: builders see what changed in words; files are in Details and Code. */}
 
         {message && <Markdown text={message} className={cn("space-y-2.5 text-[15px] leading-relaxed break-words", clean ? "text-white/85" : "text-slate-2")} />}
 
