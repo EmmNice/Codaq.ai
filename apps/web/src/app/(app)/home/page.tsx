@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowUp, ChevronRight, GitPullRequest, LayoutDashboard, Loader2, Plus, ShieldCheck, ShoppingBag, Sparkles, CalendarDays, Table2, X, Zap } from "lucide-react";
 import { RepoPicker } from "@/components/workspace/repo-picker";
+import { VoiceButton } from "@/components/prompt/voice-button";
 import { Alert, cn } from "@codaq/ui";
 import { maskChatSecrets, onlySecrets, SECRET_REMOVED_MESSAGE } from "@codaq/core";
 import { createProject, nameFromPrompt } from "@/components/app/new-project";
@@ -187,6 +188,7 @@ export default function HomePage() {
                 <button type="button" disabled title="Attachments are coming soon" className="rounded-full p-2 text-slate disabled:opacity-60" aria-label="Attach (coming soon)">
                   <Plus className="size-5" />
                 </button>
+                <VoiceButton onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} disabled={me.status !== "ACTIVE"} />
                 <button
                   type="button"
                   onClick={() => setRepoPicker(true)}

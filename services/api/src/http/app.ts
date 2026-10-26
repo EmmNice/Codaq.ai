@@ -4,6 +4,9 @@ import { z } from "zod";
 import { referralDashboard } from "../lib/referrals.js";
 import { setSpendingCap, spendingStatus } from "../lib/spending-caps.js";
 import { listDiagnostics } from "./diagnose.js";
+import { startVoice, transcribeVoice } from "../lib/voice.js";
+
+const VoiceBody = z.object({ audio: z.string().min(100).max(6_000_000), contentType: z.string().min(5).max(80), language: z.string().max(10).optional() });
 
 const SpendingBody = z.object({ capUsd: z.number().positive().max(100_000).nullable(), warnAtPct: z.array(z.number().int().min(1).max(100)).max(10).optional(), maxConcurrent: z.number().int().min(1).max(50).nullable().optional() });
 import { getSecurityReport, listSecurityReports } from "../lib/security-reports.js";
@@ -308,6 +311,13 @@ export const main = handler(async (event: AuthedEvent) => {
     }
     case "GET /projects/{projectId}/diagnostics":
       return json(200, await listDiagnostics(me, event.pathParameters?.projectId ?? ""));
+
+    case "POST /voice": {
+      const b = parseBody(event, VoiceBody);
+      return json(200, await startVoice(me.sub, b));
+    }
+    case "POST /voice/{id}":
+      return json(200, await transcribeVoice(me.sub, event.pathParameters?.id ?? "", 20_000));
 
     case "GET /me/spending":
       return json(200, await spendingStatus(me.sub));

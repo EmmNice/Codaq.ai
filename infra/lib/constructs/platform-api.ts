@@ -110,7 +110,8 @@ export class PlatformApi extends Construct {
     route("/auth/signup", apigw.HttpMethod.POST, new integrations.HttpLambdaIntegration("SignupInt", signup), true);
 
     // Account & projects
-    const app = fn("App", "http/app.ts", "main").addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName });
+    // 29 s: voice transcription waits for Amazon Transcribe within one request.
+    const app = fn("App", "http/app.ts", "main", { timeout: Duration.seconds(29) }).addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName });
     props.projectsBucket.grantReadWrite(app);
     const appInt = new integrations.HttpLambdaIntegration("AppInt", app, API_SCOPED);
     // Public client config (plans, limits, providers, feature switches, minimum mobile version).
@@ -138,6 +139,10 @@ export class PlatformApi extends Construct {
     route("/me/spending", apigw.HttpMethod.GET, appInt);
     route("/me/spending", apigw.HttpMethod.PUT, appInt);
     route("/projects/{projectId}/diagnostics", apigw.HttpMethod.GET, appInt);
+    // Voice prompts (speech to text, free): the clip in, the text out.
+    route("/voice", apigw.HttpMethod.POST, appInt);
+    route("/voice/{id}", apigw.HttpMethod.POST, appInt);
+    app.addToRolePolicy(new iam.PolicyStatement({ actions: ["transcribe:StartTranscriptionJob", "transcribe:GetTranscriptionJob"], resources: ["*"] }));
     route("/projects", apigw.HttpMethod.GET, appInt);
     route("/projects", apigw.HttpMethod.POST, appInt);
     route("/projects/{projectId}", apigw.HttpMethod.GET, appInt);

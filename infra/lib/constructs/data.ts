@@ -53,6 +53,9 @@ export class Data extends Construct {
         ...(config.retainData ? [{ noncurrentVersionExpiration: Duration.days(30) }] : []),
         // Bulk app exports are downloadable for 7 days; the files go a day later.
         { id: "exports", prefix: "exports/", expiration: Duration.days(8), ...(config.retainData ? { noncurrentVersionExpiration: Duration.days(1) } : {}) },
+        // Voice clips and their transcripts are deleted right after use; this is the backstop.
+        { id: "voice", prefix: "voice/", expiration: Duration.days(1), ...(config.retainData ? { noncurrentVersionExpiration: Duration.days(1) } : {}) },
+        { id: "voice-out", prefix: "voice-out/", expiration: Duration.days(1), ...(config.retainData ? { noncurrentVersionExpiration: Duration.days(1) } : {}) },
       ],
     });
 

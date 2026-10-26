@@ -6,6 +6,7 @@ import type { BuildChecks, Generation, SecurityReport } from "@/lib/api";
 import { config } from "@/lib/config";
 import { useSession } from "@/lib/session";
 import type { Autonomy } from "@/lib/prefs";
+import { VoiceButton } from "@/components/voice-button";
 import { fonts, radius, useTheme } from "@/lib/theme";
 import type { Notice, PendingPermission, PendingQuestion, PendingSecret, SentMessage, StreamState } from "@/lib/use-agent";
 import { LogoMark } from "./logo";
@@ -624,6 +625,7 @@ export function Chat({
                 </Pressable>
               ) : null}
               <ModelPicker value={model} onChange={onModelChange} disabled={busy} />
+              <VoiceButton disabled={busy} onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />
               <Pressable
                 accessibilityRole="switch"
                 accessibilityState={{ checked: planMode }}
