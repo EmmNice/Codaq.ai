@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { Award, Code2, HeartHandshake, Lightbulb, MessageCircle, Palette, Rocket, Sparkles, Users } from "lucide-react";
+import { Award, ArrowRight, Code2, HeartHandshake, Lightbulb, MessageCircle, Palette, Rocket, Sparkles, Users } from "lucide-react";
 import { FeatureSection, type FeatureItem } from "@/components/marketing/feature-grid";
 import { MarketingPage } from "@/components/marketing/page-shell";
-import { AmbassadorApply } from "./ambassador-apply";
+import Link from "next/link";
 
 export const metadata: Metadata = {
   title: "Community",
@@ -25,14 +25,6 @@ const GET: FeatureItem[] = [
   { icon: HeartHandshake, title: "Shape Codaq", body: "Tell us what to build next. Community members try new features first and talk directly with the team." },
 ];
 
-const PERKS = [
-  "A direct line to the Codaq team, and early access to new features",
-  "Free Codaq credit to build and show what's possible",
-  "An Ambassador badge and a profile on our community page",
-  "Invitations to host workshops, demos and meetups",
-  "Exclusive Codaq merch and swag",
-];
-
 export default function CommunityPage() {
   return (
     <MarketingPage
@@ -45,9 +37,9 @@ export default function CommunityPage() {
         <a href={DISCORD} target="_blank" rel="noreferrer noopener" className="btn-primary px-6 py-3 text-base">
           Join our Discord
         </a>
-        <a href="#ambassadors" className="btn-outline px-6 py-3 text-base">
+        <Link href="/ambassadors" className="btn-outline px-6 py-3 text-base">
           Become an Ambassador
-        </a>
+        </Link>
       </div>
 
       <div className="mt-20">
@@ -55,24 +47,20 @@ export default function CommunityPage() {
         <FeatureSection id="get" eyebrow="What you get" title="More than a chat room" intro="A place to learn faster, ship sooner and make friends along the way." items={GET} />
       </div>
 
-      <section id="ambassadors" className="scroll-mt-24 border-t border-line-soft py-20">
-        <div className="mx-auto grid max-w-6xl gap-10 px-5 lg:grid-cols-[1fr_1.15fr]">
-          <div data-reveal>
-            <p className="eyebrow">Ambassador program</p>
-            <h2 className="mt-3 text-3xl font-medium tracking-tight text-white sm:text-4xl">Become a Codaq Ambassador</h2>
-            <p className="mt-4 text-lg text-slate">
-              Ambassadors are the heart of our community. They help new builders, share what they make and bring Codaq to their schools, companies and cities. If that sounds like you, we&apos;d love to hear from you.
-            </p>
-            <ul className="mt-6 space-y-3">
-              {PERKS.map((p) => (
-                <li key={p} className="flex gap-3 text-slate-2">
-                  <Award className="mt-0.5 size-5 shrink-0 text-pink" strokeWidth={1.75} /> {p}
-                </li>
-              ))}
-            </ul>
-            <p className="mt-6 text-sm text-slate">We read every application personally and reply by email, usually within a week.</p>
-          </div>
-          <AmbassadorApply />
+      {/* The Ambassador program has its own page (/ambassadors); here it is one short card. */}
+      <section className="border-t border-line-soft py-20">
+        <div className="mx-auto max-w-4xl px-5">
+          <Link href="/ambassadors" data-reveal className="card group flex flex-col gap-5 p-8 transition hover:border-pink/50 sm:flex-row sm:items-center">
+            <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-pink/10 text-pink">
+              <Award className="size-7" strokeWidth={1.75} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="eyebrow">Ambassador program</span>
+              <span className="mt-2 block text-2xl font-medium tracking-tight text-white">Lead the community with us</span>
+              <span className="mt-2 block text-slate">Help new builders, host workshops and represent Codaq where you are. See what&apos;s included and apply.</span>
+            </span>
+            <ArrowRight className="size-6 shrink-0 text-pink transition group-hover:translate-x-1" />
+          </Link>
         </div>
       </section>
 
