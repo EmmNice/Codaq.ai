@@ -104,7 +104,7 @@ export async function deploymentStatusBlock(sub: string, projectId: string, proj
     const required = requiredEnvVars(files).map((r) => r.key);
     const missing = envItem ? required.filter((k) => !envItem.includes(k)) : [];
     if (required.length) lines.push(`- Environment variables the code needs: ${required.join(", ")}${envItem ? (missing.length ? `; NOT set in Codaq yet: ${missing.join(", ")}` : "; all are set") : ""}.`);
-    if (db) lines.push("- Database: a Codaq-managed database (Aurora DSQL) is attached.");
+    if (db) lines.push("- Database: a Codaq Database (PostgreSQL-compatible, managed by Codaq) is attached.");
     const userKeys = (envItem ?? []).filter((k) => !k.startsWith("CODAQ_"));
     if (userKeys.length) lines.push(userKeysBlock(userKeys));
 

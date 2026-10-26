@@ -108,7 +108,7 @@ try {
   await p.locator("form").getByRole("button", { name: /Auto/ }).first().click();
   check("Free: Claude models are locked in the model picker", (await p.getByRole("option", { name: /Claude Opus 4\.6/ }).getAttribute("aria-disabled")) === "true");
   check("models waiting for AWS access are not in the picker", (await p.getByRole("option", { name: /5\.5|Fable|GPT-6/ }).count()) === 0);
-  check("Free: OpenAI gpt-oss-120b is selectable", (await p.getByRole("option", { name: /gpt-oss/ }).getAttribute("aria-disabled")) === "false");
+  check("Free: OpenAI gpt-oss-120b is selectable", (await p.getByRole("option", { name: /gpt-oss/i }).getAttribute("aria-disabled")) === "false");
   await shot(p, "phone-model-locked");
 
   // ── Themes ──────────────────────────────────────────────────────────────

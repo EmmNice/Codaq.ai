@@ -83,7 +83,7 @@ export function ProjectCheck({ projectId, open, onClose, onFix }: { projectId: s
         </View>
         <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }}>
           <Text tone="slate2" style={{ fontSize: 14, lineHeight: 20 }}>Builds your app, opens it in a real browser and runs a full security scan. Each problem comes with a suggested fix you can send to Codaq.</Text>
-          <Text tone="slate" style={{ fontSize: 12, lineHeight: 18 }}>{`Price: what the scan costs Codaq on AWS × 3, usually a few cents and never more than ${formatUsd(maxCharge)}. Taken from your balance as its own line, outside your spending limit.`}</Text>
+          <Text tone="slate" style={{ fontSize: 12, lineHeight: 18 }}>{`Price: usually a few cents, never more than ${formatUsd(maxCharge)}. Taken from your balance as its own line, outside your spending limit.`}</Text>
           <Button title={busy ? "Checking… (up to 30 seconds)" : report ? "Check again" : "Check my project"} busy={busy} onPress={() => void run()} />
           {error ? <Text tone="danger" style={{ fontSize: 14 }}>{error}</Text> : null}
           {report ? (

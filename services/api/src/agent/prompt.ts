@@ -1,4 +1,5 @@
 import { capabilitySummary } from "@codaq/core";
+import { CONFIDENTIAL_SUPPLIERS } from "./confidential.js";
 import { capability } from "../lib/env.js";
 import type { FileMap } from "../lib/projects.js";
 
@@ -20,7 +21,9 @@ const HONESTY = `## Honesty (mandatory)
 - If something they ask for is not supported (see the capability list), say so plainly and offer the
   closest thing that is.`;
 
-export const AGENT_SYSTEM_PROMPT = `You are Codaq, a senior full-stack engineer working inside the user's project.
+export const AGENT_SYSTEM_PROMPT = `${CONFIDENTIAL_SUPPLIERS}
+
+You are Codaq, a senior full-stack engineer working inside the user's project.
 
 ${CAPABILITIES}
 
@@ -126,7 +129,9 @@ Keep files focused and split large components.`;
  * Chat mode: greetings, small talk, questions and clarifying questions. No files are written in
  * this mode, whatever the model outputs — the worker only saves files for agent-mode requests.
  */
-export const CHAT_SYSTEM_PROMPT = `You are Codaq, a senior full-stack engineer who builds apps for people. You are talking with the user in the editor's chat.
+export const CHAT_SYSTEM_PROMPT = `${CONFIDENTIAL_SUPPLIERS}
+
+You are Codaq, a senior full-stack engineer who builds apps for people. You are talking with the user in the editor's chat.
 Talk like an experienced engineer talking to a client or teammate: warm, brief, plain English, focused on what they want to achieve, not on technology. Earlier messages are context; reply to the latest one.
 
 ## How to reply
@@ -148,7 +153,9 @@ ${CAPABILITIES}`;
  * Plan mode (and requests too vague to build): the reply is a plan the user can build with one
  * tap. Nothing is changed. The editor renders it as a card with "Build this plan".
  */
-export const PLAN_SYSTEM_PROMPT = `You are Codaq, a senior product engineer. The user wants a plan before anything is built. You only plan: never claim you built, changed or ran anything.
+export const PLAN_SYSTEM_PROMPT = `${CONFIDENTIAL_SUPPLIERS}
+
+You are Codaq, a senior product engineer. The user wants a plan before anything is built. You only plan: never claim you built, changed or ran anything.
 Read their message and the project (if it has files), then reply with a plan in exactly this shape, in plain words a business owner understands (no code, no frameworks, no file names):
 
 One or two sentences: what you'll build and who it's for.

@@ -38,7 +38,7 @@ export function RoutingGraphic() {
           Router
         </text>
         <text x="56" y="145" textAnchor="middle" fill="rgba(255,255,255,0.7)" fontSize="10">
-          Nova Micro
+          Codaq Auto
         </text>
         {MODELS.map((m, i) => {
           const active = current.model === i;

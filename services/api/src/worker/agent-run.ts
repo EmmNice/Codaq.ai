@@ -7,6 +7,7 @@
  * any workspace container time. Everything that stops the task (budget, time, limit, loop, model
  * error) is reported, never hidden.
  */
+import { customerSecurity } from "@codaq/core";
 import { wantsNoFileChanges } from "../agent/scope.js";
 import { chargeUsage, refundUsage } from "../lib/ledger.js";
 import { isPaidPlan } from "@codaq/core";
@@ -1165,7 +1166,7 @@ export async function runToolAgent(
     files: changed,
     mode: "agent",
     message: redact(message),
-    security,
+    security: customerSecurity(security),
     checks,
     intent: route.intent,
   });

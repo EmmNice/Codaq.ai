@@ -88,15 +88,17 @@ export async function generateClip(req: ClipRequest): Promise<{ url: string; sec
     arn = r.invocationArn!;
   } catch (e) {
     const msg = (e as Error).message ?? "";
-    if (/filter|moderat|content policy|blocked/i.test(msg)) throw new ClipError("The video model declined this prompt. Describe the scene differently.", "FILTERED");
-    throw new ClipError(`The video model couldn't start: ${msg.slice(0, 200)}`, "FAILED");
+    if (/filter|moderat|content policy|blocked/i.test(msg)) throw new ClipError("Codaq's video engine declined this prompt. Describe the scene differently.", "FILTERED");
+    console.warn("clip start failed", msg.slice(0, 300));
+    throw new ClipError("Codaq's video engine couldn't start this clip. Please try again in a moment.", "FAILED");
   }
   for (;;) {
     const job = await bedrock.send(new GetAsyncInvokeCommand({ invocationArn: arn }));
     if (job.status === "Completed") break;
     if (job.status === "Failed") {
       const why = job.failureMessage ?? "";
-      throw new ClipError(/filter|moderat|policy|safety/i.test(why) ? "The video model declined this prompt. Describe the scene differently." : `The video couldn't be generated: ${why.slice(0, 200)}`, /filter|moderat|policy|safety/i.test(why) ? "FILTERED" : "FAILED");
+      console.warn("clip failed", why.slice(0, 300));
+      throw new ClipError(/filter|moderat|policy|safety/i.test(why) ? "Codaq's video engine declined this prompt. Describe the scene differently." : "Codaq's video engine couldn't finish this clip. Please try again.", /filter|moderat|policy|safety/i.test(why) ? "FILTERED" : "FAILED");
     }
     if (Date.now() > req.deadline) throw new ClipError("The video is taking longer than this task allows. Ask again in a new message.", "TIMEOUT");
     await new Promise((r) => setTimeout(r, 6000));

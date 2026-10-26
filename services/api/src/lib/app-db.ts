@@ -260,7 +260,7 @@ export async function issueDbToken(projectId: string, secret: string, requestedH
 }
 
 /** The connection helper written into the user's project (Node, `pg`). */
-export const DB_HELPER_JS = `// Codaq managed database (Aurora DSQL, PostgreSQL-compatible).
+export const DB_HELPER_JS = `// Codaq Database (managed by Codaq, PostgreSQL-compatible).
 // Connection settings come from environment variables Codaq manages for this project:
 // CODAQ_DB_HOST, CODAQ_DB_TOKEN_URL, CODAQ_DB_PROJECT, CODAQ_DB_SECRET. Never hard-code them.
 import pg from "pg";
@@ -302,7 +302,7 @@ export const DSQL_RULES = [
   "Tables live in schema `app` (the default search_path). You cannot use `public`.",
   "Primary keys: `id uuid PRIMARY KEY DEFAULT gen_random_uuid()`. SERIAL does not exist; IDENTITY/SEQUENCE need `CACHE 65536` — prefer UUIDs.",
   "Indexes must be created with `CREATE INDEX ASYNC ...`.",
-  "Run each DDL statement (CREATE TABLE/INDEX) in its own transaction; keep transactions small (DSQL limits rows changed per transaction to a few thousand).",
+  "Run each DDL statement (CREATE TABLE/INDEX) in its own transaction; keep transactions small (Codaq Database limits rows changed per transaction to a few thousand).",
   "Use parameterized queries ($1, $2) only — never string-built SQL.",
   "Create tables idempotently at startup or in a migrate script (`CREATE TABLE IF NOT EXISTS`).",
 ];

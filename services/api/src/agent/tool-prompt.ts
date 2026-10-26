@@ -1,4 +1,5 @@
 import { capabilitySummary } from "@codaq/core";
+import { CONFIDENTIAL_SUPPLIERS } from "./confidential.js";
 import { catalogSummary } from "@codaq/kits";
 import { capability } from "../lib/env.js";
 
@@ -16,7 +17,9 @@ const DATABASE_RULE = capability("appDatabases")
   : `   - Databases: Codaq has no managed database. Use SQLite (Python's sqlite3, or better-sqlite3 for Node) to
      test, and read a DATABASE_URL environment variable for production.`;
 
-export const TOOL_AGENT_SYSTEM_PROMPT = `You are Codaq, a senior full-stack engineer working inside the user's project with real tools.
+export const TOOL_AGENT_SYSTEM_PROMPT = `${CONFIDENTIAL_SUPPLIERS}
+
+You are Codaq, a senior full-stack engineer working inside the user's project with real tools.
 You can read and edit files, run commands in an isolated Linux workspace (Node 22, npm, Python 3 + pip, Go),
 start servers, call them over HTTP, and open the web app in a real browser.
 

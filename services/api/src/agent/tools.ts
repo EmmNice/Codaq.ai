@@ -726,7 +726,7 @@ export const TOOLS = [
         html: { type: "string", description: "The complete HTML document of the video (see the description)" },
         format: { type: "string", enum: ["landscape", "vertical", "square"], description: "landscape for websites/YouTube, vertical for Reels/TikTok/Status, square for feeds" },
         narration: { type: "array", items: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, description: "What the voice says, one short segment per scene (1-2 sentences each)" },
-        voice: { type: "string", enum: Object.keys(VIDEO_VOICES), description: `Natural human voices (Amazon Polly generative; "narrator" voices are made for long narration). Pick one that fits the brand, audience and language: ${voiceGuide()}` },
+        voice: { type: "string", enum: Object.keys(VIDEO_VOICES), description: `Natural human voices ("narrator" voices are made for long narration). Pick one that fits the brand, audience and language: ${voiceGuide()}` },
         durationSec: { type: "number", description: "Minimum length in seconds (the video always covers the whole narration)" },
         captions: { type: "boolean", description: "Burned-in captions (default true)" },
       },
@@ -926,7 +926,7 @@ export const TOOLS = [
   define({
     name: "provision_database",
     description:
-      "Give this project a managed PostgreSQL database (Amazon Aurora DSQL, serverless, PostgreSQL-compatible) when the app needs to store data on a backend (users, orders, bookings, posts…). Creates it on first call (about 20-60 s) and returns it on later calls. Connection settings are injected as environment variables (into the workspace now, and into deploys) — you never see or write credentials. Writes a ready connection helper (default server/db.js, `import { query } from './db.js'`) and adds the `pg` dependency. Read the returned rules: DSQL differs from Postgres in a few ways.",
+      "Give this project a managed PostgreSQL database (Amazon Aurora DSQL, serverless, PostgreSQL-compatible) when the app needs to store data on a backend (users, orders, bookings, posts…). Creates it on first call (about 20-60 s) and returns it on later calls. Connection settings are injected as environment variables (into the workspace now, and into deploys) — you never see or write credentials. Writes a ready connection helper (default server/db.js, `import { query } from './db.js'`) and adds the `pg` dependency. Read the returned rules: Codaq Database differs from standard Postgres in a few ways.",
     schema: z.object({ helperPath: z.string().max(120).optional() }),
     jsonSchema: {
       type: "object",
@@ -958,7 +958,7 @@ export const TOOLS = [
       return {
         ok: true,
         created: db.created,
-        engine: "Aurora DSQL (PostgreSQL 16 compatible)",
+        engine: "Codaq Database (PostgreSQL 16 compatible)",
         environmentVariables: db.envVars,
         helper: helperPath,
         dependencyAdded: dependencyAdded ?? (pkgPath ? "pg already present" : "no package.json found: create one with the pg dependency"),

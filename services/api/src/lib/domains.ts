@@ -71,10 +71,10 @@ export async function getDomain(projectId: string): Promise<DomainState | null> 
     const created = await createTenant(String(item.projectId ?? projectId), String(item.slug), domain).catch((e) => e as Error);
     if (created instanceof Error) {
       if (created instanceof HttpError) return { ...base, status: "failed", message: created.message };
-      return { ...base, status: "dns_needed", message: "The DNS record is in place; CloudFront hasn't seen it yet. This usually clears within a few minutes." };
+      return { ...base, status: "dns_needed", message: "The DNS record is in place; Codaq hasn't seen it yet. This usually clears within a few minutes." };
     }
     await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...item, tenantId: created } }));
-    return { ...base, status: "certificate_pending", message: "DNS is set up. CloudFront is issuing the SSL certificate; this usually takes 5 to 30 minutes." };
+    return { ...base, status: "certificate_pending", message: "DNS is set up. Codaq is issuing the SSL certificate; this usually takes 5 to 30 minutes." };
   }
   if (item.removing) {
     await finishRemoval(projectId, String(item.tenantId)).catch(() => undefined);
@@ -91,7 +91,7 @@ export async function getDomain(projectId: string): Promise<DomainState | null> 
     return { ...base, status: "failed", certificate: certStatus, message: "The SSL certificate couldn't be issued. Check the DNS record, then disconnect and connect the domain again." };
   if (dnsCheck?.Status !== "valid-configuration")
     return { ...base, status: "dns_needed", certificate: certStatus, message: `Add the DNS record below at your domain provider. ${dnsCheck?.Reason ? `(${dnsCheck.Reason}) ` : ""}It can take from a few minutes to a few hours to work.` };
-  return { ...base, status: "certificate_pending", certificate: certStatus, message: "DNS is set up. CloudFront is issuing the SSL certificate; this usually takes 5 to 30 minutes." };
+  return { ...base, status: "certificate_pending", certificate: certStatus, message: "DNS is set up. Codaq is issuing the SSL certificate; this usually takes 5 to 30 minutes." };
 }
 
 export async function connectDomain(sub: string, projectId: string, slug: string | undefined, input: string): Promise<DomainState> {
@@ -131,7 +131,7 @@ async function createTenant(projectId: string, slug: string, domain: string): Pr
     const name = (e as { name?: string }).name ?? "";
     const msg = (e as Error).message ?? "";
     console.warn("create tenant failed", { name, msg: msg.slice(0, 300) });
-    if (/CNAMEAlreadyExists|already associated|DomainConflict|already in use/i.test(`${name} ${msg}`)) throw new HttpError(409, "DOMAIN_IN_USE", "That domain is already connected to another site on CloudFront. Remove it there first.");
+    if (/CNAMEAlreadyExists|already associated|DomainConflict|already in use/i.test(`${name} ${msg}`)) throw new HttpError(409, "DOMAIN_IN_USE", "That domain is already connected to another site. Remove it there first, then try again.");
     throw e;
   }
 }
