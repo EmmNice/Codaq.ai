@@ -135,6 +135,8 @@ export interface Generation {
   mode?: "chat" | "agent";
   model: string;
   chargedMicro: number;
+  /** How long the reply took (ms). */
+  latencyMs?: number;
   stopped?: string;
   /** Project version produced by this generation (restorable checkpoint). */
   version?: number;
