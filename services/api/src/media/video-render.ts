@@ -4,7 +4,7 @@
  *
  * The agent writes the video as an HTML page (a 1280×720, 720×1280 or 1080×1080 stage animated
  * with CSS/Web Animations/JS) plus the narration as short segments. This function:
- *   1. speaks each segment with Amazon Polly (generative voice, neural as fallback) and lays them
+ *   1. speaks each segment with a human-sounding Amazon Polly voice (generative or long-form) and lays them
  *      on a timeline;
  *   2. renders the page frame by frame in headless Chromium on a virtual clock (timers, rAF,
  *      Date/performance and every CSS/Web animation follow the frame time), so the result is
@@ -27,22 +27,8 @@ import { isBlockedDestination } from "../agent/browser-check.js";
 export const VIDEO_FORMATS = { landscape: { width: 1280, height: 720 }, vertical: { width: 720, height: 1280 }, square: { width: 1080, height: 1080 } } as const;
 export type VideoFormat = keyof typeof VIDEO_FORMATS;
 
-/** Voices offered to the agent: [Polly voice, language, supports the generative engine]. */
-export const VIDEO_VOICES = {
-  ruth: ["Ruth", "en-US", true],
-  matthew: ["Matthew", "en-US", true],
-  danielle: ["Danielle", "en-US", true],
-  stephen: ["Stephen", "en-US", true],
-  amy: ["Amy", "en-GB", true],
-  brian: ["Brian", "en-GB", false],
-  olivia: ["Olivia", "en-AU", true],
-  kajal: ["Kajal", "en-IN", true],
-  ayanda: ["Ayanda", "en-ZA", true],
-  lea: ["Lea", "fr-FR", true],
-  camila: ["Camila", "pt-BR", false],
-  lucia: ["Lucia", "es-ES", true],
-} as const satisfies Record<string, readonly [string, string, boolean]>;
-export type VideoVoice = keyof typeof VIDEO_VOICES;
+import { VIDEO_VOICES, type VideoVoice } from "./voices.js";
+export { VIDEO_VOICES, type VideoVoice };
 
 export const VIDEO_LIMITS = { maxSeconds: 90, maxSegments: 24, maxSegmentChars: 600, fps: 24, maxHtml: 300_000 } as const;
 
@@ -73,9 +59,9 @@ export interface VideoResult {
   pageErrors?: string[];
 }
 
-/** Lambda x86 price per GB-second, and Polly per character (generative / neural). */
+/** Lambda x86 price per GB-second, and Polly per character by engine (AWS Price List, us-east-1). */
 const LAMBDA_GBS_MICRO = 16.6667;
-const POLLY_CHAR_MICRO = { generative: 30, neural: 16 } as const;
+const POLLY_CHAR_MICRO: Record<string, number> = { generative: 30, "long-form": 100 };
 const GAP = 0.35;
 const LEAD_IN = 0.5;
 const TAIL = 0.8;
@@ -104,12 +90,13 @@ async function audioSeconds(file: string): Promise<number> {
 }
 
 async function speak(text: string, voice: VideoVoice, file: string): Promise<{ engine: Engine }> {
-  const [voiceId, , generative] = VIDEO_VOICES[voice];
-  const engines: Engine[] = generative ? ["generative", "neural"] : ["neural"];
+  const v = VIDEO_VOICES[voice];
+  // Only the human-sounding engines: never the older, more robotic neural/standard voices.
+  const engines: Engine[] = [...(v.engines as readonly Engine[])];
   let last: unknown;
   for (const engine of engines) {
     try {
-      const r = await polly.send(new SynthesizeSpeechCommand({ Text: text, VoiceId: voiceId as VoiceId, Engine: engine, OutputFormat: "mp3", SampleRate: "24000" }));
+      const r = await polly.send(new SynthesizeSpeechCommand({ Text: text, VoiceId: v.polly as VoiceId, Engine: engine, OutputFormat: "mp3", SampleRate: "24000" }));
       writeFileSync(file, Buffer.from(await r.AudioStream!.transformToByteArray()));
       return { engine };
     } catch (e) {
@@ -204,14 +191,13 @@ function clockScript(timeline: { duration: number; segments: { start: number; en
 export async function renderVideo(req: VideoRequest): Promise<VideoResult> {
   const started = Date.now();
   const fmt = VIDEO_FORMATS[req.format] ?? VIDEO_FORMATS.landscape;
-  const voice: VideoVoice = req.voice in VIDEO_VOICES ? req.voice : "ruth";
+  const voice: VideoVoice = (req.voice in VIDEO_VOICES ? req.voice : "ruth") as VideoVoice;
   const segmentsIn = req.narration.map((s) => s.text.trim()).filter(Boolean).slice(0, VIDEO_LIMITS.maxSegments);
   if (!segmentsIn.length) return { ok: false, error: "The narration is empty." };
   if (req.html.length > VIDEO_LIMITS.maxHtml) return { ok: false, error: "The video page is too large (300 KB max)." };
   const dir = join("/tmp", `video-${createHash("sha1").update(`${Date.now()}${Math.random()}`).digest("hex").slice(0, 12)}`);
   mkdirSync(join(dir, "frames"), { recursive: true });
-  let chars = 0;
-  let generativeChars = 0;
+  const charsByEngine: Record<string, number> = {};
   const pageErrors: string[] = [];
   try {
     // 1) Voice-over: one clip per segment, back to back with short pauses.
@@ -221,8 +207,7 @@ export async function renderVideo(req: VideoRequest): Promise<VideoResult> {
       const text = raw.slice(0, VIDEO_LIMITS.maxSegmentChars);
       const file = join(dir, `seg${i}.mp3`);
       const { engine } = await speak(text, voice, file);
-      chars += text.length;
-      if (engine === "generative") generativeChars += text.length;
+      charsByEngine[engine] = (charsByEngine[engine] ?? 0) + text.length;
       const len = await audioSeconds(file);
       segments.push({ start: round(t), end: round(t + len), text, file });
       t += len + GAP;
@@ -289,7 +274,8 @@ export async function renderVideo(req: VideoRequest): Promise<VideoResult> {
     const [url, posterUrl] = await Promise.all([store(req.projectId, video, "mp4", "video/mp4"), store(req.projectId, poster, "jpg", "image/jpeg")]);
 
     const gbSeconds = (Number(process.env.AWS_LAMBDA_FUNCTION_MEMORY_SIZE ?? 3008) / 1024) * ((Date.now() - started) / 1000);
-    const rawMicro = Math.ceil(gbSeconds * LAMBDA_GBS_MICRO + generativeChars * POLLY_CHAR_MICRO.generative + (chars - generativeChars) * POLLY_CHAR_MICRO.neural);
+    const voiceMicro = Object.entries(charsByEngine).reduce((sum, [engine, n]) => sum + n * (POLLY_CHAR_MICRO[engine] ?? POLLY_CHAR_MICRO["long-form"]!), 0);
+    const rawMicro = Math.ceil(gbSeconds * LAMBDA_GBS_MICRO + voiceMicro);
     return { ok: true, url, posterUrl, durationSec: duration, width: fmt.width, height: fmt.height, segments: timeline.segments, rawMicro, pageErrors };
   } catch (e) {
     console.error("video render failed", e);

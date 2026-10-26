@@ -8,6 +8,7 @@
  *   - `files`: the project as Codaq stores it (what gets saved as a new version),
  *   - the workspace container: where commands, installs, tests and servers actually run.
  */
+import { VIDEO_VOICES, voiceGuide, type VideoVoice } from "../media/voices.js";
 import { autofix } from "@codaq/core";
 import type { Tool } from "@aws-sdk/client-bedrock-runtime";
 import { findImages, scanFiles } from "@codaq/core";
@@ -144,7 +145,7 @@ export interface MediaTools {
     html: string;
     format: "landscape" | "vertical" | "square";
     narration: { text: string }[];
-    voice: string;
+    voice: VideoVoice;
     durationSec?: number;
     captions?: boolean;
   }) => Promise<{ url: string; posterUrl: string; durationSec: number; width: number; height: number; segments: { start: number; end: number; text: string }[]; pageErrors: string[] }>;
@@ -711,7 +712,7 @@ export const TOOLS = [
       html: z.string().min(50).max(300_000),
       format: z.enum(["landscape", "vertical", "square"]).default("landscape"),
       narration: z.array(z.object({ text: z.string().min(1).max(600) })).min(1).max(24),
-      voice: z.enum(["ruth", "matthew", "danielle", "stephen", "amy", "brian", "olivia", "kajal", "ayanda", "lea", "camila", "lucia"]).default("ruth"),
+      voice: z.enum(Object.keys(VIDEO_VOICES) as [VideoVoice, ...VideoVoice[]]).default("ruth"),
       durationSec: z.number().min(3).max(90).optional(),
       captions: z.boolean().optional(),
     }),
@@ -722,7 +723,7 @@ export const TOOLS = [
         html: { type: "string", description: "The complete HTML document of the video (see the description)" },
         format: { type: "string", enum: ["landscape", "vertical", "square"], description: "landscape for websites/YouTube, vertical for Reels/TikTok/Status, square for feeds" },
         narration: { type: "array", items: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, description: "What the voice says, one short segment per scene (1-2 sentences each)" },
-        voice: { type: "string", enum: ["ruth", "matthew", "danielle", "stephen", "amy", "brian", "olivia", "kajal", "ayanda", "lea", "camila", "lucia"], description: "ruth/matthew/danielle/stephen US English, amy/brian British, olivia Australian, kajal Indian, ayanda South African English, lea French, camila Brazilian Portuguese, lucia Spanish" },
+        voice: { type: "string", enum: Object.keys(VIDEO_VOICES), description: `Natural human voices (Amazon Polly generative; "narrator" voices are made for long narration). Pick one that fits the brand, audience and language: ${voiceGuide()}` },
         durationSec: { type: "number", description: "Minimum length in seconds (the video always covers the whole narration)" },
         captions: { type: "boolean", description: "Burned-in captions (default true)" },
       },
