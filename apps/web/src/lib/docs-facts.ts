@@ -1,3 +1,5 @@
+// Build time only (static docs pages): real prices are needed to show customer prices.
+import "@codaq/core/endpoints";
 /**
  * Tables for the docs, generated from the same code the platform charges and enforces with, so
  * the documentation can't drift from the product. An article includes one with
