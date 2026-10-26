@@ -593,7 +593,7 @@ function SpendCapsCard({ data, roles, onSaved }: { data: Settings; roles: string
 }
 
 /**
- * Paste the Bachs secret key (SUPER_ADMIN). The server checks it with Bachs, stores it, registers
+ * Paste the Bachs secret key (super and technical admins; on-call staff are alerted). The server checks it with Bachs, stores it, registers
  * the webhook and stores its signing secret. The key never comes back to the browser.
  */
 function ConnectBachs({ connected, onSaved }: { connected: boolean; onSaved: (message: string) => Promise<void> }) {
@@ -639,7 +639,7 @@ function ConnectBachs({ connected, onSaved }: { connected: boolean; onSaved: (me
       <ReasonDialog
         open={confirming}
         title="Connect Bachs?"
-        description="Codaq will start taking payments with this key. The change is written to the audit log (only the key's last 4 characters)."
+        description="Codaq will take payments into the Bachs account this key belongs to. The change is written to the audit log (only the key's last 4 characters) and on-call staff get an email alert."
         confirmLabel="Connect"
         onClose={() => setConfirming(false)}
         onConfirm={async (reason) => {

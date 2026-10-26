@@ -194,7 +194,7 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
   "PUT /v1/settings": ["settings:write", ({ staff, event }) => updateSettings(staff, parseBody(event, SettingsBody))],
   // Lowering or raising is checked inside (caps:lower / caps:raise); either permission gets in.
   "PUT /v1/settings/caps": [["caps:lower", "caps:raise"], ({ staff, event }) => updateCaps(staff, parseBody(event, CapsBody))],
-  // Connect Bachs: the secret key is write-only (never returned or logged). SUPER_ADMIN only.
+  // Connect Bachs: the secret key is write-only (never returned or logged). Super and technical admins; alerts on-call staff.
   "PUT /v1/settings/payments": ["payments:keys", ({ staff, event }) => connectBachs(staff, parseBody(event, PaymentKeysBody))],
 };
 
