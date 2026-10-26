@@ -8,6 +8,7 @@
  *   - `files`: the project as Codaq stores it (what gets saved as a new version),
  *   - the workspace container: where commands, installs, tests and servers actually run.
  */
+import { autofix } from "@codaq/core";
 import type { Tool } from "@aws-sdk/client-bedrock-runtime";
 import { findImages, scanFiles } from "@codaq/core";
 import { buildApp, resolveLocal } from "@codaq/core/preview";
@@ -436,9 +437,10 @@ export const TOOLS = [
     jsonSchema: { type: "object", properties: {} },
     summary: () => "check preview build",
     handler: async (_i, ctx) => {
+      const fixed = applyAutofix(ctx);
       const out = buildApp(ctx.files, "preview");
       if (!out.entry) return { ok: false, error: "No web entry point. Expected src/main.jsx (or src/App.jsx)." };
-      return { ok: out.errors.length === 0, errors: out.errors.map((e) => `${e.file}: ${e.message}`), warnings: out.warnings.map((w) => `${w.file}: ${w.message}`) };
+      return { ok: out.errors.length === 0, errors: out.errors.map((e) => `${e.file}: ${e.message}`), warnings: out.warnings.map((w) => `${w.file}: ${w.message}`), ...(fixed.length ? { fixedAutomatically: fixed } : {}) };
     },
   }),
 
@@ -478,6 +480,7 @@ export const TOOLS = [
     },
     summary: (i) => `open in browser (${i.viewport ?? "desktop"}${i.actions?.length ? `, ${i.actions.length} steps` : ""})`,
     handler: async ({ viewport, actions }, ctx) => {
+      applyAutofix(ctx);
       const r = await ctx.browser({ files: ctx.files, viewport: viewport === "mobile" ? { width: 390, height: 844 } : { width: 1280, height: 800 }, actions: actions as BrowserRequest["actions"] });
       // Broken images are a failed check, not a footnote: visitors see grey boxes with alt text.
       const ok = r.ok && r.brokenImages.length === 0;
@@ -1005,6 +1008,17 @@ async function syncedWorkspace(ctx: ToolContext): Promise<Workspace> {
   if (Object.keys(toWrite).length || toDelete.length) await ws.writeFiles(toWrite, toDelete);
   synced.set(ctx, { ...ctx.files });
   return ws;
+}
+
+/**
+ * Instant fixes (no model call) for the usual slips: icons lucide doesn't have, import paths off
+ * by case or extension, packages missing from package.json, a missing react-query provider.
+ * Returns what was fixed, in words.
+ */
+export function applyAutofix(ctx: ToolContext): string[] {
+  const r = autofix(ctx.files);
+  for (const [path, content] of Object.entries(r.files)) putFile(ctx, path, content);
+  return r.notes;
 }
 
 /** Pushes the task's current files to the workspace (used by platform checks outside tool calls). */

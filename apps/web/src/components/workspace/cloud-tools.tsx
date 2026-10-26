@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { Activity, Check, Cloud, Copy, Database, ExternalLink, Globe, Loader2, Rocket, ShieldAlert, Wrench, X } from "lucide-react";
+import { Activity, Check, Cloud, Copy, Database, ExternalLink, Globe, Loader2, Rocket, ScrollText, ShieldAlert, Wrench, X } from "lucide-react";
 import { formatUsd } from "@codaq/core";
 import { Alert } from "@codaq/ui";
 import type { Generation, Project, SecurityBlockedDetails } from "@/lib/api";
@@ -15,6 +15,7 @@ const TABS = [
   { id: "domains", label: "Domains", icon: Globe },
   { id: "monitoring", label: "Monitoring", icon: Activity },
   { id: "database", label: "Database", icon: Database },
+  { id: "rules", label: "Rules", icon: ScrollText },
 ] as const;
 
 export function CloudTools({
@@ -134,8 +135,58 @@ export function CloudTools({
             </div>
           )}
           {tab === "database" && <DatabasePanel projectId={project.projectId} onAsk={onAsk} />}
+          {tab === "rules" && <RulesPanel project={project} />}
         </div>
       </aside>
+    </div>
+  );
+}
+
+/**
+ * Project rules ("steering"): standing instructions Codaq follows in every task of this project,
+ * so the owner doesn't repeat them ("Always use our brand colours", "Our customers are nurses").
+ */
+function RulesPanel({ project }: { project: Project }) {
+  const [rules, setRules] = useState(project.rules ?? "");
+  const [saved, setSaved] = useState(project.rules ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const owner = project.role !== "editor";
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<{ rules: string }>(`/projects/${project.projectId}/settings`, { method: "PUT", body: { rules } });
+      setRules(r.rules);
+      setSaved(r.rules);
+      project.rules = r.rules;
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-slate">Things Codaq should always keep in mind for this project. They apply to every request, so you don&apos;t have to repeat them.</p>
+      <textarea
+        value={rules}
+        onChange={(e) => setRules(e.target.value)}
+        disabled={!owner || busy}
+        maxLength={4000}
+        rows={9}
+        placeholder={"For example:\n- Our brand colours are deep green and cream\n- The app is for nurses on night shifts: big buttons, dark mode\n- Prices are in naira\n- Never change the logo"}
+        className="block w-full resize-y rounded-xl border border-line bg-obsidian px-3 py-2.5 text-sm text-white outline-none placeholder:text-slate focus:border-pink/60"
+      />
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[11px] text-slate">{owner ? `${rules.length}/4000 · never put passwords or keys here` : "Only the owner can change the rules."}</span>
+        {owner && (
+          <button type="button" onClick={save} disabled={busy || rules === saved} className="btn-primary px-4 py-1.5 text-xs">
+            {busy ? <Loader2 className="size-3.5 animate-spin" /> : rules === saved ? <Check className="size-3.5" /> : null} {rules === saved ? "Saved" : "Save rules"}
+          </button>
+        )}
+      </div>
+      {error && <Alert>{error}</Alert>}
     </div>
   );
 }

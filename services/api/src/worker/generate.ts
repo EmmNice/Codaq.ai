@@ -7,7 +7,7 @@ import {
 } from "@aws-sdk/client-bedrock-runtime";
 import { GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { buildApp, findEntry } from "@codaq/core/preview";
-import { byokModelSpec, parseByokChoice, type ByokProvider,
+import { autoModelFor, byokModelSpec, parseByokChoice, type ByokProvider,
   affordableOutputTokens,
   hardDeadline,
   WORKER_TIMEOUT_SECONDS,
@@ -42,7 +42,7 @@ import { byokModelSpec, parseByokChoice, type ByokProvider,
   unverifiedClaims,
 } from "@codaq/core";
 import { vetDependencies } from "../agent/packages.js";
-import { AGENT_SYSTEM_PROMPT, CHAT_SYSTEM_PROMPT, parseAgentOutput, projectContext } from "../agent/prompt.js";
+import { AGENT_SYSTEM_PROMPT, CHAT_SYSTEM_PROMPT, parseAgentOutput, PLAN_SYSTEM_PROMPT, projectContext } from "../agent/prompt.js";
 import { ddb, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import {
@@ -104,6 +104,8 @@ export interface GenerateJob {
   autonomy?: "ask" | "auto";
   /** "Fix with Codaq" on blocking security findings: free to the customer, Codaq's models only. */
   securityFix?: boolean;
+  /** Plan mode: reply with a plan to approve (chat only, nothing changes). */
+  planOnly?: boolean;
 }
 
 export { cancelKey } from "../lib/cancel.js";
@@ -286,7 +288,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   // Intent is classified for every message (even with a pinned model): the model choice says
   // nothing about whether the user wants code written.
   const fileCount = Object.keys(files).length;
-  const c = job.fix || job.securityFix ? { text: "change standard", charge: null } : await classify(job.prompt, fileCount > 0, previous, rate);
+  const c = job.fix || job.securityFix ? { text: "change standard", charge: null } : job.planOnly ? { text: "clarify standard", charge: null } : await classify(job.prompt, fileCount > 0, previous, rate);
   // BYOK: Codaq absorbs the tiny routing call, so the task charges no Codaq AI credit at all.
   const routerCharge: ChargeBreakdown | null = byok && c.charge ? { ...c.charge, userChargeMicro: 0, rawCostMicro: c.charge.rawCostMicro } : c.charge;
   const paths = Object.keys(files);
@@ -313,6 +315,9 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   }
   // Codaq modes are priced differently (Fast below the plan rate, Max above). Auto keeps the plan rate.
   rate = rateFor(config, profile.plan, route.codaqMode);
+  // Plan mode, or a request too vague to build: a plan card the user can build with one tap.
+  if (job.planOnly) route = { ...route, intent: "clarify", mode: "chat" };
+  const planning = route.mode === "chat" && (job.planOnly || route.intent === "clarify");
   const chat = route.mode === "chat";
   // Plans without the agent are refused before anything is reserved or charged (no plan is like this
   // by default; kept so staff or a future plan can switch the agent off).
@@ -325,6 +330,8 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     ));
   }
   let model: ModelSpec = byok ? byokModelSpec(byok.provider, byok.model) : getModel(route.model);
+  // A plan is worth the stronger chat model (it decides the whole build); Free keeps its own.
+  if (planning && !byok && (job.model === "auto" || isModeChoice(job.model))) model = getModel(autoModelFor(profile.plan, "chat", "heavy", approved, config.planModels ?? undefined));
   // Plans with a fixed agent model (Free) build with it; their own picks apply to chat.
   const agentModel = limitsFor(profile.plan).agentModel;
   if (!byok && !chat && agentModel && !config.disabledModels.includes(agentModel)) model = getModel(agentModel);
@@ -351,10 +358,11 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   }
 
   // 2) Size the call to what the user can afford, then reserve the worst case atomically.
-  const systemPrompt = chat ? CHAT_SYSTEM_PROMPT : AGENT_SYSTEM_PROMPT;
+  const systemPrompt = planning ? PLAN_SYSTEM_PROMPT : chat ? CHAT_SYSTEM_PROMPT : AGENT_SYSTEM_PROMPT;
   const context = chat ? projectContext(files, route.intent === "question" ? CHAT_CONTEXT_CHARS : 0) : projectContext(files);
   const status = await deploymentStatusBlock(job.ownerSub ?? job.sub, job.projectId, project, files);
-  const userText = `${context}${status ? `\n\n${status}` : ""}\n\n---\nLatest message from the user:\n${job.prompt}`;
+  const rules = (project as { rules?: string } | null)?.rules?.trim();
+  const userText = `${context}${status ? `\n\n${status}` : ""}${rules ? `\n\nProject rules from the owner (follow them):\n${rules.slice(0, 4000)}` : ""}\n\n---\nLatest message from the user:\n${job.prompt}`;
   const historyText = history.map((t) => t.user + t.assistant).join("");
   const inputEstimate = Math.ceil((estimateTokens(systemPrompt) + estimateTokens(userText) + estimateTokens(historyText)) * 1.15) + 50;
   const routerMicro = routerCharge?.userChargeMicro ?? 0;
@@ -610,7 +618,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
         deletes: parsed.deletes,
         model: model.id,
         routeReason: route.reason,
-        intent: route.intent,
+        intent: planning ? "plan" : route.intent,
         mode: route.mode,
         inputTokens: billedUsage.inputTokens,
         outputTokens: billedUsage.outputTokens,
@@ -656,7 +664,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     message: parsed.message,
     security: security && { findings: security.findings, summary: security.summary },
     checks,
-    intent: route.intent,
+    intent: planning ? "plan" : route.intent,
   });
 }
 
