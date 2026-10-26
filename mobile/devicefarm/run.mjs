@@ -338,7 +338,8 @@ try {
       if (await (await driver.$(byText("Import by URL"))).isExisting()) throw new Error("Import still shows GitHub/GitLab import");
       // Repositories are picked from the chat box (Home and the project chat).
       await link("codaq://");
-      await tap(byId("pick-repo"), "repository button in the chat box", 15_000);
+      await tap(byId("plus-menu"), "+ in the chat box", 15_000);
+      await tap(byId("plus-repo"), "Work on a repository in the + menu", 10_000);
       await waitFor(byText("Work on a repository"), 15_000, "repository picker");
       // The Connect / Sign in button must be on screen in full (it was cut off once).
       const connect = await waitFor(`android=new UiSelector().textMatches("(Connect|Sign in with) GitHub")`, 20_000, "Connect GitHub in the picker");
@@ -398,6 +399,43 @@ try {
     });
 
     // Chat text: press and hold to highlight and copy; a single tap must not select or copy.
+    // Paid chat controls: Ask first / Autonomous and Plan mode live in Settings; the picker lists the
+    // plan's models; a locked mode opens the Unlock sheet; "+" holds attach, Plan and repository.
+    await test("paid-chat-controls", async () => {
+      const notes = [];
+      await link("codaq://settings/agent");
+      await waitFor(byText("How Codaq works"), 15_000, "AI & agent settings");
+      await tap(byId("autonomy-ask"), "Ask first", 10_000);
+      const planToggle = await waitFor(byDesc("Plan mode by default"), 10_000, "Plan mode by default");
+      if ((await planToggle.getAttribute("checked")) === "true") await planToggle.click();
+      await driver.pause(500);
+      await shot("ui-settings-agent");
+      notes.push("settings: Ask first + Plan default off");
+      await link("codaq://");
+      await waitFor(byId("home-prompt"), 15_000, "home");
+      if (await (await driver.$(byId("home-autonomy"))).isExisting()) throw new Error("Ask first / Autonomous is still in the chat box");
+      await tap(`android=new UiSelector().descriptionStartsWith("AI mode:")`, "model picker", 10_000);
+      await waitFor(byText("Or pick a model on your plan"), 10_000, "models on the plan");
+      await shot("ui-picker-paid");
+      const max = await driver.$(byText("Codaq Max"));
+      if (await max.isExisting()) {
+        await max.click();
+        await waitFor(byId("unlock-sheet"), 10_000, "Unlock sheet for a locked mode");
+        await shot("ui-unlock-sheet");
+        await tap(byText("Not now"), "Not now", 5_000);
+        notes.push("locked mode opens Unlock");
+      } else {
+        await driver.back();
+        notes.push("no locked mode on this plan");
+      }
+      await tap(byId("plus-menu"), "+ menu", 10_000);
+      await waitFor(byId("plus-repo"), 10_000, "+ menu items");
+      await shot("ui-plus-menu");
+      await driver.back();
+      notes.push("+ menu");
+      return notes.join("; ");
+    });
+
     if (cfg.chatCopy) await test("chat-copy", async () => {
       const open = await driver.$(byDesc("Close menu"));
       if (await open.isExisting()) await open.click();
@@ -503,6 +541,12 @@ try {
       // accessibility tree (the screen already shows it), so wait for it instead of counting at once.
       await waitFor(`android=new UiSelector().descriptionStartsWith("turn-")`, 10_000, "saved turn in the chat").catch(() => undefined);
       const turns = await driver.$$(`android=new UiSelector().descriptionStartsWith("turn-")`);
+      if (turns.length === 1) {
+        // "Copy · more ›": more shows the credits used (and time).
+        await (await waitFor(byId("reply-more"), 10_000, "more under the reply")).click();
+        await waitFor(byId("usage-line"), 5_000, "credits used under more");
+        await shot("ui-reply-more");
+      }
       if (turns.length !== 1) {
         const src = await driver.getPageSource().catch(() => "");
         const descs = [...src.matchAll(/content-desc="([^"]+)"/g)].map((m) => m[1]).filter((d) => /turn|task|chat|diag/i.test(d));

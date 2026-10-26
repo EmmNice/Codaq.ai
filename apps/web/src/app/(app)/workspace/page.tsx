@@ -13,7 +13,8 @@ import { cn, LogoMark, Select, Spinner } from "@codaq/ui";
 import { CreditBadge } from "@/components/app/credit-badge";
 import { useSession } from "@/components/app/session";
 import { AgentPanel, type Notice, type PendingPermission, type PendingQuestion, type PendingSecret, type SteerItem, type StreamState } from "@/components/workspace/agent-panel";
-import { useAutonomy, useModelChoice } from "@/lib/agent-prefs";
+import { useAutonomy, useAutonomyChosen, useModelChoice, usePlanDefault } from "@/lib/agent-prefs";
+import { chooseAutonomy } from "@/components/app/autonomy-choice";
 import dynamic from "next/dynamic";
 // Loaded when first opened: keeps the editor's first load small on slow networks.
 const CodeEditor = dynamic(() => import("@/components/workspace/code-editor").then((m) => m.CodeEditor), { ssr: false });
@@ -104,6 +105,10 @@ function Workspace() {
   const [secret, setSecret] = useState<PendingSecret | null>(null);
   const [autonomy, setAutonomy] = useAutonomy();
   const autonomyRef = useRef(autonomy);
+  // Ask first / Autonomous and Plan mode are paid features (the server enforces it too).
+  const paid = me.plan !== "FREE";
+  const autonomyChosen = useAutonomyChosen();
+  const [planDefault] = usePlanDefault();
   const [model, setModel] = useModelChoice();
   const modelRef = useRef(model);
   useEffect(() => {
@@ -140,7 +145,7 @@ function Workspace() {
   const autoFixRef = useRef<((problems: string[]) => void) | null>(null);
   const sendRef = useRef<((prompt: string, model: ModelChoice, fixError?: string, auto?: boolean, securityFix?: boolean, plan?: boolean, attachments?: string[]) => Promise<void>) | null>(null);
   /** Plan mode: the next message gets a plan to approve instead of a build. */
-  const [planMode, setPlanMode] = useState(false);
+  const [planMode, setPlanMode] = useState(() => paid && planDefault);
   /** The finished task whose Details are open. */
   const [details, setDetails] = useState<Generation | null>(null);
   // Keep a ref in sync so socket callbacks always see the latest stream state.
@@ -442,6 +447,12 @@ function Workspace() {
         return;
       }
       const prompt = maskChatSecrets(rawPrompt).text;
+      // A paid user's first message: ask once how Codaq should work (saved; Settings changes it).
+      if (paid && !autonomyChosen && !auto && !fixError && !securityFix) {
+        const pick = await chooseAutonomy();
+        setAutonomy(pick ?? "ask");
+        autonomyRef.current = pick ?? "ask";
+      }
       if (!auto) {
         autoFixUsed.current = false;
         byokNoticeRef.current = false;
@@ -472,7 +483,7 @@ function Workspace() {
         setNotice({ kind: "error", text: (e as Error).message });
       }
     },
-    [files, me.balanceMicro, projectId, updateStream, updateSteers],
+    [files, me.balanceMicro, projectId, updateStream, updateSteers, paid, autonomyChosen, setAutonomy],
   );
   useEffect(() => {
     sendRef.current = send;
@@ -530,7 +541,7 @@ function Workspace() {
         }
         if (auto && !started) {
           started = true;
-          void send(auto.prompt, auto.model as ModelChoice).finally(() => setStarting(null));
+          void send(auto.prompt, auto.model as ModelChoice, undefined, false, false, paid && planDefault).finally(() => setStarting(null));
         }
       })
       .catch((e) => {
@@ -791,7 +802,7 @@ function Workspace() {
             stream={stream}
             notice={notice}
             disabled={me.status !== "ACTIVE"}
-            onSend={(p, m, a) => void send(p, m, undefined, false, false, planMode, a)}
+            onSend={(p, m, a) => void send(p, m, undefined, false, false, paid && planMode, a)}
             planMode={planMode}
             onDetails={setDetails}
             onStillBroken={(g) => {
@@ -801,7 +812,7 @@ function Workspace() {
                 modelRef.current,
               );
             }}
-            onPlanModeChange={setPlanMode}
+            onPlanModeChange={paid ? setPlanMode : undefined}
             onBuildPlan={(plan) => {
               setPlanMode(false);
               void send(`Build this plan.\n\n${plan}`, modelRef.current);
@@ -827,8 +838,6 @@ function Workspace() {
                 setSecret((s) => (s?.requestId === requestId ? { ...s, sending: false, error: "Couldn't reach Codaq. Try again." } : s)),
               );
             }}
-            autonomy={autonomy}
-            onAutonomyChange={setAutonomy}
             onSteer={(text) => {
               const cur = streamRef.current;
               if (!cur) return;

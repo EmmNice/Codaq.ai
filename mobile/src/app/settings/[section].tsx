@@ -13,7 +13,7 @@ import { changePassword } from "@/lib/auth";
 import { config } from "@/lib/config";
 import { userMessage } from "@/lib/errors";
 import { openLegal, type LegalSlug } from "@/lib/legal";
-import { useAutonomy, useModelChoice } from "@/lib/prefs";
+import { usePlanDefault, useAutonomy, useModelChoice } from "@/lib/prefs";
 import { useMe, useSession } from "@/lib/session";
 import { fonts, radius, useTheme } from "@/lib/theme";
 import { timeAgo } from "@/lib/time";
@@ -198,20 +198,48 @@ function AgentSection() {
   const t = useTheme();
   const me = useMe();
   const [autonomy, setAutonomy] = useAutonomy();
+  const [planDefault, setPlanDefault] = usePlanDefault();
   const canBuild = me.limits?.agent !== false;
-  // The AI mode is chosen in the chat's prompt box only (one place, always next to what you send).
+  const paid = me.plan !== "FREE";
+  // The AI mode is chosen in the chat's prompt box; Settings holds how the agent works.
+  if (!canBuild || !paid)
+    return (
+      <Panel title="How Codaq works" description="Ask first or Autonomous, and Plan mode, are included in the paid plans.">
+        <Text style={{ fontSize: 13, lineHeight: 19 }}>{!canBuild ? "Your plan includes AI chat only." : "On Free, Codaq asks before sensitive steps and builds straight away."}</Text>
+      </Panel>
+    );
+  const options = [
+    { id: "ask" as const, title: "Ask first", body: "Codaq stops and asks before sensitive steps: deleting files, adding packages, running risky commands." },
+    { id: "auto" as const, title: "Autonomous", body: "Codaq works through the whole task without stopping. You can still message it while it works." },
+  ];
   return (
     <>
-      {canBuild ? (
-        <Panel title="Autonomous mode" description="Off: Codaq asks before sensitive steps (deleting your files, new packages, destructive commands). On: it does them without asking.">
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-            <Text tone="white" style={{ fontSize: 14 }}>Autonomous mode</Text>
-            <Toggle value={autonomy === "auto"} onValueChange={(v) => setAutonomy(v ? "auto" : "ask")} trackColor={{ true: t.pink, false: t.line }} thumbColor="#ffffff" accessibilityLabel="Autonomous mode" />
-          </View>
-        </Panel>
-      ) : (
-        <Panel title="Codaq agent" description="Your plan includes AI chat only." />
-      )}
+      <Panel title="How Codaq works" description="Applies to every project on this phone.">
+        <View accessibilityRole="radiogroup" style={{ gap: 8 }}>
+          {options.map((o) => {
+            const on = autonomy === o.id;
+            return (
+              <Pressable
+                key={o.id}
+                testID={`autonomy-${o.id}`}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: on }}
+                onPress={() => setAutonomy(o.id)}
+                style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: on ? `${t.pink}99` : t.line, backgroundColor: on ? t.pinkTint : t.obsidian, padding: 14, gap: 4 }}
+              >
+                <Text tone="white" weight="500" style={{ fontSize: 14 }}>{o.title}</Text>
+                <Text tone="slate" style={{ fontSize: 12, lineHeight: 18 }}>{o.body}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </Panel>
+      <Panel title="Plan mode" description="Codaq writes a plan for you to review before it builds. Tap Build this plan to go ahead, or turn Plan off in the chat box for one message.">
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <Text tone="white" style={{ fontSize: 14 }}>{planDefault ? "On by default" : "Off by default"}</Text>
+          <Toggle value={planDefault} onValueChange={setPlanDefault} accessibilityLabel="Plan mode by default" />
+        </View>
+      </Panel>
     </>
   );
 }
