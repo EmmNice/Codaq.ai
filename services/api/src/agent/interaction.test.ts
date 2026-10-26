@@ -186,3 +186,23 @@ describe("look_at_page", () => {
     expect(JSON.stringify(result[0])).not.toContain("_image");
   });
 });
+
+describe("check_in_browser and images that were already broken", () => {
+  const html = '<img src="https://old.example/bread.jpg"><img src="img/new.jpg">';
+  const browser = (broken: string[]) => async () => ({ ok: true, buildErrors: [], pageErrors: [], consoleErrors: [], failedRequests: [], rendered: true, text: "", actionErrors: [], horizontalOverflowPx: 0, imageCount: 2, brokenImages: broken, durationMs: 1 });
+
+  it("reports an old broken image as a note and still passes", async () => {
+    const c = ctx({ "index.html": html }, { startFiles: { "index.html": '<img src="https://old.example/bread.jpg">' }, browser: browser(["https://old.example/bread.jpg"]) as never });
+    const r = (await runTool("check_in_browser", {}, c)) as unknown as Record<string, unknown>;
+    const out = JSON.stringify(r);
+    expect(out).toContain("already broken before this request");
+    expect(out).not.toContain("Replace each");
+    expect(c.evidence.lastBrowserOk).toBeGreaterThanOrEqual(0);
+  });
+  it("still asks to fix an image this task broke (relative path, reported as a full URL)", async () => {
+    const c = ctx({ "index.html": html }, { startFiles: { "index.html": '<img src="https://old.example/bread.jpg">' }, browser: browser(["http://127.0.0.1:4173/img/new.jpg"]) as never });
+    const out = JSON.stringify(await runTool("check_in_browser", {}, c));
+    expect(out).toContain("Replace each");
+    expect(c.evidence.lastBrowserOk).toBe(-1);
+  });
+});
