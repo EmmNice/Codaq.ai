@@ -35,6 +35,12 @@ export type ModelId =
   | "claude-opus-5-5"
   | "claude-sonnet-5-5"
   | "claude-fable-5-1"
+  | "claude-opus-4-8"
+  | "claude-opus-4-7"
+  | "claude-opus-5"
+  | "claude-sonnet-5"
+  | "claude-haiku-5-5"
+  | "claude-fable-5"
   | "gpt-6-1-sol"
   | "gpt-6-astra"
   | "gpt-6-luna";
@@ -164,6 +170,72 @@ export const MODELS: Record<ModelId, ModelSpec> = (<Record<ModelId, Omit<ModelSp
     selectable: true,
     access: "pending",
     description: "Anthropic's flagship for the hardest, longest tasks.",
+  },
+  "claude-opus-4-8": {
+    id: "claude-opus-4-8",
+    label: "Claude Opus 4.8",
+    provider: "Anthropic",
+    tier: "frontier",
+    maxOutputTokens: 16_000,
+    contextWindow: 200_000,
+    selectable: true,
+    access: "pending",
+    description: "Anthropic's Opus 4.8: deep reasoning for complex apps.",
+  },
+  "claude-opus-4-7": {
+    id: "claude-opus-4-7",
+    label: "Claude Opus 4.7",
+    provider: "Anthropic",
+    tier: "frontier",
+    maxOutputTokens: 16_000,
+    contextWindow: 200_000,
+    selectable: true,
+    access: "pending",
+    description: "Anthropic's Opus 4.7: deep reasoning for complex apps.",
+  },
+  "claude-opus-5": {
+    id: "claude-opus-5",
+    label: "Claude Opus 5",
+    provider: "Anthropic",
+    tier: "frontier",
+    maxOutputTokens: 16_000,
+    contextWindow: 200_000,
+    selectable: true,
+    access: "pending",
+    description: "Anthropic's Opus 5: strong reasoning at a lower price than 5.5.",
+  },
+  "claude-sonnet-5": {
+    id: "claude-sonnet-5",
+    label: "Claude Sonnet 5",
+    provider: "Anthropic",
+    tier: "balanced",
+    maxOutputTokens: 16_000,
+    contextWindow: 200_000,
+    selectable: true,
+    access: "pending",
+    description: "Anthropic's Sonnet 5: fast, strong all-round builder.",
+  },
+  "claude-haiku-5-5": {
+    id: "claude-haiku-5-5",
+    label: "Claude Haiku 5.5",
+    provider: "Anthropic",
+    tier: "fast",
+    maxOutputTokens: 8_000,
+    contextWindow: 200_000,
+    selectable: true,
+    access: "pending",
+    description: "Anthropic's newest Haiku: very fast, low-cost edits and chat.",
+  },
+  "claude-fable-5": {
+    id: "claude-fable-5",
+    label: "Claude Fable 5",
+    provider: "Anthropic",
+    tier: "frontier",
+    maxOutputTokens: 16_000,
+    contextWindow: 200_000,
+    selectable: true,
+    access: "pending",
+    description: "Anthropic's Fable 5: for the hardest, longest tasks.",
   },
   "gpt-6-1-sol": {
     id: "gpt-6-1-sol",
