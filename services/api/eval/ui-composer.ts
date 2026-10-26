@@ -1,0 +1,40 @@
+import { chromium } from "playwright";
+import { Harness } from "./harness.js";
+const h = new Harness(process.env.STACK ?? "CodaqProd");
+const creds = h as unknown as { email: string; password: string };
+const out: string[] = [];
+const check = (n: string, ok: boolean) => out.push(`${ok ? "PASS" : "FAIL"}  ${n}`);
+try {
+  await h.setup(1_000_000);
+  const site = h.out.SiteUrl!;
+  await h.api("PUT", "/me/onboarding", { step: "done" });
+  const id = await h.createProject("Composer", { "index.html": "<h1>Hi</h1>" });
+  const b = await chromium.launch();
+  const p = await (await b.newContext({ viewport: { width: 1366, height: 860 } })).newPage();
+  await p.goto(`${site}/login`);
+  await p.getByRole("button", { name: "Continue with Email" }).click();
+  await p.getByLabel("Email").fill(creds.email);
+  await p.getByLabel("Password", { exact: true }).fill(creds.password);
+  await p.getByRole("button", { name: "Log in" }).click();
+  await p.waitForURL(/\/home$/);
+  await p.goto(`${site}/workspace?p=${id}`);
+  await p.getByPlaceholder(/Ask for a change|Describe|plan/).first().waitFor({ timeout: 30_000 });
+  check("no Ask first / Autonomous chip in the chat box", (await p.getByRole("button", { name: /^(Ask first|Autonomous)$/ }).count()) === 0);
+  await p.getByRole("button", { name: "More options" }).click();
+  check("+ menu has Attach and Plan mode", (await p.getByRole("menuitem", { name: /Attach/ }).count()) === 1 && (await p.getByRole("menuitemcheckbox", { name: /Plan mode/ }).count()) === 1);
+  await p.keyboard.press("Escape");
+  check("Plan mode is on by default (paid)", (await p.getByRole("button", { name: /Plan ×/ }).count()) === 1);
+  await p.getByRole("button", { name: /^Auto/ }).first().click();
+  check("picker lists models on the plan", (await p.getByText("Or pick a model on your plan").count()) === 1);
+  await p.screenshot({ path: "/projects/sandbox/home/web-picker.png" });
+  await p.getByRole("option", { name: /Codaq Max/ }).click();
+  check("locked Max opens Unlock with several models", (await p.getByRole("dialog", { name: /Unlock/ }).locator("li").count()) >= 3);
+  await p.keyboard.press("Escape");
+  await p.goto(`${site}/settings?tab=agent`);
+  await p.getByText("How Codaq works").first().waitFor({ timeout: 15_000 });
+  check("Settings: Ask first / Autonomous + Plan mode", (await p.getByRole("radio", { name: /Autonomous/ }).count()) === 1 && (await p.getByText("Plan mode", { exact: true }).count()) >= 1);
+  await b.close();
+} finally {
+  await h.teardown().catch(() => undefined);
+}
+console.log(out.join("\n"));
