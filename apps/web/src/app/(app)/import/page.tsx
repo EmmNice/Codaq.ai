@@ -1,75 +1,23 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FileArchive, FolderOpen, Globe, Loader2, Lock, Search, Upload } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { FileArchive, FolderOpen, Loader2, Upload } from "lucide-react";
 import { unzipSync } from "fflate";
-import { describeSkipped, MAX_IMPORT_ARCHIVE_BYTES, parseRepoRef, selectImportFiles, type ImportEntry, type ImportResult } from "@codaq/core";
+import { describeSkipped, MAX_IMPORT_ARCHIVE_BYTES, selectImportFiles, type ImportEntry, type ImportResult } from "@codaq/core";
 import { Alert, cn, Input, Spinner } from "@codaq/ui";
 import { useSession } from "@/components/app/session";
 import { createProject } from "@/components/app/new-project";
-import { GitConnect } from "@/components/app/git-connect";
-import { GitHostIcon } from "@/components/app/git-icons";
 import { api } from "@/lib/api";
-import { GIT_INFO, importApi, integrationsApi, startGitSignIn, type Connected, type GitHost, type RepoSummary } from "@/lib/integrations";
-import { timeAgo } from "@/lib/time";
-
-type Source = GitHost | "upload";
-const SOURCES: { id: Source; label: string }[] = [
-  { id: "github", label: "GitHub" },
-  { id: "gitlab", label: "GitLab" },
-  { id: "upload", label: "Upload files" },
-];
 
 export default function ImportPage() {
-  const params = useSearchParams();
-  const router = useRouter();
-  const source = (SOURCES.some((s) => s.id === params.get("from")) ? params.get("from") : "github") as Source;
-  const [connected, setConnected] = useState<Connected[] | null>(null);
-
-  const loadConnections = useCallback(async () => {
-    setConnected((await integrationsApi.list().catch(() => ({ connected: [] as Connected[] }))).connected);
-  }, []);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadConnections();
-  }, [loadConnections]);
-
   return (
     <div className="mx-auto max-w-3xl px-5 pt-8 pb-16 lg:pt-12">
       <h1 className="text-2xl font-bold text-white">Import a project</h1>
-      <p className="mt-1 text-sm text-slate">Bring existing code into Codaq from GitHub, GitLab or your computer, then keep building it with the agent.</p>
-
-      <div role="tablist" aria-label="Import from" className="mt-6 flex gap-1 rounded-xl border border-line bg-charcoal p-1">
-        {SOURCES.map((s) => (
-          <button
-            key={s.id}
-            role="tab"
-            type="button"
-            aria-selected={source === s.id}
-            onClick={() => router.replace(`/import?from=${s.id}`)}
-            className={cn(
-              "flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition",
-              source === s.id ? "bg-white/[0.09] text-white" : "text-slate hover:text-white",
-            )}
-          >
-            {s.id === "upload" ? <Upload className="size-4" /> : <GitHostIcon host={s.id} className="size-4" />}
-            <span className={s.id === "upload" ? "hidden sm:inline" : ""}>{s.label}</span>
-            {s.id === "upload" && <span className="sm:hidden">Upload</span>}
-          </button>
-        ))}
-      </div>
-
+      <p className="mt-1 text-sm text-slate">Upload a zip or a folder from your computer, then keep building it with the agent.</p>
+      <p className="mt-1 text-xs text-slate">Working on a GitHub or GitLab repository? Pick it from the chat box on the home page or inside a project.</p>
       <div className="mt-6">
-        {source === "upload" ? (
-          <UploadImport />
-        ) : connected === null ? (
-          <div className="flex justify-center py-12">
-            <Spinner />
-          </div>
-        ) : (
-          <GitImport key={source} host={source} connected={connected.find((c) => c.provider === source)} onConnectionChange={loadConnections} />
-        )}
+        <UploadImport />
       </div>
     </div>
   );
@@ -85,150 +33,6 @@ function useFinish() {
       router.replace(`/workspace?p=${projectId}`);
     },
     [refreshProjects, router],
-  );
-}
-
-function GitImport({ host, connected, onConnectionChange }: { host: GitHost; connected?: Connected; onConnectionChange: () => Promise<void> }) {
-  const info = GIT_INFO[host];
-  const finish = useFinish();
-  const [repos, setRepos] = useState<RepoSummary[] | null>(null);
-  const [needsInstall, setNeedsInstall] = useState(false);
-  const [repoError, setRepoError] = useState<string | null>(null);
-  const [filter, setFilter] = useState("");
-  const [url, setUrl] = useState("");
-  const [branch, setBranch] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!connected) return;
-    let alive = true;
-    importApi
-      .repos(host)
-      .then((r) => {
-        if (!alive) return;
-        setRepos(r.repos);
-        setNeedsInstall(Boolean(r.needsInstall));
-      })
-      .catch((e) => alive && setRepoError((e as Error).message));
-    return () => {
-      alive = false;
-    };
-  }, [connected, host]);
-
-  const run = async (repo: string, ref?: string) => {
-    setBusy(repo);
-    setError(null);
-    setDone(null);
-    try {
-      const r = await importApi.fromGit({ provider: host, repo, ref: ref || undefined });
-      setDone(`Imported ${r.imported} files from ${r.source.repo}${r.skippedCount ? `. Skipped ${r.skippedSummary}.` : "."} Opening the project…`);
-      await finish(r.project.projectId);
-    } catch (e) {
-      setError((e as Error).message);
-      setBusy(null);
-    }
-  };
-
-  const parsed = url.trim() ? parseRepoRef(url, host) : null;
-  const wrongHost = parsed && parsed.host !== host;
-  const shown = (repos ?? []).filter((r) => r.fullName.toLowerCase().includes(filter.toLowerCase()));
-
-  return (
-    <div className="space-y-6">
-      {error && <Alert>{error}</Alert>}
-      {done && <Alert kind="success">{done}</Alert>}
-
-      <section className="card p-5">
-        <h2 className="flex items-center gap-2 font-semibold text-white">
-          <GitHostIcon host={host} className="size-5" /> Your {info.label} repositories
-        </h2>
-        <p className="mt-1 text-sm text-slate">{info.summary}</p>
-        <div className="mt-4">
-          <GitConnect host={host} connected={connected} onChange={onConnectionChange} />
-        </div>
-        {connected && (
-          <div className="mt-4">
-            {repoError ? (
-              <Alert>{repoError}</Alert>
-            ) : repos === null ? (
-              <div className="flex justify-center py-8">
-                <Spinner />
-              </div>
-            ) : repos.length === 0 ? (
-              <div className="py-6 text-center text-sm text-slate">
-                <p>{needsInstall ? "Choose which repositories Codaq can work on." : "No repositories found for this account."}</p>
-                {host === "github" && connected?.authType === "oauth" && (
-                  <button type="button" className="btn-primary mt-3 px-4 py-2" onClick={() => void startGitSignIn("github", { install: true })}>
-                    <GitHostIcon host="github" className="size-4" /> Choose repositories on GitHub
-                  </button>
-                )}
-              </div>
-            ) : (
-              <>
-                <div className="relative">
-                  <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate" />
-                  <input
-                    value={filter}
-                    onChange={(e) => setFilter(e.target.value)}
-                    placeholder="Search repositories"
-                    aria-label="Search repositories"
-                    className="w-full rounded-xl border border-line bg-obsidian py-2.5 pr-3 pl-9 text-base text-white outline-none focus:border-pink/60 sm:text-sm"
-                  />
-                </div>
-                <ul className="mt-3 max-h-[26rem] divide-y divide-line-soft overflow-y-auto rounded-xl border border-line-soft">
-                  {shown.map((r) => (
-                    <li key={r.fullName} className="flex items-center gap-3 bg-charcoal px-4 py-3">
-                      {r.private ? <Lock className="size-4 shrink-0 text-slate" aria-label="Private" /> : <Globe className="size-4 shrink-0 text-slate" aria-label="Public" />}
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-white">{r.fullName}</p>
-                        <p className="truncate text-xs text-slate">
-                          {r.defaultBranch} · updated {timeAgo(r.updatedAt)}
-                          {r.description ? ` · ${r.description}` : ""}
-                        </p>
-                      </div>
-                      <button type="button" disabled={busy !== null} onClick={() => void run(r.fullName)} className="btn-outline shrink-0 px-3 py-1.5 text-xs">
-                        {busy === r.fullName ? <Loader2 className="size-3.5 animate-spin" /> : null} Import
-                      </button>
-                    </li>
-                  ))}
-                  {shown.length === 0 && <li className="px-4 py-6 text-center text-sm text-slate">No repositories match “{filter}”.</li>}
-                </ul>
-              </>
-            )}
-          </div>
-        )}
-      </section>
-
-      <section className="card p-5">
-        <h2 className="font-semibold text-white">Import by URL</h2>
-        <p className="mt-1 text-sm text-slate">Any public repository works without connecting. Private ones need {info.label} connected above.</p>
-        <form
-          className="mt-4 space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (parsed && !wrongHost) void run(parsed.path, branch.trim() || parsed.ref);
-          }}
-        >
-          <Input
-            label="Repository"
-            placeholder={host === "github" ? "https://github.com/owner/repo or owner/repo" : "https://gitlab.com/group/project"}
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            autoCapitalize="off"
-            autoCorrect="off"
-            spellCheck={false}
-            hint={url.trim() && !parsed ? "That doesn't look like a repository address." : wrongHost ? `That's a ${GIT_INFO[parsed!.host].label} address — switch to the ${GIT_INFO[parsed!.host].label} tab.` : undefined}
-          />
-          <Input label="Branch or tag (optional)" placeholder="Default branch" value={branch} onChange={(e) => setBranch(e.target.value)} autoCapitalize="off" spellCheck={false} />
-          <button type="submit" disabled={!parsed || Boolean(wrongHost) || busy !== null} className="btn-primary px-5 py-2.5">
-            {busy && busy === parsed?.path ? <Loader2 className="size-4 animate-spin" /> : <GitHostIcon host={host} className="size-4" />} Import repository
-          </button>
-        </form>
-        <ImportRules />
-      </section>
-    </div>
   );
 }
 
