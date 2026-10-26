@@ -510,14 +510,30 @@ export const TOOLS = [
       applyAutofix(ctx);
       const r = await ctx.browser({ files: ctx.files, viewport: viewport === "mobile" ? { width: 390, height: 844 } : { width: 1280, height: 800 }, actions: actions as BrowserRequest["actions"] });
       // Broken images are a failed check, not a footnote: visitors see grey boxes with alt text.
-      const ok = r.ok && r.brokenImages.length === 0;
+      // Images that were already broken before this task (their src is in the starting files) are
+      // reported, not pushed as a fix, so an unrelated request doesn't turn into a redesign.
+      const before = ctx.startFiles ? Object.values(ctx.startFiles).join("\n") : "";
+      const isOld = (src: string) => {
+        if (!before) return false;
+        if (before.includes(src)) return true;
+        try {
+          const path = new URL(src).pathname.replace(/^\/+/, "");
+          return path.length > 3 && before.includes(path);
+        } catch {
+          return false;
+        }
+      };
+      const oldImgs = r.brokenImages.filter(isOld);
+      const newImgs = r.brokenImages.filter((s) => !isOld(s));
+      const ok = r.ok && newImgs.length === 0;
       if (ok) ctx.evidence.lastBrowserOk = ctx.evidence.seq;
       const { screenshot: _s, ...rest } = r;
       // After actions, the model needs what is ON SCREEN (and where it navigated), not hidden DOM text.
       return {
         ...rest,
         ok,
-        ...(r.brokenImages.length ? { fix: `${r.brokenImages.length} image(s) didn't load. Replace each with a photo from find_images, a generated image, or an intentional gradient/icon/typographic block. Never hotlink images from other websites.` } : {}),
+        ...(newImgs.length ? { fix: `${newImgs.length} image(s) didn't load. Replace each with a photo from find_images, a generated image, or an intentional gradient/icon/typographic block. Never hotlink images from other websites.` } : {}),
+        ...(oldImgs.length ? { note: `${oldImgs.length} image(s) were already broken before this request. Replace them only if the user asked to fix the app or its images; otherwise mention them in your summary.` } : {}),
         text: (actions?.length ? r.visibleText ?? r.text : r.text).slice(0, 1500),
         visibleText: undefined,
       };
