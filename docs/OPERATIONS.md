@@ -34,10 +34,10 @@ declared once in `admin/routes.ts`; the Lambda and API Gateway both read that li
 | Agent monitoring | Generations (GSI2 `GEN#<day>`), Lambda logs | none (logs need SUPPORT) |
 | Runtime & previews | Runs (GSI1 `RUN#ACTIVE`, GSI2 `RUNS`), runner logs | stop a run (SUPPORT) |
 | Projects & deployments | Projects (GSI2 `PROJECTS`), deploy attempts (GSI2 `DEPLOYS`), `PUBLISHED` pointers | take a published app offline (ADMIN) |
-| Billing & credits | Plans, revenue counters (Stripe `invoice.paid`), ledger (GSI1 `LEDGER`), customer balances | none |
+| Billing & credits | Plans, revenue counters (Bachs payments), ledger (GSI1 `LEDGER`), customer balances | none |
 | FraudShield & security | Fraud alerts, blocked IPs, scan counters | resolve alerts (SUPPORT), block/unblock IPs (ADMIN) |
 | Audit log | `AUDIT#<day>`, GSI1 `ACTOR#<actor>` | none (ADMIN only) |
-| Platform settings | `CONFIG/PLATFORM` item, Bedrock access, Stripe/SNS/WAF status, staff pool | feature switches, models, lower spend caps, maintenance message (ADMIN) |
+| Platform settings | `CONFIG/PLATFORM` item, Bedrock access, Bachs/SNS/WAF status, Connect Bachs (SUPER_ADMIN), staff pool | feature switches, models, lower spend caps, maintenance message (ADMIN) |
 
 Settings take effect on every Lambda within about 15 seconds. Spend caps set in the console
 can only **lower** the hard caps deployed in `infra/config/stages.ts`. If the settings item
@@ -89,20 +89,23 @@ automatically. Add the others when you have them:
 
 ```bash
 aws secretsmanager get-secret-value --secret-id codaq-<stage>-app --query SecretString --output text > /tmp/s.json
-# edit /tmp/s.json → add "stripeSecretKey" and "stripeWebhookSecret"
+# edit /tmp/s.json → add the keys you need (e.g. "githubClientId")
 aws secretsmanager put-secret-value --secret-id codaq-<stage>-app --secret-string file:///tmp/s.json && rm /tmp/s.json
 ```
 
 Lambdas cache the secret for up to 5 minutes.
 
-## Stripe
+## Bachs (payments)
 
-1. Add `stripeSecretKey` (start with a test key) to the secret.
-2. In Stripe → Developers → Webhooks, add the `StripeWebhookUrl` output with events
-   `invoice.paid` and `customer.subscription.deleted`.
-3. Add the signing secret as `stripeWebhookSecret`.
+Easiest: staff console → Settings → Integrations → **Bachs payments** → paste the secret key
+(SUPER_ADMIN only; production only accepts `sk_live_…`). The API checks the key with Bachs, stores
+it as `bachsSecretKey`, registers `<HttpApiUrl>/billing/webhook` (or rotates its secret) and stores
+`bachsWebhookSecret`. The key is never returned or logged; the audit log keeps its last 4 characters.
 
-Until a key is set, the billing page shows "Paid plans are launching soon" and checkout is disabled.
+From a terminal instead: put `bachsSecretKey` in the secret (above), then
+`STACK=CodaqProd npx tsx services/api/scripts/bachs-webhook.ts`.
+
+Until a key is set, the webhook answers 503 `PAYMENTS_NOT_CONFIGURED` and checkout is disabled.
 
 ## Bedrock models
 

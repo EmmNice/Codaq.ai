@@ -530,6 +530,12 @@ export const adminApi = {
   audit: (p: { day?: string; actor?: string; cursor?: string | null } = {}) =>
     call<{ day: string | null; actor: string | null; entries: AuditEntry[]; cursor: Cursor }>(`/v1/audit${qs(p)}`),
   settings: () => call<Settings>("/v1/settings"),
+  /** Write-only: the key is checked with Bachs and stored; it is never sent back. */
+  connectBachs: (body: { secretKey: string; reason: string }) =>
+    call<{ mode: "live" | "sandbox"; keyEnding: string; webhook: { url: string; endpointId: string; action: "created" | "rotated"; missingEvents: string[] }; activeWithinMinutes: number }>("/v1/settings/payments", {
+      method: "PUT",
+      body,
+    }),
   saveCaps: (body: { globalDailyRawCapUsd: number | null; freeDailyRawCapUsd: number | null; reason: string }) =>
     call<{ config: PlatformConfig; effectiveCaps: Settings["effectiveCaps"] }>("/v1/settings/caps", { method: "PUT", body }),
   saveSettings: (body: Omit<PlatformConfig, "updatedAt" | "updatedBy" | "planModels" | "globalDailyRawCapUsd" | "freeDailyRawCapUsd"> & { reason: string }) => call<{ config: PlatformConfig }>("/v1/settings", { method: "PUT", body }),
@@ -812,6 +818,7 @@ export const can = {
   settings: (role: Role) => can.has(role, "settings:read"),
   creditAlloc: (role: Role) => can.has(role, ["credit:request", "credit:approve"]),
   manageStaff: (role: Role) => can.has(role, "staff:manage"),
+  paymentKeys: (roles: string[]) => hasPermission(permissionsForRoles(roles), "payments:keys"),
   lowerCaps: (roles: string[]) => hasPermission(permissionsForRoles(roles), ["caps:lower", "caps:raise"]),
   raiseCaps: (roles: string[]) => hasPermission(permissionsForRoles(roles), "caps:raise"),
   readSupport: (role: Role) => can.has(role, "support:read"),
