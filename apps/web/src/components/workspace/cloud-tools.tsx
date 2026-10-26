@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { Activity, Check, Cloud, Copy, Database, ExternalLink, Globe, Loader2, Rocket, ScrollText, ShieldAlert, Wrench, X } from "lucide-react";
+import { Activity, Check, Cloud, Copy, Database, ExternalLink, Globe, KeyRound, Loader2, Rocket, ScrollText, ShieldAlert, Wrench, X } from "lucide-react";
 import { formatUsd } from "@codaq/core";
 import { Alert } from "@codaq/ui";
 import type { Generation, Project, SecurityBlockedDetails } from "@/lib/api";
 import { DeployPanel } from "./deploy-panel";
+import { KeysPanel } from "./keys-panel";
+import { DomainsPanel, MonitoringPanel } from "./cloud-panels";
 import { cn } from "@codaq/ui";
 
 const TABS = [
@@ -15,6 +17,7 @@ const TABS = [
   { id: "domains", label: "Domains", icon: Globe },
   { id: "monitoring", label: "Monitoring", icon: Activity },
   { id: "database", label: "Database", icon: Database },
+  { id: "keys", label: "Keys & tokens", icon: KeyRound },
   { id: "rules", label: "Rules", icon: ScrollText },
 ] as const;
 
@@ -50,7 +53,6 @@ export function CloudTools({
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("publish");
   const [copied, setCopied] = useState(false);
   if (!open) return null;
-  const spent = generations.reduce((s, g) => s + g.chargedMicro, 0);
 
   return (
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Codaq Cloud tools">
@@ -62,14 +64,20 @@ export function CloudTools({
             <X className="size-4" />
           </button>
         </div>
-        <div className="flex gap-1 border-b border-line-soft px-3 py-2">
+        {/* Scrolls sideways on narrow screens so every tab stays reachable. */}
+        <div role="tablist" className="no-scrollbar flex shrink-0 snap-x gap-1 overflow-x-auto overscroll-x-contain border-b border-line-soft px-3 py-2 [-webkit-overflow-scrolling:touch]">
           {TABS.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
-              onClick={() => setTab(id)}
+              role="tab"
+              aria-selected={tab === id}
+              onClick={(e) => {
+                setTab(id);
+                e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+              }}
               className={cn(
-                "flex flex-1 flex-col items-center gap-1 rounded-lg px-2 py-2 text-[11px] transition",
+                "flex min-w-[4.75rem] shrink-0 snap-start flex-col items-center gap-1 rounded-lg px-2.5 py-2 text-[11px] whitespace-nowrap transition",
                 tab === id ? "bg-pink/10 text-white" : "text-slate hover:text-white",
               )}
             >
@@ -79,7 +87,7 @@ export function CloudTools({
           ))}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 [-webkit-overflow-scrolling:touch]">
           {tab === "publish" && (
             <div className="space-y-4">
               <p className="text-sm text-slate">Publish the current version to a public URL. Re-publish any time to update it.</p>
@@ -116,27 +124,10 @@ export function CloudTools({
             </div>
           )}
           {tab === "deploy" && <DeployPanel projectId={project.projectId} buildHtml={buildHtml} onSecurityFix={onSecurityFix} />}
-          {tab === "domains" && (
-            <ComingSoon title="Custom domains" body="Connect your own domain (like app.yourcompany.com) with automatic SSL. Available on Plus and above soon." />
-          )}
-          {tab === "monitoring" && (
-            <div className="space-y-3">
-              {[
-                ["Version", `v${project.version}`],
-                ["Files", String(project.fileCount)],
-                ["AI generations", String(generations.length)],
-                ["AI credits used", formatUsd(spent, { precision: 4 })],
-                ["Status", project.publishedUrl ? "Published" : "Not published"],
-              ].map(([k, v]) => (
-                <div key={k} className="flex items-center justify-between rounded-xl border border-line-soft bg-obsidian px-4 py-3 text-sm">
-                  <span className="text-slate">{k}</span>
-                  <span className="font-mono text-white">{v}</span>
-                </div>
-              ))}
-              <p className="text-xs text-slate">Live request metrics for published apps are coming soon.</p>
-            </div>
-          )}
+          {tab === "domains" && <DomainsPanel project={project} />}
+          {tab === "monitoring" && <MonitoringPanel project={project} generations={generations} />}
           {tab === "database" && <DatabasePanel projectId={project.projectId} onAsk={onAsk} />}
+          {tab === "keys" && <KeysPanel projectId={project.projectId} />}
           {tab === "rules" && <RulesPanel project={project} onSaved={onRulesSaved} />}
         </div>
       </aside>

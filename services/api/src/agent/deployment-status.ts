@@ -105,6 +105,8 @@ export async function deploymentStatusBlock(sub: string, projectId: string, proj
     const missing = envItem ? required.filter((k) => !envItem.includes(k)) : [];
     if (required.length) lines.push(`- Environment variables the code needs: ${required.join(", ")}${envItem ? (missing.length ? `; NOT set in Codaq yet: ${missing.join(", ")}` : "; all are set") : ""}.`);
     if (db) lines.push("- Database: a Codaq-managed database (Aurora DSQL) is attached.");
+    const userKeys = (envItem ?? []).filter((k) => !k.startsWith("CODAQ_"));
+    if (userKeys.length) lines.push(userKeysBlock(userKeys));
 
     const gaps: string[] = [];
     const high = scanFiles(files).filter((f) => f.severity === "HIGH");
@@ -127,6 +129,32 @@ export async function deploymentStatusBlock(sub: string, projectId: string, proj
     console.warn("deployment status unavailable", e);
     return "";
   }
+}
+
+/**
+ * Keys and tokens the owner saved (Codaq Cloud → Keys & tokens). Names only: the values are set as
+ * environment variables in the workspace and masked in every command's output.
+ */
+export function userKeysBlock(names: string[]): string {
+  const has = (re: RegExp) => names.some((n) => re.test(n));
+  const how: string[] = [];
+  if (has(/RAILWAY/)) how.push('Railway: GraphQL at https://backboard.railway.com/graphql/v2 (account/workspace token: "Authorization: Bearer $RAILWAY_TOKEN"; project token: "Project-Access-Token: $RAILWAY_TOKEN")');
+  if (has(/SUPABASE/)) how.push("Supabase: REST at $SUPABASE_URL/rest/v1 with apikey + Authorization: Bearer headers; management API at https://api.supabase.com/v1 with a personal access token");
+  if (has(/NEON/)) how.push("Neon: https://console.neon.tech/api/v2 with Authorization: Bearer $NEON_API_KEY");
+  if (has(/VERCEL/)) how.push("Vercel: https://api.vercel.com with Authorization: Bearer $VERCEL_TOKEN");
+  if (has(/NETLIFY/)) how.push("Netlify: https://api.netlify.com/api/v1 with Authorization: Bearer $NETLIFY_TOKEN");
+  if (has(/RENDER/)) how.push("Render: https://api.render.com/v1 with Authorization: Bearer $RENDER_API_KEY");
+  if (has(/CLOUDFLARE/)) how.push("Cloudflare: https://api.cloudflare.com/client/v4 with Authorization: Bearer $CLOUDFLARE_API_TOKEN");
+  if (has(/DATABASE_URL|POSTGRES|MYSQL|REDIS/))
+    how.push(
+      "a database connection string: database protocols must go through the tunnel. Run `codaq-db-tunnel <host> <port> <localPort>` as a background process, then connect to 127.0.0.1:<localPort> with the same user, password and database (TLS: sslmode=require; for Neon add options=endpoint%3D<endpoint-id>). Hosted databases on Railway, Neon, Supabase, Render, PlanetScale, Aiven and Upstash are reachable",
+    );
+  return [
+    `- Keys & tokens the owner saved for this project (environment variables in your workspace, values hidden): ${names.join(", ")}.`,
+    "  Use them only for what the user asks, by running commands in the workspace (run_command). The workspace CAN reach these services' HTTPS APIs through Codaq's proxy: call them with Node's fetch, e.g. node -e 'fetch(\"https://backboard.railway.com/graphql/v2\",{method:\"POST\",headers:{Authorization:\"Bearer \"+process.env.RAILWAY_TOKEN,\"Content-Type\":\"application/json\"},body:JSON.stringify({query:\"{ me { projects { edges { node { id name } } } } }\"})}).then(async r=>console.log(r.status,await r.text()))' (curl isn't installed; apt-get install -y curl works if you need it). Do the work yourself and report what the service answered; don't tell the user to run commands. Reference the variable ($NAME / process.env.NAME); never print, echo or write the value into files, code or messages.",
+    "  Ask the user before anything destructive or costly in their account (deleting services or data, dropping tables, changing billing). Read-only checks need no permission.",
+    ...(how.length ? [`  How to reach them: ${how.join("; ")}.`] : []),
+  ].join("\n");
 }
 
 /** Prefixes the status block (when there is one) to the user's message. */

@@ -7,8 +7,10 @@
  * any workspace container time. Everything that stops the task (budget, time, limit, loop, model
  * error) is reported, never hidden.
  */
+import { imageBlocks, type Attachment, type AttachmentInput } from "../lib/attachments.js";
 import { ConverseCommand, type ConverseCommandInput, type ConverseCommandOutput } from "@aws-sdk/client-bedrock-runtime";
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
+import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { isByokModelId, type ByokProvider, buildComplete, mayEmail, MODES, type CodaqMode,
   AGENT_DEADLINE_MS,
@@ -84,7 +86,7 @@ import { Workspace } from "../agent/sandbox.js";
 import { emailLinks, sendEmail } from "../lib/email.js";
 import { REVIEW_MODEL, reviewDesign, type DesignReview } from "../agent/design-review.js";
 import { createLogoKit, LOGO_MODEL, type LogoBrief } from "../agent/logo-kit.js";
-import { IMAGE_MODEL, MAX_IMAGES_PER_TASK, generateImage, imageChargeMicro, imageGenerationConfigured, type AspectRatio } from "../lib/image-gen.js";
+import { IMAGE_MODEL, MAX_IMAGES_PER_TASK, generateImage, imageChargeMicro, imageGenerationConfigured, storeAsset, type AspectRatio } from "../lib/image-gen.js";
 
 /** Cheaper models Auto steps down to if the routed model is unavailable. */
 /**
@@ -118,11 +120,19 @@ export interface AgentJob {
   autonomy?: "ask" | "auto";
   /** "Fix with Codaq" on blocking security findings: the whole task is free to the customer. */
   securityFix?: boolean;
+  /** Attached images/videos, already read (lib/attachments.ts); their cost is in config.router. */
+  attached?: { input: AttachmentInput; preamble: string };
+  attachments?: Attachment[];
 }
 
 const WEB_LANGS = /\.(jsx|tsx)$/;
 /** Credit check-in step for Ask-first tasks. */
 const CHECK_IN_MICRO = 3_000_000;
+const MAX_VIDEOS_PER_TASK = 3;
+/** Headroom kept for one video render (Lambda minutes + voice), before markup. */
+const VIDEO_BUDGET_MICRO = 150_000;
+/** The workspace accepts 50 variables per call; the managed database uses four. */
+const USER_ENV_LIMIT = 40;
 const hasWebEntry = (files: FileMap) => Boolean(buildApp(files, "preview").entry);
 const workspaceLanguage = (files: FileMap): "node" | "python" | "go" =>
   Object.keys(files).some((p) => p.endsWith("go.mod")) ? "go" : Object.keys(files).some((p) => p.endsWith("requirements.txt") || p.endsWith(".py")) ? "python" : "node";
@@ -215,8 +225,19 @@ export async function runToolAgent(
   let dbEnv: Record<string, string> | null = capability("appDatabases") ? await appDatabaseEnv(owner, job.projectId).catch(() => null) : null;
   if (dbEnv?.CODAQ_DB_SECRET) registerSecret(dbEnv.CODAQ_DB_SECRET);
 
-  // Keys the user gave through request_secret this task (applied when the workspace starts later).
+  // Keys and tokens the owner saved for this project (Codaq Cloud → Keys & tokens, or earlier
+  // request_secret answers): available to every command in the workspace and masked in all output.
+  // Codaq's own CODAQ_* connection variables are handled above.
   const secretEnv: Record<string, string> = {};
+  try {
+    const saved = Object.entries(await loadProjectEnv(owner, job.projectId)).filter(([k, v]) => !k.startsWith("CODAQ_") && v);
+    for (const [k, v] of saved.slice(0, USER_ENV_LIMIT)) {
+      secretEnv[k] = v;
+      registerSecret(v);
+    }
+  } catch (e) {
+    console.warn("could not load project keys", (e as Error).name);
+  }
 
   let workspace: Workspace | null = null as Workspace | null;
   let workspaceStartedAt = 0;
@@ -308,9 +329,48 @@ export async function runToolAgent(
           pushToRepo: (req: { title: string; description: string; files: FileMap }) => pushProjectToRepo({ ownerSub: owner, projectId: job.projectId, title: req.title, description: req.description, files: req.files }),
         }
       : {};
+  // Attached images the user wants shown in the app go to the permanent assets CDN on request.
+  const attachedImages = (job.attachments ?? []).filter((a) => a.kind === "image");
+  const attachTools =
+    attachedImages.length && imageGenerationConfigured()
+      ? {
+          attachmentNames: attachedImages.map((a) => a.name),
+          useAttachment: async (name: string) => {
+            const a = attachedImages.find((x) => x.name === name) ?? attachedImages.find((x) => x.name.toLowerCase() === name.toLowerCase());
+            if (!a) throw new Error(`No attached image is called "${name}".`);
+            const obj = await new S3Client({}).send(new GetObjectCommand({ Bucket: env.bucketName, Key: a.key }));
+            const ext = a.contentType === "image/png" ? "png" : a.contentType === "image/webp" ? "webp" : a.contentType === "image/gif" ? "gif" : "jpg";
+            return { url: await storeAsset(job.projectId, Buffer.from(await obj.Body!.transformToByteArray()), ext, a.contentType) };
+          },
+        }
+      : {};
+  // Narrated motion videos (media/video-render.ts), billed at real cost × the plan's markup.
+  const videos = { count: 0 };
+  const videoTools =
+    !byok && process.env.VIDEO_RENDER_FUNCTION
+      ? {
+          createVideo: async (req: Parameters<NonNullable<import("../agent/tools.js").MediaTools["createVideo"]>>[0]) => {
+            if (videos.count >= MAX_VIDEOS_PER_TASK) throw new Error(`Video limit for this task reached (${MAX_VIDEOS_PER_TASK}).`);
+            if (spentSoFar() + VIDEO_BUDGET_MICRO > reservedMicro) throw new Error("Not enough task budget left to render a video.");
+            videos.count++;
+            await stream(`+ Rendering video: ${req.title}\n`);
+            const res = await lambda.send(new InvokeCommand({ FunctionName: process.env.VIDEO_RENDER_FUNCTION!, Payload: Buffer.from(JSON.stringify({ ...req, projectId: job.projectId })) }));
+            if (res.FunctionError) throw new Error("The video renderer failed. Try a simpler page.");
+            const out = JSON.parse(Buffer.from(res.Payload ?? []).toString()) as { ok: boolean; error?: string; rawMicro?: number; url?: string; posterUrl?: string; durationSec?: number; width?: number; height?: number; segments?: { start: number; end: number; text: string }[]; pageErrors?: string[] };
+            if (!out.ok || !out.url) throw new Error(out.error ?? "The video couldn't be rendered.");
+            const raw = out.rawMicro ?? 0;
+            media.rawMicro += raw;
+            media.chargeMicro += Math.ceil((raw * rate.numerator) / rate.denominator);
+            return { url: out.url, posterUrl: out.posterUrl!, durationSec: out.durationSec!, width: out.width!, height: out.height!, segments: out.segments ?? [], pageErrors: out.pageErrors ?? [] };
+          },
+        }
+      : {};
+  const extraTools = { ...attachTools, ...videoTools };
   const mediaTools = freeTask
     ? { ...dbTools }
-    : imageTools || capability("logoKit") || capability("appDatabases") || "pushToRepo" in repoTools ? { ...(imageTools ?? {}), ...logoTools, ...dbTools, ...repoTools } : undefined;
+    : imageTools || capability("logoKit") || capability("appDatabases") || "pushToRepo" in repoTools || Object.keys(extraTools).length
+      ? { ...(imageTools ?? {}), ...logoTools, ...dbTools, ...repoTools, ...extraTools }
+      : undefined;
 
   // ── Talking to the user mid-task: live steering, permissions, questions ─────────────────────
   const autonomous = job.autonomy === "auto";
@@ -658,6 +718,7 @@ export async function runToolAgent(
   // Current library versions and usage for what this request needs (only those; keeps it short).
   const libNotes = libraryNotes(job.prompt, files);
   if (libNotes) userText = `${userText}\n\n${libNotes}`;
+  if (job.attached?.preamble) userText = `${userText}\n\n${job.attached.preamble}`;
   if (freeTask) {
     await onEvent({ kind: "verify", text: "Scanning for security problems" });
     const first = await securityGate(ctx.files, "build", { withInspector: true, inspector: inspectOnce }).catch(() => null);
@@ -685,7 +746,7 @@ export async function runToolAgent(
   try {
    try {
     result = await runAgentLoop(
-      { system: TOOL_AGENT_SYSTEM_PROMPT, history, userText },
+      { system: TOOL_AGENT_SYSTEM_PROMPT, history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
       {
         converse: async (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => {
           // E6: Stop also aborts the in-flight model call (a call can run for a minute), not just the next turn.

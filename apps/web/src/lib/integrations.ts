@@ -41,6 +41,8 @@ export interface EnvVarInfo {
   required: boolean;
   hint?: string;
   set: boolean;
+  /** Codaq's own connection settings (CODAQ_*): shown, never editable. */
+  managed?: boolean;
   preview?: string;
 }
 

@@ -1,4 +1,6 @@
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
+import { resolveAttachments, type Attachment } from "../lib/attachments.js";
+import type { HttpError } from "../lib/http.js";
 import { DeleteCommand, GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { activeRestriction, AUP_BLOCK_MESSAGE, maskChatSecrets, onlySecrets, SECRET_REMOVED_MESSAGE, errorSignature, isModeChoice, promptInjection, screenPrompt, isModelId, parseByokChoice, keys, modelReachable, MODELS, shouldBreakLoop } from "@codaq/core";
 import type { APIGatewayProxyResultV2, APIGatewayProxyWebsocketEventV2 } from "aws-lambda";
@@ -83,6 +85,8 @@ const Generate = z.object({
   securityFix: z.boolean().optional(),
   /** Plan mode: a plan to approve, nothing is changed. */
   plan: z.boolean().optional(),
+  /** Images/videos uploaded with POST /attachments (ids). */
+  attachments: z.array(z.string().regex(/^[0-9a-f]{20}$/)).max(4).optional(),
 });
 const Stop = z.object({ action: z.literal("stop"), generationId: z.string().min(1).max(64) });
 /** An editor opened (or came back to) a project: attach it to the task running there, if any. */
@@ -322,6 +326,17 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     }
   }
 
+  // Attached files must be the caller's own, fully uploaded (lib/attachments.ts).
+  let attachments: Attachment[] = [];
+  if (req.attachments?.length && !req.securityFix) {
+    try {
+      attachments = await resolveAttachments(sub, req.attachments);
+    } catch (e) {
+      await send(connectionId, { type: "error", code: (e as HttpError).code ?? "ATTACHMENT_NOT_FOUND", message: (e as Error).message });
+      return ok;
+    }
+  }
+
   const job: GenerateJob = {
     sub,
     ownerSub: access.ownerSub,
@@ -332,6 +347,7 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     model: req.model,
     fix: Boolean(req.fixError),
     autonomy: req.autonomy,
+    ...(attachments.length ? { attachments } : {}),
     ...(req.plan && !req.securityFix && !req.fixError ? { planOnly: true } : {}),
     ...(req.securityFix ? { securityFix: true, model: "auto" } : {}),
   };

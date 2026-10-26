@@ -14,6 +14,7 @@
  * with the same email gets a new sub, so nothing of the old account is reachable from it even
  * before the purge finishes.
  */
+import { domainsConfigured, removeDomain } from "./domains.js";
 import {
   AdminDeleteUserCommand,
   AdminDisableUserCommand,
@@ -106,6 +107,8 @@ export async function deleteProject(sub: string, projectId: string, actor = sub)
   const item = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: keys.project(sub, projectId) }))).Item;
   if (!item) return { database: null };
   await takeDown(sub, projectId, item.publishedSlug as string | undefined);
+  // A connected custom domain stops serving and is released (lib/domains.ts).
+  if (domainsConfigured()) await removeDomain(projectId).catch((e) => console.warn("domain removal failed", { projectId, error: (e as Error).name }));
   const database = await deleteProjectDatabase(sub, projectId);
   await ddb.send(
     new UpdateCommand({ TableName: env.tableName, Key: keys.project(sub, projectId), UpdateExpression: "SET deleted = :t, deletedAt = :now", ExpressionAttributeValues: { ":t": true, ":now": nowIso() } }),

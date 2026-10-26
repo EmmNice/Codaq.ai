@@ -5,6 +5,7 @@ import {
   type ConverseStreamOutput,
   type Message,
 } from "@aws-sdk/client-bedrock-runtime";
+import { attachmentPreamble, imageBlocks, modelReadsImages, readAttachments, type Attachment, type AttachmentInput } from "../lib/attachments.js";
 import { GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { buildApp, findEntry } from "@codaq/core/preview";
 import { autoModelFor, byokModelSpec, parseByokChoice, type ByokProvider,
@@ -106,6 +107,8 @@ export interface GenerateJob {
   securityFix?: boolean;
   /** Plan mode: reply with a plan to approve (chat only, nothing changes). */
   planOnly?: boolean;
+  /** Images/videos attached to the message, already checked to be the caller's (lib/attachments.ts). */
+  attachments?: Attachment[];
 }
 
 export { cancelKey } from "../lib/cancel.js";
@@ -290,7 +293,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   const fileCount = Object.keys(files).length;
   const c = job.fix || job.securityFix ? { text: "change standard", charge: null } : job.planOnly ? { text: "clarify standard", charge: null } : await classify(job.prompt, fileCount > 0, previous, rate);
   // BYOK: Codaq absorbs the tiny routing call, so the task charges no Codaq AI credit at all.
-  const routerCharge: ChargeBreakdown | null = byok && c.charge ? { ...c.charge, userChargeMicro: 0, rawCostMicro: c.charge.rawCostMicro } : c.charge;
+  let routerCharge: ChargeBreakdown | null = byok && c.charge ? { ...c.charge, userChargeMicro: 0, rawCostMicro: c.charge.rawCostMicro } : c.charge;
   const paths = Object.keys(files);
   let route: ReturnType<typeof decideRoute>;
   try {
@@ -343,12 +346,29 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   }
   console.log(JSON.stringify({ generationId: job.generationId, intent: route.intent, mode: route.mode, codaqMode: route.codaqMode, model: model.id, reason: route.reason, classifier: c.text }));
 
+  // Attached images/videos: images go to models that read them; videos (and images for other
+  // models) are watched by Nova 2 Lite and described. Billed with the routing call (BYOK: absorbed).
+  let attached: { input: AttachmentInput; preamble: string } | null = null;
+  if (job.attachments?.length) {
+    await send(job.connectionId, { type: "status", generationId: job.generationId, stage: "routing", model: model.id, modelLabel: model.label, mode: route.mode });
+    const input = await readAttachments(job.attachments, rate, { modelReadsImages: !byok && modelReadsImages(model) });
+    attached = { input, preamble: attachmentPreamble(job.attachments, input) };
+    const u = input.usage;
+    if (u.rawMicro > 0) {
+      const extra = byok ? 0 : u.chargeMicro;
+      routerCharge = routerCharge
+        ? { ...routerCharge, userChargeMicro: routerCharge.userChargeMicro + extra, rawCostMicro: routerCharge.rawCostMicro + u.rawMicro, rawCostNano: routerCharge.rawCostNano + u.rawMicro * 1000 }
+        : ({ userChargeMicro: extra, rawCostMicro: u.rawMicro, rawCostNano: u.rawMicro * 1000, inputTokens: u.inputTokens, outputTokens: u.outputTokens } as ChargeBreakdown);
+      await addStats({ attachment_raw_micro: u.rawMicro, attachments: job.attachments.length }).catch(() => undefined);
+    }
+  }
+
   // Agent-mode intents (build/change/debug/test/deploy) use the tool-using agent: it works in a
   // real sandbox and the platform verifies the result before reporting done. Chat stays streaming.
   if (!chat) {
     await addStats({ router_micro: routerCharge?.userChargeMicro ?? 0 }).catch(() => undefined);
     return runToolAgent(
-      { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", balanceMicro: profile.balanceMicro, hardDeadline: deadline, autonomy: job.autonomy ?? "ask", securityFix: job.securityFix },
+      { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", attached: attached ?? undefined, attachments: job.attachments, balanceMicro: profile.balanceMicro, hardDeadline: deadline, autonomy: job.autonomy ?? "ask", securityFix: job.securityFix },
       route,
       model,
       priorMessages,
@@ -362,7 +382,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   const context = chat ? projectContext(files, route.intent === "question" ? CHAT_CONTEXT_CHARS : 0) : projectContext(files);
   const status = await deploymentStatusBlock(job.ownerSub ?? job.sub, job.projectId, project, files);
   const rules = (project as { rules?: string } | null)?.rules?.trim();
-  const userText = `${context}${status ? `\n\n${status}` : ""}${rules ? `\n\nProject rules from the owner (follow them):\n${rules.slice(0, 4000)}` : ""}\n\n---\nLatest message from the user:\n${job.prompt}`;
+  const userText = `${context}${status ? `\n\n${status}` : ""}${rules ? `\n\nProject rules from the owner (follow them):\n${rules.slice(0, 4000)}` : ""}\n\n---\nLatest message from the user:\n${job.prompt}${attached ? `\n\n${attached.preamble}` : ""}`;
   const historyText = history.map((t) => t.user + t.assistant).join("");
   const inputEstimate = Math.ceil((estimateTokens(systemPrompt) + estimateTokens(userText) + estimateTokens(historyText)) * 1.15) + 50;
   const routerMicro = routerCharge?.userChargeMicro ?? 0;
@@ -444,7 +464,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   };
 
   try {
-    const messages: Message[] = [...priorMessages, { role: "user", content: [{ text: userText }] }];
+    const messages: Message[] = [...priorMessages, { role: "user", content: [{ text: userText }, ...(attached ? imageBlocks(attached.input) : [])] }];
     const open = async (m: ModelSpec, maxTokens: number) =>
       byok
         ? // Customer's own provider: one non-streamed call, replayed as a stream of one chunk.

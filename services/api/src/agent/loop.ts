@@ -210,9 +210,9 @@ export function steeringText(texts: string[]): string {
   return `The user sent ${texts.length === 1 ? "a new message" : "new messages"} while you were working:\n${quoted}\n\nApply ${texts.length === 1 ? "it" : "them"} to the current task now. If it adds or changes requirements, incorporate them; if it contradicts earlier instructions or work, follow the new message and undo the parts it overrides; if it's a question, answer it briefly in your next text and keep working. Start your next text with one short line acknowledging what you're changing.`;
 }
 
-export async function runAgentLoop(input: { system: string; history: Message[]; userText: string }, deps: LoopDeps): Promise<LoopResult> {
+export async function runAgentLoop(input: { system: string; history: Message[]; userText: string; images?: ContentBlock[] }, deps: LoopDeps): Promise<LoopResult> {
   const system: SystemContentBlock[] = [{ text: input.system }];
-  const messages: Message[] = [...input.history, { role: "user", content: [{ text: input.userText }] }];
+  const messages: Message[] = [...input.history, { role: "user", content: [{ text: input.userText }, ...(input.images ?? [])] }];
   const tools = toolSpecs(deps.ctx);
   const calls: ModelCall[] = [];
   const failures = new Map<string, number>();

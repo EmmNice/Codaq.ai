@@ -12,6 +12,7 @@ export class PublishedApps extends Construct {
   readonly bucket: s3.Bucket;
   readonly baseUrl: string;
   readonly distributionId: string;
+  readonly headersPolicyId: string;
 
   constructor(scope: Construct, id: string, config: StageConfig) {
     super(scope, id);
@@ -74,6 +75,7 @@ function handler(event) {
     });
     this.baseUrl = `https://${cdn.distributionDomainName}`;
     this.distributionId = cdn.distributionId;
+    this.headersPolicyId = headers.responseHeadersPolicyId;
 
     new s3deploy.BucketDeployment(this, "NotFoundPage", {
       destinationBucket: this.bucket,

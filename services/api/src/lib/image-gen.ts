@@ -49,7 +49,7 @@ export function imageGenerationConfigured(): boolean {
 }
 
 /** Stores image bytes under a content-addressed key and returns the permanent CDN URL. */
-export async function storeAsset(projectId: string, bytes: Buffer, ext: "jpg" | "png" | "svg", contentType: string): Promise<string> {
+export async function storeAsset(projectId: string, bytes: Buffer, ext: "jpg" | "png" | "svg" | "webp" | "gif", contentType: string): Promise<string> {
   const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 24);
   const key = `p/${projectId.replace(/[^a-zA-Z0-9-]/g, "").slice(0, 64)}/${hash}.${ext}`;
   s3 ??= new S3Client({});

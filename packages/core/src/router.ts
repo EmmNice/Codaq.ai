@@ -254,6 +254,15 @@ export interface RouteDecision {
   reason: "classifier" | "heuristic";
 }
 
+const EXTERNAL_SERVICE = /\b(railway|supabase|neon|vercel|netlify|render\.com|render account|cloudflare|planetscale|upstash|turso|my (database|db|postgres|mysql|redis|server|cloud|account|token|api key|key)|database_url|[A-Z][A-Z0-9]*_(TOKEN|API_KEY|KEY|URL|SECRET))\b/;
+const EXTERNAL_VERB = /\b(list|show|check|look at|read|get|fetch|query|run|create|add|set up|setup|migrate|seed|restart|redeploy|deploy|delete|drop|update|connect|inspect|see|view)\b/i;
+/** A request to act in the user's own cloud/database account, not a question about it. */
+export function isExternalAction(prompt: string): boolean {
+  const p = prompt.trim();
+  if ((/^(what|why|how|is|are|does|do|can|could|should|which)\b/i.test(p) && /\?\s*$/.test(p)) || PLATFORM_QUESTION.test(p) || CAPABILITY_QUESTION.test(p)) return false;
+  return EXTERNAL_SERVICE.test(p.replace(/\b(railway|supabase|neon|vercel|netlify|cloudflare|database)\b/gi, (m) => m.toLowerCase())) && EXTERNAL_VERB.test(p);
+}
+
 export function decideRoute(input: {
   requestedModel?: string | null;
   classifierOutput?: string | null;
@@ -291,6 +300,9 @@ export function decideRoute(input: {
   // A plain request to make something is work, even when the classifier read "Can you…" as a
   // question (then Codaq only described a plan and asked "Does this sound good?").
   if ((finalIntent === "question" || finalIntent === "clarify" || finalIntent === "conversation") && isDirectRequest(input.prompt)) finalIntent = input.fileCount > 0 ? "change" : "build";
+  // Work in the user's own cloud or database with a saved key ("list my Railway projects", "create the
+  // tables in my database") needs the agent's workspace; chat can only describe it.
+  if ((finalIntent === "question" || finalIntent === "conversation") && isExternalAction(input.prompt)) finalIntent = input.fileCount > 0 ? "change" : "build";
   // Changing, debugging, testing or deploying a project with no files is really a build.
   if ((finalIntent === "change" || finalIntent === "debug" || finalIntent === "test") && input.fileCount === 0) finalIntent = "build";
   if (finalIntent === "deploy" && input.fileCount === 0) finalIntent = "clarify";

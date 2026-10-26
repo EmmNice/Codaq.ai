@@ -57,6 +57,14 @@
         {
           "microphonePermission": "Allow Codaq to use the microphone so you can speak your messages instead of typing."
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Codaq uses your photos and videos when you attach them to a message.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
       ]
     ],
     "experiments": {

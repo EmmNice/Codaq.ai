@@ -62,6 +62,41 @@ for (const dir of [ROOT, HOME]) {
 }
 
 /**
+ * codaq-db-tunnel HOST PORT [LOCAL_PORT]: database protocols (Postgres, MySQL, Redis) can't use an
+ * HTTP proxy, so this listens on 127.0.0.1:LOCAL_PORT and carries each connection to HOST:PORT
+ * through the egress proxy (HTTP CONNECT). The proxy only allows known hosted-database domains.
+ */
+const TUNNEL = `#!/usr/bin/env node
+const net = require("net");
+const [host, port, local] = process.argv.slice(2);
+if (!host || !port) { console.error("usage: codaq-db-tunnel HOST PORT [LOCAL_PORT]"); process.exit(2); }
+const proxy = new URL(process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || "http://127.0.0.1:0");
+const listenPort = Number(local || port);
+net.createServer((client) => {
+  const up = net.connect(Number(proxy.port || 80), proxy.hostname, () => up.write("CONNECT " + host + ":" + port + " HTTP/1.1\\r\\nHost: " + host + ":" + port + "\\r\\n\\r\\n"));
+  let buf = Buffer.alloc(0);
+  const onData = (c) => {
+    buf = Buffer.concat([buf, c]);
+    const end = buf.indexOf("\\r\\n\\r\\n");
+    if (end < 0) return;
+    up.off("data", onData);
+    if (!/^HTTP\\/1\\.[01] 200/.test(buf.slice(0, end).toString())) { console.error("proxy refused " + host + ":" + port + ": " + buf.slice(0, end).toString().split("\\r\\n")[0]); client.destroy(); up.destroy(); return; }
+    if (buf.length > end + 4) client.write(buf.slice(end + 4));
+    client.pipe(up); up.pipe(client);
+  };
+  up.on("data", onData);
+  const kill = () => { client.destroy(); up.destroy(); };
+  up.on("error", kill); client.on("error", kill);
+}).listen(listenPort, "127.0.0.1", () => console.log("tunnel ready: 127.0.0.1:" + listenPort + " -> " + host + ":" + port));
+`;
+try {
+  writeFileSync("/usr/local/bin/codaq-db-tunnel", TUNNEL);
+  chmodSync("/usr/local/bin/codaq-db-tunnel", 0o755);
+} catch (e) {
+  console.warn("could not install codaq-db-tunnel", e.message);
+}
+
+/**
  * Project environment variables set by the platform (POST /env/set), e.g. the managed database
  * connection. Kept in memory only, so they are never written into the workspace or snapshotted.
  */
@@ -102,6 +137,8 @@ function commandEnv() {
         .filter((k) => process.env[k])
         .map((k) => [k, process.env[k]]),
     ),
+    // Node's built-in fetch() ignores the proxy variables unless told to (Node 22.21+).
+    ...(process.env.HTTPS_PROXY || process.env.https_proxy ? { NODE_USE_ENV_PROXY: "1" } : {}),
   };
 }
 
