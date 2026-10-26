@@ -289,7 +289,8 @@ export default function ProjectScreen() {
             onModelChange={setModel}
             autonomy={autonomy}
             onAutonomyChange={setAutonomy}
-            onSend={(p) => void send(p)}
+            onSend={(p, plan) => void send(p, plan ? { plan: true } : {})}
+            onBuildPlan={(plan) => void send(`Build this plan.\n\n${plan}`)}
             onSteer={agent.steer}
             onStop={agent.stop}
             onDecide={agent.decide}

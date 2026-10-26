@@ -74,6 +74,8 @@ export interface Project {
   lastModel?: string;
   publishedUrl?: string;
   publishedAt?: string;
+  /** Project rules ("steering"): standing instructions for every Codaq task here. */
+  rules?: string;
   publishedVersion?: number;
   deployments?: Record<string, { url: string; dashboardUrl?: string; mode?: string; note?: string; deployedAt?: string }>;
   importedFrom?: { host: "github" | "gitlab"; repo: string; ref: string; url?: string; branch?: string; pullRequestUrl?: string; pullRequestNumber?: number; pushedAt?: string };
@@ -146,6 +148,8 @@ export interface Generation {
 export interface BuildChecks {
   build: { status: "passed" | "failed" | "not-applicable"; errors: string[]; warnings: number };
   skippedPaths?: string[];
+  /** A tester used the app like a visitor: which planned features really work. */
+  featureTest?: { results: { feature: string; works: boolean }[] };
 }
 
 export type Severity = "critical" | "high" | "medium" | "low";

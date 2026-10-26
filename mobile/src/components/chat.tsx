@@ -1,4 +1,4 @@
-import { ArrowUp, Check, ChevronDown, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, ShieldAlert, ShieldCheck, Zap } from "lucide-react-native";
+import { ArrowUp, Check, ChevronDown, ClipboardList, Hammer, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, ShieldAlert, ShieldCheck, Zap } from "lucide-react-native";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Linking, Pressable, ScrollView, TextInput, View, type ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -171,6 +171,52 @@ function Steps({ lines, clean }: { lines: string[]; clean: boolean }) {
   );
 }
 
+function FeatureTestBadge({ results }: { results: { feature: string; works: boolean }[] }) {
+  const t = useTheme();
+  const [open, setOpen] = useState(false);
+  const ok = results.filter((r) => r.works).length;
+  const all = ok === results.length;
+  return (
+    <View style={{ gap: 4 }}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((v) => !v)} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        {all ? <CircleCheck size={14} color={t.success} /> : <ShieldAlert size={14} color={t.warning} />}
+        <Text style={{ fontSize: 12, color: all ? t.success : t.warning }}>{all ? `Tested like a visitor: ${ok} feature${ok === 1 ? "" : "s"} work` : `Tested like a visitor: ${ok} of ${results.length} features work`}</Text>
+      </Pressable>
+      {open
+        ? results.map((r, i) => (
+            <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 20 }}>
+              {r.works ? <Check size={12} color={t.success} /> : <CircleX size={12} color={t.warning} />}
+              <Text tone="slate2" style={{ fontSize: 12, flex: 1 }}>{r.feature}</Text>
+            </View>
+          ))
+        : null}
+    </View>
+  );
+}
+
+/** A Plan-mode reply: review it, then build it with one tap. */
+function PlanCard({ plan, onBuild, onEdit }: { plan: string; onBuild?: () => void; onEdit?: () => void }) {
+  const t = useTheme();
+  return (
+    <View style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: t.line, backgroundColor: t.fill, overflow: "hidden" }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: t.lineSoft }}>
+        <ClipboardList size={14} color={t.pink} />
+        <Text tone="slate2" weight="500" style={{ fontSize: 12, flex: 1 }}>Plan</Text>
+        <Text tone="slate" style={{ fontSize: 11 }}>Nothing is built until you say so</Text>
+      </View>
+      <View style={{ paddingHorizontal: 14, paddingVertical: 10 }}>
+        <Markdown text={plan} />
+      </View>
+      {onBuild || onEdit ? (
+        <View style={{ flexDirection: "row", gap: 8, paddingHorizontal: 14, paddingBottom: 12 }}>
+          {onBuild ? <Button title="Build this plan" icon={<Hammer size={14} color="#fff" />} onPress={onBuild} style={{ minHeight: 36, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} /> : null}
+          {onEdit ? <Button title="Change something" variant="outline" onPress={onEdit} style={{ minHeight: 36, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} /> : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 function AgentReply({
   live,
   status,
@@ -273,6 +319,7 @@ function AgentReply({
           ) : null}
           {message ? <View testID="chat-reply" collapsable={false}><Markdown text={message} /></View> : null}
           {checks ? <BuildCheckBadge checks={checks} /> : null}
+          {checks?.featureTest?.results.length ? <FeatureTestBadge results={checks.featureTest.results} /> : null}
           {security ? <SecurityBadge report={security} /> : null}
         </View>
         {footer ? <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 4 }}>{footer}</View> : null}
@@ -347,6 +394,7 @@ export function Chat({
   onOpenFile,
   pendingPrompt,
   onPickRepo,
+  onBuildPlan,
 }: {
   generations: Generation[];
   stream: StreamState | null;
@@ -361,7 +409,8 @@ export function Chat({
   onModelChange: (m: string) => void;
   autonomy: Autonomy;
   onAutonomyChange: (a: Autonomy) => void;
-  onSend: (prompt: string) => void;
+  /** plan: Plan mode (a plan to approve, nothing is changed). */
+  onSend: (prompt: string, plan?: boolean) => void;
   onSteer: (text: string) => void;
   onStop: () => void;
   onDecide: (requestId: string, decision: "approved" | "denied") => void;
@@ -376,10 +425,13 @@ export function Chat({
   pendingPrompt?: string;
   /** New, empty project: offer to work on a GitHub/GitLab repository instead. */
   onPickRepo?: () => void;
+  /** "Build this plan" on a Plan-mode reply. */
+  onBuildPlan?: (plan: string) => void;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [prompt, setPrompt] = useState("");
+  const [planMode, setPlanMode] = useState(false);
   const scroll = useRef<ScrollViewInstance>(null);
   const busy = Boolean(stream);
 
@@ -392,7 +444,7 @@ export function Chat({
     const p = prompt.trim();
     if (!p || disabled) return;
     if (busy) onSteer(p);
-    else onSend(p);
+    else onSend(p, planMode);
     setPrompt("");
   };
 
@@ -440,9 +492,16 @@ export function Chat({
           </View>
         ) : null}
 
-        {generations.map((g) => (stream?.generationId === g.generationId ? null : (
+        {generations.map((g, gi) => (stream?.generationId === g.generationId ? null : (
           <View key={g.generationId} testID={`turn-${g.generationId}`}>
             <Turn prompt={g.prompt}>
+              {g.intent === "plan" ? (
+                <PlanCard
+                  plan={g.message}
+                  onBuild={gi === generations.length - 1 && !stream && canBuild && onBuildPlan ? () => onBuildPlan(g.message) : undefined}
+                  onEdit={gi === generations.length - 1 && !stream ? () => setPrompt("Change the plan: ") : undefined}
+                />
+              ) : (
               <AgentReply
                 plan={g.plan ?? []}
                 doneSteps={(g.plan ?? []).length}
@@ -461,6 +520,7 @@ export function Chat({
                   </>
                 }
               />
+              )}
             </Turn>
           </View>
         )))}
@@ -564,7 +624,17 @@ export function Chat({
                 </Pressable>
               ) : null}
               <ModelPicker value={model} onChange={onModelChange} disabled={busy} />
-              {canBuild ? (
+              <Pressable
+                accessibilityRole="switch"
+                accessibilityState={{ checked: planMode }}
+                accessibilityHint="Plan first: get a plan to review before anything is built."
+                onPress={() => setPlanMode((v) => !v)}
+                style={{ flexDirection: "row", alignItems: "center", gap: 4, borderRadius: radius.full, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: planMode ? `${t.pink}33` : t.fill, borderWidth: planMode ? 1 : 0, borderColor: `${t.pink}66` }}
+              >
+                <ClipboardList size={14} color={planMode ? t.white : t.slate2} />
+                <Text tone={planMode ? "white" : "slate2"} style={{ fontSize: 12 }}>Plan</Text>
+              </Pressable>
+              {canBuild && !planMode ? (
                 <Pressable
                   accessibilityRole="switch"
                   accessibilityState={{ checked: autonomy === "auto" }}

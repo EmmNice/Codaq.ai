@@ -52,6 +52,7 @@ import { emailLinks, sendEmail } from "../lib/email.js";
 import { ensureCustomerId } from "../lib/customer-id.js";
 import { workspaceInvite } from "@codaq/core";
 import { activeTask } from "../lib/live.js";
+import { maskChatSecrets } from "@codaq/core";
 import { capability } from "../lib/env.js";
 import { getAppDatabase, MAX_DATABASES } from "../lib/app-db.js";
 
@@ -74,7 +75,12 @@ const UpdateMe = z
     notificationPrefs: z.object({ productEmails: z.boolean().optional(), agentRunEmail: z.boolean().optional(), recapEmail: z.boolean().optional() }).optional(),
   })
   .refine((b) => Object.values(b).some((v) => v !== undefined), "Nothing to update.");
-const ProjectSettings = z.object({ hideBadge: z.boolean().optional(), workspaceId: z.string().min(1).max(40).optional() });
+const ProjectSettings = z.object({
+  hideBadge: z.boolean().optional(),
+  workspaceId: z.string().min(1).max(40).optional(),
+  /** Project rules ("steering"): what Codaq should always follow in this project. */
+  rules: z.string().max(4000).optional(),
+});
 const USERNAME = new RegExp(USERNAME_PATTERN);
 const Onboarding = z.object({
   /** Which screen the person reached; saved after every step so they can resume. */
@@ -239,6 +245,19 @@ export const main = handler(async (event: AuthedEvent) => {
       const project = await getProject(me.sub, id!); // owner only
       const body = parseBody(event, ProjectSettings);
       if (body.workspaceId) await moveProject(me.sub, project.projectId, body.workspaceId);
+      if (body.rules !== undefined) {
+        const rules = maskChatSecrets(body.rules).text.trim();
+        await ddb.send(
+          new UpdateCommand({
+            TableName: env.tableName,
+            Key: keys.project(me.sub, project.projectId),
+            UpdateExpression: rules ? "SET #r = :r, updatedAt = :now" : "REMOVE #r SET updatedAt = :now",
+            ExpressionAttributeNames: { "#r": "rules" },
+            ExpressionAttributeValues: { ...(rules ? { ":r": rules } : {}), ":now": nowIso() },
+          }),
+        );
+        if (body.hideBadge === undefined) return json(200, { rules });
+      }
       if (body.hideBadge === undefined) return json(200, { workspaceId: body.workspaceId });
       if (body.hideBadge === true) {
         const p = await getProfile(me.sub);
