@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { ArrowLeft, Bug, CheckCircle2, LifeBuoy, MessageSquare, Plus, Send } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
+import { LiveChat } from "@/components/live-chat";
 import { Page } from "@/components/page";
 import { Alert, Button, Card, Input, Text } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -130,6 +131,7 @@ function TicketList() {
   const newRequest = (category = "bug") => router.push({ pathname: "/support", params: { new: category } });
   return (
     <Page title="Help & support" subtitle="Report a bug or ask our team anything. We reply by email and here." onRefresh={load}>
+      <LiveChat />
       <Button testID="support-new" title="New request" icon={<Plus size={16} color="#ffffff" />} onPress={() => newRequest("other")} style={{ alignSelf: "flex-start" }} />
       {error ? <Alert>{error}</Alert> : null}
       {tickets === null && !error ? (

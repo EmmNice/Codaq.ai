@@ -22,8 +22,8 @@ export const TicketUpdateBody = z
   })
   .refine((b) => b.status || b.priority || b.assignToMe || b.unassign, "Nothing to change");
 
-export async function inbox(status: string | undefined, cursor?: string) {
-  return listInbox(status, cursor);
+export async function inbox(status: string | undefined, cursor?: string, channel?: string) {
+  return listInbox(status, cursor, channel);
 }
 
 export async function ticketDetail(id: string) {
@@ -34,7 +34,8 @@ export async function ticketDetail(id: string) {
 export async function staffReply(staff: Staff, id: string, body: z.infer<typeof StaffReplyBody>) {
   const header = await addMessage({ id, author: "staff", authorName: "Codaq Support", body: body.body, internal: body.internal });
   await staffAudit(staff, body.internal ? "SUPPORT_NOTE" : "SUPPORT_REPLY", id, { ref: header.ref, chars: body.body.length });
-  if (!body.internal) {
+  // Live chats are answered on screen in real time; other requests also get an email.
+  if (!body.internal && header.channel !== "live") {
     const links = emailLinks();
     const html = renderLayout({
       preheader: `New reply on your request #${header.ref}`,
