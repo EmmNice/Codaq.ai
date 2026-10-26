@@ -45,7 +45,7 @@ try {
     // depends on whether the account got the one-time sign-up credit.
     const fp = (await ddb.send(new GetCommand({ TableName: h.out.TableName, Key: { PK: `USER#${friendSub}`, SK: "PROFILE" }, ConsistentRead: true }))).Item;
     const fresh = Number(fp?.balanceMicro ?? 0) > 0;
-    check(`the confirmed friend is recorded for this account (${fresh ? "pending" : "refused: email used before"})`, ref?.referrerSub === h.sub && ref?.status === (fresh ? "pending" : "rejected") && (fresh || ref?.flags?.includes("email_reused")), ref);
+    check(`the confirmed friend is recorded for this account (${fresh ? "pending" : "refused: email used before"})`, ref?.referrerSub === h.sub && ref?.referee?.status === (fresh ? "pending" : "rejected") && ref?.referrer?.status === (fresh ? "pending" : "rejected") && (fresh || ref?.flags?.includes("email_reused")), ref);
     check("same sign-up network as the referrer is flagged for review", Boolean(ref?.flags?.includes("same_ip")) || !fp?.signupIp, ref?.flags);
     const d = await h.api("GET", "/me/referrals");
     check("the dashboard shows the sign-up, masked", d.body.totals.signups === 1 && d.body.totals.pending === (fresh ? 1 : 0) && !JSON.stringify(d.body).includes(friend) && d.body.referrals[0]?.email === "o***o@simulator.amazonses.com", d.body);
