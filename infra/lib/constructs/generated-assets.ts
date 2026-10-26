@@ -26,8 +26,9 @@ export class GeneratedAssets extends Construct {
       corsBehavior: { accessControlAllowOrigins: ["*"], accessControlAllowMethods: ["GET", "HEAD"], accessControlAllowHeaders: ["*"], accessControlAllowCredentials: false, originOverride: true },
       securityHeadersBehavior: {
         contentTypeOptions: { override: true },
-        // Images only: nothing served from here may run script, even if opened directly.
-        contentSecurityPolicy: { contentSecurityPolicy: "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox", override: true },
+        // Images and videos only: nothing served from here may run script, even if opened directly.
+        // media-src lets the browser's own player show a video opened from its link.
+        contentSecurityPolicy: { contentSecurityPolicy: "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox", override: true },
         strictTransportSecurity: { accessControlMaxAge: Duration.days(730), includeSubdomains: true, override: true },
       },
     });
