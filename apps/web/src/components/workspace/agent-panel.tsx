@@ -4,7 +4,7 @@ import { useByokKeys } from "@/lib/byok";
 import { useSession } from "@/components/app/session";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { GitPullRequest,
+import { ClipboardList, Copy, Hammer, GitPullRequest,
   MessageCircleQuestion,
   Zap,
   ArrowUp,
@@ -109,6 +109,9 @@ export function AgentPanel({
   onAutonomyChange,
   starting,
   onPickRepo,
+  planMode = false,
+  onPlanModeChange,
+  onBuildPlan,
 }: {
   generations: Generation[];
   stream: StreamState | null;
@@ -135,6 +138,10 @@ export function AgentPanel({
   onSecret?: (requestId: string, value: string | null) => void;
   autonomy?: Autonomy;
   onAutonomyChange?: (a: Autonomy) => void;
+  /** Plan mode: Codaq replies with a plan to approve; nothing changes until "Build this plan". */
+  planMode?: boolean;
+  onPlanModeChange?: (on: boolean) => void;
+  onBuildPlan?: (plan: string) => void;
 }) {
   const { me } = useSession();
   // Own API keys appear in the picker on paid plans (the server enforces the plan too).
@@ -194,6 +201,14 @@ export function AgentPanel({
           // The saved copy of the task that's on screen live replaces it once the live one ends.
           stream?.generationId === g.generationId ? null : (
           <Turn key={g.generationId} prompt={g.prompt} clean={clean}>
+            {g.intent === "plan" ? (
+              <PlanCard
+                clean={clean}
+                plan={g.message}
+                onBuild={i === generations.length - 1 && !stream && canBuild && onBuildPlan ? () => onBuildPlan(g.message) : undefined}
+                onEdit={i === generations.length - 1 && !stream ? () => setPrompt("Change the plan: ") : undefined}
+              />
+            ) : (
             <AgentReply
               clean={clean}
               plan={g.plan ?? []}
@@ -212,6 +227,7 @@ export function AgentPanel({
                   {g.stopped === "balance" && <span className="text-warning">stopped: out of credit</span>}
                   {g.stopped === "user" && <span>stopped</span>}
                   {g.stopped === "limit" && <span className="text-warning">hit length limit</span>}
+                  {g.message && <CopyButton text={g.message} />}
                   {i < generations.length - 1 && g.version && (
                     <button type="button" onClick={() => onRestore(i)} className="ml-auto inline-flex items-center gap-1 hover:text-white" title="Restore the project to this point">
                       <RotateCcw className="size-3" /> Restore
@@ -220,6 +236,7 @@ export function AgentPanel({
                 </>
               }
             />
+            )}
           </Turn>
           ),
         )}
@@ -327,6 +344,9 @@ export function AgentPanel({
         )}
       </div>
 
+      {busy && clean && stream && (
+        <WorkingBar stream={stream} onStop={onStop} />
+      )}
       <form
         className="p-3"
         onSubmit={(e) => {
@@ -351,13 +371,24 @@ export function AgentPanel({
                 submit();
               }
             }}
-            placeholder={busy ? (question ? "Type your answer…" : "Message Codaq while it works…") : !canBuild ? "Ask Codaq a question…" : generations.length ? "Ask for a change…" : "Describe your app…"}
+            placeholder={busy ? (question ? "Type your answer…" : "Message Codaq while it works…") : planMode ? "What should we plan?" : !canBuild ? "Ask Codaq a question…" : generations.length ? "Ask for a change…" : "Describe your app…"}
             className="block w-full resize-none bg-transparent px-1.5 py-1 text-base text-white sm:text-[15px] outline-none placeholder:text-slate focus-visible:outline-none"
           />
           <div className="mt-1.5 flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <ModelPicker value={model} onChange={setModel} direction="up" modes={me.modes} byok={byokKeys ?? undefined} />
-              {onAutonomyChange && canBuild && (
+              {onPlanModeChange && (
+                <button
+                  type="button"
+                  onClick={() => onPlanModeChange(!planMode)}
+                  aria-pressed={planMode}
+                  title={planMode ? "Plan mode: Codaq plans with you and changes nothing until you tap Build this plan. Click to build directly." : "Plan first: get a plan to review before anything is built."}
+                  className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs transition", planMode ? "bg-pink/20 text-white ring-1 ring-pink/40" : "bg-white/[0.06] text-slate-2 hover:text-white")}
+                >
+                  <ClipboardList className="size-3.5" /> Plan
+                </button>
+              )}
+              {onAutonomyChange && canBuild && !planMode && (
                 <button
                   type="button"
                   onClick={() => onAutonomyChange(autonomy === "auto" ? "ask" : "auto")}
@@ -377,9 +408,11 @@ export function AgentPanel({
                     <ArrowUp className="size-4" />
                   </button>
                 )}
-                <button type="button" onClick={onStop} className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs text-white hover:bg-white/15" aria-label="Stop">
-                  <CircleStop className="size-4" /> Stop
-                </button>
+                {!clean && (
+                  <button type="button" onClick={onStop} className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs text-white hover:bg-white/15" aria-label="Stop">
+                    <CircleStop className="size-4" /> Stop
+                  </button>
+                )}
               </div>
             ) : (
               <button
@@ -409,10 +442,96 @@ function Turn({ prompt, children, clean }: { prompt: string; children: React.Rea
             clean ? "rounded-xl border border-white/10 bg-white/[0.05] text-white/90" : "rounded-2xl rounded-br-md bg-pink/[0.16] text-white ring-1 ring-pink/25",
           )}
         >
-          {prompt}
+          <LongText text={prompt} />
         </div>
       </div>
       {children}
+    </div>
+  );
+}
+
+/** Long messages (a pasted brief, "Build this plan" with the plan) fold after a few lines. */
+function LongText({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 420 || text.split("\n").length > 8;
+  if (!long) return <>{text}</>;
+  return (
+    <>
+      <span className={cn(!open && "line-clamp-6")}>{text}</span>
+      <button type="button" onClick={() => setOpen((v) => !v)} className="mt-1 block text-xs text-slate hover:text-white">
+        {open ? "Show less" : "Show more"}
+      </button>
+    </>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        await navigator.clipboard.writeText(text.replace(/<\/?summary>/g, "").trim()).catch(() => undefined);
+        setDone(true);
+        setTimeout(() => setDone(false), 1500);
+      }}
+      className="inline-flex items-center gap-1 hover:text-white"
+      title="Copy this reply"
+    >
+      {done ? <Check className="size-3" /> : <Copy className="size-3" />} {done ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
+/** A plan from Plan mode: review it, then build it with one tap. */
+function PlanCard({ plan, onBuild, onEdit, clean }: { plan: string; onBuild?: () => void; onEdit?: () => void; clean?: boolean }) {
+  return (
+    <div className={cn("overflow-hidden rounded-xl border", clean ? "border-white/10 bg-white/[0.03]" : "border-pink/30 bg-pink/[0.04]")}>
+      <p className="flex items-center gap-2 border-b border-white/[0.06] px-4 py-2.5 text-xs font-medium text-slate-2">
+        <ClipboardList className="size-3.5 text-pink" /> Plan
+        <span className="ml-auto text-[11px] font-normal text-slate">Nothing is built until you say so</span>
+      </p>
+      <div className="px-4 py-3">
+        <Markdown text={plan} className="space-y-2.5 text-[14.5px] leading-relaxed break-words text-white/85" />
+      </div>
+      {(onBuild || onEdit) && (
+        <div className="flex flex-wrap gap-2 border-t border-white/[0.06] px-4 py-3">
+          {onBuild && (
+            <button type="button" onClick={onBuild} className="btn-primary px-3.5 py-1.5 text-xs">
+              <Hammer className="size-3.5" /> Build this plan
+            </button>
+          )}
+          {onEdit && (
+            <button type="button" onClick={onEdit} className="btn-outline px-3.5 py-1.5 text-xs">
+              Change something
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Paid plans: what Codaq is doing right now, above the message box (like a code assistant). */
+function WorkingBar({ stream, onStop }: { stream: StreamState; onStop: () => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  const [started] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const lines = (stream.mode === "chat" ? "" : stream.message).split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("<"));
+  const current =
+    stream.stage === "connecting" ? "Starting" : stream.stage === "routing" ? "Reading your request" : stream.mode === "chat" ? "Writing a reply" : (lines[lines.length - 1] ?? "Working").replace(/^[+!?]\s*/, "").replace(/…$/, "");
+  const secs = Math.max(0, Math.round((now - started) / 1000));
+  return (
+    <div className="mx-3 -mb-1 flex items-center gap-2 rounded-t-xl border border-b-0 border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-slate-2" aria-live="polite">
+      <Loader2 className="size-3.5 shrink-0 animate-spin text-pink" />
+      <span className="min-w-0 flex-1 truncate">{current}…</span>
+      <span className="shrink-0 tabular-nums text-slate">{secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m ${secs % 60}s`}</span>
+      <button type="button" onClick={onStop} className="shrink-0 rounded-md border border-white/10 px-2 py-0.5 text-[11px] text-white hover:bg-white/10">
+        Stop
+      </button>
     </div>
   );
 }
@@ -563,10 +682,36 @@ function AgentReply({
         {message && <Markdown text={message} className={cn("space-y-2.5 text-[15px] leading-relaxed break-words", clean ? "text-white/85" : "text-slate-2")} />}
 
         {checks && <BuildCheckBadge checks={checks} />}
+        {checks?.featureTest && checks.featureTest.results.length > 0 && <FeatureTestBadge results={checks.featureTest.results} />}
         {security && <SecurityBadge report={security} onFix={onSecurityFix} />}
       </div>
         {footer && <div className="flex items-center gap-3 px-1 text-[11px] text-slate">{footer}</div>}
       </div>
+    </div>
+  );
+}
+
+/** What the tester found when it used the app like a visitor. */
+function FeatureTestBadge({ results }: { results: { feature: string; works: boolean }[] }) {
+  const [open, setOpen] = useState(false);
+  const ok = results.filter((r) => r.works).length;
+  const all = ok === results.length;
+  return (
+    <div className="space-y-1">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className={cn("inline-flex items-center gap-1.5 text-xs", all ? "text-success" : "text-warning")}>
+        {all ? <CircleCheck className="size-3.5" /> : <ShieldAlert className="size-3.5" />}
+        {all ? `Tested like a visitor: ${ok} feature${ok === 1 ? "" : "s"} work` : `Tested like a visitor: ${ok} of ${results.length} features work`}
+        <ChevronDown className={cn("size-3 transition", !open && "-rotate-90")} />
+      </button>
+      {open && (
+        <ul className="space-y-0.5 pl-5">
+          {results.map((r, i) => (
+            <li key={i} className="flex items-center gap-1.5 text-[11.5px] text-slate-2">
+              {r.works ? <Check className="size-3 text-success" /> : <CircleX className="size-3 text-warning" />} {r.feature}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
