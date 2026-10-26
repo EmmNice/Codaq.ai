@@ -133,7 +133,7 @@ export const MODELS: Record<ModelId, ModelSpec> = {
   },
   "gpt-oss-120b": {
     id: "gpt-oss-120b",
-    label: "OpenAI gpt-oss-120b",
+    label: "GPT-OSS 120B",
     provider: "OpenAI",
     // Invoked directly (no inference profile): AWS Price List us-east-1 USE1-gpt-oss-120b-*-tokens.
     bedrockModelId: "openai.gpt-oss-120b-1:0",
@@ -185,7 +185,7 @@ export const MODELS: Record<ModelId, ModelSpec> = {
   },
   "gpt-6-1-sol": {
     id: "gpt-6-1-sol",
-    label: "OpenAI GPT-6.1 Sol",
+    label: "GPT-6.1 Sol",
     provider: "OpenAI",
     bedrockModelId: "us.openai.gpt-6.1-sol",
     tier: "balanced",
@@ -198,7 +198,7 @@ export const MODELS: Record<ModelId, ModelSpec> = {
   },
   "gpt-6-astra": {
     id: "gpt-6-astra",
-    label: "OpenAI GPT-6 Astra",
+    label: "GPT-6 Astra",
     provider: "OpenAI",
     bedrockModelId: "us.openai.gpt-6-astra",
     tier: "frontier",
@@ -211,7 +211,7 @@ export const MODELS: Record<ModelId, ModelSpec> = {
   },
   "gpt-6-luna": {
     id: "gpt-6-luna",
-    label: "OpenAI GPT-6 Luna",
+    label: "GPT-6 Luna",
     provider: "OpenAI",
     bedrockModelId: "us.openai.gpt-6-luna",
     tier: "fast",

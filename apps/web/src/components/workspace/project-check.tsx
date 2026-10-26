@@ -24,7 +24,7 @@ export interface DiagnosticReport {
   issues: DiagnosticIssue[];
   notes: string[];
   checks: { build: string; browser: string; security: string };
-  price: { chargedMicro: number; rawMicro: number; markupX: number };
+  price: { chargedMicro: number };
 }
 
 const SEV: Record<IssueSeverity, string> = { critical: "text-danger", high: "text-danger", medium: "text-warning", low: "text-slate" };
@@ -88,7 +88,7 @@ export function ProjectCheck({ projectId, onClose, onFix }: { projectId: string;
             Builds your app, opens it in a real browser and runs a full security scan (leaked keys, unsafe code, vulnerable packages). Each problem comes with a suggested fix you can send to Codaq.
           </p>
           <p className="text-xs text-slate">
-            Price: what the scan costs Codaq on AWS × 3, usually a few cents and never more than {formatUsd(maxCharge, { precision: 2 })}. It&apos;s taken from your balance as its own line and doesn&apos;t count toward your spending limit.
+            Price: usually a few cents, never more than {formatUsd(maxCharge, { precision: 2 })}. It&apos;s taken from your balance as its own line and doesn&apos;t count toward your spending limit.
           </p>
           <button type="button" onClick={() => void run()} disabled={busy} className="btn-primary w-full py-2.5">
             {busy ? <Loader2 className="size-4 animate-spin" /> : <Stethoscope className="size-4" />}

@@ -74,8 +74,9 @@ export async function generateImage(req: { prompt: string; negativePrompt?: stri
     out = JSON.parse(Buffer.from(res.body).toString());
   } catch (e) {
     const msg = (e as Error).message ?? "";
-    if (/filter|content|moderat/i.test(msg)) throw new ImageGenerationError("The image model declined this prompt.", "FILTERED");
-    throw new ImageGenerationError(`Image generation failed: ${msg.slice(0, 200)}`, "FAILED");
+    if (/filter|content|moderat/i.test(msg)) throw new ImageGenerationError("Codaq's image engine declined this prompt.", "FILTERED");
+    console.warn("image generation failed", msg.slice(0, 300));
+    throw new ImageGenerationError("Codaq's image engine couldn't make this image. Please try again.", "FAILED");
   }
   const reason = out.finish_reasons?.[0];
   const b64 = out.images?.[0];

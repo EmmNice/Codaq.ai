@@ -185,7 +185,7 @@ export function summarize(counts: Record<GateSeverity, number>, tools: ToolRun[]
   if (blocking) parts.push(`${plural(blocking, "serious problem")} (${counts.critical} critical, ${counts.high} high) must be fixed before this app can be published.`);
   else parts.push("No critical or high-risk problems found.");
   if (counts.medium + counts.low) parts.push(`${plural(counts.medium + counts.low, "smaller issue")} (${counts.medium} medium, ${counts.low} low) to look at when you can.`);
-  if (failed.length) parts.push(`Not checked this time: ${failed.map((t) => t.tool).join(", ")}.`);
+  if (failed.length) parts.push("Part of the security scan didn't run this time; Codaq checks again on the next build.");
   return parts.join(" ");
 }
 
@@ -260,4 +260,33 @@ export function gateView(report: Pick<GateReport, "counts" | "blocked" | "summar
     suppressed: report.suppressed,
     ...(autoFix ? { autoFix } : {}),
   };
+}
+
+/** Scanner names in rule ids ("gitleaks.x") are internal; customers see Codaq's own rule ids. */
+const INTERNAL_RULE_PREFIX = /^(gitleaks|opengrep|semgrep|osv|trivy|inspector)\./i;
+
+/**
+ * The security result as a customer may see it: which tools ran, their raw cost and which
+ * scanner found what are internal (Codaq's suppliers are confidential). Findings keep their
+ * severity, plain explanation, fix, file and line.
+ */
+export function customerSecurity<T>(view: T): T {
+  if (!view || typeof view !== "object") return view;
+  const v = view as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...v };
+  if ("tools" in out) out.tools = [];
+  if (out.autoFix && typeof out.autoFix === "object") {
+    const { rawMicro: _raw, ...rest } = out.autoFix as Record<string, unknown>;
+    out.autoFix = rest;
+  }
+  if (Array.isArray(out.findings)) {
+    out.findings = (out.findings as Record<string, unknown>[]).map((f) => ({
+      ...f,
+      ...(typeof f.tool === "string" ? { tool: "codaq" } : {}),
+      ...(typeof f.rule === "string" ? { rule: (f.rule as string).replace(INTERNAL_RULE_PREFIX, "codaq.") } : {}),
+    }));
+  }
+  if (typeof out.summary === "string") out.summary = (out.summary as string).replace(/Not checked this time: [^.]*\./, "Part of the security scan didn't run this time; Codaq checks again on the next build.");
+  if (typeof out.text === "string") out.text = (out.text as string).replace(/Not checked this time: [^.]*\./, "Part of the security scan didn't run this time; Codaq checks again on the next build.");
+  return out as T;
 }

@@ -283,7 +283,7 @@ export async function renderVideo(req: VideoRequest): Promise<VideoResult> {
     return { ok: true, url, posterUrl, durationSec: duration, width: fmt.width, height: fmt.height, segments: timeline.segments, rawMicro, pageErrors, voice, engines: Object.keys(charsByEngine) };
   } catch (e) {
     console.error("video render failed", e);
-    return { ok: false, error: `The video couldn't be rendered: ${(e as Error).message.slice(0, 300)}`, pageErrors };
+    return { ok: false, error: "Codaq's video engine couldn't render this video. Simplify the page (fewer heavy effects or external files) and try again.", pageErrors };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

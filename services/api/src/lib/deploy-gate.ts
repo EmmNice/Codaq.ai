@@ -1,6 +1,6 @@
 /**
  * Deployment blocking: before publishing to Codaq hosting or deploying to Vercel/Netlify/Railway,
- * the exact files being shipped are scanned (Layer 1 + Amazon Inspector). Unresolved Critical or
+ * the exact files being shipped are scanned. Unresolved Critical or
  * High findings block the deployment; Medium and Low are reported only.
  */
 import { isBlocking, type GateReport } from "@codaq/core";
@@ -23,7 +23,8 @@ export async function assertDeployable(ownerSub: string, projectId: string, vers
   await saveSecurityReport(ownerSub, projectId, version, report, { stage: "deploy" }).catch((e) => console.warn("deploy report not saved", e));
   const coreFailed = report.tools.filter((t) => !t.ok && ["gitleaks", "opengrep", "osv"].includes(t.tool));
   if (coreFailed.length && !(previous && previous.tools.every((t) => t.ok) && !previous.blocked)) {
-    throw new HttpError(503, "SECURITY_SCAN_UNAVAILABLE", `The security check couldn't run (${coreFailed.map((t) => t.tool).join(", ")}), so nothing was published. Please try again in a minute.`);
+    console.warn("deploy gate: core scanners failed", coreFailed.map((t) => t.tool));
+    throw new HttpError(503, "SECURITY_SCAN_UNAVAILABLE", "The security check couldn't run right now, so nothing was published. Please try again in a minute.");
   }
   if (report.blocked) {
     const top = report.findings.filter(isBlocking).slice(0, 5);

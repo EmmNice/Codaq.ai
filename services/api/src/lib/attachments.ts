@@ -191,7 +191,7 @@ export async function readAttachments(atts: Attachment[], rate: MarkupRate, opts
       out.notes.push(`${a.kind === "video" ? "Video" : "Image"} "${a.name}" (what Codaq saw in it):\n${text.slice(0, 12_000)}${speechNote.slice(0, 8000)}`);
     } catch (e) {
       console.warn("attachment understanding failed", { kind: a.kind, error: (e as Error).name, message: (e as Error).message?.slice(0, 200) });
-      out.notes.push(`${a.kind === "video" ? "Video" : "Image"} "${a.name}": Codaq couldn't read this file (${(e as Error).name}). Tell the user and ask them to describe it or try another format.`);
+      out.notes.push(`${a.kind === "video" ? "Video" : "Image"} "${a.name}": Codaq couldn't read this file. Tell the user and ask them to describe it or try another format.`);
     }
   }
   return out;

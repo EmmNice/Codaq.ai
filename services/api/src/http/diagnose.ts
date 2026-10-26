@@ -85,7 +85,8 @@ export async function diagnose(me: { sub: string }, event: AuthedEvent) {
   const [browser, gate] = await Promise.all([
     isWeb && build.errors.length === 0 ? browserCheck(files) : Promise.resolve({ report: null, ms: 0, note: isWeb ? "skipped because the app doesn't build" : "not a web app" }),
     securityGate(files, "deploy", { inspector: insp.inspect }).catch((e) => {
-      notes.push(`Security scan didn't finish: ${(e as Error).message.slice(0, 120)}`);
+      console.warn("diagnose: security scan failed", (e as Error).message);
+      notes.push("Part of the security scan didn't finish. Run the check again in a few minutes.");
       return null;
     }),
   ]);
@@ -101,7 +102,10 @@ export async function diagnose(me: { sub: string }, event: AuthedEvent) {
   }
   if (gate) {
     for (const f of gate.findings.slice(0, 60)) issues.push({ severity: f.severity, category: f.category === "dependency" ? "dependency" : "security", title: f.title, explanation: f.explanation, fix: f.fix, file: f.file, line: f.line });
-    for (const t of gate.tools) if (!t.ok && t.note) notes.push(`${t.tool}: ${t.note}`);
+    // Which scanner had trouble is internal; customers only learn that a part didn't complete.
+    const incomplete = gate.tools.filter((t) => !t.ok && t.note);
+    for (const t of incomplete) console.warn("diagnose: scanner incomplete", { tool: t.tool, note: t.note });
+    if (incomplete.length) notes.push("Part of the security scan didn't finish. Everything else was checked; run it again later for a complete scan.");
   }
   issues.sort((x, y) => ORDER[x.severity] - ORDER[y.severity]);
 
@@ -139,12 +143,17 @@ export async function diagnose(me: { sub: string }, event: AuthedEvent) {
     by: me.sub,
   };
   await ddb.send(new PutCommand({ TableName: env.tableName, Item: { PK: `PROJECT#${projectId}`, SK: `DIAG#${report.createdAt}#${id}`, type: "DIAGNOSTIC", ...report, ttl: ttlIn(180 * 86400) } }));
-  return report;
+  return forCustomer(report);
+}
+
+/** What the customer sees: their price only. Real cost, markup and which services ran stay internal. */
+function forCustomer<T extends { price?: { chargedMicro?: number } }>(r: T): Omit<T, "price"> & { price: { chargedMicro: number } } {
+  return { ...r, price: { chargedMicro: Number(r.price?.chargedMicro ?? 0) } };
 }
 
 /** GET /projects/{projectId}/diagnostics — the latest checks, newest first. */
 export async function listDiagnostics(me: { sub: string }, projectId: string) {
   await projectAccess(me.sub, projectId);
   const r = await ddb.send(new QueryCommand({ TableName: env.tableName, KeyConditionExpression: "PK = :p AND begins_with(SK, :d)", ExpressionAttributeValues: { ":p": `PROJECT#${projectId}`, ":d": "DIAG#" }, ScanIndexForward: false, Limit: 10 }));
-  return { reports: (r.Items ?? []).map(({ PK: _p, SK: _s, ttl: _t, type: _ty, ...rest }) => rest), maxChargeMicro: DIAGNOSE_MAX_CHARGE_MICRO };
+  return { reports: (r.Items ?? []).map(({ PK: _p, SK: _s, ttl: _t, type: _ty, by: _b, ...rest }) => forCustomer(rest as { price?: { chargedMicro?: number } })), maxChargeMicro: DIAGNOSE_MAX_CHARGE_MICRO };
 }

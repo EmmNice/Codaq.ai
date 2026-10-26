@@ -65,7 +65,9 @@ describe("gate rules", () => {
   it("a tool that can't run is reported as not checked, never as a pass", async () => {
     const r = await securityGate(SAMPLES[0]!.files, "build", { scan: async () => Promise.reject(new Error("scanner offline")), inspector: async () => [] });
     expect(r.tools.filter((t) => !t.ok).map((t) => t.tool).sort()).toEqual(["gitleaks", "opengrep", "osv"]);
-    expect(r.summary).toMatch(/Not checked this time/);
+    // Customers are told part of the scan didn't run, never which supplier's scanner.
+    expect(r.summary).toMatch(/Part of the security scan didn't run/);
+    expect(r.summary).not.toMatch(/gitleaks|opengrep|osv/i);
     // Codaq's own checks still ran and still block.
     expect(r.blocked).toBe(true);
   });

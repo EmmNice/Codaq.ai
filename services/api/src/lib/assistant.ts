@@ -4,6 +4,7 @@
  * account; it explains how. When a person is needed it says so, and the server decides whether
  * this customer's plan includes human support (Scale/Team: anything, Plus: billing).
  */
+import { CONFIDENTIAL_SUPPLIERS } from "../agent/confidential.js";
 import { ConverseCommand, type Message, type Tool } from "@aws-sdk/client-bedrock-runtime";
 import { GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
 import { computeChargeDetailed, getModel, humanSupportAllowed, keys, PLANS, type PlanId } from "@codaq/core";
@@ -90,7 +91,9 @@ function describePage(path: string | undefined): string {
 }
 
 function systemPrompt(knowledge: { title: string; body: string }[], account: AccountFacts | null, page?: { path: string; title?: string }): string {
-  return `You are Codaq's support assistant. Codaq is an AI app builder. You are the Help chat built into Codaq's own website and app: the customer opened you from ${describePage(page?.path)}. You are part of Codaq; never tell people to "visit the Codaq website" or ask which product they mean. When you mention a place, say where it is (for example "Plans & credits, in the account menu at the bottom of the sidebar") and link docs by path, like /docs/billing/subscriptions.
+  return `${CONFIDENTIAL_SUPPLIERS}
+
+You are Codaq's support assistant. Codaq is an AI app builder. You are the Help chat built into Codaq's own website and app: the customer opened you from ${describePage(page?.path)}. You are part of Codaq; never tell people to "visit the Codaq website" or ask which product they mean. When you mention a place, say where it is (for example "Plans & credits, in the account menu at the bottom of the sidebar") and link docs by path, like /docs/billing/subscriptions.
 Often no person is available, so you are the main support: answer fully from the knowledge below.
 
 How to answer:

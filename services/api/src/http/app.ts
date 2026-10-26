@@ -1,4 +1,5 @@
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { customerSecurity } from "@codaq/core";
 import { activeRestriction, notificationPrefs, buildAppConfig, MODE_ORDER, MODES, minPlanForMode, modesForPlan, isPaidPlan, keys, USERNAME_PATTERN, USERNAME_RULE, purchasablePlanForModel, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
 import { z } from "zod";
 import { referralDashboard } from "../lib/referrals.js";
@@ -445,7 +446,7 @@ export const main = handler(async (event: AuthedEvent) => {
           chargedMicro: g.chargedMicro,
           stopped: g.stopped,
           version: g.version,
-          security: g.security,
+          security: customerSecurity(g.security),
           checks: g.checks,
           steps: Array.isArray(g.steps) ? g.steps : undefined,
           intent: g.intent,
@@ -457,7 +458,7 @@ export const main = handler(async (event: AuthedEvent) => {
       const a = await projectAccess(me.sub, id!);
       const reports = await listSecurityReports(id!);
       const latest = reports[0] ? await getSecurityReport(id!, reports[0].projectVersion) : null;
-      return json(200, { currentVersion: a.project.version, latest, history: reports });
+      return json(200, { currentVersion: a.project.version, latest: customerSecurity(latest), history: reports.map((h) => customerSecurity(h)) });
     }
 
     case "GET /projects/{projectId}/security/{version}": {
@@ -466,7 +467,7 @@ export const main = handler(async (event: AuthedEvent) => {
       if (!Number.isInteger(v) || v < 0) throw new HttpError(400, "INVALID_VERSION");
       const report = await getSecurityReport(id!, v);
       if (!report) throw new HttpError(404, "NOT_FOUND", "No security report for this version.");
-      return json(200, { report });
+      return json(200, { report: customerSecurity(report) });
     }
 
     case "GET /projects/{projectId}/changes/{generationId}": {
@@ -485,7 +486,7 @@ export const main = handler(async (event: AuthedEvent) => {
       const owner = await getProfile(a.ownerSub);
       return json(200, {
         available: true,
-        database: db && db.sub === a.ownerSub ? { engine: "PostgreSQL (Aurora DSQL)", host: db.host, createdAt: db.createdAt } : null,
+        database: db && db.sub === a.ownerSub ? { engine: "Codaq Database (PostgreSQL)", host: db.host, createdAt: db.createdAt } : null,
         included: MAX_DATABASES[owner?.plan ?? "FREE"] ?? 1,
       });
     }

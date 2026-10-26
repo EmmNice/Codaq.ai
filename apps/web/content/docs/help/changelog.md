@@ -19,7 +19,7 @@
 - **Customer IDs** (`cdq_…`) on every account.
 - **Support assistant** on every page, with hand-off to a person on Pay as you go, Plus (billing), Scale and Team.
 - **Secure key box**: the agent asks for API keys in a box the AI never sees.
-- **Plans** (earlier this month, since updated): Plus gets Claude Sonnet 4.6 and Haiku 4.5; Scale adds Opus 4.6; newer models go to Scale and Team as they become available. OpenAI gpt-oss-120b added.
+- **Plans** (earlier this month, since updated): Plus gets Claude Sonnet 4.6 and Haiku 4.5; Scale adds Opus 4.6; newer models go to Scale and Team as they become available. GPT-OSS 120B added.
 - **Managed databases**, image generation and the logo kit for the agent.
 - Workspaces isolated from the internet except package registries.
 - Mobile companion app for iOS and Android.
