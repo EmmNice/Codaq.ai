@@ -411,6 +411,7 @@ export interface PlatformConfig {
   supportModel: string;
   supportDailyCapUsd: number;
   diagnosticsMarkupX: number;
+  videoClips: { enabled: boolean; maxPerTask: number; allowHd: boolean; paidPlansOnly: boolean; markupX: number };
   spendingCaps: { enabled: boolean; presetsUsd: number[]; minUsd: number; maxUsd: number; allowCustom: boolean; defaultWarnPct: number[]; maxWarnings: number };
   updatedAt?: string;
   updatedBy?: string;

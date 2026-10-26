@@ -5,7 +5,7 @@
  * Needs eval/fixtures: an image with the words "Fresh bread, daily" and a video whose voice says
  * "Lagos Loaves" (both made by media/video-render.ts).
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { Harness } from "./harness.js";
 
 const h = new Harness(process.env.STACK ?? "CodaqDev");
@@ -102,6 +102,29 @@ try {
       const bytes = Buffer.from(await res.arrayBuffer());
       check("the MP4 is served", res.ok && res.headers.get("content-type") === "video/mp4" && bytes.length > 50_000, { status: res.status, type: res.headers.get("content-type"), bytes: bytes.length });
       check("the MP4 has an audio track (voice-over)", bytes.includes(Buffer.from("mp4a")), null);
+    }
+  }
+
+  if (parts.has("clip")) {
+    const before = (await h.api("GET", "/me")).body.balanceMicro;
+    const r = await run(pid, "Make a short realistic video ad for Lagos Loaves bakery: real footage of fresh bread coming out of a wood-fired oven, with a short voice-over and the name as a title. Give me the MP4 link. Don't change the app's files.");
+    const g = await latest(pid);
+    const msg = `${g?.message ?? ""} ${r.transcript}`;
+    const urls = [...msg.matchAll(/https:\/\/[\w.-]+\/p\/[\w-]+\/[0-9a-f]{24}\.mp4/g)].map((m) => m[0]);
+    console.log("  urls:", urls, "\n  reply:", String(g?.message ?? "").slice(0, 500));
+    const ledger = await h.api("GET", "/me/ledger");
+    const entries = (ledger.body.entries ?? ledger.body.items ?? []) as any[];
+    const clip = entries.find((e) => e.kind === "VIDEO_CLIP");
+    check("the clip was charged as its own line", Boolean(clip) && Math.abs(clip.amountUsd ?? clip.amountMicro ?? 0) > 0, clip);
+    const after = (await h.api("GET", "/me")).body.balanceMicro;
+    console.log(`  balance ${before} -> ${after}`);
+    const final = urls.at(-1);
+    check("the agent returned the finished MP4", Boolean(final), urls);
+    if (final) {
+      const res = await fetch(final);
+      const bytes = Buffer.from(await res.arrayBuffer());
+      check("the MP4 is served with a voice-over track", res.ok && bytes.includes(Buffer.from("mp4a")), { status: res.status, bytes: bytes.length });
+      writeFileSync(new URL("../../../../logs/clip-final.mp4", import.meta.url), bytes);
     }
   }
 

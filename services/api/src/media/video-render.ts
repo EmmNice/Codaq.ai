@@ -125,6 +125,7 @@ function clockScript(timeline: { duration: number; segments: { start: number; en
   const T = ${JSON.stringify(timeline)};
   let now = 0;
   const epoch = 1767225600000;
+  const setTimeoutReal = window.setTimeout.bind(window);
   const timers = new Map(); let seq = 1; const rafs = new Map();
   const RealDate = Date;
   class FakeDate extends RealDate { constructor(...a) { a.length ? super(...a) : super(epoch + now); } static now() { return epoch + now; } }
@@ -137,6 +138,7 @@ function clockScript(timeline: { duration: number; segments: { start: number; en
   window.cancelAnimationFrame = (id) => { rafs.delete(id); };
   const born = new WeakMap();
   const listeners = [];
+
   window.codaq = {
     timeline: T,
     duration: T.duration,
@@ -168,6 +170,20 @@ function clockScript(timeline: { duration: number; segments: { start: number; en
       if (!born.has(a)) born.set(a, now);
       try { a.pause(); a.currentTime = now - born.get(a); } catch (e) {}
     }
+    // <video> elements (e.g. AI clips) follow the same clock: paused, seeked to this frame's time.
+    const seeks = [];
+    for (const v of document.querySelectorAll("video")) {
+      if (!born.has(v)) { born.set(v, now); v.muted = true; v.pause(); }
+      const d = v.duration;
+      if (!d || !isFinite(d)) continue;
+      let t = (now - born.get(v)) / 1000;
+      // Past its end a clip loops if asked to, otherwise plays back and forth (a still frame for the
+      // rest of the voice-over looks broken; slow cinematic shots read naturally in reverse).
+      if (v.loop) t = t % d;
+      else if (t > d - 0.04) { const span = d - 0.04; const k = Math.floor(t / span); const r = t - k * span; t = k % 2 ? span - r : r; }
+      if (Math.abs(v.currentTime - t) < 0.001) continue;
+      seeks.push(new Promise((res) => { const done = () => { v.removeEventListener("seeked", done); res(); }; v.addEventListener("seeked", done); setTimeoutReal(done, 3000); v.currentTime = t; }));
+    }
     if (${captions}) {
       if (!cap && document.body) {
         cap = document.createElement("div");
@@ -180,6 +196,7 @@ function clockScript(timeline: { duration: number; segments: { start: number; en
         cap.style.display = s ? "block" : "none";
       }
     }
+    return Promise.all(seeks);
   };
 })();`;
 }
@@ -243,8 +260,12 @@ export async function renderVideo(req: VideoRequest): Promise<VideoResult> {
       await page.goto(ORIGIN, { waitUntil: "load", timeout: 45_000 }).catch((e) => pageErrors.push(`Page did not finish loading: ${(e as Error).message}`));
       await page.waitForNetworkIdle({ idleTime: 500, timeout: 20_000 }).catch(() => undefined);
       await page.evaluate(() => document.fonts?.ready).catch(() => undefined);
+      // Clips need their data before frame 0 (up to 30 s on a slow fetch).
+      await page
+        .evaluate(() => Promise.all(Array.from(document.querySelectorAll("video")).map((v) => (v.readyState >= 2 ? null : new Promise((r) => { v.preload = "auto"; v.addEventListener("loadeddata", r, { once: true }); v.addEventListener("error", r, { once: true }); v.load(); })))))
+        .catch(() => undefined);
       for (let f = 0; f < frames; f++) {
-        await page.evaluate((ms) => (window as unknown as { __codaqAdvance: (t: number) => void }).__codaqAdvance(ms), (f * 1000) / VIDEO_LIMITS.fps);
+        await page.evaluate((ms) => (window as unknown as { __codaqAdvance: (t: number) => Promise<unknown> }).__codaqAdvance(ms), (f * 1000) / VIDEO_LIMITS.fps);
         const shot = await page.screenshot({ type: "jpeg", quality: 88, optimizeForSpeed: true });
         writeFileSync(join(dir, "frames", `${String(f).padStart(5, "0")}.jpg`), shot);
       }

@@ -174,10 +174,11 @@ export class CodaqStack extends Stack {
       authorizer: platform.authorizer,
       appsHeadersPolicyId: apps.headersPolicyId,
     });
-    if (media.videoRender) {
-      media.videoRender.grantInvoke(platform.functions.worker);
-      platform.functions.worker.addEnvironment("VIDEO_RENDER_FUNCTION", media.videoRender.functionName);
-    }
+    if (media.videoRender) platform.functions.worker.addEnvironment("VIDEO_RENDER_FUNCTION", media.videoRender.functionName);
+    // Realistic AI video clips (Luma Ray2 in us-west-2), written to the clip bucket then copied to the CDN.
+    const worker = platform.functions.worker;
+    worker.addEnvironment("CLIP_BUCKET", media.clipBucketName);
+    media.grantWorker(worker);
     // Published apps report visits and errors to the extras API.
     platform.functions.publish.addEnvironment("BEACON_URL", `${platform.httpUrl}/a`);
     // Chat attachments are uploaded from the browser straight to S3 (presigned PUT).

@@ -12,6 +12,7 @@ import {
   aws_lambda as lambda,
   aws_lambda_nodejs as nodejs,
   aws_logs as logs,
+  custom_resources as cr,
   type aws_apigatewayv2_authorizers as authorizers,
   type aws_dynamodb as dynamodb,
   type aws_s3 as s3,
@@ -45,10 +46,30 @@ export interface MediaStackProps {
  */
 export class MediaStack extends NestedStack {
   readonly videoRender?: nodejs.NodejsFunction;
+  /** us-west-2 bucket Luma Ray2 writes clips to (Bedrock only writes in the model's Region). */
+  readonly clipBucketName: string;
   readonly tenantDistributionId: string;
   readonly routingEndpoint: string;
   private readonly tenantPolicy: iam.PolicyStatement;
   private readonly tenantEnv: Record<string, string>;
+
+  /**
+   * The worker's media permissions, as a managed policy here (the worker's inline policy is at its
+   * size limit): the video renderer, Luma Ray2 in us-west-2 and the clip bucket.
+   */
+  grantWorker(worker: lambda.Function) {
+    const statements = [
+      new iam.PolicyStatement({
+        actions: ["bedrock:InvokeModel", "bedrock:StartAsyncInvoke", "bedrock:GetAsyncInvoke"],
+        resources: [`arn:aws:bedrock:us-west-2::foundation-model/luma.ray-v2:0`, `arn:aws:bedrock:us-west-2:${Aws.ACCOUNT_ID}:async-invoke/*`],
+      }),
+      new iam.PolicyStatement({ actions: ["s3:PutObject", "s3:GetObject", "s3:DeleteObject", "s3:ListBucket"], resources: [`arn:aws:s3:::${this.clipBucketName}`, `arn:aws:s3:::${this.clipBucketName}/*`] }),
+      // Luma Ray2 is sold through AWS Marketplace; the account is subscribed, the worker only checks it.
+      new iam.PolicyStatement({ actions: ["aws-marketplace:ViewSubscriptions"], resources: ["*"] }),
+      ...(this.videoRender ? [new iam.PolicyStatement({ actions: ["lambda:InvokeFunction"], resources: [this.videoRender.functionArn] })] : []),
+    ];
+    new iam.ManagedPolicy(this, "WorkerMedia", { statements, roles: [worker.role!] });
+  }
 
   /** Project deletion releases the project's custom domain (services/api/src/lib/deletion.ts). */
   grantDomainRemoval(fn: lambda.Function) {
@@ -164,6 +185,22 @@ export class MediaStack extends NestedStack {
     route("/projects/{projectId}/domain", apigw.HttpMethod.POST);
     // Visitor beacon from published apps (public, rate-limited, counts only).
     route("/a/{projectId}", apigw.HttpMethod.POST, true);
+
+    // ── AI video clips (Luma Ray2, us-west-2) ─────────────────────────────────
+    // Bedrock writes async results only to a bucket in the model's Region, so this bucket lives in
+    // us-west-2 (made with API calls: the stack is in us-east-1). Clips are copied to the assets
+    // CDN and deleted; a 1-day lifecycle rule is the backstop. Kept if the stack is deleted.
+    this.clipBucketName = `${resourceName(config, "video-clips")}-${Aws.ACCOUNT_ID}`;
+    const westCall = (id: string, action: string, parameters: Record<string, unknown>, ignore?: string) =>
+      new cr.AwsCustomResource(this, id, {
+        onCreate: { service: "S3", action, region: "us-west-2", parameters, physicalResourceId: cr.PhysicalResourceId.of(`${this.clipBucketName}-${id}`), ...(ignore ? { ignoreErrorCodesMatching: ignore } : {}) },
+        onUpdate: { service: "S3", action, region: "us-west-2", parameters, physicalResourceId: cr.PhysicalResourceId.of(`${this.clipBucketName}-${id}`), ...(ignore ? { ignoreErrorCodesMatching: ignore } : {}) },
+        policy: cr.AwsCustomResourcePolicy.fromStatements([new iam.PolicyStatement({ actions: ["s3:CreateBucket", "s3:PutBucketPublicAccessBlock", "s3:PutLifecycleConfiguration", "s3:PutEncryptionConfiguration"], resources: [`arn:aws:s3:::${this.clipBucketName}`] })]),
+        installLatestAwsSdk: false,
+      });
+    const created = westCall("ClipBucket", "createBucket", { Bucket: this.clipBucketName, CreateBucketConfiguration: { LocationConstraint: "us-west-2" } }, "BucketAlreadyOwnedByYou");
+    westCall("ClipBucketBlock", "putPublicAccessBlock", { Bucket: this.clipBucketName, PublicAccessBlockConfiguration: { BlockPublicAcls: true, IgnorePublicAcls: true, BlockPublicPolicy: true, RestrictPublicBuckets: true } }).node.addDependency(created);
+    westCall("ClipBucketLifecycle", "putBucketLifecycleConfiguration", { Bucket: this.clipBucketName, LifecycleConfiguration: { Rules: [{ ID: "expire", Status: "Enabled", Filter: { Prefix: "" }, Expiration: { Days: 1 } }] } }).node.addDependency(created);
 
     // ── Video renderer (agent create_video) ───────────────────────────────────
     if (props.assetsBucket && props.assetsBaseUrl) {

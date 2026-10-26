@@ -7,6 +7,10 @@
  * any workspace container time. Everything that stops the task (budget, time, limit, loop, model
  * error) is reported, never hidden.
  */
+import { chargeUsage, refundUsage } from "../lib/ledger.js";
+import { isPaidPlan } from "@codaq/core";
+import { platformConfig } from "../lib/platform-config.js";
+import { clipCharge, clipConfigured, clipSpec, generateClip, type CLIP_ASPECTS } from "../lib/video-clips.js";
 import { imageBlocks, type Attachment, type AttachmentInput } from "../lib/attachments.js";
 import { ConverseCommand, type ConverseCommandInput, type ConverseCommandOutput } from "@aws-sdk/client-bedrock-runtime";
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
@@ -129,6 +133,7 @@ const WEB_LANGS = /\.(jsx|tsx)$/;
 /** Credit check-in step for Ask-first tasks. */
 const CHECK_IN_MICRO = 3_000_000;
 const MAX_VIDEOS_PER_TASK = 3;
+
 /** Headroom kept for one video render (Lambda minutes + voice), before markup. */
 const VIDEO_BUDGET_MICRO = 150_000;
 /** The workspace accepts 50 variables per call; the managed database uses four. */
@@ -365,7 +370,54 @@ export async function runToolAgent(
           },
         }
       : {};
-  const extraTools = { ...attachTools, ...videoTools };
+  // Realistic clips (Luma Ray2): Console policy, real cost × markup, Ask-first asks before each one.
+  const clipPolicy = (await platformConfig().catch(() => null))?.videoClips;
+  const clips = { count: 0 };
+  const clipTools =
+    !byok && clipConfigured() && clipPolicy?.enabled && clipPolicy.maxPerTask > 0 && (!clipPolicy.paidPlansOnly || isPaidPlan(config.plan))
+      ? {
+          clipPolicy: { left: clipPolicy.maxPerTask, allowHd: clipPolicy.allowHd, priceNote: "" },
+          generateVideoClip: async (req: { prompt: string; duration: "5s" | "9s"; resolution: "540p" | "720p"; aspectRatio: string; loop?: boolean; startFrom?: string }) => {
+            if (clips.count >= clipPolicy.maxPerTask) throw new Error(`Clip limit for this task reached (${clipPolicy.maxPerTask}).`);
+            // Standard by default: 5 s at 540p, unless the customer asked for HD or a longer clip.
+            Object.assign(req, clipSpec(job.prompt, req, clipPolicy.allowHd));
+            const price = clipCharge(req.duration, req.resolution, clipPolicy.markupX);
+            // Clips are paid as their own line from the balance (they cost more than a task's budget).
+            // Autonomous mode only makes one when the user asked for video in this request.
+            if (autonomous && !/\b(video|clip|footage|reel|b-?roll|animation|animate|commercial|ad)\b/i.test(job.prompt)) throw new Error("The user didn't ask for a video in this request, so don't generate a paid clip.");
+            const balance = (await getProfile(job.sub))?.balanceMicro ?? 0;
+            if (balance - reservedMicro < price.chargeMicro) throw new Error(`This clip costs ${formatUsd(price.chargeMicro)} and the balance doesn't cover it. Tell the user, and offer a create_video motion video instead (a few cents).`);
+            const decision = await approve({ key: `clip:${clips.count}`, kind: "paid-media", title: `Generate a ${req.duration.replace("s", "-second")} AI video clip (${req.resolution}) for ${formatUsd(price.chargeMicro)}`, detail: req.prompt.slice(0, 300) });
+            if (decision !== "approved") throw new Error("The user didn't approve the clip. Don't generate it; offer a create_video motion video instead.");
+            clips.count++;
+            const startImage = req.startFrom ? attachedImages.find((a) => a.name === req.startFrom) : undefined;
+            if (req.startFrom && !startImage) throw new Error(`No attached image is called "${req.startFrom}".`);
+            let start: { bytes: Uint8Array; mediaType: "image/jpeg" | "image/png" } | undefined;
+            if (startImage) {
+              if (startImage.contentType !== "image/jpeg" && startImage.contentType !== "image/png") throw new Error("The starting image must be a JPEG or PNG.");
+              const obj = await new S3Client({}).send(new GetObjectCommand({ Bucket: env.bucketName, Key: startImage.key }));
+              start = { bytes: await obj.Body!.transformToByteArray(), mediaType: startImage.contentType };
+            }
+            const chargeKey = `clip:${job.generationId}:${clips.count}`;
+            const paid = await chargeUsage({ sub: job.sub, kind: "VIDEO_CLIP", chargeMicro: price.chargeMicro, rawMicro: price.rawMicro, idempotencyKey: chargeKey, details: { generationId: job.generationId, projectId: job.projectId, duration: req.duration, resolution: req.resolution } });
+            if (paid.shortfall > 0) {
+              if (paid.charged > 0) await refundUsage(job.sub, paid.charged, chargeKey, "video clip not affordable");
+              throw new Error(`This clip costs ${formatUsd(price.chargeMicro)} and the balance doesn't cover it.`);
+            }
+            await stream(`+ Generating a ${req.duration} video clip (takes 1-5 minutes)\n`);
+            try {
+              const r = await generateClip({ ...req, aspectRatio: req.aspectRatio as (typeof CLIP_ASPECTS)[number], startImage: start, projectId: job.projectId, deadline: Math.min(hard - 120_000, Date.now() + 9 * 60_000) });
+              await addStats({ video_clips: 1, video_clip_raw_micro: price.rawMicro }).catch(() => undefined);
+              return { url: r.url, seconds: r.seconds, resolution: req.resolution, chargedMicro: price.chargeMicro };
+            } catch (e) {
+              // Nothing to show for it: the customer gets the money back.
+              await refundUsage(job.sub, paid.charged, chargeKey, (e as Error).message.slice(0, 120)).catch((err) => console.error("clip refund failed", { generationId: job.generationId, err }));
+              throw e;
+            }
+          },
+        }
+      : {};
+  const extraTools = { ...attachTools, ...videoTools, ...clipTools };
   const mediaTools = freeTask
     ? { ...dbTools }
     : imageTools || capability("logoKit") || capability("appDatabases") || "pushToRepo" in repoTools || Object.keys(extraTools).length

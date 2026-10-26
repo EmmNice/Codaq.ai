@@ -137,7 +137,12 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
     page.on("console", (m) => {
       if (m.type() === "error" && consoleErrors.length < MAX) consoleErrors.push(m.text().slice(0, 600));
     });
-    page.on("requestfailed", (r) => failedRequests.length < MAX && failedRequests.push(`${r.failure()?.errorText ?? "failed"} ${r.url().slice(0, 200)}`));
+    page.on("requestfailed", (r) => {
+      // Video/audio elements cancel their own range requests (net::ERR_ABORTED) as they buffer or
+      // the page moves on; that is normal playback, not a broken file.
+      if (r.failure()?.errorText === "net::ERR_ABORTED" && (r.resourceType() === "media" || /\.(mp4|webm|mov|m4a|mp3)(\?|$)/i.test(r.url()))) return;
+      if (failedRequests.length < MAX) failedRequests.push(`${r.failure()?.errorText ?? "failed"} ${r.url().slice(0, 200)}`);
+    });
     page.on("response", (r) => {
       if (r.status() >= 400 && failedRequests.length < MAX) failedRequests.push(`HTTP ${r.status()} ${r.url().slice(0, 200)}`);
     });
