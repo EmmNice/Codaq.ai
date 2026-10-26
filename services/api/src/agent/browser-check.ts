@@ -416,8 +416,9 @@ async function auditLayout(page: Page): Promise<LayoutAudit> {
   });
 
   const deadButtons: string[] = [];
-  for (const b of geometry.buttons) {
-    const changed = await page
+  const quiet: { i: number; name: string }[] = [];
+  const clickChanges = (i: number) =>
+    page
       .evaluate(async (i) => {
         const el = document.querySelector<HTMLElement>(`[data-codaq-audit="${i}"]`);
         if (!el || !el.isConnected) return true; // gone after an earlier click: can't judge it
@@ -433,9 +434,14 @@ async function auditLayout(page: Page): Promise<LayoutAudit> {
         await new Promise((r) => setTimeout(r, 450));
         mo.disconnect();
         return mutations > 0 || location.href !== before.url || Math.abs(scrollY - before.y) > 4 || document.activeElement !== before.focus;
-      }, b.i)
+      }, i)
       .catch(() => true);
-    if (!changed) deadButtons.push(b.name);
+  for (const b of geometry.buttons) if (!(await clickChanges(b.i))) quiet.push(b);
+  // A button that sets state to the value it already has (Reset at 0, the step that's already
+  // selected) changes nothing on a fresh page. Once the other buttons have been clicked the state
+  // differs, so it gets a second try; only buttons that still do nothing are dead.
+  for (const b of quiet) {
+    if (!(await clickChanges(b.i))) deadButtons.push(b.name);
     if (deadButtons.length >= 4) break;
   }
   return { overlaps: geometry.overlaps, gaps: geometry.gaps, deadButtons };

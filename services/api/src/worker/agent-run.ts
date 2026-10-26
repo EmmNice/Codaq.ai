@@ -113,6 +113,8 @@ const BUDGET_MICRO = { light: usd(0.75), standard: usd(3), heavy: usd(10) } as c
 
 export interface AgentJob {
   sub: string;
+  /** "Fix with AI" on a preview error: scoped to that error, not the app's other problems. */
+  fix?: boolean;
   /** Project owner when a workspace collaborator runs the task. */
   ownerSub?: string;
   connectionId: string;
@@ -708,7 +710,8 @@ export async function runToolAgent(
           let ui = uiFailures(b, mobile);
           // Problems the app already had before this task aren't this task's to fix (unless the task
           // is a fix): they're reported to the user instead of pushing repair rounds.
-          if (ui.length && !fixTask) {
+          // A preview-error fix (job.fix) is about that error only, so it's scoped the same way.
+          if (ui.length && (!fixTask || job.fix)) {
             const before = await baselineUiFailures();
             const known = new Set(before.map(normFailure));
             const preexisting = ui.filter((f) => known.has(normFailure(f)));
