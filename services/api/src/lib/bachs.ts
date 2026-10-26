@@ -233,12 +233,25 @@ export class Bachs {
     return this.call<{ items: { endpoint_id: string; url: string; enabled: boolean; event_types: string[] }[] }>("GET", "/v1/webhooks/endpoints");
   }
 
-  createWebhookEndpoint(input: { name: string; url: string; eventTypes: string[] }) {
-    return this.call<{ endpoint_id: string; signing_secret: string }>("POST", "/v1/webhooks/endpoints", { name: input.name, url: input.url, event_types: input.eventTypes, event_source: "account" });
+  /**
+   * Creates the endpoint and returns its signing secret. Bachs may or may not include the secret in
+   * the create/rotate response, so it is read from GET …/secret when missing.
+   */
+  async createWebhookEndpoint(input: { name: string; url: string; eventTypes: string[] }) {
+    const ep = await this.call<{ endpoint_id: string; signing_secret?: string; secret?: string }>("POST", "/v1/webhooks/endpoints", { name: input.name, url: input.url, event_types: input.eventTypes, event_source: "account" });
+    return { endpoint_id: ep.endpoint_id, signing_secret: ep.signing_secret ?? ep.secret ?? (await this.webhookSecret(ep.endpoint_id)) };
   }
 
-  rotateWebhookSecret(endpointId: string) {
-    return this.call<{ endpoint_id: string; signing_secret: string }>("POST", `/v1/webhooks/endpoints/${encodeURIComponent(endpointId)}/rotate-secret`, {});
+  /** Rotates the signing secret (Bachs keeps the old one valid for a while) and returns the new one. */
+  async rotateWebhookSecret(endpointId: string) {
+    const ep = await this.call<{ endpoint_id: string; signing_secret?: string; secret?: string }>("POST", `/v1/webhooks/endpoints/${encodeURIComponent(endpointId)}/rotate-secret`, {});
+    return { endpoint_id: endpointId, signing_secret: ep.signing_secret ?? ep.secret ?? (await this.webhookSecret(endpointId)) };
+  }
+
+  /** The endpoint's current signing secret (whsec_…). */
+  async webhookSecret(endpointId: string): Promise<string> {
+    const r = await this.call<{ secret?: string; signing_secret?: string }>("GET", `/v1/webhooks/endpoints/${encodeURIComponent(endpointId)}/secret`);
+    return r.secret ?? r.signing_secret ?? "";
   }
 }
 
