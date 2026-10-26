@@ -102,3 +102,14 @@ export function cardExpiresBefore(expMonth: number, expYear: number, when: Date)
   const lastValid = Date.UTC(expYear, expMonth, 0, 23, 59, 59); // last day of the expiry month
   return lastValid < when.getTime();
 }
+
+/** "$20.00 AI credits / month" or, yearly, "$240.00 AI credits for the year (12 months at once)". */
+export function planCreditLine(plan: PaidPlanId, interval: BillingInterval, format: (micro: number) => string): string {
+  return interval === "year" ? `${format(periodCreditsMicro(plan, "year"))} AI credits for the year (12 months at once)` : `${format(PLANS[plan].creditsMicro)} AI credits / month`;
+}
+
+/** Plan feature bullets worded for the billing interval (monthly wording becomes yearly). */
+export function planFeatures(plan: PaidPlanId, interval: BillingInterval, format: (micro: number) => string): string[] {
+  if (interval !== "year") return [...PLANS[plan].features];
+  return PLANS[plan].features.map((f) => (/AI credits every month/.test(f) ? `${format(periodCreditsMicro(plan, "year"))} AI credits, all 12 months at once` : f));
+}

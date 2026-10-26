@@ -4,6 +4,13 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronsUpDown, Loader2, Lock, Plus, Settings2, Users } from "lucide-react";
 import { cn } from "@codaq/ui";
+import { PAID_PLANS, PLAN_LIMITS, PLANS } from "@codaq/core";
+
+/** The cheapest plan that includes extra workspaces, as its customer-facing name (e.g. "PLUS"). */
+const WORKSPACE_PLAN_LABEL = (() => {
+  const id = PAID_PLANS.find((p) => (PLAN_LIMITS[p]?.extraWorkspaces ?? 0) > 0);
+  return (id ? (PLANS[id].shortName ?? PLANS[id].name) : "Plus").toUpperCase();
+})();
 import { useSession } from "@/components/app/session";
 import { workspacesApi } from "@/lib/api";
 
@@ -107,7 +114,7 @@ export function WorkspaceSwitcher() {
             <Link href="/billing" className={cn(item, "text-slate-2")} onClick={() => setOpen(false)}>
               <Lock className="size-4 text-slate" />
               <span className="flex-1">Create workspace</span>
-              <span className="rounded-full bg-pink/15 px-2 py-0.5 text-[10px] font-semibold text-pink">PRO</span>
+              <span className="rounded-full bg-pink/15 px-2 py-0.5 text-[10px] font-semibold text-pink">{WORKSPACE_PLAN_LABEL}</span>
             </Link>
           )}
           {current && (
