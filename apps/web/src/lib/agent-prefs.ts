@@ -83,3 +83,20 @@ export function usePlanDefault(): [boolean, (v: boolean) => void] {
   const value = useSyncExternalStore(listeners, () => read(PLAN_DEFAULT_KEY) !== "0", () => true);
   return [value, useCallback((v: boolean) => write(PLAN_DEFAULT_KEY, v ? "1" : "0"), [])];
 }
+
+const SEND_KEY = "codaq:send-behavior";
+const PREVIEW_KEY = "codaq:auto-preview";
+
+/** Messages sent while Codaq works: "steer" changes the current task, "queue" runs them next. */
+export type SendBehavior = "steer" | "queue";
+export function useSendBehavior(): [SendBehavior, (v: SendBehavior) => void] {
+  const value = useSyncExternalStore(listeners, () => (read(SEND_KEY) === "queue" ? "queue" : "steer") as SendBehavior, () => "steer" as SendBehavior);
+  return [value, useCallback((v: SendBehavior) => write(SEND_KEY, v), [])];
+}
+
+/** Open Preview by itself when a build finishes (default on). */
+export function useAutoPreview(): [boolean, (v: boolean) => void] {
+  const value = useSyncExternalStore(listeners, () => read(PREVIEW_KEY) !== "0", () => true);
+  return [value, useCallback((v: boolean) => write(PREVIEW_KEY, v ? "1" : "0"), [])];
+}
+

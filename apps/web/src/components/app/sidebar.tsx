@@ -9,7 +9,8 @@ import {
   Gift,
   Download,
   FileText,
-  Home,
+  MoreHorizontal,
+  Users,
   Layers,
   LifeBuoy,
   Library,
@@ -40,14 +41,15 @@ import { WorkspaceSwitcher } from "./workspace-switcher";
 
 /** Each destination appears exactly once, so only one item is ever highlighted. */
 const PRIMARY = [
-  { href: "/home", label: "Home", icon: Home },
-  { href: "/projects", label: "Library", icon: Library },
   { href: "/import", label: "Import", icon: Download },
-  { href: "/deployments", label: "Deployments", icon: Rocket },
+  { href: "/projects", label: "Library", icon: Library },
   { href: "/integrations", label: "Integrations", icon: Layers },
 ];
 
-const SECONDARY = [
+/** Less-used pages, under More (like Replit). The logo goes Home. */
+const MORE = [
+  { href: "/deployments", label: "Deployments", icon: Rocket },
+  { href: "/workspaces", label: "Workspaces", icon: Users },
   { href: "/support", label: "Help & support", icon: LifeBuoy },
   { href: "/docs", label: "Documentation", icon: FileText },
 ];
@@ -75,6 +77,25 @@ function usePinned() {
 }
 
 const isActive = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
+
+function MoreNav({ pathname }: { pathname: string }) {
+  const inside = MORE.some((n) => isActive(pathname, n.href));
+  const [open, setOpen] = useState(inside);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open || inside} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-2 transition hover:bg-white/5 hover:text-white">
+        <MoreHorizontal className="size-4" /> More
+      </button>
+      {(open || inside) && (
+        <div className="space-y-0.5 pl-3">
+          {MORE.map((n) => (
+            <NavItem key={n.href} {...n} active={isActive(pathname, n.href)} />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
 
 function NavItem({ href, label, icon: Icon, active }: { href: string; label: string; icon: typeof Library; active: boolean }) {
   return (
@@ -236,6 +257,7 @@ function SidebarContent({ onClose, onCollapse, onNew }: { onClose: () => void; o
           {PRIMARY.map((n) => (
             <NavItem key={n.href} {...n} active={isActive(pathname, n.href)} />
           ))}
+          <MoreNav pathname={pathname} />
         </nav>
 
         <div className="mt-5">
@@ -301,18 +323,13 @@ function SidebarContent({ onClose, onCollapse, onNew }: { onClose: () => void; o
           )}
         </div>
 
-        <nav className="mt-5 space-y-0.5 border-t border-line-soft pt-3" aria-label="Help">
-          {SECONDARY.map((n) => (
-            <NavItem key={n.href} {...n} active={isActive(pathname, n.href)} />
-          ))}
-        </nav>
       </div>
 
       <div className="space-y-2 border-t border-line-soft p-3">
         <Link href="/billing" className="flex items-center gap-3 rounded-xl border border-line bg-white/[0.03] px-3 py-2.5 transition hover:border-slate/50">
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-medium text-white">{me.plan === "FREE" ? "Upgrade your plan" : "Manage your plan"}</span>
-            <span className="block text-xs text-slate">{formatUsd(me.balanceMicro)} credit left</span>
+            <span className="block text-xs text-slate">{me.plan === "FREE" ? "Unlock more credits" : `${formatUsd(me.balanceMicro)} credit left`}</span>
           </span>
           <span className="flex size-8 items-center justify-center rounded-lg bg-pink text-white">
             <Sparkles className="size-4" />

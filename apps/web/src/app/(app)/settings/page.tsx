@@ -43,7 +43,7 @@ import {
 } from "@codaq/ui";
 import { useSession } from "@/components/app/session";
 import { GitHostIcon } from "@/components/app/git-icons";
-import { useAutonomy, useModelChoice, usePlanDefault } from "@/lib/agent-prefs";
+import { useAutonomy, useAutoPreview, useModelChoice, usePlanDefault, useSendBehavior } from "@/lib/agent-prefs";
 import { notificationsApi, useAgentSound, useDesktopNotify } from "@/lib/notify-prefs";
 import { byokApi, byokChanged, type ByokKey, type ByokModel, type ByokProviderInfo } from "@/lib/byok";
 import { account, api, onboardingApi, type Project } from "@/lib/api";
@@ -885,7 +885,46 @@ function AppearanceSection() {
   );
 }
 
+/** Everyone: what a message sent mid-task does, and whether Preview opens by itself. */
+function WorkingPrefs() {
+  const [send, setSend] = useSendBehavior();
+  const [autoPreview, setAutoPreview] = useAutoPreview();
+  const opts = [
+    { id: "steer" as const, title: "Steer", body: "Codaq takes it into account in the task it's working on." },
+    { id: "queue" as const, title: "Queue", body: "It waits and runs as the next task when this one finishes." },
+  ];
+  return (
+    <>
+      <Panel title="Messages while Codaq works" description="What happens when you send a message before the current task is done.">
+        <div role="radiogroup" aria-label="Messages while Codaq works" className="grid gap-2 sm:grid-cols-2">
+          {opts.map((o) => (
+            <button key={o.id} type="button" role="radio" aria-checked={send === o.id} onClick={() => setSend(o.id)} className={cn("rounded-xl border p-4 text-left transition", send === o.id ? "border-pink/60 bg-pink/10" : "border-line-soft bg-obsidian/60 hover:border-slate/50")}>
+              <span className="block text-sm font-medium text-white">{o.title}</span>
+              <span className="mt-1 block text-xs text-slate">{o.body}</span>
+            </button>
+          ))}
+        </div>
+      </Panel>
+      <Panel title="Preview" description="Show the app as soon as Codaq starts building.">
+        <div className="flex items-center justify-between gap-4 rounded-xl border border-line-soft bg-obsidian/60 px-4 py-3">
+          <p className="text-sm font-medium text-white">Open Preview automatically</p>
+          <Switch label="Open Preview automatically" checked={autoPreview} onChange={setAutoPreview} />
+        </div>
+      </Panel>
+    </>
+  );
+}
+
 function AgentSection() {
+  return (
+    <>
+      <AgentModes />
+      <WorkingPrefs />
+    </>
+  );
+}
+
+function AgentModes() {
   const { me } = useSession();
   const [autonomy, setAutonomy] = useAutonomy();
   const [planDefault, setPlanDefault] = usePlanDefault();
