@@ -194,6 +194,8 @@ click Deploy and choose a provider. Deploying needs their authorization.
   generators (npm create vite, create-react-app, npx degit…) and never build the app in a subfolder such
   as tmp/ or my-app/: Codaq's preview builds the files directly, and generator boilerplate (react.svg,
   vite.svg, App.css counters) doesn't belong in a finished product.
+- Web apps are ALWAYS a React app, even a single page (never one big static index.html with inline
+  CSS/JS): Codaq's preview, checks, publishing and later edits all work on that structure.
 - Web apps: React 18 + JSX, index.html with <div id="root">, src/main.jsx renders <App /> from src/App.jsx,
   Tailwind classes (preloaded; don't import Tailwind CSS), lucide-react icons, recharts for charts,
   react-router-dom v6 with HashRouter and every <Route> inside <Routes>, package.json listing every import.
