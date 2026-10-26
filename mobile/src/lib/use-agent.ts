@@ -80,6 +80,8 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
   const [generations, setGenerations] = useState<Generation[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [stream, setStreamState] = useState<StreamState | null>(null);
+  /** Times a running task was picked back up after its connection dropped (diagnostics marker). */
+  const [recoveries, setRecoveries] = useState(0);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [permission, setPermission] = useState<PendingPermission | null>(null);
   const [question, setQuestion] = useState<PendingQuestion | null>(null);
@@ -213,6 +215,7 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
         if (m.projectId !== projectId) return;
         const prev = streamRef.current;
         if (prev?.generationId && prev.generationId !== m.generationId) return;
+        if (prev?.stage === "reconnecting") setRecoveries((n) => n + 1);
         lastEventAt.current = Date.now();
         idleChecks.current = 0;
         if (!task.current) task.current = { generationId: m.generationId, baselineCreatedAt: latestCreatedAt.current, startedAt: Date.parse(m.startedAt) || Date.now() };
@@ -253,6 +256,7 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
       idleChecks.current = 0;
       if (cur.stage === "reconnecting") {
         // Events are arriving again: the old connection survived (e.g. a short background).
+        setRecoveries((n) => n + 1);
         cur = { ...cur, stage: "generating" };
         setStream(cur);
       }
@@ -506,6 +510,7 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
     stop,
     decide,
     onPreviewProblems,
+    recoveries,
     /** Diagnostics builds: drop the socket like the OS does, to exercise recovery. */
     simulateDrop: () => socket.current?.simulateDrop(),
   };

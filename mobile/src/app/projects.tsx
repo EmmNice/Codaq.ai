@@ -1,15 +1,15 @@
 import { router } from "expo-router";
 import { Globe, Search, Trash2, Users } from "lucide-react-native";
 import { useMemo, useState } from "react";
-import { Alert as RNAlert, FlatList, Pressable, RefreshControl, TextInput, View } from "react-native";
+import { FlatList, Pressable, RefreshControl, TextInput, View } from "react-native";
 import { AppHeader } from "@/components/sidebar";
 import { Text } from "@/components/ui";
 import { projectsApi, type Project } from "@/lib/api";
 import { useDeviceLayout } from "@/lib/device";
-import { userMessage } from "@/lib/errors";
 import { useSession } from "@/lib/session";
 import { fonts, radius, useTheme } from "@/lib/theme";
 import { timeAgo } from "@/lib/time";
+import { showDialog } from "@/components/dialog";
 
 /** Port of apps/web/src/app/(app)/projects/page.tsx (Library). */
 export default function Library() {
@@ -24,9 +24,9 @@ export default function Library() {
   }, [projects, query]);
 
   const remove = (p: Project) =>
-    RNAlert.alert(`Delete "${p.name}"?`, "This deletes the project, its history and its published app. It can't be undone.", [
+    showDialog(`Delete "${p.name}"?`, "This deletes the project, its history and its published app. It can't be undone.", [
       { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: () => void projectsApi.remove(p.projectId).then(refreshProjects, (e: unknown) => RNAlert.alert("Couldn't delete", userMessage(e))) },
+      { text: "Delete", style: "destructive", onPress: () => projectsApi.remove(p.projectId).then(refreshProjects) },
     ]);
 
   return (
