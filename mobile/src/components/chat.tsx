@@ -273,7 +273,6 @@ function AgentReply({
   const clean = useClean();
   const paid = usePaid();
   // Live: details open. A finished task folds them so the conversation stays readable.
-  const [showFiles, setShowFiles] = useState(Boolean(live));
   const [showPlan, setShowPlan] = useState(Boolean(live));
   const activityLines = (activity ?? "").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("<"));
   return (
@@ -319,29 +318,7 @@ function AgentReply({
               })}
             </View>
           ) : null}
-          {files.length ? (
-            <View style={{ overflow: "hidden", borderRadius: radius.xl, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.obsidian }}>
-              <Pressable accessibilityRole="button" accessibilityState={{ expanded: showFiles }} onPress={() => setShowFiles((v) => !v)} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 8 }}>
-                <Text tone="slate" style={{ fontSize: 12 }}>{files.length} file{files.length > 1 ? "s" : ""} {live ? "so far" : "changed"}</Text>
-                <ChevronDown size={14} color={t.slate} style={{ transform: [{ rotate: showFiles ? "0deg" : "-90deg" }] }} />
-              </Pressable>
-              {showFiles ? (
-                <View style={{ borderTopWidth: 1, borderTopColor: t.lineSoft }}>
-                  {files.map((f) => {
-                    const isWriting = f === writing;
-                    const Icon = created.includes(f) ? FilePlus2 : FilePen;
-                    return (
-                      <Pressable key={f} accessibilityRole="button" onPress={() => onOpenFile(f)} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: pressed ? t.fill : "transparent" })}>
-                        {isWriting ? <ActivityIndicator size={14} color={t.pink} /> : <Icon size={14} color={t.slate} />}
-                        <Text mono numberOfLines={1} style={{ fontSize: 12, flex: 1 }}>{f}</Text>
-                        <Text tone="slate" style={{ fontSize: 10 }}>{isWriting ? "writing" : created.includes(f) ? "created" : "edited"}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              ) : null}
-            </View>
-          ) : null}
+          {/* No file names or code in the conversation (Details and Code have them). */}
           {message ? <View testID="chat-reply" collapsable={false}><Markdown text={message} /></View> : null}
           {checks ? <BuildCheckBadge checks={checks} /> : null}
           {checks?.featureTest?.results.length ? <FeatureTestBadge results={checks.featureTest.results} /> : null}
