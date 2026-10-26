@@ -60,6 +60,8 @@ try {
   check("the old button was left as it was", /<button>Book a table<\/button>/.test(app), app.match(/<button[^>]*>[^<]*<\/button>/)?.[0]);
   check("no repair rounds for problems the app already had", (g?.checks?.repairRounds ?? 0) === 0, g?.checks?.repairRounds);
   check("the user is told about the existing problems", /already had/i.test(String(done.message ?? "")));
+  check("the old image was left as it was (mentioned, not replaced)", app.includes("codaq-missing-image.example/bread.jpg"));
+  check("no raw <thinking>/<response> tags in the message", !/<\/?(thinking|response)>/.test(String(done.message ?? "")));
 } finally {
   await h.teardown();
 }
