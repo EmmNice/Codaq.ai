@@ -26,10 +26,10 @@ describe("models by plan (current access)", () => {
 });
 
 describe("newer models once AWS enables them", () => {
-  it("Scale gets exactly one (Opus 5.5); Team gets the rest; Pro and Free get none", () => {
+  it("Scale gets the newer Opus models; Team gets all of them; Pro and Free get none", () => {
     expect(modelsForPlan("PRO", ALL_PENDING).filter((id) => ALL_PENDING.includes(id as ModelId))).toEqual([]);
     expect(modelsForPlan("FREE", ALL_PENDING).filter((id) => ALL_PENDING.includes(id as ModelId))).toEqual([]);
-    expect(modelsForPlan("SCALE", ALL_PENDING).filter((id) => ALL_PENDING.includes(id as ModelId))).toEqual(["claude-opus-5-5"]);
+    expect(sorted(modelsForPlan("SCALE", ALL_PENDING).filter((id) => ALL_PENDING.includes(id as ModelId)))).toEqual(["claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5"]);
     expect(sorted(modelsForPlan("TEAM", ALL_PENDING).filter((id) => ALL_PENDING.includes(id as ModelId)))).toEqual(sorted(ALL_PENDING));
   });
   it("Auto moves Scale heavy builds to Opus 5.5 and Team standard builds to Sonnet 5.5 when approved", () => {

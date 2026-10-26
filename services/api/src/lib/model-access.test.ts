@@ -8,7 +8,7 @@ vi.mock("@aws-sdk/client-bedrock", () => ({
       modelSummaries: [
         // Already in Codaq's list: never probed by discovery.
         { modelId: "anthropic.claude-sonnet-4-6", modelName: "Claude Sonnet 4.6", providerName: "Anthropic", modelLifecycle: { status: "ACTIVE" }, inputModalities: ["TEXT"], inferenceTypesSupported: ["INFERENCE_PROFILE"] },
-        { modelId: "anthropic.claude-opus-4-8", modelName: "Claude Opus 4.8", providerName: "Anthropic", modelLifecycle: { status: "ACTIVE" }, inputModalities: ["TEXT"], inferenceTypesSupported: ["INFERENCE_PROFILE"] },
+        { modelId: "anthropic.claude-opus-9", modelName: "Claude Opus 9", providerName: "Anthropic", modelLifecycle: { status: "ACTIVE" }, inputModalities: ["TEXT"], inferenceTypesSupported: ["INFERENCE_PROFILE"] },
         { modelId: "acme.open-1", modelName: "Open 1", providerName: "Acme", modelLifecycle: { status: "ACTIVE" }, inputModalities: ["TEXT"], inferenceTypesSupported: ["ON_DEMAND"] },
         { modelId: "acme.old-0", modelName: "Old 0", providerName: "Acme", modelLifecycle: { status: "LEGACY" }, inputModalities: ["TEXT"], inferenceTypesSupported: ["ON_DEMAND"] },
       ],
@@ -51,26 +51,26 @@ describe("discovery of models that aren't in Codaq's list", () => {
     resetModelAccessCache();
     m.answers.add("acme.open-1");
     const r = await checkModelAccess();
-    expect(Object.keys(r.discovered).sort()).toEqual(["acme.open-1", "anthropic.claude-opus-4-8"]);
-    expect(m.calls).toContain("us.anthropic.claude-opus-4-8");
+    expect(Object.keys(r.discovered).sort()).toEqual(["acme.open-1", "anthropic.claude-opus-9"]);
+    expect(m.calls).toContain("us.anthropic.claude-opus-9");
     expect(m.calls).not.toContain("us.anthropic.claude-sonnet-4-6");
     expect(m.calls.some((c) => c.includes("old-0"))).toBe(false);
-    expect(r.discovered["anthropic.claude-opus-4-8"]).toMatchObject({ ok: false, name: "Claude Opus 4.8" });
+    expect(r.discovered["anthropic.claude-opus-9"]).toMatchObject({ ok: false, name: "Claude Opus 9" });
     expect(r.discovered["acme.open-1"]).toMatchObject({ ok: true, callId: "acme.open-1" });
     expect(r.newlyCallable).toEqual(["acme.open-1"]);
     // A provider Codaq already uses is checked before an unknown vendor.
-    expect(m.calls.indexOf("us.anthropic.claude-opus-4-8")).toBeLessThan(m.calls.indexOf("acme.open-1"));
+    expect(m.calls.indexOf("us.anthropic.claude-opus-9")).toBeLessThan(m.calls.indexOf("acme.open-1"));
     expect(m.stored?.discovered).toBeTruthy();
   });
   it("reports a model once when it starts answering", async () => {
     const { checkModelAccess, resetModelAccessCache } = await import("./model-access.js");
     resetModelAccessCache();
     await checkModelAccess();
-    m.answers.add("us.anthropic.claude-opus-4-8");
+    m.answers.add("us.anthropic.claude-opus-9");
     const second = await checkModelAccess();
-    expect(second.newlyCallable).toEqual(["anthropic.claude-opus-4-8"]);
+    expect(second.newlyCallable).toEqual(["anthropic.claude-opus-9"]);
     const third = await checkModelAccess();
     expect(third.newlyCallable).toEqual([]);
-    expect(third.discovered["anthropic.claude-opus-4-8"]?.since).toBeTruthy();
+    expect(third.discovered["anthropic.claude-opus-9"]?.since).toBeTruthy();
   });
 });

@@ -61,8 +61,8 @@ export const MODES: Record<CodaqMode, ModeSpec> = {
       chat: ["claude-haiku-4-5", "nova-pro"],
       agent: {
         light: ["claude-haiku-4-5", "claude-sonnet-4-6"],
-        standard: ["claude-sonnet-5-5", "claude-sonnet-4-6"],
-        heavy: ["claude-sonnet-5-5", "claude-sonnet-4-6"],
+        standard: ["claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
+        heavy: ["claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
       },
     },
     steps: { modelCalls: 60, toolCalls: 120 },
@@ -75,11 +75,11 @@ export const MODES: Record<CodaqMode, ModeSpec> = {
     label: "Codaq Max",
     description: "Strongest models with deeper reasoning, for complex apps and hard bugs.",
     models: {
-      chat: ["claude-sonnet-5-5", "claude-sonnet-4-6", "claude-haiku-4-5"],
+      chat: ["claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6", "claude-haiku-4-5"],
       agent: {
-        light: ["claude-opus-5-5", "claude-opus-4-6", "claude-sonnet-5-5", "claude-sonnet-4-6"],
-        standard: ["claude-opus-5-5", "claude-opus-4-6", "claude-sonnet-5-5", "claude-sonnet-4-6"],
-        heavy: ["claude-opus-5-5", "claude-opus-4-6", "claude-sonnet-5-5", "claude-sonnet-4-6"],
+        light: ["claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
+        standard: ["claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
+        heavy: ["claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
       },
     },
     steps: { modelCalls: 100, toolCalls: 200 },
