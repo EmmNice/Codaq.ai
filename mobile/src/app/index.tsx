@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { ArrowUp, CalendarDays, ChevronRight, GitPullRequest, LayoutDashboard, ShoppingBag, Table2 } from "lucide-react-native";
+import { ArrowUp, CalendarDays, ChevronRight, LayoutDashboard, ShoppingBag, Table2 } from "lucide-react-native";
 import { useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -8,6 +8,7 @@ import { projectNameFromPrompt } from "@codaq/core";
 import { ModelPicker } from "@/components/model-picker";
 import { RepoPicker } from "@/components/repo-picker";
 import { VoiceButton } from "@/components/voice-button";
+import { PlusMenu } from "@/components/plus-menu";
 import { AppHeader } from "@/components/sidebar";
 import { Alert, Button, Center, Text } from "@/components/ui";
 import { projectsApi, type Project } from "@/lib/api";
@@ -178,14 +179,11 @@ export default function Home() {
             />
             <View style={{ marginTop: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                <VoiceButton onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />
-                <Pressable testID="pick-repo" accessibilityRole="button" accessibilityLabel="Work on a GitHub or GitLab repository" onPress={() => setRepoPicker(true)} hitSlop={6} style={{ flexDirection: "row", alignItems: "center", gap: 6, padding: 8 }}>
-                  <GitPullRequest size={18} color={t.slate2} />
-                  <Text tone="slate2" style={{ fontSize: 12 }}>Repository</Text>
-                </Pressable>
-              </View>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <PlusMenu onRepo={() => setRepoPicker(true)} />
                 <ModelPicker value={model} onChange={setModel} />
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                <VoiceButton onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />
                 <Pressable
                   testID="home-build"
                   accessibilityRole="button"

@@ -11,6 +11,7 @@ import { Alert, cn } from "@codaq/ui";
 import { maskChatSecrets, onlySecrets, SECRET_REMOVED_MESSAGE } from "@codaq/core";
 import { createProject, nameFromPrompt } from "@/components/app/new-project";
 import { useSession } from "@/components/app/session";
+import { PlusMenu } from "@/components/prompt/plus-menu";
 import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker";
 import { useModelChoice } from "@/lib/agent-prefs";
 import type { Project } from "@/lib/api";
@@ -184,22 +185,11 @@ export default function HomePage() {
             />
             <div className="mt-2 flex items-center justify-between">
               <div className="flex items-center gap-1">
-                <button type="button" disabled title="Attachments are coming soon" className="rounded-full p-2 text-slate disabled:opacity-60" aria-label="Attach (coming soon)">
-                  <Plus className="size-5" />
-                </button>
-                <VoiceButton onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} disabled={me.status !== "ACTIVE"} />
-                <button
-                  type="button"
-                  onClick={() => setRepoPicker(true)}
-                  className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs text-slate-2 transition hover:bg-white/[0.06] hover:text-white"
-                  aria-label="Work on a GitHub or GitLab repository"
-                  title="Work on a GitHub or GitLab repository"
-                >
-                  <GitPullRequest className="size-4" /> <span className="hidden sm:inline">Repository</span>
-                </button>
+                <PlusMenu onRepo={() => setRepoPicker(true)} />
+                <ModelPicker value={model} onChange={setModel} direction="up" modes={me.modes} models={me.models} byok={byokKeys ?? undefined} currentPlan={me.plan} />
               </div>
-              <div className="flex items-center gap-2">
-                <ModelPicker value={model} onChange={setModel} align="right" direction="up" modes={me.modes} byok={byokKeys ?? undefined} currentPlan={me.plan} />
+              <div className="flex items-center gap-1">
+                <VoiceButton onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} disabled={me.status !== "ACTIVE"} />
                 <button
                   type="submit"
                   disabled={!canSend}
