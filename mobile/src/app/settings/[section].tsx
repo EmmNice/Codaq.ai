@@ -744,7 +744,7 @@ function SpendingSection() {
     }, (e) => setError(userMessage(e)));
   }, []);
   if (!st) return error ? <Alert>{error}</Alert> : <Spinner />;
-  if (!st.enabled) return <Text tone="slate">Spending limits aren't available right now.</Text>;
+  if (!st.enabled) return <Text tone="slate">{"Spending limits aren't available right now."}</Text>;
   const save = async () => {
     setBusy(true);
     setError(null);
