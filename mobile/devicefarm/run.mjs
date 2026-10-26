@@ -499,8 +499,18 @@ try {
         log("preview: heading visible (accessibility tree)");
       }
       await (await driver.$(`android=new UiSelector().text("Chat")`)).click();
-      const turns = await driver.$$(`android=new UiSelector().resourceIdMatches("turn-.*")`);
-      if (turns.length !== 1) throw new Error(`expected 1 saved turn, found ${turns.length}`);
+      // After switching back from Preview, Android takes a moment to put the chat back in the
+      // accessibility tree (the screen already shows it), so wait for it instead of counting at once.
+      await waitFor(`android=new UiSelector().descriptionStartsWith("turn-")`, 10_000, "saved turn in the chat").catch(() => undefined);
+      const turns = await driver.$$(`android=new UiSelector().descriptionStartsWith("turn-")`);
+      if (turns.length !== 1) {
+        const src = await driver.getPageSource().catch(() => "");
+        const descs = [...src.matchAll(/content-desc="([^"]+)"/g)].map((m) => m[1]).filter((d) => /turn|task|chat|diag/i.test(d));
+        const ids = [...src.matchAll(/resource-id="([^"]+)"/g)].map((m) => m[1]).filter((d) => /turn|chat|task/i.test(d));
+        log("a11y descs:", JSON.stringify(descs.slice(0, 30)));
+        log("a11y ids:", JSON.stringify(ids.slice(0, 30)));
+        throw new Error(`expected 1 saved turn, found ${turns.length}`);
+      }
       await shot("task-done-chat");
       return "result appeared after drop + background";
     });
