@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCredits, formatElapsed } from "@codaq/core";
 import { AttachButton, AttachmentChips, useAttachments } from "@/components/prompt/attachments";
 import { VoiceButton } from "@/components/prompt/voice-button";
 import { useByokKeys } from "@/lib/byok";
@@ -233,7 +234,7 @@ export function AgentPanel({
               onOpenFile={onOpenFile}
               footer={
                 <>
-                  {/* Credit used is in Billing → Usage; the conversation stays about the app. */}
+                  <UsageLine g={g} />
                   {g.stopped === "balance" && <span className="text-warning">stopped: out of credit</span>}
                   {g.stopped === "user" && <span>stopped</span>}
                   {g.stopped === "limit" && <span className="text-warning">hit length limit</span>}
@@ -493,6 +494,17 @@ function LongText({ text }: { text: string }) {
         {open ? "Show less" : "Show more"}
       </button>
     </>
+  );
+}
+
+/** "Credits used: 2.31 · Time: 16s" under each finished reply (1 credit = $0.01). */
+function UsageLine({ g }: { g: Generation }) {
+  if (!g.chargedMicro && !g.latencyMs) return null;
+  return (
+    <span className="inline-flex items-center gap-3 tabular-nums" title="Credits this reply used (1 credit = $0.01) and how long it took">
+      <span>Credits used: {formatCredits(g.chargedMicro ?? 0)}</span>
+      {g.latencyMs ? <span>Time: {formatElapsed(g.latencyMs)}</span> : null}
+    </span>
   );
 }
 

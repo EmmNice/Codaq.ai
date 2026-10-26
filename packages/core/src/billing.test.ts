@@ -311,3 +311,19 @@ describe("code runner pricing", () => {
     expect(runnerChargeMicro(0)).toEqual({ rawMicro: 0, chargeMicro: 0 });
   });
 });
+
+describe("credits and elapsed time (chat footer)", async () => {
+  const { formatCredits, formatElapsed } = await import("./money.js");
+  it("formats credits (1 credit = $0.01)", () => {
+    expect(formatCredits(23_100)).toBe("2.31");
+    expect(formatCredits(6_420_000)).toBe("642");
+    expect(formatCredits(12_345_000)).toBe("1,235");
+    expect(formatCredits(50)).toBe("<0.01");
+    expect(formatCredits(0)).toBe("0");
+  });
+  it("formats elapsed time", () => {
+    expect(formatElapsed(16_200)).toBe("16s");
+    expect(formatElapsed(125_000)).toBe("2m 05s");
+    expect(formatElapsed(3_780_000)).toBe("1h 03m");
+  });
+});

@@ -449,6 +449,7 @@ export const main = handler(async (event: AuthedEvent) => {
           mode: g.mode ?? "agent",
           model: g.model,
           chargedMicro: g.chargedMicro,
+          latencyMs: typeof g.latencyMs === "number" ? g.latencyMs : undefined,
           stopped: g.stopped,
           version: g.version,
           security: customerSecurity(g.security),

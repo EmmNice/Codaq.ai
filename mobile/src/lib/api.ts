@@ -184,6 +184,8 @@ export interface Generation {
   mode?: "chat" | "agent";
   model: string;
   chargedMicro: number;
+  /** How long the reply took (ms). */
+  latencyMs?: number;
   stopped?: string;
   version?: number;
   security?: SecurityReport;
