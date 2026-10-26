@@ -82,8 +82,8 @@ export function LiveChat() {
           <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60" />
           <span className="relative inline-flex size-2 rounded-full bg-success" />
         </span>
-        <p className="font-medium text-white">Live chat</p>
-        <span className="text-xs text-slate">· a person from the Codaq team replies here</span>
+        <p className="shrink-0 font-medium whitespace-nowrap text-white">Live chat</p>
+        <span className="min-w-0 truncate text-xs text-slate">A person from the Codaq team replies here</span>
       </div>
       <div className="max-h-80 space-y-3 overflow-y-auto px-5 py-4">
         {!state.chat && <p className="flex items-center gap-2 text-sm text-slate"><MessageCircle className="size-4" /> Say hello, tell us what you need, and we&apos;ll reply right here.</p>}

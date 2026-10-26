@@ -69,7 +69,7 @@ export function LiveChat() {
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, borderBottomWidth: 1, borderBottomColor: t.lineSoft, paddingHorizontal: 16, paddingVertical: 12 }}>
         <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: t.success }} />
         <Text tone="white" weight="500" style={{ fontSize: 15 }}>Live chat</Text>
-        <Text tone="slate" style={{ fontSize: 12 }}>· a person replies here</Text>
+        <Text tone="slate" numberOfLines={1} style={{ fontSize: 12, flex: 1 }}>A person from the team replies here</Text>
       </View>
       <View style={{ padding: 16, gap: 10 }}>
         {!state.chat ? <Text tone="slate" style={{ fontSize: 13 }}>Say hello, tell us what you need, and we&apos;ll reply right here.</Text> : null}
