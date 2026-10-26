@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { api } from "@/lib/api";
 import { Activity, Check, Cloud, Copy, Database, ExternalLink, Globe, Loader2, Rocket, ShieldAlert, Wrench, X } from "lucide-react";
 import { formatUsd } from "@codaq/core";
 import { Alert } from "@codaq/ui";
@@ -27,6 +28,7 @@ export function CloudTools({
   onSecurityFix,
   onPublish,
   buildHtml,
+  onAsk,
 }: {
   open: boolean;
   onClose: () => void;
@@ -39,6 +41,8 @@ export function CloudTools({
   onPublish: () => void;
   /** Builds the static single-file version of the app (used by external deploys). */
   buildHtml: () => string;
+  /** Sends a request to Codaq (e.g. "add a database") and closes the sheet. */
+  onAsk?: (prompt: string) => void;
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("publish");
   const [copied, setCopied] = useState(false);
@@ -129,11 +133,81 @@ export function CloudTools({
               <p className="text-xs text-slate">Live request metrics for published apps are coming soon.</p>
             </div>
           )}
-          {tab === "database" && (
-            <ComingSoon title="Managed database" body="Give your app real tables (Users, Products, Orders) with one click. Until then, apps store demo data in the browser." />
-          )}
+          {tab === "database" && <DatabasePanel projectId={project.projectId} onAsk={onAsk} />}
         </div>
       </aside>
+    </div>
+  );
+}
+
+interface DatabaseInfo {
+  available: boolean;
+  database: { engine: string; host: string; createdAt: string } | null;
+  included?: number;
+}
+
+/** The project's managed database: attached or not, and a one-tap way to add one. */
+function DatabasePanel({ projectId, onAsk }: { projectId: string; onAsk?: (prompt: string) => void }) {
+  const [info, setInfo] = useState<DatabaseInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api<DatabaseInfo>(`/projects/${projectId}/database`).then(setInfo, (e) => setError((e as Error).message));
+  }, [projectId]);
+  if (error) return <Alert>{error}</Alert>;
+  if (!info)
+    return (
+      <div className="flex justify-center py-10">
+        <Loader2 className="size-5 animate-spin text-slate" />
+      </div>
+    );
+  if (!info.available) return <ComingSoon title="Managed database" body="Give your app real tables (users, products, orders). Until then, apps keep demo data in the browser." />;
+  if (info.database)
+    return (
+      <div className="space-y-4">
+        <div className="rounded-xl border border-success/30 bg-success/5 p-4">
+          <p className="flex items-center gap-2 text-xs font-medium text-success">
+            <span className="size-1.5 rounded-full bg-success" /> Connected
+          </p>
+          <p className="mt-2 text-sm text-white">Your app stores its data in its own database.</p>
+          <dl className="mt-3 space-y-1.5 text-xs">
+            <div className="flex justify-between gap-3">
+              <dt className="text-slate">Type</dt>
+              <dd className="text-white">{info.database.engine}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-slate">Added</dt>
+              <dd className="text-white">{new Date(info.database.createdAt).toLocaleDateString()}</dd>
+            </div>
+          </dl>
+        </div>
+        <p className="text-xs leading-relaxed text-slate">
+          Codaq keeps the connection settings in the project&apos;s secure environment variables, and your app connects with short-lived keys. Ask Codaq to add tables or change what the app stores.
+        </p>
+        {onAsk && (
+          <button type="button" onClick={() => onAsk("Show me what my app stores in its database, and suggest anything that's missing.")} className="btn-outline w-full py-2 text-sm">
+            <Database className="size-4" /> Ask Codaq about my data
+          </button>
+        )}
+      </div>
+    );
+  return (
+    <div className="space-y-4">
+      <div className="rounded-xl border border-line-soft bg-obsidian p-4">
+        <p className="font-medium text-white">Give your app a real database</p>
+        <p className="mt-1.5 text-sm leading-relaxed text-slate">
+          Save sign-ups, orders, bookings and anything else your app needs, so it&apos;s still there tomorrow and for every visitor. Codaq sets it up, connects your app and creates the tables.
+        </p>
+        <p className="mt-2 text-xs text-slate">Your plan includes {info.included ?? 1} database{(info.included ?? 1) === 1 ? "" : "s"}. Storage and use are billed from your credit.</p>
+      </div>
+      {onAsk && (
+        <button
+          type="button"
+          onClick={() => onAsk("Add a managed database to this app and store its data there (create the tables it needs and connect the app to it).")}
+          className="btn-primary w-full py-2.5"
+        >
+          <Database className="size-4" /> Add a database
+        </button>
+      )}
     </div>
   );
 }
@@ -160,21 +234,17 @@ export function SecurityBlocked({ details, message, onFix }: { details: Security
         {details.findings.map((f, i) => (
           <li key={i} className="text-xs leading-snug">
             <span className="mr-1.5 font-semibold text-danger uppercase">{f.severity}</span>
-            <span className="text-white">{f.title}</span>
-            <span className="block font-mono text-[11px] text-slate">
-              {f.file}
-              {f.line ? `:${f.line}` : ""}
-            </span>
-            {f.fix && <span className="block text-slate-2">Fix: {f.fix}</span>}
+            <span className="text-white">{f.title.split(":")[0]}</span>
+            {f.fix && <span className="block text-slate-2">{f.fix}</span>}
           </li>
         ))}
       </ul>
       {onFix && (
         <button type="button" onClick={onFix} className="btn-primary w-full py-2 text-sm">
-          <Wrench className="size-4" /> Fix with Codaq (free)
+          <Wrench className="size-4" /> Fix it for me (free)
         </button>
       )}
-      <p className="text-[11px] text-slate">Security fixes don&apos;t use your credit. Medium and Low findings are reported but never block publishing.</p>
+      <p className="text-[11px] text-slate">Security fixes don&apos;t use your credit. Smaller issues never block publishing.</p>
     </div>
   );
 }

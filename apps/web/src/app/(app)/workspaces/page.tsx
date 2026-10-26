@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog } from "@/components/app/confirm";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -84,7 +85,7 @@ export default function WorkspacePage() {
                 <p className="text-xs text-slate">{m.role === "owner" ? "Owner" : "Editor"} · joined {timeAgo(m.joinedAt)}</p>
               </div>
               {m.role !== "owner" && (owner || m.sub === me.sub) && (
-                <button type="button" disabled={busy !== null} onClick={() => { if (confirm(m.sub === me.sub ? "Leave this workspace?" : `Remove ${m.email}?`)) void act(m.sub, async () => { await workspacesApi.removeMember(id, m.sub); if (m.sub === me.sub) { await refreshWorkspaces(); setWorkspaceId("personal"); router.replace("/home"); } else await load(); }); }} className="btn-ghost px-2.5 py-1.5 text-xs">
+                <button type="button" disabled={busy !== null} onClick={async () => { if (await confirmDialog({ title: m.sub === me.sub ? "Leave this workspace?" : `Remove ${m.email}?`, confirmLabel: m.sub === me.sub ? "Leave" : "Remove", danger: true })) void act(m.sub, async () => { await workspacesApi.removeMember(id, m.sub); if (m.sub === me.sub) { await refreshWorkspaces(); setWorkspaceId("personal"); router.replace("/home"); } else await load(); }); }} className="btn-ghost px-2.5 py-1.5 text-xs">
                   <UserMinus className="size-3.5" /> {m.sub === me.sub ? "Leave" : "Remove"}
                 </button>
               )}
@@ -132,7 +133,7 @@ export default function WorkspacePage() {
         <section className="mt-4 rounded-2xl border border-danger/40 p-5">
           <h2 className="font-semibold text-[#ffb3c1]">Delete workspace</h2>
           <p className="mt-1 text-sm text-slate">Its projects move back to your personal workspace. Collaborators lose access.</p>
-          <button type="button" disabled={busy !== null} onClick={() => { if (confirm(`Delete ${data.workspace.name}?`)) void act("delete", async () => { await workspacesApi.remove(id); await refreshWorkspaces(); setWorkspaceId("personal"); router.replace("/projects"); }); }} className="btn mt-3 border border-danger/50 px-4 py-2 text-[#ffb3c1] hover:bg-danger/10">
+          <button type="button" disabled={busy !== null} onClick={async () => { if (await confirmDialog({ title: `Delete ${data.workspace.name}?`, body: "Its projects move back to your personal space. Collaborators lose access.", confirmLabel: "Delete workspace", danger: true })) void act("delete", async () => { await workspacesApi.remove(id); await refreshWorkspaces(); setWorkspaceId("personal"); router.replace("/projects"); }); }} className="btn mt-3 border border-danger/50 px-4 py-2 text-[#ffb3c1] hover:bg-danger/10">
             <Trash2 className="size-4" /> Delete workspace
           </button>
         </section>

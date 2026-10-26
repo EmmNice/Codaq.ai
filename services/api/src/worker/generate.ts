@@ -428,11 +428,9 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
       text,
       costMicro: meter.estimatedChargeMicro() + routerMicro,
     });
-    if (!alive) {
-      clientGone = true;
-      stopped = "user";
-      abort.abort();
-    }
+    // Nobody is watching right now: keep going. The answer is saved, and an editor that comes
+    // back attaches to the task and sees it (lib/live.ts).
+    if (!alive) clientGone = true;
   };
 
   try {
@@ -644,21 +642,20 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     [`stopped_${stopped ?? "none"}`]: stopped ? 1 : 0,
   });
 
-  if (!clientGone) {
-    await send(job.connectionId, {
-      type: "done",
-      generationId: job.generationId,
-      chargedMicro: result.chargedMicro,
-      balanceMicro: result.balanceMicro,
-      files: changed,
-      stopped,
-      mode: route.mode,
-      message: parsed.message,
-      security: security && { findings: security.findings, summary: security.summary },
-      checks,
-      intent: route.intent,
-    });
-  }
+  // Always: other tabs, a returning editor and the live record all need the end of the task.
+  await send(job.connectionId, {
+    type: "done",
+    generationId: job.generationId,
+    chargedMicro: result.chargedMicro,
+    balanceMicro: result.balanceMicro,
+    files: changed,
+    stopped,
+    mode: route.mode,
+    message: parsed.message,
+    security: security && { findings: security.findings, summary: security.summary },
+    checks,
+    intent: route.intent,
+  });
 }
 
 /** Verified results shown to the user next to the agent's reply. Never written by the model. */

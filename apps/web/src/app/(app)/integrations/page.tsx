@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog } from "@/components/app/confirm";
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, ExternalLink, Loader2 } from "lucide-react";
 import { Alert, Spinner } from "@codaq/ui";
@@ -54,7 +55,7 @@ function ProviderCard({ id, connected, onChange }: { id: ProviderId; connected?:
             type="button"
             className="text-xs text-slate hover:text-danger"
             onClick={async () => {
-              if (!confirm(`Disconnect ${info.label}? Codaq will delete the stored token.`)) return;
+              if (!(await confirmDialog({ title: `Disconnect ${info.label}?`, body: "Codaq will delete the stored token.", confirmLabel: "Disconnect", danger: true }))) return;
               await integrationsApi.disconnect(id);
               await onChange();
             }}

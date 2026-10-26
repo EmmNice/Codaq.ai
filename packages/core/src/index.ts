@@ -35,3 +35,4 @@ export * from "./risk.js";
 export * from "./pow.js";
 export * from "./abuse.js";
 export * from "./referrals.js";
+export * from "./secret-mask.js";

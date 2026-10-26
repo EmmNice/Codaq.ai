@@ -209,7 +209,8 @@ export const projectsApi = {
     api<{ project: Project }>("/projects", { body: { name: name.slice(0, 80), description, ...(workspaceId && workspaceId !== "personal" ? { workspaceId } : {}) } }),
   /** First save of imported files into a new, empty project (baseVersion 0). */
   putFiles: (id: string, files: FileMap) => api<{ version: number }>(`/projects/${encodeURIComponent(id)}/files`, { method: "PUT", body: { files, baseVersion: 0 }, timeoutMs: 60_000 }),
-  get: (id: string) => api<{ project: Project; files: FileMap }>(`/projects/${encodeURIComponent(id)}`),
+  /** `active`: a task is running on the project right now (the socket attaches to it). */
+  get: (id: string) => api<{ project: Project; files: FileMap; active?: { generationId: string; prompt: string; startedAt: string } }>(`/projects/${encodeURIComponent(id)}`),
   generations: (id: string) => api<{ generations: Generation[] }>(`/projects/${encodeURIComponent(id)}/generations`),
   publish: (id: string, html: string) => api<{ url: string }>(`/projects/${encodeURIComponent(id)}/publish`, { body: { html } }),
   remove: (id: string) => api<{ ok: true }>(`/projects/${encodeURIComponent(id)}`, { method: "DELETE" }),
