@@ -140,6 +140,8 @@ const MAX_VIDEOS_PER_TASK = 3;
 const VIDEO_BUDGET_MICRO = 150_000;
 /** The workspace accepts 50 variables per call; the managed database uses four. */
 const USER_ENV_LIMIT = 40;
+/** Same failure in two runs: numbers (pixel sizes, counts) may differ slightly. */
+const normFailure = (f: string) => f.replace(/\d+/g, "#").toLowerCase();
 const hasWebEntry = (files: FileMap) => Boolean(buildApp(files, "preview").entry);
 const workspaceLanguage = (files: FileMap): "node" | "python" | "go" =>
   Object.keys(files).some((p) => p.endsWith("go.mod")) ? "go" : Object.keys(files).some((p) => p.endsWith("requirements.txt") || p.endsWith(".py")) ? "python" : "node";
@@ -637,6 +639,38 @@ export async function runToolAgent(
   // Every security gate run in this task (the last one describes the final files).
   const gateRuns: GateReport[] = [];
   // Independent verification: build + real browser for web apps, security scan always.
+  // A fix/debug request is about problems the app already has, so existing failures stay in scope.
+  const fixTask = route.intent === "debug" || Boolean(job.prompt.match(/\b(fix|bug|broken|error|not working|doesn'?t work)\b/i));
+  /** Browser and layout problems as repair instructions (same text for the start and the result). */
+  const uiFailures = (b: BrowserReport, mobile: BrowserReport | null): string[] => {
+    const out: string[] = [];
+    if (!b.rendered) out.push("The app renders nothing in the browser (blank page).");
+    out.push(...b.pageErrors.slice(0, 5).map((e) => `runtime error: ${e.split("\n")[0]}`));
+    out.push(...b.consoleErrors.slice(0, 3).map((e) => `console error: ${e}`));
+    if (b.brokenImages.length) out.push(`${b.brokenImages.length} image(s) failed to load (they show as blank/grey boxes) — replace them with photos from find_images or an intentional gradient/icon block: ${b.brokenImages.slice(0, 3).join(", ")}`);
+    if (b.horizontalOverflowPx > 2) out.push(`The desktop layout overflows horizontally by ${b.horizontalOverflowPx}px (content is wider than the screen).`);
+    if (mobile && mobile.horizontalOverflowPx > 2) out.push(`The mobile layout (390px) overflows horizontally by ${mobile.horizontalOverflowPx}px — make it responsive.`);
+    for (const [where, a] of [["desktop", b.audit], ["mobile (390px)", mobile?.audit]] as const) {
+      if (!a) continue;
+      for (const o of a.overlaps.slice(0, 2)) out.push(`On ${where}, "${o.a}" and "${o.b}" are drawn on top of each other. Give them their own space (stack, wrap or add a gap).`);
+      for (const g of a.gaps.slice(0, 2)) out.push(`On ${where} there is a ${g.heightPx}px empty band between "${g.after}" and "${g.before}". Remove the gap or fill it with the content that belongs there.`);
+    }
+    const dead = [...new Set([...(b.audit?.deadButtons ?? []), ...(mobile?.audit?.deadButtons ?? [])])];
+    if (dead.length) out.push(`These buttons do nothing when clicked: ${dead.map((d) => `"${d}"`).join(", ")}. Make each one work (open the form, drawer or page it promises, or scroll to its section), or remove it.`);
+    return out;
+  };
+  /** The same checks on the files as they were when the task started (once per task). */
+  let baseline: Promise<string[]> | null = null;
+  const baselineUiFailures = () =>
+    (baseline ??= (async () => {
+      if (!hasWebEntry(startFiles) || buildApp(startFiles, "preview").errors.length) return [];
+      const [b, mobile] = await Promise.all([
+        browserCheck({ files: startFiles, audit: true }),
+        browserCheck({ files: startFiles, viewport: { width: 390, height: 844 }, audit: true }).catch(() => null),
+      ]);
+      return uiFailures(b, mobile);
+    })().catch(() => [] as string[]));
+
   const verify = async (): Promise<Verification> => {
     const failures: string[] = [];
     const report: Record<string, unknown> = {};
@@ -669,21 +703,20 @@ export async function runToolAgent(
             browserCheck({ files: ctx.files, viewport: { width: 390, height: 844 }, screenshot: wantsDesignReview, audit: true }).catch(() => null),
           ]);
           report.browser = { rendered: b.rendered, pageErrors: b.pageErrors, consoleErrors: b.consoleErrors, images: b.imageCount, brokenImages: b.brokenImages, desktopOverflowPx: b.horizontalOverflowPx, mobileOverflowPx: mobile?.horizontalOverflowPx ?? 0 };
-          if (!b.rendered) failures.push("The app renders nothing in the browser (blank page).");
-          failures.push(...b.pageErrors.slice(0, 5).map((e) => `runtime error: ${e.split("\n")[0]}`));
-          failures.push(...b.consoleErrors.slice(0, 3).map((e) => `console error: ${e}`));
-          if (b.brokenImages.length) failures.push(`${b.brokenImages.length} image(s) failed to load (they show as blank/grey boxes) — replace them with photos from find_images or an intentional gradient/icon block: ${b.brokenImages.slice(0, 3).join(", ")}`);
-          if (b.horizontalOverflowPx > 2) failures.push(`The desktop layout overflows horizontally by ${b.horizontalOverflowPx}px (content is wider than the screen).`);
-          if (mobile && mobile.horizontalOverflowPx > 2) failures.push(`The mobile layout (390px) overflows horizontally by ${mobile.horizontalOverflowPx}px — make it responsive.`);
-          // Layout audit: the slips a client notices first (overlaps, empty bands, buttons that do nothing).
           report.layout = { desktop: b.audit ?? null, mobile: mobile?.audit ?? null };
-          for (const [where, a] of [["desktop", b.audit], ["mobile (390px)", mobile?.audit]] as const) {
-            if (!a) continue;
-            for (const o of a.overlaps.slice(0, 2)) failures.push(`On ${where}, "${o.a}" and "${o.b}" are drawn on top of each other. Give them their own space (stack, wrap or add a gap).`);
-            for (const g of a.gaps.slice(0, 2)) failures.push(`On ${where} there is a ${g.heightPx}px empty band between "${g.after}" and "${g.before}". Remove the gap or fill it with the content that belongs there.`);
+          let ui = uiFailures(b, mobile);
+          // Problems the app already had before this task aren't this task's to fix (unless the task
+          // is a fix): they're reported to the user instead of pushing repair rounds.
+          if (ui.length && !fixTask) {
+            const before = await baselineUiFailures();
+            const known = new Set(before.map(normFailure));
+            const preexisting = ui.filter((f) => known.has(normFailure(f)));
+            if (preexisting.length) {
+              report.preexisting = preexisting;
+              ui = ui.filter((f) => !known.has(normFailure(f)));
+            }
           }
-          const dead = [...new Set([...(b.audit?.deadButtons ?? []), ...(mobile?.audit?.deadButtons ?? [])])];
-          if (dead.length) failures.push(`These buttons do nothing when clicked: ${dead.map((d) => `"${d}"`).join(", ")}. Make each one work (open the form, drawer or page it promises, or scroll to its section), or remove it.`);
+          failures.push(...ui);
 
           // Feature test: a tester uses the app like a visitor and reports features that look done
           // but don't work. Only once the page is mechanically clean, at most twice per task.
@@ -1034,6 +1067,9 @@ export async function runToolAgent(
     security.blocked ? `Security: ${security.text}${autoFix ? ` Codaq tried to fix them automatically (${autoFix.rounds} round${autoFix.rounds === 1 ? "" : "s"}, free).` : ""}` : autoFix ? `Security: Codaq found and fixed ${autoFix.fixed} security problem${autoFix.fixed === 1 ? "" : "s"} automatically (free).` : "",
     mergeConflicts.length ? `You edited ${mergeConflicts.join(", ")} while this task ran. Your version was kept and ${mergeConflicts.length === 1 ? "Codaq's change to it was" : "Codaq's changes to them were"} not applied — ask again if you still want it.` : "",
   ].filter(Boolean);
+  // Problems the app already had before this task: told, not silently "fixed" or hidden.
+  const preexisting = (result.verification?.report.preexisting as string[] | undefined) ?? [];
+  if (preexisting.length) notes.push(`Note: your app already had ${preexisting.length === 1 ? "a problem" : `${preexisting.length} problems`} before this request (for example: ${preexisting[0]!.split(/[.—]/)[0]}). This request didn't change ${preexisting.length === 1 ? "it" : "them"}. Ask Codaq to fix ${preexisting.length === 1 ? "it" : "them"}, or run Check project for details.`);
   const message = [summaryText(result.finalText) || (userStopped ? "Stopped." : "Done."), ...notes].join("\n\n");
   const web = hasWebEntry(ctx.files);
   const checks = {

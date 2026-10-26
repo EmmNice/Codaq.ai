@@ -312,4 +312,10 @@ describe("summaryText keeps internal tool names out of what builders read", () =
     const { summaryText } = await import("./loop.js");
     expect(summaryText("<summary>I added a build step and a checklist.</summary>")).toBe("I added a build step and a checklist.");
   });
+  it("drops <thinking> and <response> wrappers", async () => {
+    const { summaryText } = await import("./loop.js");
+    expect(summaryText("<thinking>The footer is in index.html.</thinking>\n<response>I changed the footer text.</response>")).toBe("I changed the footer text.");
+    expect(summaryText("<thinking>plan</thinking><summary>Done.</summary>")).toBe("Done.");
+    expect(summaryText("<thinking>never closed")).toBe("");
+  });
 });

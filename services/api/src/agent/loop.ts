@@ -158,8 +158,12 @@ export function parsePlanText(text: string): string[] {
 }
 
 export function summaryText(text: string): string {
-  const s = text.match(/<summary>([\s\S]*?)(<\/summary>|$)/)?.[1]?.trim();
-  return plainToolNames((s || text.replace(/<plan>[\s\S]*?(<\/plan>|$)/, "").trim()).slice(0, 6000));
+  // Some models wrap their reply in <thinking>/<response>; builders should only see the answer.
+  const clean = text
+    .replace(/<thinking>[\s\S]*?(<\/thinking>|$)/g, "")
+    .replace(/<\/?response>/g, "");
+  const s = clean.match(/<summary>([\s\S]*?)(<\/summary>|$)/)?.[1]?.trim();
+  return plainToolNames((s || clean.replace(/<plan>[\s\S]*?(<\/plan>|$)/, "").trim()).slice(0, 6000));
 }
 
 /**
