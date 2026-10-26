@@ -447,6 +447,21 @@ export default function SettingsPage() {
                     )}
                   </li>
                 ))}
+                {Boolean(data.newModels?.length) && (
+                  <li className="px-4 py-3">
+                    <p className="text-white">Models not in Codaq&rsquo;s list</p>
+                    <p className="mt-0.5 text-[11px] text-slate">
+                      Checked hourly with a real call. A model that answers still needs a label, a verified price and a plan before customers can use it.
+                    </p>
+                    <ul className="mt-2 flex flex-wrap gap-2">
+                      {data.newModels!.map((m) => (
+                        <li key={m.id} title={`${m.id} · checked ${new Date(m.checkedAt).toLocaleString()}`} className={cn("rounded-md border px-2 py-0.5 text-[11px]", m.ok ? "border-success/30 text-success" : "border-white/10 text-slate")}>
+                          {m.provider ? `${m.provider} ` : ""}{m.name}: {m.ok ? "answers, ready to add" : "not open to this account"}
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                )}
                 {data.alarms.map((a) => (
                   <li key={a.name} className="flex items-center gap-3 px-4 py-3">
                     <div className="min-w-0 flex-1">

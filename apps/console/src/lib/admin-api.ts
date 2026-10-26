@@ -430,6 +430,8 @@ export interface Settings {
   capsToday: { rawCostMicro: number; freeRawCostMicro: number } | null;
   markupBounds: { min: number; max: number };
   integrations: { name: string; status: string; detail: unknown }[];
+  /** Models AWS offers that aren't in Codaq's list, with the hourly real-call result. */
+  newModels?: { id: string; name: string; provider: string; ok: boolean; checkedAt: string; since?: string }[];
   alarms: Alarm[];
   staff: { email: string; role: Role; enabled: boolean; status?: string; createdAt: string | null }[];
   permissions: { action: string; roles: string[] }[];

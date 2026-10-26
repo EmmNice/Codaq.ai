@@ -7,9 +7,11 @@
 import { checkModelAccess } from "../lib/model-access.js";
 
 export async function main() {
-  const { access, granted, lost } = await checkModelAccess();
+  const { access, granted, lost, discovered, newlyCallable } = await checkModelAccess();
   const summary = Object.fromEntries(Object.entries(access).map(([id, a]) => [id, a.ok ? "available" : "waiting"]));
-  console.log(JSON.stringify({ job: "model-access", granted, lost, models: summary }));
+  const notListed = Object.fromEntries(Object.entries(discovered).map(([id, d]) => [id, d.ok ? "answers" : "refused"]));
+  console.log(JSON.stringify({ job: "model-access", granted, lost, models: summary, notListed }));
+  if (newlyCallable.length) console.warn(`NEW MODELS ANSWERING (not in Codaq's list yet): ${newlyCallable.join(", ")}. Add them in models.ts with a verified price to offer them`);
   if (granted.length) console.warn(`MODEL ACCESS GRANTED: ${granted.join(", ")} — now offered to the plans that include them`);
   if (lost.length) console.error(`MODEL ACCESS LOST: ${lost.join(", ")} — hidden from customers again`);
   return { granted, lost, models: summary };
