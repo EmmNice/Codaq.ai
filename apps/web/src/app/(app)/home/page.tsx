@@ -4,7 +4,7 @@ import { useByokKeys } from "@/lib/byok";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowUp, ChevronRight, GitPullRequest, LayoutDashboard, Loader2, Plus, ShieldCheck, ShoppingBag, Sparkles, CalendarDays, Table2, X, Zap } from "lucide-react";
+import { ArrowUp, ChevronRight, GitPullRequest, LayoutDashboard, Loader2, Plus, ShoppingBag, Sparkles, CalendarDays, Table2, X } from "lucide-react";
 import { RepoPicker } from "@/components/workspace/repo-picker";
 import { VoiceButton } from "@/components/prompt/voice-button";
 import { Alert, cn } from "@codaq/ui";
@@ -12,7 +12,7 @@ import { maskChatSecrets, onlySecrets, SECRET_REMOVED_MESSAGE } from "@codaq/cor
 import { createProject, nameFromPrompt } from "@/components/app/new-project";
 import { useSession } from "@/components/app/session";
 import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker";
-import { useAutonomy, useModelChoice } from "@/lib/agent-prefs";
+import { useModelChoice } from "@/lib/agent-prefs";
 import type { Project } from "@/lib/api";
 import { queueAutostart } from "@/lib/autostart";
 import { takePendingPrompt } from "@/lib/pending-prompt";
@@ -77,7 +77,6 @@ export default function HomePage() {
   const greetingName = firstName.charAt(0).toUpperCase() + firstName.slice(1);
   const canSend = prompt.trim().length >= 3 && !busy && me.status === "ACTIVE";
   const [repoPicker, setRepoPicker] = useState(false);
-  const [autonomy, setAutonomy] = useAutonomy();
 
   async function start() {
     if (!canSend) return;
@@ -197,16 +196,6 @@ export default function HomePage() {
                   title="Work on a GitHub or GitLab repository"
                 >
                   <GitPullRequest className="size-4" /> <span className="hidden sm:inline">Repository</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAutonomy(autonomy === "auto" ? "ask" : "auto")}
-                  aria-pressed={autonomy === "auto"}
-                  title={autonomy === "auto" ? "Autonomous: Codaq does sensitive steps (deleting your files, new packages, destructive commands) without asking. Click to make it ask first." : "Codaq asks before sensitive steps. Click to let it work autonomously without asking."}
-                  className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs transition", autonomy === "auto" ? "bg-pink/20 text-white ring-1 ring-pink/40" : "bg-white/[0.06] text-slate-2 hover:text-white")}
-                >
-                  {autonomy === "auto" ? <Zap className="size-3.5" /> : <ShieldCheck className="size-3.5" />}
-                  {autonomy === "auto" ? "Autonomous" : "Ask first"}
                 </button>
               </div>
               <div className="flex items-center gap-2">

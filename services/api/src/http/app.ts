@@ -169,7 +169,12 @@ export const main = handler(async (event: AuthedEvent) => {
         // enforces it. `models`: what the mode builds with on the plan that unlocks it (upgrade dialog).
         modes: MODE_ORDER.map((m) => {
           const plan = modesForPlan(p.plan).includes(m) ? p.plan : minPlanForMode(m);
+          // Every model this plan can use in this mode (and the plan's other modes), strongest first,
+          // so the upgrade dialog lists everything that unlocks, not only the first model in a list.
           const ids = new Set<string>();
+          for (const mm of [...modesForPlan(plan)].reverse())
+            for (const id of [...MODES[mm].models.agent.heavy, ...MODES[mm].models.agent.standard, ...MODES[mm].models.agent.light, ...MODES[mm].models.chat])
+              if (planAllowsModel(plan, id, pm ?? undefined) && modelReachable(id, approved)) ids.add(id);
           for (const c of ["light", "standard", "heavy"] as const) {
             const id = modeModelFor(m, plan, "agent", c, approved, pm ?? undefined);
             if (id) ids.add(id);

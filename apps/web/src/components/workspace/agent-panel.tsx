@@ -27,7 +27,7 @@ import { ClipboardList, Copy, Hammer, GitPullRequest,
 } from "lucide-react";
 import { cn, LogoMark } from "@codaq/ui";
 import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker";
-import { useModelChoice, type Autonomy } from "@/lib/agent-prefs";
+import { useModelChoice } from "@/lib/agent-prefs";
 import { securityView, type BuildChecks, type Generation, type SecurityReport } from "@/lib/api";
 import { Markdown } from "./markdown";
 
@@ -108,8 +108,6 @@ export function AgentPanel({
   secret = null,
   onDecide,
   onSecret,
-  autonomy = "ask",
-  onAutonomyChange,
   starting,
   onPickRepo,
   planMode = false,
@@ -141,8 +139,6 @@ export function AgentPanel({
   secret?: PendingSecret | null;
   /** value null = skip. */
   onSecret?: (requestId: string, value: string | null) => void;
-  autonomy?: Autonomy;
-  onAutonomyChange?: (a: Autonomy) => void;
   /** Plan mode: Codaq replies with a plan to approve; nothing changes until "Build this plan". */
   planMode?: boolean;
   onPlanModeChange?: (on: boolean) => void;
@@ -418,18 +414,6 @@ export function AgentPanel({
                   className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs transition", planMode ? "bg-pink/20 text-white ring-1 ring-pink/40" : "bg-white/[0.06] text-slate-2 hover:text-white")}
                 >
                   <ClipboardList className="size-3.5" /> Plan
-                </button>
-              )}
-              {onAutonomyChange && canBuild && !planMode && (
-                <button
-                  type="button"
-                  onClick={() => onAutonomyChange(autonomy === "auto" ? "ask" : "auto")}
-                  aria-pressed={autonomy === "auto"}
-                  title={autonomy === "auto" ? "Autonomous: Codaq does sensitive steps (deleting your files, new packages, destructive commands) without asking. Click to make it ask first." : "Codaq asks before sensitive steps. Click to let it work autonomously without asking."}
-                  className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs transition", autonomy === "auto" ? "bg-pink/20 text-white ring-1 ring-pink/40" : "bg-white/[0.06] text-slate-2 hover:text-white")}
-                >
-                  {autonomy === "auto" ? <Zap className="size-3.5" /> : <ShieldCheck className="size-3.5" />}
-                  {autonomy === "auto" ? "Autonomous" : "Ask first"}
                 </button>
               )}
             </div>

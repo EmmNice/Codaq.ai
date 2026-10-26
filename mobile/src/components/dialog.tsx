@@ -143,3 +143,16 @@ function DialogView({ dialog }: { dialog: DialogRequest }) {
     </Modal>
   );
 }
+
+/**
+ * Asked once, on a paid user's first message: Ask first or Autonomous. Resolves with the choice
+ * (the caller saves it; Settings → AI & agent changes it later).
+ */
+export function chooseAutonomy(): Promise<"ask" | "auto"> {
+  return new Promise((resolve) =>
+    showDialog("How should Codaq work?", "Ask first: Codaq stops and asks before sensitive steps (deleting files, adding packages, risky commands).\n\nAutonomous: it works through the whole task without stopping. You can still message it while it works.\n\nYou can change this any time in Settings → AI & agent.", [
+      { text: "Autonomous", onPress: () => resolve("auto") },
+      { text: "Ask first", onPress: () => resolve("ask") },
+    ]),
+  );
+}

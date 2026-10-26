@@ -21,11 +21,11 @@ import { config } from "@/lib/config";
 import { useAppConfig } from "@/lib/app-config";
 import { useDeviceLayout } from "@/lib/device";
 import { userMessage } from "@/lib/errors";
-import { useAutonomy, useModelChoice } from "@/lib/prefs";
+import { useAutonomy, useAutonomyChosen, useModelChoice, usePlanDefault } from "@/lib/prefs";
 import { useMe, useSession } from "@/lib/session";
 import { radius, useTheme } from "@/lib/theme";
 import { useAgent } from "@/lib/use-agent";
-import { showDialog } from "@/components/dialog";
+import { chooseAutonomy, showDialog } from "@/components/dialog";
 
 /**
  * Port of apps/web/src/app/(app)/workspace/page.tsx. Phones: Chat / Preview / Code tabs at the
@@ -84,6 +84,10 @@ export default function ProjectScreen() {
   const { refreshProjects } = useSession();
   const [model, setModel] = useModelChoice();
   const [autonomy, setAutonomy] = useAutonomy();
+  // Ask first / Autonomous and Plan mode are paid features (the server enforces it too).
+  const paid = me.plan !== "FREE";
+  const autonomyChosen = useAutonomyChosen();
+  const [planDefault] = usePlanDefault();
   const [checkOpen, setCheckOpen] = useState(false);
   const [cloudOpen, setCloudOpen] = useState(false);
   const byokKeys = useByokKeys(me.plan !== "FREE");
@@ -96,7 +100,16 @@ export default function ProjectScreen() {
   const [repoPicker, setRepoPicker] = useState(false);
   const [pushing, setPushing] = useState(false);
   const autostarted = useRef(false);
-  const { load, send, setLoadError } = agent;
+  const { load, send: sendNow, setLoadError } = agent;
+  // A paid user's first message asks once how Codaq should work (saved; Settings changes it).
+  const send: typeof sendNow = async (prompt, opts = {}) => {
+    if (paid && !autonomyChosen && !opts.fixError && !opts.securityFix && !opts.auto) {
+      const pick = await chooseAutonomy();
+      setAutonomy(pick);
+      return sendNow(prompt, { ...opts, autonomy: pick });
+    }
+    return sendNow(prompt, opts);
+  };
 
   // Initial load, then start the first prompt typed on the home screen (once).
   useEffect(() => {
@@ -105,7 +118,7 @@ export default function ProjectScreen() {
         if (params.prompt && !autostarted.current) {
           autostarted.current = true;
           router.setParams({ prompt: undefined });
-          void send(params.prompt);
+          void send(params.prompt, paid && planDefault ? { plan: true } : {});
         }
       })
       .catch((e: unknown) => setLoadError(userMessage(e)));
@@ -296,8 +309,8 @@ export default function ProjectScreen() {
             disabled={me.status !== "ACTIVE"}
             model={model}
             onModelChange={setModel}
-            autonomy={autonomy}
-            onAutonomyChange={setAutonomy}
+            paid={paid}
+            planDefault={planDefault}
             onSend={(p, plan, attachments) => void send(p, { ...(plan ? { plan: true } : {}), ...(attachments ? { attachments } : {}) })}
             onBuildPlan={(plan) => void send(`Build this plan.\n\n${plan}`)}
             projectId={projectId}
