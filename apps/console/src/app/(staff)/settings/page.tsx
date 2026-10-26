@@ -401,11 +401,14 @@ export default function SettingsPage() {
                       <Pill value={i.status} />
                     </div>
                     {isPayments(i.detail) && (
-                      <p className="mt-1 text-[11px] text-slate">
-                        {i.detail.secretKey
-                          ? `API key set · ${i.detail.mode === "live" ? "live mode" : "sandbox (no real charges)"}${i.detail.webhook ? " · webhook connected" : " · webhook not registered: run services/api/scripts/bachs-webhook.ts"}`
-                          : "No API key: add bachsSecretKey to the app secret."}
-                      </p>
+                      <>
+                        <p className="mt-1 text-[11px] text-slate">
+                          {i.detail.secretKey
+                            ? `API key set · ${i.detail.mode === "live" ? "live mode" : "sandbox (no real charges)"}${i.detail.webhook ? " · webhook connected" : " · webhook not registered"}`
+                            : "Not connected yet."}
+                        </p>
+                        {can.paymentKeys(staff.roles ?? [staff.role]) && <ConnectBachs connected={i.detail.secretKey} onSaved={async (m) => (setNotice(m), await refresh())} />}
+                      </>
                     )}
                     {Array.isArray(i.detail) && (
                       <ul className="mt-2 flex flex-wrap gap-2">
@@ -586,5 +589,68 @@ function SpendCapsCard({ data, roles, onSaved }: { data: Settings; roles: string
         }}
       />
     </Card>
+  );
+}
+
+/**
+ * Paste the Bachs secret key (SUPER_ADMIN). The server checks it with Bachs, stores it, registers
+ * the webhook and stores its signing secret. The key never comes back to the browser.
+ */
+function ConnectBachs({ connected, onSaved }: { connected: boolean; onSaved: (message: string) => Promise<void> }) {
+  const [open, setOpen] = useState(!connected);
+  const [key, setKey] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const valid = /^sk_(live|sandbox)_[A-Za-z0-9_-]{8,}$/.test(key.trim());
+  if (!open) {
+    return (
+      <button type="button" className="mt-2 text-xs text-accent-300 hover:underline" onClick={() => setOpen(true)}>
+        Replace the Bachs key
+      </button>
+    );
+  }
+  return (
+    <div className="mt-3 space-y-2 rounded-lg border border-line-soft p-3">
+      <label className="block text-xs text-slate-2">
+        Bachs secret key
+        <input
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+          placeholder="sk_live_…"
+          className={cn(inputClass, "mt-1.5 font-mono")}
+        />
+      </label>
+      <p className="text-[11px] text-slate">
+        In Bachs: Developer Portal → API keys → copy the secret key (live mode for real payments). Saving checks the key with Bachs, connects Codaq&apos;s webhook for you and turns payments on within 5 minutes.
+        The key is stored encrypted and is never shown again.
+      </p>
+      <div className="flex gap-2">
+        <button type="button" disabled={!valid} onClick={() => setConfirming(true)} className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40">
+          Connect Bachs
+        </button>
+        {connected && (
+          <button type="button" onClick={() => (setOpen(false), setKey(""))} className="rounded-lg px-3 py-1.5 text-xs text-slate hover:text-white">
+            Cancel
+          </button>
+        )}
+      </div>
+      <ReasonDialog
+        open={confirming}
+        title="Connect Bachs?"
+        description="Codaq will start taking payments with this key. The change is written to the audit log (only the key's last 4 characters)."
+        confirmLabel="Connect"
+        onClose={() => setConfirming(false)}
+        onConfirm={async (reason) => {
+          // Errors (wrong key, missing permission) are shown in the dialog.
+          const r = await adminApi.connectBachs({ secretKey: key.trim(), reason });
+          setKey("");
+          setOpen(false);
+          const missing = r.webhook.missingEvents.length ? ` Add these webhook events in Bachs: ${r.webhook.missingEvents.join(", ")}.` : "";
+          await onSaved(`Bachs connected (${r.mode}, key ending ${r.keyEnding}); webhook ${r.webhook.action}. Payments are on within ${r.activeWithinMinutes} minutes.${missing}`);
+        }}
+      />
+    </div>
   );
 }

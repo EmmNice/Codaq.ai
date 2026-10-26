@@ -113,6 +113,8 @@ export class AdminApi extends Construct {
     allow(["cloudfront:CreateInvalidation"], [`arn:aws:cloudfront::${Aws.ACCOUNT_ID}:distribution/${props.appsDistributionId}`]);
     // Settings: integration status (secret values are only checked for presence, never returned).
     props.appSecret.grantRead(handler);
+    // Connect Bachs (SUPER_ADMIN): store the pasted secret key and the webhook signing secret.
+    allow(["secretsmanager:PutSecretValue"], [props.appSecret.secretArn]);
     allow(["sns:ListSubscriptionsByTopic"], [props.alertTopic.topicArn]);
     // Credit allocation: notify on-call staff that a request is pending/decided (best-effort).
     allow(["sns:Publish"], [props.alertTopic.topicArn]);
