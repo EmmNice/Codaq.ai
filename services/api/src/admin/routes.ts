@@ -18,6 +18,8 @@ export const ADMIN_ROUTES = [
   ["GET", "/v1/ai"],
   ["GET", "/v1/ai/usage"],
   ["GET", "/v1/evals"],
+  ["POST", "/v1/evals/run"],
+  ["POST", "/v1/evals/stop"],
   ["GET", "/v1/generations"],
   ["GET", "/v1/generations/detail"],
   ["GET", "/v1/logs"],

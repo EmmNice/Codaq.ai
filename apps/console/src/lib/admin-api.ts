@@ -168,7 +168,27 @@ export interface AiOps {
 export interface EvalRun {
   createdAt: string;
   metrics: Record<string, string | number>;
-  results: { id: string; category: string; split: string; passed: boolean; failures: string[]; latencyMs: number; chargedMicro: number }[];
+  /** "manual" (run by hand), "deploy", "schedule"; older runs have none. */
+  trigger?: string;
+  suite?: "quick" | "full";
+  /** Cases that passed in the previous run of the same set and fail now. */
+  regressions?: string[];
+  note?: string | null;
+  results: { id: string; category: string; split: string; passed: boolean; flaky?: boolean; failures: string[]; latencyMs: number; chargedMicro: number; rawCostMicro?: number }[];
+}
+
+export interface ActiveRegression {
+  runId: string;
+  trigger: string;
+  suite: string;
+  startedAt: string;
+  updatedAt: string;
+  done: number;
+  passed: number;
+  total: number;
+  current: string | null;
+  chargedMicro: number;
+  stopRequested: boolean;
 }
 
 export interface GenerationRow {
@@ -412,6 +432,7 @@ export interface PlatformConfig {
   supportDailyCapUsd: number;
   diagnosticsMarkupX: number;
   videoClips: { enabled: boolean; maxPerTask: number; allowHd: boolean; paidPlansOnly: boolean; markupX: number };
+  regression: { afterDeploy: "off" | "quick" | "full"; scheduled: "off" | "quick" | "full"; everyHours: number; maxUsdPerRun: number; retryFailures: boolean };
   spendingCaps: { enabled: boolean; presetsUsd: number[]; minUsd: number; maxUsd: number; allowCustom: boolean; defaultWarnPct: number[]; maxWarnings: number };
   updatedAt?: string;
   updatedBy?: string;
@@ -497,7 +518,9 @@ export const adminApi = {
   act: (sub: string, action: UserAction) => call<{ user: UserSummary }>(`/v1/users/${enc(sub)}/actions`, { body: action, idempotencyKey: crypto.randomUUID() }),
 
   ai: () => call<AiOps>("/v1/ai"),
-  evals: () => call<{ runs: EvalRun[] }>("/v1/evals"),
+  evals: () => call<{ runs: EvalRun[]; active: ActiveRegression | null }>("/v1/evals"),
+  runRegression: (suite: "quick" | "full") => call<{ started: boolean }>("/v1/evals/run", { body: { suite } }),
+  stopRegression: (runId: string) => call<{ stopping: boolean }>("/v1/evals/stop", { body: { runId } }),
   generations: (p: { day?: string; cursor?: string | null } = {}) => call<{ day: string; generations: GenerationRow[]; cursor: Cursor }>(`/v1/generations${qs(p)}`),
   generation: (key: string) => call<{ generation: GenerationDetail }>(`/v1/generations/detail${qs({ key })}`),
   logs: (p: { fn?: string; level?: "error" | "warn" | "all"; hours?: number }) => call<{ function: string; functions: string[]; events: LogEvent[] }>(`/v1/logs${qs(p)}`),
@@ -810,6 +833,7 @@ export const can = {
   ban: (role: Role) => can.has(role, "users:ban"),
   setPlan: (role: Role) => can.has(role, "users:setplan"),
   stopRun: (role: Role) => can.has(role, "runtime:write"),
+  runRegression: (role: Role) => can.has(role, "settings:write") || can.has(role, "plans:write"),
   readLogs: (role: Role) => can.has(role, "logs:read"),
   unpublish: (role: Role) => can.has(role, "projects:write"),
   blockIp: (role: Role) => can.has(role, "security:write"),

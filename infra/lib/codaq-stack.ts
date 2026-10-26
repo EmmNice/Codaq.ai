@@ -21,6 +21,7 @@ import type { StageConfig } from "../config/stages.js";
 import { AdminApi } from "./constructs/admin-api.js";
 import { AgentWorkspace } from "./constructs/agent-workspace.js";
 import { CodeRunner } from "./constructs/code-runner.js";
+import { Regression, regressionFunctionName } from "./constructs/regression.js";
 import { CustomerAuth } from "./constructs/customer-auth.js";
 import { Backups } from "./constructs/backups.js";
 import { MediaStack } from "./constructs/media-stack.js";
@@ -213,6 +214,12 @@ export class CodaqStack extends Stack {
       fn.addToRolePolicy(invokeBroadcast);
     }
     admin.handler.addEnvironment("EMAIL_ASSETS_URL", web.url);
+
+    // Automatic regression runs of the recorded agent tasks (after deploys, on a timer, from the
+    // Console). The Console starts runs by function name, like the broadcast above.
+    new Regression(this, "Regression", { config, table: data.table, userPoolArn: customers.userPool.userPoolArn, alerts });
+    admin.handler.addEnvironment("REGRESSION_FUNCTION", regressionFunctionName(config));
+    admin.handler.addToRolePolicy(new iam.PolicyStatement({ actions: ["lambda:InvokeFunction"], resources: [`arn:aws:lambda:${Aws.REGION}:${Aws.ACCOUNT_ID}:function:${regressionFunctionName(config)}`] }));
     // Connect Bachs registers <PUBLIC_API_URL>/billing/webhook.
     admin.handler.addEnvironment("PUBLIC_API_URL", platform.httpUrl);
 

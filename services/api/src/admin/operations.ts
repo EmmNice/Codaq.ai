@@ -10,6 +10,7 @@ import { platformConfig, spendCaps } from "../lib/platform-config.js";
 import { ACTIVE_RUNS, finishRun, getRun } from "../runner/runs.js";
 import { dailyCounters, globalCounters, gsi2Page, isDay, page, rate, staffAudit } from "./common.js";
 import type { Staff } from "./rbac.js";
+import { activeRegression } from "./regression.js";
 import { alarmStates, customerTotals } from "./platform.js";
 
 /** Counts every matching item across all pages. */
@@ -151,7 +152,7 @@ export async function aiOperations() {
 /** Agent eval runs written by services/api/eval (newest first). */
 export async function evalRuns() {
   const res = await page({ KeyConditionExpression: "PK = :pk", ExpressionAttributeValues: { ":pk": `EVAL#${env.stage}` }, ScanIndexForward: false, Limit: 20 });
-  return { runs: res.items.map(({ PK, SK, ...r }) => r) };
+  return { runs: res.items.map(({ PK, SK, ...r }) => r), active: await activeRegression().catch(() => null) };
 }
 
 // ───────────────────────── Agent monitoring ─────────────────────────

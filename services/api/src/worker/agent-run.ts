@@ -86,6 +86,7 @@ import { matchTemplate } from "@codaq/kits";
 import { gateView, repairBrief, isBlocking, type GateFinding, type GateReport } from "@codaq/core";
 import { cachedInspector, securityGate } from "../security/gate.js";
 import { saveSecurityReport } from "../lib/security-reports.js";
+import { plainProblems } from "./plain-problems.js";
 import { applyAutofix, clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext } from "../agent/tools.js";
 import { appDatabaseEnv, countAppDatabases, DB_HELPER_JS, DSQL_RULES, provisionAppDatabase, sandboxDbVars } from "../lib/app-db.js";
 import { Workspace } from "../agent/sandbox.js";
@@ -1069,7 +1070,10 @@ export async function runToolAgent(
   ].filter(Boolean);
   // Problems the app already had before this task: told, not silently "fixed" or hidden.
   const preexisting = (result.verification?.report.preexisting as string[] | undefined) ?? [];
-  if (preexisting.length) notes.push(`Note: your app already had ${preexisting.length === 1 ? "a problem" : `${preexisting.length} problems`} before this request (for example: ${preexisting[0]!.split(/[.—]/)[0]}). This request didn't change ${preexisting.length === 1 ? "it" : "them"}. Ask Codaq to fix ${preexisting.length === 1 ? "it" : "them"}, or run Check project for details.`);
+  if (preexisting.length) {
+    const kinds = plainProblems(preexisting);
+    notes.push(`Note: your app already had ${kinds.length === 1 ? `a problem before this request: ${kinds[0]}` : `some problems before this request: ${kinds.join(", ")}`}. This request didn't change ${kinds.length === 1 ? "it" : "them"}. Ask Codaq to fix ${kinds.length === 1 ? "it" : "them"}, or run Check project for details.`);
+  }
   const message = [summaryText(result.finalText) || (userStopped ? "Stopped." : "Done."), ...notes].join("\n\n");
   const web = hasWebEntry(ctx.files);
   const checks = {

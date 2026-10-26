@@ -18,7 +18,7 @@ import { capsFor, platformConfig, savePlatformConfig, spendCaps } from "../lib/p
 import { appSecret } from "../lib/secrets.js";
 import { blockIp, unblockIp } from "../lib/waf.js";
 import { dailyCounters, globalCounters, gsi2Page, isDay, page, Reason, staffAudit } from "./common.js";
-import { ASSIGNABLE_ROLES } from "@codaq/core";
+import { ASSIGNABLE_ROLES, REGRESSION_SUITES } from "@codaq/core";
 import type { Staff } from "./rbac.js";
 
 const STAFF_GROUPS = ["SUPER_ADMIN", ...ASSIGNABLE_ROLES, "VIEWER", "SUPPORT", "ADMIN"];
@@ -314,6 +314,7 @@ export const SettingsBody = z.object({
   supportDailyCapUsd: z.number().min(0).max(1000).optional(),
   diagnosticsMarkupX: z.number().min(1).max(10).optional(),
   videoClips: z.object({ enabled: z.boolean(), maxPerTask: z.number().int().min(0).max(6), allowHd: z.boolean(), paidPlansOnly: z.boolean(), markupX: z.number().min(1).max(10) }).optional(),
+  regression: z.object({ afterDeploy: z.enum(REGRESSION_SUITES), scheduled: z.enum(REGRESSION_SUITES), everyHours: z.number().int().min(6).max(720), maxUsdPerRun: z.number().min(1).max(200), retryFailures: z.boolean() }).optional(),
   /** Options customers choose their own monthly spending limit from. */
   spendingCaps: z
     .object({

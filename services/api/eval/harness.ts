@@ -20,6 +20,12 @@ const TURNSTILE_TEST_TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
 import { deleteOwnerDatabases } from "../src/lib/app-db.js";
 
 export type FileMap = Record<string, string>;
+export interface HarnessSnapshot {
+  email: string;
+  password: string;
+  sub: string;
+  lockOwner: string;
+}
 
 const cognito = new CognitoIdentityProviderClient({});
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
@@ -39,13 +45,33 @@ export class Harness {
 
   constructor(private stack: string) {}
 
-  async setup(balanceMicro: number) {
+  private async loadOutputs() {
     const cf = new CloudFormationClient({});
     const s = await cf.send(new DescribeStacksCommand({ StackName: this.stack }));
     this.out = Object.fromEntries((s.Stacks?.[0]?.Outputs ?? []).map((o) => [o.OutputKey!, o.OutputValue!]));
+  }
+
+  /** What another process needs to carry on with the same test account (regression runner hand-off). */
+  snapshot(): HarnessSnapshot {
+    return { email: this.email, password: this.password, sub: this.sub, lockOwner: this.lock?.owner ?? "" };
+  }
+
+  /** Picks up a run another invocation started: same account, same lock; signs in again. */
+  async resume(snap: HarnessSnapshot) {
+    await this.loadOutputs();
+    this.email = snap.email;
+    this.password = snap.password;
+    this.sub = snap.sub;
+    this.lock = new TestLock(this.out.TableName!, `eval:${this.stack}`, snap.lockOwner);
+    await this.lock.acquire(0);
+    this.token = await this.login();
+  }
+
+  async setup(balanceMicro: number, opts: { lockWaitMs?: number } = {}) {
+    await this.loadOutputs();
     // Never clean up while another live suite is using the shared simulator account.
     this.lock = new TestLock(this.out.TableName!, `eval:${this.stack}`);
-    await this.lock.acquire();
+    await this.lock.acquire(opts.lockWaitMs);
     await this.removeStaleTestAccounts();
     await this.resetSignupCounters();
     const r = await this.api("POST", "/auth/signup", { email: this.email, password: this.password, name: "Eval" }, "");

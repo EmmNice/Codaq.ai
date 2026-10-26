@@ -18,13 +18,17 @@ const KEY = { PK: "TESTLOCK", SK: "SES_SIMULATOR" };
 export const LEASE_MS = 5 * 60_000;
 
 export class TestLock {
-  readonly owner = `${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  readonly owner: string;
   private timer: NodeJS.Timeout | null = null;
 
+  /** `owner`: continue holding a lock an earlier process took (regression runner hand-off). */
   constructor(
     private readonly table: string,
     private readonly label: string,
-  ) {}
+    owner?: string,
+  ) {
+    this.owner = owner || `${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  }
 
   private put(now: number) {
     return ddb.send(
