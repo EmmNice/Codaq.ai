@@ -113,6 +113,8 @@ export function AgentPanel({
   planMode = false,
   onPlanModeChange,
   onBuildPlan,
+  onDetails,
+  onStillBroken,
 }: {
   generations: Generation[];
   stream: StreamState | null;
@@ -143,6 +145,10 @@ export function AgentPanel({
   planMode?: boolean;
   onPlanModeChange?: (on: boolean) => void;
   onBuildPlan?: (plan: string) => void;
+  /** Details of a finished task: its steps and the changes it made. */
+  onDetails?: (g: Generation) => void;
+  /** After a bug fix: "Still broken" sends Codaq back with the evidence (Debug mode follow-up). */
+  onStillBroken?: (g: Generation) => void;
 }) {
   const { me } = useSession();
   // Own API keys appear in the picker on paid plans (the server enforces the plan too).
@@ -229,6 +235,11 @@ export function AgentPanel({
                   {g.stopped === "user" && <span>stopped</span>}
                   {g.stopped === "limit" && <span className="text-warning">hit length limit</span>}
                   {g.message && <CopyButton text={g.message} />}
+                  {onDetails && (g.files.length > 0 || (g.steps?.length ?? 0) > 0) && (
+                    <button type="button" onClick={() => onDetails(g)} className="inline-flex items-center gap-1 hover:text-white" title="Every step and change this task made">
+                      Details
+                    </button>
+                  )}
                   {i < generations.length - 1 && g.version && (
                     <button type="button" onClick={() => onRestore(i)} className="ml-auto inline-flex items-center gap-1 hover:text-white" title="Restore the project to this point">
                       <RotateCcw className="size-3" /> Restore
@@ -238,6 +249,7 @@ export function AgentPanel({
               }
             />
             )}
+            {g.intent === "debug" && i === generations.length - 1 && !stream && onStillBroken && <DebugCheck onStillBroken={() => onStillBroken(g)} />}
           </Turn>
           ),
         )}
@@ -482,6 +494,23 @@ function CopyButton({ text }: { text: string }) {
     >
       {done ? <Check className="size-3" /> : <Copy className="size-3" />} {done ? "Copied" : "Copy"}
     </button>
+  );
+}
+
+/** Debug mode's last step: the person confirms the fix (like a teammate would) or sends it back. */
+function DebugCheck({ onStillBroken }: { onStillBroken: () => void }) {
+  const [answer, setAnswer] = useState<"fixed" | null>(null);
+  if (answer === "fixed") return <p className="px-1 text-xs text-success">Great, marked as fixed.</p>;
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-xs text-slate-2">
+      <span className="mr-auto">Try it in the preview. Is the problem gone?</span>
+      <button type="button" onClick={() => setAnswer("fixed")} className="btn-outline px-3 py-1 text-xs">
+        <Check className="size-3.5" /> Fixed
+      </button>
+      <button type="button" onClick={onStillBroken} className="btn-primary px-3 py-1 text-xs">
+        Still broken
+      </button>
+    </div>
   );
 }
 

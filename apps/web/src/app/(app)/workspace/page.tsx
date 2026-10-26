@@ -28,6 +28,7 @@ import { buildApp } from "@/lib/preview/build";
 import { previewDocument } from "@/lib/preview/html";
 import { CodaqSocket, type ServerMessage } from "@/lib/ws-client";
 import { confirmDialog } from "@/components/app/confirm";
+import { TaskDetails } from "@/components/workspace/task-details";
 import { maskChatSecrets, onlySecrets, SECRET_REMOVED_MESSAGE } from "@codaq/core";
 
 type FileMap = Record<string, string>;
@@ -138,6 +139,8 @@ function Workspace() {
   const sendRef = useRef<((prompt: string, model: ModelChoice, fixError?: string, auto?: boolean, securityFix?: boolean, plan?: boolean) => Promise<void>) | null>(null);
   /** Plan mode: the next message gets a plan to approve instead of a build. */
   const [planMode, setPlanMode] = useState(false);
+  /** The finished task whose Details are open. */
+  const [details, setDetails] = useState<Generation | null>(null);
   // Keep a ref in sync so socket callbacks always see the latest stream state.
   const updateSteers = useCallback((next: SteerItem[]) => {
     steersRef.current = next;
@@ -490,8 +493,11 @@ function Workspace() {
   useEffect(() => {
     autoFixRef.current = autoFix;
   }, [autoFix]);
+  /** The preview's latest runtime problems: evidence for "Still broken". */
+  const lastProblems = useRef<string[]>([]);
   const onPreviewProblems = useCallback(
     (problems: string[]) => {
+      lastProblems.current = problems.slice(0, 8);
       if (awaitingCheck.current) autoFix(problems);
     },
     [autoFix],
@@ -757,6 +763,18 @@ function Workspace() {
           }}
         />
       )}
+      {details && (
+        <TaskDetails
+          projectId={projectId}
+          generation={details}
+          onClose={() => setDetails(null)}
+          onOpenFile={(f) => {
+            setDetails(null);
+            setActiveFile(f);
+            show("code");
+          }}
+        />
+      )}
       {repoPicker && projectId && <RepoPicker projectId={projectId} onClose={() => setRepoPicker(false)} onLinked={async () => void (await load())} />}
 
       <div className="flex min-h-0 flex-1">
@@ -773,6 +791,14 @@ function Workspace() {
             disabled={me.status !== "ACTIVE"}
             onSend={(p, m) => void send(p, m, undefined, false, false, planMode)}
             planMode={planMode}
+            onDetails={setDetails}
+            onStillBroken={(g) => {
+              const evidence = lastProblems.current.length ? `\n\nWhat the preview reports now:\n${lastProblems.current.join("\n")}` : "";
+              void send(
+                `It's still broken after your last fix ("${g.prompt.slice(0, 200)}"). Don't guess: reproduce it again, add temporary logging around the suspect code, read the values, find the real cause, then make the smallest fix and check it.${evidence}`,
+                modelRef.current,
+              );
+            }}
             onPlanModeChange={setPlanMode}
             onBuildPlan={(plan) => {
               setPlanMode(false);
