@@ -330,6 +330,32 @@ export default function SettingsPage() {
                     <input type="number" min={1} max={10} step={0.5} value={draft.diagnosticsMarkupX} onChange={(e) => setDraft({ ...draft, diagnosticsMarkupX: Number(e.target.value) })} className={cn(inputClass, "mt-1.5 font-mono")} />
                     <span className="mt-1 block text-[11px] text-slate">Charged to the customer&apos;s balance as its own line, outside their spending limit.</span>
                   </label>
+                  <fieldset className="space-y-2 rounded-lg border border-line-soft p-3">
+                    <legend className="px-1 text-xs font-medium text-slate-2">AI video clips (realistic footage)</legend>
+                    <label className="flex items-center gap-2 text-xs text-slate-2">
+                      <input type="checkbox" checked={draft.videoClips.enabled} onChange={(e) => setDraft({ ...draft, videoClips: { ...draft.videoClips, enabled: e.target.checked } })} />
+                      The agent may generate clips
+                    </label>
+                    <label className="flex items-center gap-2 text-xs text-slate-2">
+                      <input type="checkbox" checked={draft.videoClips.allowHd} onChange={(e) => setDraft({ ...draft, videoClips: { ...draft.videoClips, allowHd: e.target.checked } })} />
+                      Offer 720p (twice the cost of 540p)
+                    </label>
+                    <label className="flex items-center gap-2 text-xs text-slate-2">
+                      <input type="checkbox" checked={draft.videoClips.paidPlansOnly} onChange={(e) => setDraft({ ...draft, videoClips: { ...draft.videoClips, paidPlansOnly: e.target.checked } })} />
+                      Paid plans only
+                    </label>
+                    <label className="block max-w-xs">
+                      <span className="text-xs text-slate-2">Clips per task</span>
+                      <input type="number" min={0} max={6} step={1} value={draft.videoClips.maxPerTask} onChange={(e) => setDraft({ ...draft, videoClips: { ...draft.videoClips, maxPerTask: Number(e.target.value) } })} className={cn(inputClass, "mt-1.5 font-mono")} />
+                    </label>
+                    <label className="block max-w-xs">
+                      <span className="text-xs text-slate-2">Clip price (× real AWS cost)</span>
+                      <input type="number" min={1} max={10} step={0.5} value={draft.videoClips.markupX} onChange={(e) => setDraft({ ...draft, videoClips: { ...draft.videoClips, markupX: Number(e.target.value) } })} className={cn(inputClass, "mt-1.5 font-mono")} />
+                    </label>
+                    <span className="block text-[11px] text-slate">
+                      Real cost per second of video: $0.75 at 540p, $1.50 at 720p. A 5-second 540p clip is ${(3.75 * draft.videoClips.markupX).toFixed(2)} to the customer at this price. Its own line on their balance; Ask-first tasks ask before each clip. Clips are 5 s at 540p unless the customer asks for longer or HD.
+                    </span>
+                  </fieldset>
                   <p className="text-[11px] text-slate">Customers pick their own monthly AI limit from these options in Settings → Usage. It&apos;s enforced on the server for every task (including several at once), and AI tasks pause when it&apos;s reached. Free security fixes don&apos;t count.</p>
                 </div>
               </Card>

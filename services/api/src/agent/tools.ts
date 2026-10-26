@@ -134,6 +134,10 @@ export interface MediaTools {
   attachmentNames?: string[];
   /** Publishes one attached image to the permanent assets CDN so the app can show it. */
   useAttachment?: (name: string) => Promise<{ url: string }>;
+  /** Realistic AI footage (Luma Ray2, lib/video-clips.ts): one clip, no sound. Throws with a user-safe message. */
+  generateVideoClip?: (req: { prompt: string; duration: "5s" | "9s"; resolution: "540p" | "720p"; aspectRatio: string; loop?: boolean; startFrom?: string }) => Promise<{ url: string; seconds: number; chargedMicro: number }>;
+  /** What clips are allowed in this task (Console policy and budget). */
+  clipPolicy?: { left: number; allowHd: boolean; priceNote: string };
   /** Renders a narrated motion video (media/video-render.ts). Throws with a user-safe message. */
   createVideo?: (req: {
     title: string;
@@ -157,6 +161,11 @@ export interface MediaTools {
   createLogo?: (brief: { brand: string; description: string; style?: string; colors?: string; tagline?: string }) => Promise<{
     logo: string; logoDark: string; icon: string; palette: { name: string; hex: string }[]; fontSuggestion: string; rationale: string; review: { score: number; problems: string[]; rounds: number };
   }>;
+}
+
+function clipRefusal(error: string) {
+  console.warn(JSON.stringify({ clipRefused: error.slice(0, 300) }));
+  return { ok: false, error };
 }
 
 export interface ToolEvent {
@@ -648,12 +657,54 @@ export const TOOLS = [
   }),
 
   define({
+    name: "generate_video_clip",
+    description:
+      "Generate a REALISTIC video clip with an AI video model (real-looking people, places, products, nature, cinematic camera moves): 5 or 9 seconds, no sound. Use it when the user wants real footage (a product shot, a hero background video, a scene for a promo). It costs real credit (several dollars per clip) and the user is asked first, so make one clip count: a concrete cinematic prompt (subject, action, setting, light, camera move, lens/film look), no text or logos in the shot. To add a voice-over, captions or titles, put the clip in a create_video page (<video src=url muted playsinline> filling the stage). Optionally start from an attached image (startFrom = its name) to animate the user's own photo.",
+    schema: z.object({
+      prompt: z.string().min(15).max(1500),
+      duration: z.enum(["5s", "9s"]).default("5s"),
+      resolution: z.enum(["540p", "720p"]).default("540p"),
+      aspectRatio: z.enum(["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "9:21"]).default("16:9"),
+      loop: z.boolean().optional(),
+      startFrom: z.string().max(200).optional(),
+    }),
+    jsonSchema: {
+      type: "object",
+      properties: {
+        prompt: { type: "string", description: "Cinematic description: subject and action, setting, lighting, camera movement, lens/film look. No on-screen text." },
+        duration: { type: "string", enum: ["5s", "9s"], description: "5s unless the shot needs longer" },
+        resolution: { type: "string", enum: ["540p", "720p"], description: "540p unless the user wants higher quality (720p costs twice as much)" },
+        aspectRatio: { type: "string", enum: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "9:21"], description: "16:9 for web/YouTube, 9:16 for Reels/TikTok/Status, 1:1 for feeds" },
+        loop: { type: "boolean", description: "Seamless loop (good for hero background videos)" },
+        startFrom: { type: "string", description: "Name of an attached image to animate (optional)" },
+      },
+      required: ["prompt"],
+    },
+    summary: (i) => `generate video clip (${i.duration ?? "5s"}, ${i.resolution ?? "540p"}): ${i.prompt.slice(0, 60)}`,
+    available: (ctx) => Boolean(ctx.media?.generateVideoClip && (ctx.media.clipPolicy?.left ?? 0) > 0),
+    handler: async (input, ctx) => {
+      const policy = ctx.media?.clipPolicy;
+      if (!ctx.media?.generateVideoClip || !policy || policy.left <= 0) return clipRefusal("No more video clips in this task.");
+      if (input.resolution === "720p" && !policy.allowHd) return clipRefusal("720p clips aren't offered right now. Use 540p.");
+      if (/\b(logo|wordmark|text that says|caption|lettering|subtitle)\b/i.test(input.prompt)) return clipRefusal("Video models garble text. Leave words and logos out of the shot and add them as titles in create_video.");
+      if ((ctx.timeLeftMs?.() ?? Infinity) < 420_000) return clipRefusal("Not enough time left in this task to generate a clip. Tell the user to ask again in a new message.");
+      try {
+        const r = await ctx.media.generateVideoClip({ prompt: input.prompt, duration: input.duration ?? "5s", resolution: input.resolution ?? "540p", aspectRatio: input.aspectRatio ?? "16:9", loop: input.loop, startFrom: input.startFrom });
+        return { ok: true, ...r, usage: `Use it with <video src="${r.url}" autoplay muted loop playsinline> in the app, or inside a create_video page for a voice-over. Give the user the link. It has no sound.` };
+      } catch (e) {
+        return clipRefusal((e as Error).message);
+      }
+    },
+  }),
+
+  define({
     name: "create_video",
     description: [
       "Make a narrated motion video (MP4 with a voice-over and captions), e.g. a product promo, an explainer, an animated intro or a social clip. You write the video as ONE self-contained HTML page and the narration as short segments; Codaq speaks the narration with a natural voice, renders the page frame by frame and returns a permanent MP4 URL (plus a poster image). Costs a few cents of credit; up to 90 seconds.",
       "The page: a full HTML document sized for the format (landscape 1280x720, vertical 720x1280, square 1080x1080), html/body margin 0, overflow hidden, no scrolling, no user interaction. Animate with CSS @keyframes/transitions, the Web Animations API or JS (timers, requestAnimationFrame and Date all follow the video clock). Libraries from https CDNs (e.g. GSAP from cdn.jsdelivr.net) and Google Fonts work. Use big, bold type, strong contrast, motion on every scene, and brand colours.",
       "Timing: window.codaq.segments is [{start,end,text}] in seconds for each narration segment and window.codaq.duration the total. Change scenes with codaq.onSegment((seg, i) => …) or codaq.at(seconds, fn); codaq.onFrame(t => …) runs every frame. Write one scene per segment so visuals match the voice.",
       "Captions of the narration are added at the bottom automatically (keep the bottom 15% free) unless captions is false.",
+      "Real footage: clips from generate_video_clip play in sync with the video clock. Put them in as <video src=URL muted playsinline> (object-fit: cover to fill a scene), overlay titles with CSS, and set durationSec to at least the clip's length so it isn't cut short. Keep the narration about as long as the footage (a 5 s clip carries one or two short sentences; past its end the clip plays back and forth), or use a 9 s clip or a second clip for longer voice-overs.",
     ].join("\n"),
     schema: z.object({
       title: z.string().min(1).max(120),

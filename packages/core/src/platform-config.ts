@@ -74,6 +74,11 @@ export interface PlatformConfig {
   spendingCaps: SpendingCapPolicy;
   /** Price of a "Check project" scan = its real AWS cost × this (its own line, same balance). */
   diagnosticsMarkupX: number;
+  /**
+   * Realistic AI video clips (Luma Ray2, $0.75/s at 540p, $1.50/s at 720p before markup): whether
+   * the agent may make them, how many per task, whether 720p is offered, and whether Free can.
+   */
+  videoClips: { enabled: boolean; maxPerTask: number; allowHd: boolean; paidPlansOnly: boolean; markupX: number };
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -96,6 +101,7 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   supportModel: "claude-haiku-4-5",
   supportDailyCapUsd: 5,
   diagnosticsMarkupX: 3,
+  videoClips: { enabled: true, maxPerTask: 2, allowHd: true, paidPlansOnly: true, markupX: 3 },
   spendingCaps: { enabled: true, presetsUsd: [50, 60, 100], minUsd: 5, maxUsd: 5000, allowCustom: true, defaultWarnPct: [50, 80, 100], maxWarnings: 5 },
 };
 
@@ -168,6 +174,7 @@ export function normalizeConfig(stored: Partial<PlatformConfig> | null | undefin
     supportDailyCapUsd: typeof s.supportDailyCapUsd === "number" && s.supportDailyCapUsd >= 0 ? Math.min(s.supportDailyCapUsd, 1000) : DEFAULT_PLATFORM_CONFIG.supportDailyCapUsd,
     spendingCaps: normalizeSpendingCaps(s.spendingCaps),
     diagnosticsMarkupX: typeof s.diagnosticsMarkupX === "number" && Number.isFinite(s.diagnosticsMarkupX) ? Math.min(10, Math.max(1, s.diagnosticsMarkupX)) : DEFAULT_PLATFORM_CONFIG.diagnosticsMarkupX,
+    videoClips: normalizeVideoClips(s.videoClips),
   };
 }
 
@@ -217,4 +224,15 @@ export function rateFor(
   const mode = config.modeMarkupX?.[codaqMode] ?? DEFAULT_PLATFORM_CONFIG.modeMarkupX[codaqMode];
   const payg = plan === "PAYG" ? Math.max(base, config.paygMarkupX ?? DEFAULT_PAYG_MARKUP_X) / base : 1;
   return rateFromMultiplier(Math.max(floor, mode * payg));
+}
+
+function normalizeVideoClips(v: Partial<PlatformConfig["videoClips"]> | undefined): PlatformConfig["videoClips"] {
+  const d = DEFAULT_PLATFORM_CONFIG.videoClips;
+  return {
+    enabled: typeof v?.enabled === "boolean" ? v.enabled : d.enabled,
+    maxPerTask: typeof v?.maxPerTask === "number" && Number.isInteger(v.maxPerTask) ? Math.min(6, Math.max(0, v.maxPerTask)) : d.maxPerTask,
+    allowHd: typeof v?.allowHd === "boolean" ? v.allowHd : d.allowHd,
+    paidPlansOnly: typeof v?.paidPlansOnly === "boolean" ? v.paidPlansOnly : d.paidPlansOnly,
+    markupX: typeof v?.markupX === "number" && Number.isFinite(v.markupX) ? Math.min(10, Math.max(1, v.markupX)) : d.markupX,
+  };
 }

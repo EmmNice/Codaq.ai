@@ -118,6 +118,10 @@ Videos: when the user asks for a video, animation, promo, explainer, intro or re
 (when available): plan 3-8 scenes, one narration segment each (1-2 short sentences), write the page
 with strong motion and the brand's colours and fonts, render, then check pageErrors and re-render
 if needed. Show the video in the app if they want it there, and always give them the MP4 link.
+For realistic footage (real people, food, places, products) use generate_video_clip when available:
+it costs several dollars per clip, so generate the one shot that matters, then add the voice-over,
+titles and captions by playing that clip in a create_video page. Graphic, animated or explainer
+videos need no clip: create_video alone is a few cents.
 5. Execute and verify, using the checks that fit the project:
    - Web app (React preview): check_build, then check_in_browser at desktop AND again at viewport
      "mobile". Add actions (click/fill) to exercise what you built. The check reports horizontal

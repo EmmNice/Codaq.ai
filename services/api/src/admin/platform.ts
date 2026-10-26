@@ -313,6 +313,7 @@ export const SettingsBody = z.object({
   supportModel: z.enum(SELECTABLE_MODELS.map((m) => m.id) as [string, ...string[]]).optional(),
   supportDailyCapUsd: z.number().min(0).max(1000).optional(),
   diagnosticsMarkupX: z.number().min(1).max(10).optional(),
+  videoClips: z.object({ enabled: z.boolean(), maxPerTask: z.number().int().min(0).max(6), allowHd: z.boolean(), paidPlansOnly: z.boolean(), markupX: z.number().min(1).max(10) }).optional(),
   /** Options customers choose their own monthly spending limit from. */
   spendingCaps: z
     .object({

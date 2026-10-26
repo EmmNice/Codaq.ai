@@ -731,6 +731,29 @@ export async function chargeUsage(input: { sub: string; kind: LedgerKind; charge
   throw new Error("Could not charge usage: the balance kept changing.");
 }
 
+/**
+ * Gives back a usage charge (e.g. a paid video clip that failed). Idempotent per charge key; the
+ * money returns to the balance and the refund is its own ledger line.
+ */
+export async function refundUsage(sub: string, amountMicro: number, chargeKey: string, reason: string): Promise<void> {
+  if (amountMicro <= 0) return;
+  try {
+    await ddb.send(
+      new TransactWriteCommand({
+        TransactItems: [
+          { Put: { TableName: env.tableName, Item: { PK: `USAGEREFUND#${chargeKey}`, SK: "REFUND", sub, createdAt: nowIso(), ttl: ttlIn(400 * 86400) }, ConditionExpression: "attribute_not_exists(PK)" } },
+          { Update: { TableName: env.tableName, Key: keys.user(sub), UpdateExpression: "SET balanceMicro = balanceMicro + :amt, updatedAt = :now ADD lifetimeSpendMicro :neg", ConditionExpression: "attribute_exists(PK)", ExpressionAttributeValues: { ":amt": amountMicro, ":neg": -amountMicro, ":now": nowIso() } } },
+          { Put: { TableName: env.tableName, Item: ledgerItem(sub, "USAGE_REFUND", amountMicro, { chargeKey, reason }) } },
+        ],
+      }),
+    );
+  } catch (err) {
+    const reasons = (err as { CancellationReasons?: { Code?: string }[] }).CancellationReasons;
+    if (reasons?.[0]?.Code === "ConditionalCheckFailed") return; // already refunded
+    throw err;
+  }
+}
+
 /** Admin credit top-up / deduction. Never takes a balance below zero. */
 export async function adminAdjust(input: { sub: string; amountMicro: number; adminSub: string; note: string }) {
   if (!Number.isSafeInteger(input.amountMicro) || input.amountMicro === 0) throw new RangeError("Invalid amount");
