@@ -81,6 +81,8 @@ const Generate = z.object({
   autonomy: z.enum(["ask", "auto"]).default("ask"),
   /** "Fix with Codaq" on blocking security findings (free). The prompt is set by the server. */
   securityFix: z.boolean().optional(),
+  /** Plan mode: a plan to approve, nothing is changed. */
+  plan: z.boolean().optional(),
 });
 const Stop = z.object({ action: z.literal("stop"), generationId: z.string().min(1).max(64) });
 /** An editor opened (or came back to) a project: attach it to the task running there, if any. */
@@ -330,6 +332,7 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     model: req.model,
     fix: Boolean(req.fixError),
     autonomy: req.autonomy,
+    ...(req.plan && !req.securityFix && !req.fixError ? { planOnly: true } : {}),
     ...(req.securityFix ? { securityFix: true, model: "auto" } : {}),
   };
   if (masked.found) await send(connectionId, { type: "notice", generationId: job.generationId, message: SECRET_REMOVED_MESSAGE });

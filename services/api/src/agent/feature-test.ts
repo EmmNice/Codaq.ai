@@ -1,0 +1,179 @@
+/**
+ * Feature testing: a separate, small tester (its own model context, so the builder's stays clean)
+ * uses the app the way a person would and reports which requested features really work.
+ *
+ * It exists for the failure every builder has: screens that look finished but don't work — a
+ * search box that filters nothing, an "Add to cart" that adds nothing, a form that never submits,
+ * tabs that don't switch. Rendering checks can't see that; only using the feature can.
+ *
+ * Each `try` starts from a fresh page load and runs a short list of actions (click, type, press),
+ * then reports what is on screen, the controls, errors and failed requests. The tester decides
+ * from the visible result whether the feature did what it promises, then calls `report`.
+ */
+import { ConverseCommand, type ContentBlock, type Message, type Tool } from "@aws-sdk/client-bedrock-runtime";
+import { computeCharge, getModel, type MarkupRate } from "@codaq/core";
+import { bedrock } from "../lib/bedrock.js";
+import type { BrowserReport, BrowserRequest } from "./browser-check.js";
+
+/** Fast and cheap: a test round costs about a cent. */
+export const TESTER_MODEL = "claude-haiku-4-5" as const;
+const MAX_TURNS = 10;
+const MAX_TRIES = 12;
+
+export interface FeatureResult {
+  feature: string;
+  works: boolean;
+  /** What the tester saw (one line). */
+  evidence: string;
+  /** What's wrong, when it doesn't work, in words the builder can act on. */
+  problem?: string;
+}
+
+export interface FeatureTestReport {
+  results: FeatureResult[];
+  tries: number;
+  usage: { inputTokens: number; outputTokens: number; chargeMicro: number; rawMicro: number };
+}
+
+const SYSTEM = `You are a meticulous QA tester for a web app an AI just built. You test it like a real user, in a real browser.
+You get the user's request and the app's planned features. Pick the 3-6 features that matter most to the user (search, filters, add to cart, forms, tabs, navigation to detail pages, sign-up flows, calculators…). For each one:
+1. Call try with a short list of actions from a fresh page load. Use clickText with words on the control, or fill with a selector from the controls list, then press Enter or click the submit button.
+2. Judge from what is visible afterwards whether the feature REALLY did its job: results changed, an item appeared in the cart, a detail page opened with the right content, a confirmation showed, the count went up. Looking right is not enough; it must react correctly.
+3. If an action failed because you guessed wrong, try once more with the controls list; don't blame the app for your own wrong selector.
+Ignore purely decorative things and things that need real payment, email or third-party accounts.
+When you're done, call report once with every feature you tested. Be honest and specific: "Searching 'goblin' still shows all 8 stories" is useful; "search broken" is not.`;
+
+const TOOLS: Tool[] = [
+  {
+    toolSpec: {
+      name: "try",
+      description: "Load the app fresh, run the actions in order, and return what is on screen afterwards (visible text, route, controls, errors).",
+      inputSchema: {
+        json: {
+          type: "object",
+          properties: {
+            feature: { type: "string", description: "Which feature this tests" },
+            viewport: { type: "string", enum: ["desktop", "mobile"] },
+            actions: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  type: { type: "string", enum: ["click", "clickText", "fill", "press", "wait"] },
+                  selector: { type: "string" },
+                  text: { type: "string", description: "For clickText: words on the button/link (regex, case-insensitive)" },
+                  value: { type: "string" },
+                  key: { type: "string" },
+                  ms: { type: "integer" },
+                },
+                required: ["type"],
+              },
+            },
+          },
+          required: ["feature", "actions"],
+        },
+      },
+    },
+  },
+  {
+    toolSpec: {
+      name: "report",
+      description: "Report the result of every feature tested. Call once, at the end.",
+      inputSchema: {
+        json: {
+          type: "object",
+          properties: {
+            results: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: { feature: { type: "string" }, works: { type: "boolean" }, evidence: { type: "string" }, problem: { type: "string" } },
+                required: ["feature", "works", "evidence"],
+              },
+            },
+          },
+          required: ["results"],
+        },
+      },
+    },
+  },
+];
+
+const summarize = (r: BrowserReport) => ({
+  route: r.route,
+  visibleText: (r.visibleText ?? r.text).slice(0, 1600),
+  controls: (r.controls ?? []).slice(0, 40),
+  actionErrors: r.actionErrors.slice(0, 4),
+  pageErrors: r.pageErrors.slice(0, 3),
+  failedRequests: r.failedRequests.slice(0, 4),
+});
+
+export async function testFeatures(input: {
+  request: string;
+  plan: string[];
+  files: Record<string, string>;
+  browser: (req: BrowserRequest) => Promise<BrowserReport>;
+  rate?: MarkupRate;
+  deadline: number;
+}): Promise<FeatureTestReport | null> {
+  const model = getModel(TESTER_MODEL);
+  const usage = { inputTokens: 0, outputTokens: 0 };
+  let tries = 0;
+  // The first look: what's on the home screen and what can be clicked.
+  const first = await input.browser({ files: input.files, viewport: { width: 1280, height: 800 } });
+  const messages: Message[] = [
+    {
+      role: "user",
+      content: [
+        {
+          text: `User's request:\n${input.request.slice(0, 2500)}\n\nPlanned features:\n${input.plan.map((p, i) => `${i + 1}. ${p}`).join("\n").slice(0, 2500) || "(none listed: infer them from the request)"}\n\nThe home screen right now:\n${JSON.stringify(summarize(first)).slice(0, 6000)}`,
+        },
+      ],
+    },
+  ];
+  for (let turn = 0; turn < MAX_TURNS && Date.now() < input.deadline; turn++) {
+    const res = await bedrock.send(
+      new ConverseCommand({ modelId: model.bedrockModelId, system: [{ text: SYSTEM }], messages, toolConfig: { tools: TOOLS }, inferenceConfig: { maxTokens: 1500, temperature: 0 } }),
+    );
+    usage.inputTokens += res.usage?.inputTokens ?? 0;
+    usage.outputTokens += res.usage?.outputTokens ?? 0;
+    const content = res.output?.message?.content ?? [];
+    messages.push({ role: "assistant", content });
+    const calls = content.filter((b): b is ContentBlock.ToolUseMember => "toolUse" in b && Boolean(b.toolUse));
+    if (!calls.length) break;
+    const results: ContentBlock[] = [];
+    for (const c of calls) {
+      const { name, toolUseId, input: args } = c.toolUse!;
+      if (name === "report") {
+        const raw = ((args as { results?: unknown[] })?.results ?? []) as Partial<FeatureResult>[];
+        const charge = computeCharge(usage, model.pricing, input.rate);
+        return {
+          results: raw
+            .filter((r) => r && typeof r.feature === "string")
+            .slice(0, 8)
+            .map((r) => ({ feature: String(r.feature).slice(0, 80), works: Boolean(r.works), evidence: String(r.evidence ?? "").slice(0, 240), ...(r.works ? {} : { problem: String(r.problem ?? r.evidence ?? "").slice(0, 300) }) })),
+          tries,
+          usage: { ...usage, chargeMicro: charge.userChargeMicro, rawMicro: charge.rawCostMicro },
+        };
+      }
+      let out: unknown;
+      if (tries >= MAX_TRIES) out = { error: "No more tries left. Call report now with what you found." };
+      else {
+        tries++;
+        const a = args as { actions?: BrowserRequest["actions"]; viewport?: string };
+        const r = await input
+          .browser({ files: input.files, viewport: a.viewport === "mobile" ? { width: 390, height: 844 } : { width: 1280, height: 800 }, actions: (a.actions ?? []).slice(0, 12) })
+          .catch((e) => ({ error: (e as Error).message }) as never);
+        out = "error" in (r as object) ? r : summarize(r as BrowserReport);
+      }
+      results.push({ toolResult: { toolUseId, content: [{ text: JSON.stringify(out).slice(0, 7000) }] } });
+    }
+    messages.push({ role: "user", content: results });
+  }
+  return null; // ran out of turns without a report: no verdict (never blocks the build)
+}
+
+/** Repair-round text for the builder: only features that don't work, in plain words. */
+export function featureFailures(r: FeatureTestReport | null): string[] {
+  return (r?.results ?? []).filter((x) => !x.works).map((x) => `Feature test (used the app like a visitor): "${x.feature}" doesn't work. ${x.problem ?? x.evidence} Make it really work (wire the handler and state, use real data flow), then check it again.`);
+}
