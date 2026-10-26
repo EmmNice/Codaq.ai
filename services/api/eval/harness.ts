@@ -215,6 +215,15 @@ export class Harness {
 
   /** Sends one message the way the editor does and waits for the final result. */
   async generate(projectId: string, prompt: string, opts: { model?: string; fixError?: string; securityFix?: boolean; timeoutMs?: number; stopAfterMs?: number } = {}) {
+    // Slowed down by the prompt-rate limit: wait it out like a person would, then send again.
+    for (let attempt = 0; ; attempt++) {
+      const r = await this.generateOnce(projectId, prompt, opts);
+      if (r.error?.code !== "RATE_LIMITED" || attempt >= 4) return r;
+      await new Promise((res) => setTimeout(res, 75_000));
+    }
+  }
+
+  private async generateOnce(projectId: string, prompt: string, opts: { model?: string; fixError?: string; securityFix?: boolean; timeoutMs?: number; stopAfterMs?: number }) {
     const wait = this.lastPrompt + MIN_GAP_MS - Date.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     this.lastPrompt = Date.now();
