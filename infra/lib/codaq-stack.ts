@@ -186,6 +186,8 @@ export class CodaqStack extends Stack {
       fn.addToRolePolicy(invokeBroadcast);
     }
     admin.handler.addEnvironment("EMAIL_ASSETS_URL", web.url);
+    // Connect Bachs registers <PUBLIC_API_URL>/billing/webhook.
+    admin.handler.addEnvironment("PUBLIC_API_URL", platform.httpUrl);
 
     // Deleting projects and accounts (customer self-service and staff), including app databases.
     const deletionProps = { config, projectsBucket: data.projectsBucket, appsBucket: apps.bucket, appsDistributionId: apps.distributionId, userSecretsKey: data.userSecretsKey, userPool: customers.userPool, appSecret: data.appSecret };
