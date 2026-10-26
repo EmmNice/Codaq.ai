@@ -67,6 +67,8 @@ export interface BrowserReport {
   /** Visual-quality signals for the repair loop. */
   imageCount: number;
   brokenImages: string[];
+  /** Visible buttons, links and fields, with a CSS selector when one is reliable (for testers). */
+  controls?: { kind: string; label: string; selector?: string; type?: string }[];
   /** base64 PNG, only when requested. */
   screenshot?: string;
   /** Total page height in px (how much content there is). */
@@ -255,6 +257,33 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         imageCount: imgs.length,
         brokenImages: broken.slice(0, 10),
+        // What a tester can act on: visible controls with a selector that finds each one.
+        controls: Array.from(document.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, [role=button], [role=tab]"))
+          .filter((el) => {
+            const r = el.getBoundingClientRect();
+            const st = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none" && (el as HTMLInputElement).type !== "hidden";
+          })
+          .slice(0, 60)
+          .map((el) => {
+            const tag = el.tagName.toLowerCase();
+            const attr = (n: string) => el.getAttribute(n);
+            const label = (el.innerText || attr("aria-label") || attr("placeholder") || attr("title") || attr("name") || (el as HTMLInputElement).value || "").trim().replace(/\s+/g, " ").slice(0, 60);
+            const q = (v: string) => JSON.stringify(v);
+            const selector = el.id
+              ? `#${CSS.escape(el.id)}`
+              : attr("name")
+                ? `${tag}[name=${q(attr("name")!)}]`
+                : attr("placeholder")
+                  ? `${tag}[placeholder=${q(attr("placeholder")!)}]`
+                  : attr("aria-label")
+                    ? `${tag}[aria-label=${q(attr("aria-label")!)}]`
+                    : attr("type") && tag === "input"
+                      ? `input[type=${q(attr("type")!)}]`
+                      : "";
+            return { kind: tag === "a" ? "link" : tag === "button" || attr("role") === "button" ? "button" : tag, label, ...(selector ? { selector } : {}), ...(tag === "input" ? { type: attr("type") ?? "text" } : {}) };
+          })
+          .filter((c) => c.label || c.selector),
         errorPanel: errorPanel && getComputedStyle(errorPanel).display !== "none" ? (errorPanel.querySelector("pre")?.textContent ?? "").slice(0, 600) : null,
       };
     });
@@ -271,7 +300,7 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
     return {
       ok, buildErrors, pageErrors, consoleErrors, failedRequests, rendered: state.rendered, text: state.text, visibleText: state.visibleText, altText: state.altText,
       route: state.url.replace(PREVIEW_ORIGIN, "") || "/",
-      actionErrors, horizontalOverflowPx: Math.max(0, state.overflow), imageCount: state.imageCount, brokenImages: state.brokenImages, screenshot, pageHeight, audit, durationMs: Date.now() - started,
+      actionErrors, horizontalOverflowPx: Math.max(0, state.overflow), imageCount: state.imageCount, brokenImages: state.brokenImages, controls: state.controls, screenshot, pageHeight, audit, durationMs: Date.now() - started,
     };
   } finally {
     for (const p of await browser.pages()) await p.close().catch(() => undefined);

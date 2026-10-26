@@ -163,6 +163,8 @@ export const workspacesApi = {
 
 export interface BuildChecks {
   build: { status: "passed" | "failed" | "not-applicable"; errors: string[]; warnings: number };
+  /** A tester used the app like a visitor: which planned features really work. */
+  featureTest?: { results: { feature: string; works: boolean }[] };
 }
 
 export interface SecurityReport {
@@ -184,6 +186,8 @@ export interface Generation {
   version?: number;
   security?: SecurityReport;
   checks?: BuildChecks;
+  /** "plan" for a Plan-mode reply (shown as a plan card with Build this plan). */
+  intent?: string;
   createdAt: string;
 }
 
