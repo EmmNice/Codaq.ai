@@ -585,7 +585,7 @@ export function Chat({
         ) : null}
 
         {generations.map((g, gi) => (stream?.generationId === g.generationId ? null : (
-          <View key={g.generationId} testID={`turn-${g.generationId}`}>
+          <View key={g.generationId} testID={`turn-${g.generationId}`} collapsable={false}>
             <Turn prompt={g.prompt}>
               {g.intent === "plan" ? (
                 <PlanCard
