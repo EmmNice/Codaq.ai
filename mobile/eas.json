@@ -63,6 +63,14 @@
         "EXPO_PUBLIC_WS_URL": "wss://8toznmx923.execute-api.us-east-1.amazonaws.com/live",
         "EXPO_PUBLIC_SITE_URL": "https://dgb2ffq79othi.cloudfront.net"
       }
+    },
+    "production-apk": {
+      "extends": "production",
+      "autoIncrement": false,
+      "android": {
+        "buildType": "apk"
+      },
+      "distribution": "internal"
     }
   },
   "submit": {

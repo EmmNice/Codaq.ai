@@ -13,7 +13,7 @@ import { changePassword } from "@/lib/auth";
 import { config } from "@/lib/config";
 import { userMessage } from "@/lib/errors";
 import { openLegal, type LegalSlug } from "@/lib/legal";
-import { usePlanDefault, useAutonomy, useModelChoice } from "@/lib/prefs";
+import { useAutoPreview, usePlanDefault, useAutonomy, useModelChoice, useSendBehavior } from "@/lib/prefs";
 import { useMe, useSession } from "@/lib/session";
 import { fonts, radius, useTheme } from "@/lib/theme";
 import { timeAgo } from "@/lib/time";
@@ -194,7 +194,50 @@ function SecuritySection() {
   );
 }
 
+/** Everyone: what a message sent mid-task does, and whether Preview opens by itself. */
+function WorkingPrefs() {
+  const t = useTheme();
+  const [send, setSend] = useSendBehavior();
+  const [autoPreview, setAutoPreview] = useAutoPreview();
+  const opts = [
+    { id: "steer" as const, title: "Steer", body: "Codaq takes it into account in the task it's working on." },
+    { id: "queue" as const, title: "Queue", body: "It waits and runs as the next task when this one finishes." },
+  ];
+  return (
+    <>
+      <Panel title="Messages while Codaq works" description="What happens when you send a message before the current task is done.">
+        <View accessibilityRole="radiogroup" style={{ gap: 8 }}>
+          {opts.map((o) => {
+            const on = send === o.id;
+            return (
+              <Pressable key={o.id} testID={`send-${o.id}`} accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={() => setSend(o.id)} style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: on ? `${t.pink}99` : t.line, backgroundColor: on ? t.pinkTint : t.obsidian, padding: 14, gap: 4 }}>
+                <Text tone="white" weight="500" style={{ fontSize: 14 }}>{o.title}</Text>
+                <Text tone="slate" style={{ fontSize: 12, lineHeight: 18 }}>{o.body}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </Panel>
+      <Panel title="Preview" description="Show the app by itself when a build finishes.">
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <Text tone="white" style={{ fontSize: 14 }}>Open Preview automatically</Text>
+          <Toggle value={autoPreview} onValueChange={setAutoPreview} accessibilityLabel="Open Preview automatically" />
+        </View>
+      </Panel>
+    </>
+  );
+}
+
 function AgentSection() {
+  return (
+    <>
+      <AgentModes />
+      <WorkingPrefs />
+    </>
+  );
+}
+
+function AgentModes() {
   const t = useTheme();
   const me = useMe();
   const [autonomy, setAutonomy] = useAutonomy();
