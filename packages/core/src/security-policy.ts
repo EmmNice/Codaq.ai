@@ -43,6 +43,8 @@ export const SIGNAL_KINDS = {
   payment_mismatch: "Payment didn't match its checkout",
   payment_dispute: "Payment disputed / charged back",
   checkout_velocity: "Many checkouts in a short time",
+  // Referrals
+  referral_abuse: "Referral looks like self-referral or a sign-up farm",
 } as const;
 export type SignalKind = keyof typeof SIGNAL_KINDS;
 
@@ -196,6 +198,7 @@ export const DEFAULT_SECURITY_POLICY: SecurityPolicy = {
     payment_mismatch: W(30, true),
     payment_dispute: W(35, true),
     checkout_velocity: W(15),
+    referral_abuse: W(15),
   },
   // No single signal reaches "throttle" (45) on its own; an automatic restriction (90) needs
   // three or more pieces of evidence including a strong one.

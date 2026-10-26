@@ -1,0 +1,75 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { formatUsd } from "@codaq/core";
+import { Card } from "@/components/shell";
+import { adminApi, type StaffReferral } from "@/lib/admin-api";
+
+const FLAG: Record<string, string> = {
+  same_ip: "same sign-up IP as the referrer",
+  same_card: "paid with the referrer's own card",
+  email_reused: "email had an account before",
+  many_signups: "many sign-ups through this link in a day",
+  activation_cap: "over the 30-day automatic limit",
+  referrer_inactive: "referrer suspended or restricted",
+};
+
+/** Staff view of one account's referrals: who referred them, who they referred, and decisions. */
+export function ReferralsCard({ sub, canDecide }: { sub: string; canDecide: boolean }) {
+  const [data, setData] = useState<{ referredBy: StaffReferral | null; referrals: StaffReferral[] } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => adminApi.referrals(sub).then(setData, (e) => setError((e as Error).message)), [sub]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const act = async (r: StaffReferral, action: "approve" | "reject" | "revoke") => {
+    const note = action === "approve" ? "" : (prompt(`Reason to ${action} this referral?`) ?? "");
+    if (action !== "approve" && !note) return;
+    setBusy(r.refereeSub + action);
+    try {
+      await adminApi.referralAction(r.refereeSub, action, note);
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const total = data?.referrals.filter((r) => r.status === "active").reduce((t, r) => t + r.rewardMicro, 0) ?? 0;
+  const row = (r: StaffReferral, mine: boolean) => (
+    <li key={r.refereeSub} className="flex flex-wrap items-start justify-between gap-2 py-2 text-xs">
+      <div className="min-w-0">
+        <p className="text-white">{mine ? `Referred by ${r.referrerSub}` : r.refereeEmailMasked} <span className="text-slate">· {r.status}</span></p>
+        <p className="text-slate">
+          joined {new Date(r.createdAt).toLocaleDateString()}
+          {r.activatedAt ? ` · credited ${new Date(r.activatedAt).toLocaleDateString()}` : ""}
+          {r.flags?.length ? ` · ${r.flags.map((f) => FLAG[f] ?? f).join("; ")}` : ""}
+          {r.note ? ` · ${r.note}` : ""}
+          {r.shortfallMicro ? ` · shortfall ${formatUsd(r.shortfallMicro)}` : ""}
+        </p>
+      </div>
+      {canDecide && (
+        <div className="flex gap-1.5">
+          {r.status === "review" && <button type="button" className="btn-primary px-2 py-1 text-xs" disabled={!!busy} onClick={() => void act(r, "approve")}>Approve</button>}
+          {(r.status === "review" || r.status === "pending") && <button type="button" className="btn-outline px-2 py-1 text-xs" disabled={!!busy} onClick={() => void act(r, "reject")}>Reject</button>}
+          {r.status === "active" && <button type="button" className="btn-outline px-2 py-1 text-xs text-danger" disabled={!!busy} onClick={() => void act(r, "revoke")}>Revoke</button>}
+        </div>
+      )}
+    </li>
+  );
+  return (
+    <Card title={`Referrals (${data?.referrals.length ?? 0}) · earned ${formatUsd(total, { precision: 0 })}`}>
+      <div className="px-4 py-2">
+        {error && <p className="text-xs text-danger">{error}</p>}
+        {!data ? <p className="text-xs text-slate">Loading…</p> : (
+          <ul className="divide-y divide-line-soft">
+            {data.referredBy && row(data.referredBy, true)}
+            {data.referrals.map((r) => row(r, false))}
+            {!data.referredBy && data.referrals.length === 0 && <li className="py-2 text-xs text-slate">No referrals.</li>}
+          </ul>
+        )}
+      </div>
+    </Card>
+  );
+}

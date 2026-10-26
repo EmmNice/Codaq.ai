@@ -134,6 +134,7 @@ export class PlatformApi extends Construct {
     route("/invites/preview", apigw.HttpMethod.POST, appInt);
     route("/invites/accept", apigw.HttpMethod.POST, appInt);
     route("/me/ledger", apigw.HttpMethod.GET, appInt);
+    route("/me/referrals", apigw.HttpMethod.GET, appInt);
     route("/projects", apigw.HttpMethod.GET, appInt);
     route("/projects", apigw.HttpMethod.POST, appInt);
     route("/projects/{projectId}", apigw.HttpMethod.GET, appInt);

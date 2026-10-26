@@ -63,6 +63,11 @@ export interface SavedCard {
   expYear: number;
 }
 
+/** The same physical card, as far as Bachs lets us tell (brand, last 4, expiry). Only used to hold
+ *  suspicious referral rewards for review, never to refuse anything. */
+export const cardIdentity = (c: Pick<SavedCard, "brand" | "last4" | "expMonth" | "expYear"> | null | undefined) =>
+  c && c.last4 ? `${c.brand}:${c.last4}:${c.expMonth}/${c.expYear}`.toLowerCase() : undefined;
+
 export interface Subscription {
   sub: string;
   email: string;
@@ -546,6 +551,11 @@ export async function settlePayment(tx: PaymentResult, client?: Bachs): Promise<
       updatedAt: now,
     });
     await addStats({ revenueMicro: paidMicro, [`revenue_${expected.plan}`]: paidMicro, invoices_paid: 1 });
+    // A referred account's first paid subscription activates the referrer's reward (once).
+    if (purpose === "subscribe") {
+      const { activateReferral } = await import("./referrals.js");
+      await activateReferral({ refereeSub: sub, reference: tx.reference, cardSignature: cardIdentity(card) }).catch((e) => console.error("referral activation failed", e));
+    }
     await audit({ actor: "bachs", action: purpose === "renewal" ? "SUBSCRIPTION_RENEWED" : "SUBSCRIPTION_STARTED", target: sub, details: { plan: expected.plan, interval: expected.interval, reference: tx.reference, chargeId: tx.chargeId, amountMinor: tx.amountMinor, currency: tx.currency } });
     await sendEmail({
       to: profile.email,

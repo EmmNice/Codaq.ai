@@ -17,6 +17,7 @@ import { BACHS_EVENTS, toMinor, verifyBachsWebhook } from "../lib/bachs.js";
 import { appSecret } from "../lib/secrets.js";
 import { clawbackRefund, getProfile } from "../lib/ledger.js";
 import { platformConfig } from "../lib/platform-config.js";
+import { revokeReferralForPayment } from "../lib/referrals.js";
 import { bachs, checkCheckout, fromPayment, getSubscription, paymentsEnabled, quote, referenceForCheckout, removeCard, setCancelAtPeriodEnd, settlePayment, startCheckout, startTopUp } from "../lib/subscriptions.js";
 
 const Checkout = z.object({ plan: z.enum(PAID_PLANS as [PaidPlanId, ...PaidPlanId[]]), interval: z.enum(["month", "year"]).default("month") });
@@ -216,6 +217,11 @@ export async function handleEvent(type: string, d: Record<string, unknown>) {
     if (!cb.applied && cb.reason !== "already applied" && cb.reason !== "nothing left to take back") {
       await securityAlert({ kind: "dispute_not_held", severity: "high", subject: cb.sub ? `user:${cb.sub}` : `payment:${pay.reference}`, sub: cb.sub, review: true, summary: `Dispute on ${pay.reference}: its credit couldn't be held automatically (${cb.reason}). Check the customer's credit in Users.` });
     }
+  }
+  // The referral reward this payment activated is taken back on a refund or chargeback.
+  if ((type === "refund.paid" || type === "dispute.created") && pay) {
+    const rr = await revokeReferralForPayment(pay.reference, type === "refund.paid" ? "refund" : "dispute").catch((e) => (console.error("referral revoke failed", e), null));
+    if (rr?.revoked) await audit({ actor: "bachs", action: "REFERRAL_REVOKED_FOR_PAYMENT", target: rr.refereeSub ?? pay.reference, details: { reference: pay.reference, ...rr } });
   }
   if (type === "dispute.created" && sub) {
     const deadline = typeof d.response_deadline_at === "string" ? d.response_deadline_at : null;

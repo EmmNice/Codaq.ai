@@ -8,6 +8,7 @@ import { formatUsd } from "@codaq/core";
 import { Alert, Spinner } from "@codaq/ui";
 import { Card, Shell, StatusPill } from "@/components/shell";
 import { useStaff } from "@/components/staff-session";
+import { ReferralsCard } from "@/components/referrals-card";
 import { adminApi, can, type Plan, type UserAction, type UserDetail } from "@/lib/admin-api";
 
 function UserView() {
@@ -327,6 +328,7 @@ function UserView() {
               )}
             </Card>
 
+            <ReferralsCard sub={sub} canDecide={can.has(staff.role, "credit:approve")} />
             <Card title={`Fraud alerts (${data.fraudAlerts.length})`}>
               <ul className="divide-y divide-line-soft">
                 {data.fraudAlerts.length === 0 && <li className="px-4 py-6 text-center text-slate">None.</li>}

@@ -486,6 +486,9 @@ export const adminApi = {
 
   users: (p: { q?: string; status?: string; plan?: string; cursor?: string | null } = {}) => call<{ users: UserSummary[]; cursor: Cursor }>(`/v1/users${qs(p)}`),
   user: (sub: string) => call<UserDetail>(`/v1/users/${enc(sub)}`),
+  referrals: (sub: string) => call<{ referredBy: StaffReferral | null; referrals: StaffReferral[] }>(`/v1/users/${enc(sub)}/referrals`),
+  referralReview: () => call<{ items: StaffReferral[] }>("/v1/referrals/review"),
+  referralAction: (refereeSub: string, action: "approve" | "reject" | "revoke", note?: string) => call<{ referral: StaffReferral }>(`/v1/referrals/${enc(refereeSub)}/actions`, { body: { action, note }, idempotencyKey: crypto.randomUUID() }),
   act: (sub: string, action: UserAction) => call<{ user: UserSummary }>(`/v1/users/${enc(sub)}/actions`, { body: action, idempotencyKey: crypto.randomUUID() }),
 
   ai: () => call<AiOps>("/v1/ai"),
@@ -820,3 +823,20 @@ export const can = {
   /** Super admins (and legacy ADMIN) are managed by the account owner, never from the console. */
   isSuperAdmin: (roles: string[]) => isSuperAdmin(roles),
 };
+
+export interface StaffReferral {
+  refereeSub: string;
+  referrerSub: string;
+  refereeEmailMasked: string;
+  status: "pending" | "review" | "active" | "rejected" | "revoked";
+  flags: string[];
+  rewardMicro: number;
+  createdAt: string;
+  qualifiedAt?: string;
+  activatedAt?: string;
+  revokedAt?: string;
+  qualifyingReference?: string;
+  shortfallMicro?: number;
+  decidedBy?: string;
+  note?: string;
+}

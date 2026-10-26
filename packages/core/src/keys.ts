@@ -127,6 +127,10 @@ export interface UserProfile {
 }
 
 export type LedgerKind =
+  /** $10 building credit earned when a referred account subscribed (never paid out). */
+  | "REFERRAL_CREDIT"
+  /** That credit taken back (the qualifying payment was refunded or disputed). */
+  | "REFERRAL_REVOKE"
   | "SIGNUP_CREDIT"
   | "PLAN_CREDIT"
   | "USAGE"

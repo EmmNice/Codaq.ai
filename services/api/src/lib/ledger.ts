@@ -25,7 +25,7 @@ export async function getProfile(sub: string): Promise<UserProfile | null> {
   return (res.Item as UserProfile | undefined) ?? null;
 }
 
-function ledgerItem(sub: string, kind: LedgerKind, amountMicro: number, extra: Record<string, unknown> = {}) {
+export function ledgerItem(sub: string, kind: LedgerKind, amountMicro: number, extra: Record<string, unknown> = {}) {
   const iso = nowIso();
   const id = newId();
   return {

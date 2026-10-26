@@ -10,6 +10,10 @@ export const ADMIN_ROUTES = [
   ["GET", "/v1/users"],
   ["GET", "/v1/users/{sub}"],
   ["POST", "/v1/users/{sub}/actions"],
+  // Referrals: one account's referrals, the review queue, staff decisions
+  ["GET", "/v1/users/{sub}/referrals"],
+  ["GET", "/v1/referrals/review"],
+  ["POST", "/v1/referrals/{sub}/actions"],
   // AI operations & agent monitoring
   ["GET", "/v1/ai"],
   ["GET", "/v1/ai/usage"],

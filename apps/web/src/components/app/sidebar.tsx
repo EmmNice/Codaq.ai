@@ -6,6 +6,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   CreditCard,
+  Gift,
   Download,
   FileText,
   Home,
@@ -120,6 +121,7 @@ function AccountMenu({ onNavigate }: { onNavigate: () => void }) {
             {[
               { href: "/settings", label: "Settings", icon: Settings },
               { href: "/billing", label: "Plans & billing", icon: CreditCard },
+              { href: "/settings?tab=referrals", label: "Refer & earn $10", icon: Gift },
               { href: "/support", label: "Help & support", icon: LifeBuoy },
             ].map((m) => (
               <Link key={m.href} role="menuitem" href={m.href} className={item} onClick={() => { setOpen(false); onNavigate(); }}>
