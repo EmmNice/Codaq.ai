@@ -490,7 +490,7 @@ export const adminApi = {
   user: (sub: string) => call<UserDetail>(`/v1/users/${enc(sub)}`),
   referrals: (sub: string) => call<{ referredBy: StaffReferral | null; referrals: StaffReferral[] }>(`/v1/users/${enc(sub)}/referrals`),
   referralReview: () => call<{ items: StaffReferral[] }>("/v1/referrals/review"),
-  referralAction: (refereeSub: string, action: "approve" | "reject" | "revoke", note?: string) => call<{ referral: StaffReferral }>(`/v1/referrals/${enc(refereeSub)}/actions`, { body: { action, note }, idempotencyKey: crypto.randomUUID() }),
+  referralAction: (refereeSub: string, action: "approve" | "reject" | "revoke", note?: string, side?: "referrer" | "referee") => call<{ referral: StaffReferral }>(`/v1/referrals/${enc(refereeSub)}/actions`, { body: { action, note, side }, idempotencyKey: crypto.randomUUID() }),
   act: (sub: string, action: UserAction) => call<{ user: UserSummary }>(`/v1/users/${enc(sub)}/actions`, { body: action, idempotencyKey: crypto.randomUUID() }),
 
   ai: () => call<AiOps>("/v1/ai"),
@@ -826,11 +826,27 @@ export const can = {
   isSuperAdmin: (roles: string[]) => isSuperAdmin(roles),
 };
 
+export interface StaffReferralSide {
+  status: "pending" | "review" | "active" | "rejected" | "revoked";
+  qualifiedAt?: string;
+  activatedAt?: string;
+  revokedAt?: string;
+  qualifyingReference?: string;
+  shortfallMicro?: number;
+  decidedBy?: string;
+  note?: string;
+  flags?: string[];
+}
+
+/** One referral: two independent $10 rewards, each unlocked by its owner's own paid plan. */
 export interface StaffReferral {
   refereeSub: string;
   referrerSub: string;
   refereeEmailMasked: string;
-  status: "pending" | "review" | "active" | "rejected" | "revoked";
+  referrer?: StaffReferralSide;
+  referee?: StaffReferralSide;
+  /** Older records only. */
+  status?: StaffReferralSide["status"];
   flags: string[];
   rewardMicro: number;
   createdAt: string;

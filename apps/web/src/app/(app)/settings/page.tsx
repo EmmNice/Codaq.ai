@@ -1669,12 +1669,12 @@ function ReferralsSection() {
   return (
     <>
       {data.welcome && (
-        <Panel title="Your welcome reward" description={`You joined with a friend's link, so you both get ${reward}.`}>
+        <Panel title="Your welcome reward" description={`You joined with a friend's link, so ${reward} in building credit is waiting for you. It activates when you subscribe to a paid plan.`}>
           <p className={`text-sm font-medium ${REFERRAL_STATUS[data.welcome.status].cls}`}>{REFERRAL_STATUS[data.welcome.status].label}</p>
           <p className="mt-1 text-sm text-slate-2">{data.welcome.statusText}</p>
         </Panel>
       )}
-      <Panel title="Your referral link" description={`Share it with friends. When someone signs up with it, you each get ${reward} in building credit as soon as either of you subscribes to a paid plan.`}>
+      <Panel title="Your referral link" description={`Share it with friends. Each friend who joins gets ${reward} when they subscribe. You get ${reward} once they've subscribed and you're on a paid plan too.`}>
         <div className="flex items-center rounded-lg border border-line-soft bg-obsidian/60 px-3 py-2">
           <span className="truncate font-mono text-sm text-white">{data.link}</span>
           <CopyButton value={data.link} />
@@ -1716,10 +1716,10 @@ function ReferralsSection() {
       </Panel>
       <Panel title="How it works">
         <ul className="list-disc space-y-1.5 pl-5 text-sm text-slate-2">
-          <li>For each friend who signs up with your link, you both get {reward}, once.</li>
-          <li>It stays pending until either of you has a paid subscription, then it&apos;s added to both balances automatically. If you already pay for a plan, it&apos;s added as soon as they sign up.</li>
+          <li>Each friend who signs up with your link gets {reward} when they subscribe to a paid plan.</li>
+          <li>You get {reward} for that friend once they&apos;ve paid and you&apos;re on a paid plan too. If you already pay, yours activates as soon as they pay. Until then it shows as pending.</li>
           <li>The credit is for building on Codaq. It isn&apos;t paid out as cash and stays in your balance when your plan renews.</li>
-          <li>If their payment is refunded or disputed, the reward is removed. Referring yourself or creating accounts to collect rewards isn&apos;t allowed.</li>
+          <li>If a payment that unlocked a reward is refunded or disputed, that reward is removed. Referring yourself or creating accounts to collect rewards isn&apos;t allowed.</li>
         </ul>
       </Panel>
     </>

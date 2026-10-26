@@ -68,7 +68,7 @@ const ReasonBody = z.object({ reason: Reason });
  * role" (e.g. /v1/me). The type forces every declared route to be handled. Authorisation is by
  * PERMISSION, so each role reaches only the features its permissions allow.
  */
-const ReferralActionBody = z.object({ action: z.enum(["approve", "reject", "revoke"]), note: z.string().trim().max(300).optional() });
+const ReferralActionBody = z.object({ action: z.enum(["approve", "reject", "revoke"]), note: z.string().trim().max(300).optional(), side: z.enum(["referrer", "referee"]).optional() });
 
 const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Promise<unknown>]> = {
   "GET /v1/me": [null, async ({ staff }) => ({ staff: { sub: staff.sub, email: staff.email, role: staff.role, roles: staff.roles, permissions: [...staff.perms] } })],
@@ -87,7 +87,7 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
     "credit:approve",
     async ({ staff, event, p }) => {
       const b = parseBody(event, ReferralActionBody);
-      return { referral: await staffReferralAction(staff.sub, p.sub!, b.action, b.note ?? "") };
+      return { referral: await staffReferralAction(staff.sub, p.sub!, b.action, b.note ?? "", b.side) };
     },
   ],
 

@@ -242,7 +242,7 @@ function SignupForm() {
       )}
       {invited && (
         <p className="mb-4 rounded-xl border border-pink/30 bg-pink/[0.07] px-4 py-3 text-sm text-slate-2">
-          You were invited by a friend. You both get <span className="font-medium text-white">$10 in building credit</span> as soon as either of you subscribes to a paid plan.
+          You were invited by a friend. You get <span className="font-medium text-white">$10 in building credit</span>, which activates when you subscribe to a paid plan.
         </p>
       )}
       <form onSubmit={onSignup} className="space-y-4">
