@@ -142,6 +142,7 @@ export class PlatformApi extends Construct {
     route("/projects/{projectId}/generations", apigw.HttpMethod.GET, appInt);
     route("/projects/{projectId}/restore/{version}", apigw.HttpMethod.POST, appInt);
     route("/projects/{projectId}/security", apigw.HttpMethod.GET, appInt);
+    route("/projects/{projectId}/database", apigw.HttpMethod.GET, appInt);
     route("/projects/{projectId}/security/{version}", apigw.HttpMethod.GET, appInt);
     // Notification center and bulk exports.
     route("/notifications", apigw.HttpMethod.GET, appInt);

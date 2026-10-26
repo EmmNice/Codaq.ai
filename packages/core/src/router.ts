@@ -66,6 +66,7 @@ Rules:
 - If the latest message accepts or answers something Codaq just offered or asked ("yes", "go ahead", "do it", "the second one", "a bakery"), classify it as what Codaq offered: usually build or change.
 - If Codaq asked what to build and the latest message names it ("a habit tracker, keep it simple"), that is build. Never answer clarify twice in a row.
 - "Can you…/do you support…/could Codaq…" about a technology, hosting or deployment is a question, even when it mentions building ("if you build me a Python API, can you deploy it to Vercel?"). "Can you add a login page" is build.
+- "Can you make/run/do/design/create X for me" that names a concrete thing to make is build, however it is worded ("can you run a newspaper design for me for Spiderman", "could you do a menu for my restaurant", "I need a site for my salon").
 - Do not assume a build just because the project is empty.
 
 size (effort needed): light | standard | heavy`;
@@ -99,7 +100,13 @@ const DEPLOY_WORDS = /\b(deploy|deployment|go live|publish|ship it|production re
 const CHANGE_VERBS = /\b(change|fix|update|modify|edit|rename|remove|delete|replace|move|refactor|restyle|resize|improve|tweak|adjust|convert|translate|debug|optimi[sz]e|clean up)\b/i;
 const QUESTION_START = /^(what|why|how|when|where|which|who|can you explain|explain|tell me|is it|are there|does|do you|should|could you explain|what's|whats)\b/i;
 const SMALL_TALK = /^(h(i|ello|ey|owdy)|yo|sup|good (morning|afternoon|evening)|thanks?( you)?|thx|ty|ok(ay)?|cool|nice|great|awesome|bye|see you|how are you|who are you|what can you do)\b[\s!.?,]*([a-z]+[\s!.?,]*){0,4}$/i;
-const ARTIFACT = /\b(app|website|site|page|dashboard|component|feature|api|backend|frontend|form|button|header|footer|navbar|screen|landing|store|shop|crm|database|login|auth|chart|table|game|bot|tool|portfolio|blog)\b/i;
+const ARTIFACT = /\b(app|website|site|page|dashboard|component|feature|api|backend|frontend|form|button|header|footer|navbar|screen|landing|store|shop|crm|database|login|auth|chart|table|game|bot|tool|portfolio|blog|news ?paper|news|magazine|menu|resume|cv|invitation|flyer|poster|layout|mockup|template|gallery|quiz|calculator|tracker|planner|catalog(ue)?)\b/i;
+/**
+ * A direct request to make something, however it's phrased: "can you run a newspaper design for me",
+ * "could you do a menu for my restaurant", "I need a website for my salon", "make me a quiz".
+ */
+const DIRECT_REQUEST =
+  /^(please\s+)?((can|could|would|will) you (please )?|i (need|want|would like) (you to )?|help me (to )?)?(run|make|build|create|design|do|write|set up|put together|generate|code|develop)\b.*\b(for (me|us|my|our)|me (a|an|the|some)|us (a|an)|my|our)\b|^(please\s+)?(i (need|want|would like)|we need) (a|an|my|our|some)\b/i;
 const HEAVY = /\b(refactor|architecture|migrate|rewrite|entire|whole|multi[- ]tenant|microservices?|full[- ]stack|auth(entication)?|payments?|database schema)\b/i;
 /** "Can you build Django apps?", "Do you support Go?", "Is it possible to deploy to Railway?" */
 const CAPABILITY_QUESTION =
@@ -109,7 +116,7 @@ const PLATFORM_QUESTION = /\b(can|could|will|does|do|would) (you|codaq|i)\b[^?]*
 /** Short acceptance of an offer: "yes", "go ahead", "do it", "sounds good, build it". */
 const CONFIRMATION = /^(y(es|ep|eah)?|sure|ok(ay)?|go ahead|do it|please do|sounds good|let'?s (do it|go)|perfect|exactly)\b[\s!.,]*([a-z']+[\s!.,]*){0,4}$/i;
 /** Codaq's previous reply offered to build/change something or asked what to build. */
-const OFFERED = /\b(want me to|shall i|should i|would you like me to|i can (build|create|add|make|set up)|i'?d (build|create|add|make)|what would you like (me )?to (build|make|create)|ready to (build|start))\b/i;
+const OFFERED = /\b(want me to|shall i|should i|would you like me to|i can (build|create|add|make|set up)|i'?d (build|create|add|make)|i'?ll (start )?(build|creat|mak)\w*|does (this|that) sound good|sound good\?|if so|shall we|what would you like (me )?to (build|make|create)|ready to (build|start))\b/i;
 /** A request with no goal: "make an app", "build something", "change it". */
 const VAGUE = /^(make|build|create|do|change) (me )?(an? |the |some )?(app|website|site|thing|something|it|this|that|something cool)[\s!.]*$/i;
 
@@ -281,6 +288,9 @@ export function decideRoute(input: {
   const classified = input.classifierOutput ? parseIntentOutput(input.classifierOutput) : null;
   const { intent, complexity } = classified ?? heuristicIntent(input.prompt, input.fileCount > 0, input.previous);
   let finalIntent: Intent = followUpIntent(intent, input.prompt, input.fileCount > 0, input.previous) ?? intent;
+  // A plain request to make something is work, even when the classifier read "Can you…" as a
+  // question (then Codaq only described a plan and asked "Does this sound good?").
+  if ((finalIntent === "question" || finalIntent === "clarify" || finalIntent === "conversation") && isDirectRequest(input.prompt)) finalIntent = input.fileCount > 0 ? "change" : "build";
   // Changing, debugging, testing or deploying a project with no files is really a build.
   if ((finalIntent === "change" || finalIntent === "debug" || finalIntent === "test") && input.fileCount === 0) finalIntent = "build";
   if (finalIntent === "deploy" && input.fileCount === 0) finalIntent = "clarify";
@@ -328,4 +338,12 @@ export function decideRoute(input: {
         (plansModes.length ? modeModelFor(AUTO_CAP, plan, mode, effComplexity, approved, input.planModels) : null) ||
         autoModelFor(plan, mode, effComplexity, approved, input.planModels);
   return { intent: finalIntent, mode, complexity: effComplexity, model, codaqMode, reason: classified ? "classifier" : "heuristic" };
+}
+
+/** "Can you run a newspaper design for me", "I need a site for my salon": a request, not a question. */
+export function isDirectRequest(prompt: string): boolean {
+  const p = prompt.trim();
+  if (CAPABILITY_QUESTION.test(p) && !/\b(build|make|create|write|run|do|design)\s+(me|us|my|our|a|an|the|this)\b/i.test(p)) return false;
+  if (PLATFORM_QUESTION.test(p)) return false;
+  return DIRECT_REQUEST.test(p) && (ARTIFACT.test(p) || BUILD_VERBS.test(p));
 }

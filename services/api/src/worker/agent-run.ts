@@ -322,8 +322,9 @@ export async function runToolAgent(
     }
     let until = Date.now() + waitMs();
     const delivered = await send(job.connectionId, { type: "permission_request", generationId: job.generationId, requestId, kind: req.kind, title: req.title, detail: req.detail, expiresAt: new Date(until).toISOString() });
-    // Nobody is watching (tab closed): don't stall the task — skip the step and carry on.
-    if (!delivered) until = Date.now();
+    // Nobody is watching right now: wait briefly (an editor that comes back sees the request),
+    // then skip the step and carry on rather than stall the task.
+    if (!delivered) until = Math.min(until, Date.now() + 20_000);
     await stream(`? Waiting for your permission: ${req.title}\n`);
     let decision: Decision = "timeout";
     while (Date.now() < until) {
@@ -349,7 +350,7 @@ export async function runToolAgent(
     const requestId = newId();
     let until = Date.now() + waitMs();
     const delivered = await send(job.connectionId, { type: "question", generationId: job.generationId, requestId, question: q.question, options: q.options, expiresAt: new Date(until).toISOString() });
-    if (!delivered) until = Date.now();
+    if (!delivered) until = Math.min(until, Date.now() + 20_000);
     await stream(`? Question for you: ${q.question}\n`);
     let answer: { id: string; text: string } | undefined;
     while (Date.now() < until && !answer) {
@@ -390,7 +391,7 @@ export async function runToolAgent(
     let until = Date.now() + waitMs();
     await putSecretRequest(job.generationId, requestId, { sub: job.sub, ownerSub: owner, projectId: job.projectId, name: req.name });
     const delivered = await send(job.connectionId, { type: "secret_request", generationId: job.generationId, requestId, name: req.name, description: req.description, link: req.link, expiresAt: new Date(until).toISOString() });
-    if (!delivered) until = Date.now();
+    if (!delivered) until = Math.min(until, Date.now() + 20_000);
     await stream(`? Waiting for a key: ${req.name}\n`);
     let outcome: SecretOutcome | null = null;
     while (Date.now() < until) {
@@ -451,7 +452,7 @@ export async function runToolAgent(
       // One line per step, so a task that dies mid-way can be traced in CloudWatch.
       console.log(JSON.stringify({ step: e.tool, ok: e.ok, generationId: job.generationId }));
       // ASCII markers only (the preview/mono font lacks ✓); the editor renders icons from these.
-      await stream(`${e.ok ? "+" : "!"} ${toolLabel[e.tool ?? ""] ?? e.tool}\n`);
+      await stream(`${e.ok ? "+" : "!"} ${activityLine(e.tool ?? "", e.summary, toolLabel)}\n`);
     } else if (e.kind === "verify") {
       await stream(`${e.text}…\n`);
     } else if (e.kind === "repair") {
@@ -581,7 +582,7 @@ export async function runToolAgent(
 
   // "Fix with Codaq": scan first, then hand the agent exactly the blocking findings.
   let securityOnly: { fingerprints: string[] } | undefined;
-  let userText = withStatus(await deploymentStatusBlock(owner, job.projectId, project, files), withTemplateHint(job.prompt, files, route.intent));
+  let userText = withToday(withStatus(await deploymentStatusBlock(owner, job.projectId, project, files), withTemplateHint(job.prompt, files, route.intent)));
   if (freeTask) {
     await onEvent({ kind: "verify", text: "Scanning for security problems" });
     const first = await securityGate(ctx.files, "build", { withInspector: true, inspector: inspectOnce }).catch(() => null);
@@ -989,3 +990,48 @@ export function withTemplateHint(prompt: string, files: Record<string, string>, 
   if (!t) return prompt;
   return `${prompt}\n\n[Codaq note: this request fits the tested "${t.title}" starter (template id ${t.id}). Start with use_template("${t.id}") and customize it to this request, rather than writing it from scratch.]`;
 }
+
+/**
+ * One plain line for the activity feed: what the step did, in words a non-developer follows
+ * ("Writing App.jsx", "Installing packages"), never raw commands or paths deep in the tree.
+ */
+export function activityLine(tool: string, summary: string | undefined, labels: Record<string, string>): string {
+  const label = labels[tool] ?? tool.replace(/_/g, " ");
+  const s = (summary ?? "").trim();
+  const file = (prefix: string) => {
+    const path = s.startsWith(prefix) ? s.slice(prefix.length).trim() : "";
+    const name = path.split("/").pop();
+    return name ? `${label} ${name}` : label;
+  };
+  switch (tool) {
+    case "write_file":
+      return file("write ");
+    case "edit_file":
+      return file("edit ");
+    case "read_file":
+      return file("read ");
+    case "delete_file":
+      return file("delete ");
+    case "run_command": {
+      const cmd = s.replace(/^\$\s*/, "");
+      if (/^(npm|pnpm|yarn)\s+(i|install|add|ci)\b|^pip3?\s+install\b/.test(cmd)) return "Installing packages";
+      if (/\b(test|vitest|jest|pytest)\b/.test(cmd)) return "Running the tests";
+      if (/\b(build|tsc|vite build)\b/.test(cmd)) return "Building the app";
+      if (/\b(lint|eslint)\b/.test(cmd)) return "Checking the code";
+      return "Running a command";
+    }
+    case "find_images": {
+      const q = s.replace(/^find images:\s*/, "").replace(/\s*\(.*\)$/, "");
+      return q ? `${label}: ${q.slice(0, 40)}` : label;
+    }
+    default:
+      return label;
+  }
+}
+
+/** The model doesn't know today's date: sample content (issue lines, bylines, bookings) uses it. */
+export function withToday(text: string, now = new Date()): string {
+  const day = now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  return `${text}\n\n[Codaq note: today is ${day} (${now.toISOString().slice(0, 10)}). Date sample content around today, never years in the past.]`;
+}
+

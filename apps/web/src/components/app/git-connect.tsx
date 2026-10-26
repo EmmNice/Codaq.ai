@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog } from "@/components/app/confirm";
 import { useState } from "react";
 import { CheckCircle2, ExternalLink, Loader2 } from "lucide-react";
 import { Alert, PasswordInput } from "@codaq/ui";
@@ -45,7 +46,7 @@ export function GitConnect({ host, connected, onChange, compact }: { host: GitHo
               type="button"
               className="text-xs text-slate hover:text-danger"
               onClick={async () => {
-                if (!confirm(`Disconnect ${info.label}? Codaq will stop working on your repositories.`)) return;
+                if (!(await confirmDialog({ title: `Disconnect ${info.label}?`, body: "Codaq will stop working on your repositories.", confirmLabel: "Disconnect", danger: true }))) return;
                 await integrationsApi.disconnect(host);
                 await onChange();
               }}

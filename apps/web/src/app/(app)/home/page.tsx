@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowUp, ChevronRight, LayoutDashboard, Loader2, Plus, ShoppingBag, Sparkles, CalendarDays, Table2, X } from "lucide-react";
 import { Alert, cn } from "@codaq/ui";
+import { maskChatSecrets, onlySecrets, SECRET_REMOVED_MESSAGE } from "@codaq/core";
 import { createProject, nameFromPrompt } from "@/components/app/new-project";
 import { useSession } from "@/components/app/session";
 import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker";
@@ -76,13 +77,20 @@ export default function HomePage() {
 
   async function start() {
     if (!canSend) return;
+    // A pasted key never leaves the browser (and never names a project).
+    if (onlySecrets(prompt)) {
+      setError(SECRET_REMOVED_MESSAGE);
+      return;
+    }
+    const text = maskChatSecrets(prompt).text.trim();
     setBusy(true);
     setError(null);
     try {
-      const p = await createProject(nameFromPrompt(prompt), prompt.slice(0, 500), workspace?.role === "owner" ? workspaceId : undefined);
-      queueAutostart(p.projectId, { prompt: prompt.trim(), model });
-      await refreshProjects();
+      const p = await createProject(nameFromPrompt(text), text.slice(0, 500), workspace?.role === "owner" ? workspaceId : undefined);
+      queueAutostart(p.projectId, { prompt: text, model });
+      // Straight to the project: it shows the message at once while it opens.
       router.push(`/workspace?p=${p.projectId}`);
+      void refreshProjects();
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
