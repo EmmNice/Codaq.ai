@@ -91,6 +91,28 @@ export default function SettingsPage() {
               </p>
             )}
 
+            {(() => {
+              const pay = data.integrations.find((i) => isPayments(i.detail));
+              if (!pay || !isPayments(pay.detail)) return null;
+              const d = pay.detail;
+              return (
+                <Card title="Payments (Bachs)" actions={<Pill value={pay.status} />}>
+                  <div className="px-4 py-3 text-xs">
+                    <p className="text-slate-2">
+                      {d.secretKey
+                        ? `Connected · ${d.mode === "live" ? "live mode (real charges)" : "sandbox (no real charges)"} · ${d.webhook ? "webhook connected" : "webhook not registered yet"}`
+                        : "Not connected. Customers can't pay until a Bachs secret key is added here."}
+                    </p>
+                    {can.paymentKeys(staff.roles ?? [staff.role]) ? (
+                      <ConnectBachs connected={d.secretKey} onSaved={async (m) => (setNotice(m), await refresh())} />
+                    ) : (
+                      <p className="mt-2 text-slate">Only a Super admin or Technical admin can add or replace the key.</p>
+                    )}
+                  </div>
+                </Card>
+              );
+            })()}
+
             <div className="grid gap-4 xl:grid-cols-2">
               <Card title="Feature controls">
                 <ul className="divide-y divide-line-soft">
@@ -466,7 +488,7 @@ export default function SettingsPage() {
                             ? `API key set · ${i.detail.mode === "live" ? "live mode" : "sandbox (no real charges)"}${i.detail.webhook ? " · webhook connected" : " · webhook not registered"}`
                             : "Not connected yet."}
                         </p>
-                        {can.paymentKeys(staff.roles ?? [staff.role]) && <ConnectBachs connected={i.detail.secretKey} onSaved={async (m) => (setNotice(m), await refresh())} />}
+                        <p className="mt-1 text-[11px] text-slate">Add or replace the key in Payments (Bachs) at the top of this page.</p>
                       </>
                     )}
                     {Array.isArray(i.detail) && (
