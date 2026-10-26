@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { ArrowUp, CalendarDays, ChevronRight, GitPullRequest, LayoutDashboard, ShoppingBag, Table2 } from "lucide-react-native";
+import { ArrowUp, CalendarDays, ChevronRight, GitPullRequest, LayoutDashboard, ShieldCheck, ShoppingBag, Table2, Zap } from "lucide-react-native";
 import { useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -12,7 +12,7 @@ import { Alert, Button, Center, Text } from "@/components/ui";
 import { projectsApi, type Project } from "@/lib/api";
 import { useDeviceLayout } from "@/lib/device";
 import { userMessage } from "@/lib/errors";
-import { useModelChoice } from "@/lib/prefs";
+import { useAutonomy, useModelChoice } from "@/lib/prefs";
 import { useSession } from "@/lib/session";
 import { fonts, radius, useTheme } from "@/lib/theme";
 import { timeAgo } from "@/lib/time";
@@ -88,6 +88,7 @@ export default function Home() {
   const [refreshing, setRefreshing] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const [repoPicker, setRepoPicker] = useState(false);
+  const [autonomy, setAutonomy] = useAutonomy();
 
   if (!me) {
     return (
@@ -176,10 +177,24 @@ export default function Home() {
               style={{ minHeight: 48, maxHeight: 140, paddingHorizontal: 8, paddingVertical: 4, color: t.white, fontFamily: fonts.regular, fontSize: 16, textAlignVertical: "top" }}
             />
             <View style={{ marginTop: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-              <Pressable testID="pick-repo" accessibilityRole="button" accessibilityLabel="Work on a GitHub or GitLab repository" onPress={() => setRepoPicker(true)} hitSlop={6} style={{ flexDirection: "row", alignItems: "center", gap: 6, padding: 8 }}>
-                <GitPullRequest size={18} color={t.slate2} />
-                <Text tone="slate2" style={{ fontSize: 12 }}>Repository</Text>
-              </Pressable>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                <Pressable testID="pick-repo" accessibilityRole="button" accessibilityLabel="Work on a GitHub or GitLab repository" onPress={() => setRepoPicker(true)} hitSlop={6} style={{ flexDirection: "row", alignItems: "center", gap: 6, padding: 8 }}>
+                  <GitPullRequest size={18} color={t.slate2} />
+                  <Text tone="slate2" style={{ fontSize: 12 }}>Repository</Text>
+                </Pressable>
+                <Pressable
+                  testID="home-autonomy"
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: autonomy === "auto" }}
+                  accessibilityHint={autonomy === "auto" ? "Codaq does sensitive steps without asking. Tap to make it ask first." : "Codaq asks before sensitive steps. Tap to let it work without asking."}
+                  onPress={() => setAutonomy(autonomy === "auto" ? "ask" : "auto")}
+                  hitSlop={6}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 4, borderRadius: radius.full, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: autonomy === "auto" ? `${t.pink}33` : t.fill, borderWidth: autonomy === "auto" ? 1 : 0, borderColor: `${t.pink}66` }}
+                >
+                  {autonomy === "auto" ? <Zap size={14} color={t.white} /> : <ShieldCheck size={14} color={t.slate2} />}
+                  <Text tone={autonomy === "auto" ? "white" : "slate2"} style={{ fontSize: 12 }}>{autonomy === "auto" ? "Autonomous" : "Ask first"}</Text>
+                </Pressable>
+              </View>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <ModelPicker value={model} onChange={setModel} />
                 <Pressable

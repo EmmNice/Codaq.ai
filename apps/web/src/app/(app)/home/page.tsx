@@ -4,12 +4,13 @@ import { useByokKeys } from "@/lib/byok";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowUp, ChevronRight, LayoutDashboard, Loader2, Plus, ShoppingBag, Sparkles, CalendarDays, Table2, X } from "lucide-react";
+import { ArrowUp, ChevronRight, GitPullRequest, LayoutDashboard, Loader2, Plus, ShieldCheck, ShoppingBag, Sparkles, CalendarDays, Table2, X, Zap } from "lucide-react";
+import { RepoPicker } from "@/components/workspace/repo-picker";
 import { Alert, cn } from "@codaq/ui";
 import { createProject, nameFromPrompt } from "@/components/app/new-project";
 import { useSession } from "@/components/app/session";
 import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker";
-import { useModelChoice } from "@/lib/agent-prefs";
+import { useAutonomy, useModelChoice } from "@/lib/agent-prefs";
 import type { Project } from "@/lib/api";
 import { queueAutostart } from "@/lib/autostart";
 import { takePendingPrompt } from "@/lib/pending-prompt";
@@ -73,6 +74,8 @@ export default function HomePage() {
   const firstName = (me.firstName || me.name || me.email.split("@")[0] || "").split(" ")[0]!;
   const greetingName = firstName.charAt(0).toUpperCase() + firstName.slice(1);
   const canSend = prompt.trim().length >= 3 && !busy && me.status === "ACTIVE";
+  const [repoPicker, setRepoPicker] = useState(false);
+  const [autonomy, setAutonomy] = useAutonomy();
 
   async function start() {
     if (!canSend) return;
@@ -172,9 +175,30 @@ export default function HomePage() {
               className="block w-full resize-none bg-transparent px-2 py-1 text-base text-white outline-none placeholder:text-slate focus-visible:outline-none"
             />
             <div className="mt-2 flex items-center justify-between">
-              <button type="button" disabled title="Attachments are coming soon" className="rounded-full p-2 text-slate disabled:opacity-60" aria-label="Attach (coming soon)">
-                <Plus className="size-5" />
-              </button>
+              <div className="flex items-center gap-1">
+                <button type="button" disabled title="Attachments are coming soon" className="rounded-full p-2 text-slate disabled:opacity-60" aria-label="Attach (coming soon)">
+                  <Plus className="size-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRepoPicker(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs text-slate-2 transition hover:bg-white/[0.06] hover:text-white"
+                  aria-label="Work on a GitHub or GitLab repository"
+                  title="Work on a GitHub or GitLab repository"
+                >
+                  <GitPullRequest className="size-4" /> <span className="hidden sm:inline">Repository</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAutonomy(autonomy === "auto" ? "ask" : "auto")}
+                  aria-pressed={autonomy === "auto"}
+                  title={autonomy === "auto" ? "Autonomous: Codaq does sensitive steps (deleting your files, new packages, destructive commands) without asking. Click to make it ask first." : "Codaq asks before sensitive steps. Click to let it work autonomously without asking."}
+                  className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs transition", autonomy === "auto" ? "bg-pink/20 text-white ring-1 ring-pink/40" : "bg-white/[0.06] text-slate-2 hover:text-white")}
+                >
+                  {autonomy === "auto" ? <Zap className="size-3.5" /> : <ShieldCheck className="size-3.5" />}
+                  {autonomy === "auto" ? "Autonomous" : "Ask first"}
+                </button>
+              </div>
               <div className="flex items-center gap-2">
                 <ModelPicker value={model} onChange={setModel} align="right" direction="up" modes={me.modes} byok={byokKeys ?? undefined} />
                 <button
@@ -190,6 +214,15 @@ export default function HomePage() {
           </form>
         </div>
       </div>
+      {repoPicker && (
+        <RepoPicker
+          onClose={() => setRepoPicker(false)}
+          onLinked={async (projectId) => {
+            await refreshProjects();
+            router.push(`/workspace?p=${projectId}`);
+          }}
+        />
+      )}
     </>
   );
 }

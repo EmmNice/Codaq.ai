@@ -12,7 +12,8 @@ import { GIT_INFO, importApi, integrationsApi, startGitSignIn, type Connected, t
  * (empty) project and stays linked: the agent pushes its changes to its own branch and opens a
  * pull/merge request.
  */
-export function RepoPicker({ projectId, onClose, onLinked }: { projectId: string; onClose: () => void; onLinked: () => Promise<void> }) {
+/** Without `projectId` (home chat box) the repository becomes a new project; `onLinked` gets its id. */
+export function RepoPicker({ projectId, onClose, onLinked }: { projectId?: string; onClose: () => void; onLinked: (projectId: string) => Promise<void> }) {
   const [host, setHost] = useState<GitHost>("github");
   const [connected, setConnected] = useState<Connected[] | null>(null);
   const [repos, setRepos] = useState<RepoSummary[] | null>(null);
@@ -57,8 +58,8 @@ export function RepoPicker({ projectId, onClose, onLinked }: { projectId: string
     setBusy(repo.fullName);
     setError(null);
     try {
-      await importApi.fromGit({ provider: host, repo: repo.fullName, ref: repo.defaultBranch, projectId });
-      await onLinked();
+      const res = await importApi.fromGit({ provider: host, repo: repo.fullName, ref: repo.defaultBranch, ...(projectId ? { projectId } : {}) });
+      await onLinked(res.project.projectId);
       onClose();
     } catch (e) {
       setError((e as Error).message);
