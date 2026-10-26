@@ -512,6 +512,10 @@ export async function runToolAgent(
       report.autoFixed = autoFixed;
       await stream(`+ Fixed automatically: ${autoFixed.length === 1 ? autoFixed[0]!.replace(/^[^:]+:\s*/, "") : `${autoFixed.length} small problems`}\n`);
     }
+    // A web build written as one static HTML page skips every check (and the editor's preview
+    // pipeline): send it back to be structured as the React app the platform expects.
+    const staticPage = !hasWebEntry(ctx.files) && route.intent === "build" && (ctx.files["index.html"]?.length ?? 0) > 2_000 && !Object.keys(ctx.files).some((p) => /^(server|api|backend)\//.test(p) || /\.(py|go)$/.test(p));
+    if (staticPage) failures.push("The app was written as a single static index.html. Rebuild it as a React app (index.html with <div id=\"root\">, src/main.jsx, src/App.jsx, components in src/components/), keeping the same design and content, so the preview, checks and publishing work.");
     if (hasWebEntry(ctx.files)) {
       const build = buildApp(ctx.files, "preview");
       report.build = build.errors.map((e) => `${e.file}: ${e.message}`);
