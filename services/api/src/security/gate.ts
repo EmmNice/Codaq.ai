@@ -45,11 +45,26 @@ export function cachedInspector(): (files: Record<string, string>) => Promise<Ga
   };
 }
 
-async function inspectCached(key: string, deps: Awaited<ReturnType<typeof resolveDependencies>>): Promise<GateFinding[]> {
+/** Like cachedInspector, and counts the calls that were actually billed (cache misses). */
+export function billedInspector(): { inspect: (files: Record<string, string>) => Promise<GateFinding[]>; billed: () => number } {
+  let billed = 0;
+  return {
+    billed: () => billed,
+    inspect: async (files) => {
+      const deps = await resolveDependencies(dependencies(files), files);
+      if (!deps.length) return [];
+      const key = hash(deps.map((d) => `${d.ecosystem}:${d.name}@${d.version}`).sort().join("|"));
+      return inspectCached(key, deps, () => billed++);
+    },
+  };
+}
+
+async function inspectCached(key: string, deps: Awaited<ReturnType<typeof resolveDependencies>>, onBilled?: () => void): Promise<GateFinding[]> {
   const Key = { PK: `INSPECTOR#${key}`, SK: "RESULT" };
   const hit = await ddb.send(new GetCommand({ TableName: env.tableName, Key })).then((r) => r.Item, () => undefined);
   if (hit?.findings && Number(hit.ttl) > Date.now() / 1000) return JSON.parse(String(hit.findings)) as GateFinding[];
   const findings = await inspectSbom(deps);
+  onBilled?.();
   await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...Key, findings: JSON.stringify(findings).slice(0, 350_000), ttl: ttlIn(86_400) } })).catch(() => undefined);
   return findings;
 }

@@ -127,6 +127,8 @@ export interface UserProfile {
 }
 
 export type LedgerKind =
+  /** A paid "Check project" scan (its real AWS cost × the diagnostics markup). */
+  | "DIAGNOSTIC"
   /** $10 building credit earned when a referred account subscribed (never paid out). */
   | "REFERRAL_CREDIT"
   /** That credit taken back (the qualifying payment was refunded or disputed). */

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Bug, Check, Code2, Download, Eye, GitPullRequest, Loader2, MessageSquare, Rocket, TerminalSquare, UploadCloud, Wrench } from "lucide-react";
+import { ArrowLeft, Bug, Check, Code2, Download, Eye, GitPullRequest, Loader2, MessageSquare, Rocket, Stethoscope, TerminalSquare, UploadCloud, Wrench } from "lucide-react";
+import { ProjectCheck } from "@/components/workspace/project-check";
 import { RepoPicker } from "@/components/workspace/repo-picker";
 import { importApi } from "@/lib/integrations";
 import { desktopNotify, playChime } from "@/lib/notify-prefs";
@@ -108,6 +109,7 @@ function Workspace() {
   }, [autonomy, model]);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [repoPicker, setRepoPicker] = useState(false);
+  const [checkOpen, setCheckOpen] = useState(false);
   const byokNoticeRef = useRef(false);
   const [pushing, setPushing] = useState(false);
   /** The dashboard's first message while the project loads, so the chat never flashes empty. */
@@ -698,6 +700,9 @@ function Workspace() {
           <button type="button" onClick={download} disabled={paths.length === 0} className="btn-ghost p-2" title="Download as ZIP" aria-label="Download as ZIP">
             <Download className="size-4" />
           </button>
+          <button type="button" onClick={() => setCheckOpen(true)} disabled={paths.length === 0} className="btn-ghost px-3 py-2 text-sm" title="Check my project for errors and security problems" aria-label="Check project">
+            <Stethoscope className="size-4" /> <span className="hidden xl:inline">Check</span>
+          </button>
           <Link href={`/support?new=build&project=${encodeURIComponent(projectId ?? "")}`} className="btn-ghost px-3 py-2 text-sm" aria-label="Report a problem" title="Report a problem with this project">
             <Bug className="size-4" /> <span className="hidden xl:inline">Report</span>
           </Link>
@@ -739,6 +744,17 @@ function Workspace() {
           )}
         </div>
       </header>
+      {checkOpen && projectId && (
+        <ProjectCheck
+          projectId={projectId}
+          onClose={() => setCheckOpen(false)}
+          onFix={(problems, securityOnly) => {
+            setCheckOpen(false);
+            if (securityOnly) void sendRef.current?.("Fix the security problems found by the security check.", "auto", undefined, false, true);
+            else void sendRef.current?.("Fix these problems found by the project check. Find the root cause of each and don't change unrelated code.", modelRef.current, problems.slice(0, 20).join("\n"));
+          }}
+        />
+      )}
       {repoPicker && projectId && <RepoPicker projectId={projectId} onClose={() => setRepoPicker(false)} onLinked={async () => void (await load())} />}
 
       <div className="flex min-h-0 flex-1">
