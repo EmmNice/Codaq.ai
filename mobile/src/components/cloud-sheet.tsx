@@ -1,24 +1,46 @@
 import * as Clipboard from "expo-clipboard";
 import * as WebBrowser from "expo-web-browser";
-import { Activity, Cloud, Copy, Globe, KeyRound, Lock, Trash2, X } from "lucide-react-native";
+import { Activity, Check, Cloud, Copy, Database, Globe, KeyRound, Lock, ScrollText, Trash2, X } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert as RNAlert, Modal, Pressable, ScrollView, TextInput, View } from "react-native";
+import { ActivityIndicator, Modal, Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { isUserKeyName, SERVICE_KEY_PRESETS, type ServiceKeyPreset } from "@codaq/core";
 import { Button, Text } from "@/components/ui";
 import { api } from "@/lib/api";
 import { userMessage } from "@/lib/errors";
 import { radius, useTheme } from "@/lib/theme";
+import { DialogHost, showDialog } from "./dialog";
 
-type Tab = "keys" | "monitoring" | "domains";
+type Tab = "keys" | "monitoring" | "domains" | "database" | "rules";
 const TABS: { id: Tab; label: string; Icon: typeof KeyRound }[] = [
   { id: "keys", label: "Keys & tokens", Icon: KeyRound },
   { id: "monitoring", label: "Monitoring", Icon: Activity },
   { id: "domains", label: "Domains", Icon: Globe },
+  { id: "database", label: "Database", Icon: Database },
+  { id: "rules", label: "Rules", Icon: ScrollText },
 ];
 
-/** Mobile Codaq Cloud: keys & tokens for the agent, visitors/errors of the live app, custom domain. */
-export function CloudSheet({ projectId, published, owner, open, onClose }: { projectId: string; published: boolean; owner: boolean; open: boolean; onClose: () => void }) {
+/** Mobile Codaq Cloud: keys & tokens, visitors/errors of the live app, custom domain, database and project rules (same as the web). */
+export function CloudSheet({
+  projectId,
+  published,
+  owner,
+  rules,
+  open,
+  onClose,
+  onAsk,
+  onRulesSaved,
+}: {
+  projectId: string;
+  published: boolean;
+  owner: boolean;
+  rules?: string;
+  open: boolean;
+  onClose: () => void;
+  /** Sends a request to Codaq (e.g. "add a database") and closes the sheet. */
+  onAsk?: (prompt: string) => void;
+  onRulesSaved?: (rules: string) => void;
+}) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<Tab>("keys");
@@ -49,9 +71,20 @@ export function CloudSheet({ projectId, published, owner, open, onClose }: { pro
           ))}
         </ScrollView>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 14 }}>
-          {tab === "keys" ? <Keys projectId={projectId} /> : tab === "monitoring" ? <Monitoring projectId={projectId} published={published} /> : <Domains projectId={projectId} published={published} owner={owner} />}
+          {tab === "keys" ? (
+            <Keys projectId={projectId} />
+          ) : tab === "monitoring" ? (
+            <Monitoring projectId={projectId} published={published} />
+          ) : tab === "domains" ? (
+            <Domains projectId={projectId} published={published} owner={owner} />
+          ) : tab === "database" ? (
+            <DatabaseTab projectId={projectId} onAsk={onAsk} />
+          ) : (
+            <RulesTab projectId={projectId} owner={owner} initial={rules ?? ""} onSaved={onRulesSaved} />
+          )}
         </ScrollView>
       </View>
+      {open ? <DialogHost /> : null}
     </Modal>
   );
 }
@@ -110,7 +143,7 @@ function Keys({ projectId }: { projectId: string }) {
     }
   };
   const remove = (key: string) =>
-    RNAlert.alert(`Remove ${key}?`, "Codaq and your deploys will no longer be able to use it.", [
+    showDialog(`Remove ${key}?`, "Codaq and your deploys will no longer be able to use it.", [
       { text: "Cancel", style: "cancel" },
       { text: "Remove", style: "destructive", onPress: () => void api(`/projects/${projectId}/env`, { method: "PUT", body: { vars: { [key]: null } } }).then(load, (e) => setError(userMessage(e))) },
     ]);
@@ -289,6 +322,138 @@ function Domains({ projectId, published, owner }: { projectId: string; published
       ) : (
         <Text tone="slate" style={{ fontSize: 14 }}>Only the project owner can connect a domain.</Text>
       )}
+    </View>
+  );
+}
+
+interface DatabaseInfo {
+  available: boolean;
+  database: { engine: string; host: string; createdAt: string } | null;
+  included?: number;
+}
+
+/** The project's managed database: attached or not, and a one-tap way to add one. */
+function DatabaseTab({ projectId, onAsk }: { projectId: string; onAsk?: (prompt: string) => void }) {
+  const t = useTheme();
+  const [info, setInfo] = useState<DatabaseInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api<DatabaseInfo>(`/projects/${projectId}/database`).then(setInfo, (e) => setError(userMessage(e)));
+  }, [projectId]);
+  if (error) return <Text tone="danger" style={{ fontSize: 13 }}>{error}</Text>;
+  if (!info) return <ActivityIndicator color={t.pink} />;
+  if (!info.available)
+    return (
+      <View style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.obsidian, padding: 16, gap: 6 }}>
+        <Text tone="white" weight="500">Managed database</Text>
+        <Text style={{ fontSize: 13, lineHeight: 19 }}>Give your app real tables (users, products, orders). Until then, apps keep demo data on the device.</Text>
+        <Text tone="slate" style={{ fontSize: 12 }}>Coming soon</Text>
+      </View>
+    );
+  if (info.database)
+    return (
+      <View style={{ gap: 14 }}>
+        <View style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: `${t.success}4d`, backgroundColor: `${t.success}0d`, padding: 16, gap: 10 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: t.success }} />
+            <Text tone="success" weight="500" style={{ fontSize: 12 }}>Connected</Text>
+          </View>
+          <Text tone="white" style={{ fontSize: 14 }}>Your app stores its data in its own database.</Text>
+          <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+            <Text tone="slate" style={{ fontSize: 12 }}>Type</Text>
+            <Text tone="white" style={{ fontSize: 12 }}>{info.database.engine}</Text>
+          </View>
+          <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+            <Text tone="slate" style={{ fontSize: 12 }}>Added</Text>
+            <Text tone="white" style={{ fontSize: 12 }}>{new Date(info.database.createdAt).toLocaleDateString()}</Text>
+          </View>
+        </View>
+        <Text tone="slate" style={{ fontSize: 12, lineHeight: 18 }}>
+          Codaq keeps the connection settings in the project&apos;s secure environment variables, and your app connects with short-lived keys. Ask Codaq to add tables or change what the app stores.
+        </Text>
+        {onAsk ? (
+          <Button
+            title="Ask Codaq about my data"
+            variant="outline"
+            icon={<Database size={16} color={t.white} />}
+            onPress={() => onAsk("Show me what my app stores in its database, and suggest anything that's missing.")}
+          />
+        ) : null}
+      </View>
+    );
+  const included = info.included ?? 1;
+  return (
+    <View style={{ gap: 14 }}>
+      <View style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.obsidian, padding: 16, gap: 8 }}>
+        <Text tone="white" weight="500">Give your app a real database</Text>
+        <Text style={{ fontSize: 13, lineHeight: 19 }}>
+          Save sign-ups, orders, bookings and anything else your app needs, so it&apos;s still there tomorrow and for every visitor. Codaq sets it up, connects your app and creates the tables.
+        </Text>
+        <Text tone="slate" style={{ fontSize: 12 }}>
+          Your plan includes {included} database{included === 1 ? "" : "s"}. Storage and use are billed from your credit.
+        </Text>
+      </View>
+      {onAsk ? (
+        <Button
+          title="Add a database"
+          icon={<Database size={16} color="#ffffff" />}
+          onPress={() => onAsk("Add a managed database to this app and store its data there (create the tables it needs and connect the app to it).")}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/** Project rules: things Codaq keeps in mind on every request (owner edits; editors read). */
+function RulesTab({ projectId, owner, initial, onSaved }: { projectId: string; owner: boolean; initial: string; onSaved?: (rules: string) => void }) {
+  const t = useTheme();
+  const [rules, setRules] = useState(initial);
+  const [saved, setSaved] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<{ rules: string }>(`/projects/${projectId}/settings`, { method: "PUT", body: { rules } });
+      setRules(r.rules);
+      setSaved(r.rules);
+      onSaved?.(r.rules);
+    } catch (e) {
+      setError(userMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const unchanged = rules === saved;
+  return (
+    <View style={{ gap: 12 }}>
+      <Text style={{ fontSize: 13, lineHeight: 19 }}>Things Codaq should always keep in mind for this project. They apply to every request, so you don&apos;t have to repeat them.</Text>
+      <TextInput
+        testID="rules-input"
+        value={rules}
+        onChangeText={setRules}
+        editable={owner && !busy}
+        multiline
+        maxLength={4000}
+        textAlignVertical="top"
+        placeholder={"For example:\n- Our brand colours are deep green and cream\n- The app is for nurses on night shifts: big buttons, dark mode\n- Prices are in naira\n- Never change the logo"}
+        placeholderTextColor={t.slate}
+        style={{ minHeight: 180, borderWidth: 1, borderColor: t.line, borderRadius: radius.xl, paddingHorizontal: 12, paddingVertical: 10, color: t.white, backgroundColor: t.obsidian, fontSize: 14, lineHeight: 20 }}
+      />
+      <Text tone="slate" style={{ fontSize: 11 }}>{owner ? `${rules.length}/4000 · never put passwords or keys here` : "Only the owner can change the rules."}</Text>
+      {error ? <Text tone="danger" style={{ fontSize: 13 }}>{error}</Text> : null}
+      {owner ? (
+        <Button
+          testID="rules-save"
+          title={unchanged ? "Saved" : "Save rules"}
+          variant={unchanged ? "outline" : "primary"}
+          icon={unchanged ? <Check size={16} color={t.white} /> : undefined}
+          busy={busy}
+          disabled={unchanged}
+          onPress={() => void save()}
+        />
+      ) : null}
     </View>
   );
 }

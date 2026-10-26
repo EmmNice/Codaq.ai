@@ -131,6 +131,8 @@ export interface Project {
   workspaceId?: string;
   role?: "owner" | "editor";
   hideBadge?: boolean;
+  /** Project rules: always-on instructions for the agent (set by the owner). */
+  rules?: string;
 }
 
 export interface Workspace {
