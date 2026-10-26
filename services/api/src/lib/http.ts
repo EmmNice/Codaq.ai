@@ -1,3 +1,4 @@
+import { gzipSync } from "node:zlib";
 import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyResultV2 } from "aws-lambda";
 import { z } from "zod";
 
@@ -114,7 +115,7 @@ export function writeBlock(p: { status?: string; restrictionLevel?: string; rest
 export function handler<E extends APIGatewayProxyEventV2>(fn: (event: E) => Promise<APIGatewayProxyResultV2>) {
   return async (event: E): Promise<APIGatewayProxyResultV2> => {
     try {
-      return await fn(event);
+      return compress(event, await fn(event));
     } catch (err) {
       if (err instanceof HttpError) {
         if (err.status === 404 || (err.status === 403 && err.code === "FORBIDDEN")) await noteDenial(event).catch(() => undefined);
@@ -124,6 +125,21 @@ export function handler<E extends APIGatewayProxyEventV2>(fn: (event: E) => Prom
       return json(500, { error: "INTERNAL", message: "Something went wrong" });
     }
   };
+}
+
+/**
+ * Gzip JSON responses over 1.4 KB when the client accepts it (browsers and the mobile app do):
+ * project files and lists shrink 4-8×, which matters most on 2G/3G. API Gateway HTTP APIs don't
+ * compress by themselves.
+ */
+export function compress(event: APIGatewayProxyEventV2, res: APIGatewayProxyResultV2): APIGatewayProxyResultV2 {
+  if (typeof res !== "object" || res === null || typeof res.body !== "string" || res.isBase64Encoded || res.body.length < 1400) return res;
+  const accept = String(event.headers?.["accept-encoding"] ?? "");
+  if (!/\bgzip\b/i.test(accept)) return res;
+  const headers = { ...(res.headers ?? {}) } as Record<string, string | number | boolean>;
+  if (Object.keys(headers).some((h) => h.toLowerCase() === "content-encoding")) return res;
+  const body = gzipSync(Buffer.from(res.body), { level: 6 }).toString("base64");
+  return { ...res, body, isBase64Encoded: true, headers: { ...headers, "content-encoding": "gzip", vary: "accept-encoding" } };
 }
 
 export function clientIp(event: APIGatewayProxyEventV2): string {

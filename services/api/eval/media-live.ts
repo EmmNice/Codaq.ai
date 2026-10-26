@@ -117,6 +117,18 @@ try {
       const a = await h.api("GET", `/projects/${pid}/analytics`);
       check("visits are counted", a.status === 200 && a.body.totals.views7 >= 3, a.body.totals);
       check("errors are counted with their message", a.body.totals?.errors7 >= 1 && a.body.recentErrors?.[0]?.message === "TypeError: cart is undefined", a.body.recentErrors);
+      // A real visit: the beacon must work from the sandboxed page (opaque origin, no cookies).
+      const chromium = (await import("@sparticuz/chromium")).default;
+      const puppeteer = (await import("puppeteer-core")).default;
+      const browser = await puppeteer.launch({ args: chromium.args.filter((x) => x !== "--single-process"), executablePath: await chromium.executablePath(), headless: true });
+      const tab = await browser.newPage();
+      await tab.goto(pub.body.url, { waitUntil: "networkidle0" });
+      await tab.addScriptTag({ content: 'setTimeout(function () { throw new Error("visitor saw a bug"); }, 10);' });
+      await sleep(3000);
+      await browser.close();
+      const b = await h.api("GET", `/projects/${pid}/analytics`);
+      check("a real browser visit is counted from the sandboxed page", b.body.totals.views7 >= 4, b.body.totals);
+      check("a real browser error is reported", (b.body.recentErrors ?? []).some((e: any) => /visitor saw a bug/.test(e.message)), b.body.recentErrors);
       const junk = await fetch(`${h.out.HttpApiUrl}/a/ffffffffffffffffffff`, { method: "POST", body: "{\"t\":\"v\"}" });
       check("beacons for unknown apps are accepted silently", junk.status === 204, junk.status);
     }

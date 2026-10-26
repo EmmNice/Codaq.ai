@@ -14,8 +14,10 @@ import { CreditBadge } from "@/components/app/credit-badge";
 import { useSession } from "@/components/app/session";
 import { AgentPanel, type Notice, type PendingPermission, type PendingQuestion, type PendingSecret, type SteerItem, type StreamState } from "@/components/workspace/agent-panel";
 import { useAutonomy, useModelChoice } from "@/lib/agent-prefs";
-import { CloudTools } from "@/components/workspace/cloud-tools";
-import { CodeEditor } from "@/components/workspace/code-editor";
+import dynamic from "next/dynamic";
+// Loaded when first opened: keeps the editor's first load small on slow networks.
+const CodeEditor = dynamic(() => import("@/components/workspace/code-editor").then((m) => m.CodeEditor), { ssr: false });
+const CloudTools = dynamic(() => import("@/components/workspace/cloud-tools").then((m) => m.CloudTools), { ssr: false });
 import { FileTree } from "@/components/workspace/file-tree";
 import { Preview } from "@/components/workspace/preview";
 import { RunConsole } from "@/components/workspace/run-console";
