@@ -78,12 +78,17 @@ function LoginForm() {
         ) : undefined
       }
       footer={
-        <>
-          New to Codaq?{" "}
-          <Link href="/signup" className="font-medium text-pink hover:text-pink-300">
-            Create an account
-          </Link>
-        </>
+        // ?members=1 (e.g. applying to be an Ambassador): existing Codaq accounts only, no sign-up link.
+        params.get("members") === "1" ? (
+          <>Only people with a Codaq account can continue.</>
+        ) : (
+          <>
+            New to Codaq?{" "}
+            <Link href="/signup" className="font-medium text-pink hover:text-pink-300">
+              Create an account
+            </Link>
+          </>
+        )
       }
     >
       {!mfa && !emailStep ? (
