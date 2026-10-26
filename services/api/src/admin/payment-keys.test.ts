@@ -45,6 +45,7 @@ vi.mock("../lib/bachs.js", async (orig) => {
   return { ...real, Bachs };
 });
 vi.mock("../lib/audit.js", () => ({ audit: vi.fn(async () => undefined) }));
+vi.mock("../lib/notify.js", () => ({ notifyStaff: vi.fn(async () => undefined) }));
 vi.mock("./session.js", () => ({ assertSessionActive: vi.fn(async () => undefined), markSessionRevoked: vi.fn(), clearSessionRevoked: vi.fn() }));
 
 process.env.PUBLIC_API_URL = "https://api.example.test/";
@@ -52,6 +53,7 @@ process.env.APP_SECRET_ARN = "arn:secret";
 const { main } = await import("./handler.js");
 const { audit } = await import("../lib/audit.js");
 const { BachsError } = await import("../lib/bachs.js");
+const { notifyStaff } = await import("../lib/notify.js");
 
 function call(role: string, body: unknown) {
   const event = {
@@ -78,8 +80,8 @@ describe("PUT /v1/settings/payments (connect Bachs)", () => {
     process.env.STAGE = "dev";
   });
 
-  it("is SUPER_ADMIN only", async () => {
-    for (const role of ["TECHNICAL_ADMIN", "BILLING_FINANCE_ADMIN", "CUSTOMER_SUPPORT_ADMIN"]) {
+  it("only super admins and technical admins may connect", async () => {
+    for (const role of ["BILLING_FINANCE_ADMIN", "CUSTOMER_SUPPORT_ADMIN", "AI_OPERATIONS_ADMIN", "SECURITY_COMPLIANCE_ADMIN", "ANALYTICS_ADMIN", "VIEWER", "SUPPORT"]) {
       expect((await call(role, { secretKey: KEY, reason: "connect payments" })).status).toBe(403);
     }
     expect(bachsCalls).toEqual([]);
@@ -96,6 +98,16 @@ describe("PUT /v1/settings/payments (connect Bachs)", () => {
     const details = JSON.stringify(vi.mocked(audit).mock.calls.at(-1));
     expect(details).not.toContain(KEY);
     expect(details).toContain("CONNECT_BACHS");
+  });
+
+  it("a technical admin can connect, and on-call staff are alerted with who did it (never the key)", async () => {
+    vi.mocked(notifyStaff).mockClear();
+    expect((await call("TECHNICAL_ADMIN", { secretKey: KEY, reason: "set up payments" })).status).toBe(200);
+    const [subject, message] = vi.mocked(notifyStaff).mock.calls[0]!;
+    expect(subject).toContain("Bachs payment key connected");
+    expect(message).toContain("owner@codaq.test (TECHNICAL_ADMIN)");
+    expect(message).toContain("ending 1234");
+    expect(`${subject}${message}`).not.toContain(KEY);
   });
 
   it("rotates an existing endpoint instead of adding a second one, and reports missing events", async () => {

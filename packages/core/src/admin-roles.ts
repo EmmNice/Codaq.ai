@@ -42,7 +42,7 @@ export const PERMISSIONS = [
   "cases:write",
   "kb:write", // support knowledge base articles
   "staff:manage", // invite admins, assign/change roles, revoke access (SUPER_ADMIN only)
-  "payments:keys", // connect the payment provider (paste the Bachs secret key) (SUPER_ADMIN only)
+  "payments:keys", // connect the payment provider (paste the Bachs secret key): owners and technical admins; every change alerts the owner
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -50,7 +50,7 @@ export type Permission = (typeof PERMISSIONS)[number];
 /** The seven enterprise admin roles, plus the three legacy roles kept for backward compatibility. */
 export const ADMIN_ROLE_DESCRIPTIONS = {
   SUPER_ADMIN: "Full control, including inviting admins, assigning roles and revoking access",
-  TECHNICAL_ADMIN: "Runtime, projects/deployments, logs and platform (technical) settings",
+  TECHNICAL_ADMIN: "Runtime, projects/deployments, logs, platform (technical) settings and the payment provider connection",
   AI_OPERATIONS_ADMIN: "AI operations, agent monitoring, evals and generation logs",
   BILLING_FINANCE_ADMIN: "Billing, plans, credit adjustments and Four-Eyes credit allocation",
   CUSTOMER_SUPPORT_ADMIN: "Customer accounts, runs, fraud resolution and support operations",
@@ -78,7 +78,7 @@ const ALL: Permission[] = [...PERMISSIONS];
 
 export const ROLE_PERMISSIONS: Record<AdminRole, Permission[]> = {
   SUPER_ADMIN: ALL,
-  TECHNICAL_ADMIN: ["analytics:read", "ai:read", "runtime:read", "runtime:write", "logs:read", "projects:read", "projects:write", "settings:read", "settings:write", "support:read", "cases:read", "cases:write", "caps:lower"],
+  TECHNICAL_ADMIN: ["analytics:read", "ai:read", "runtime:read", "runtime:write", "logs:read", "projects:read", "projects:write", "settings:read", "settings:write", "payments:keys", "support:read", "cases:read", "cases:write", "caps:lower"],
   AI_OPERATIONS_ADMIN: ["analytics:read", "ai:read", "logs:read", "settings:read", "plans:write", "support:read", "cases:read", "kb:write", "caps:lower"],
   BILLING_FINANCE_ADMIN: ["analytics:read", "users:read", "users:write", "users:setplan", "billing:read", "billing:write", "credit:request", "credit:approve", "settings:read", "support:read", "support:write", "cases:read", "caps:lower"],
   CUSTOMER_SUPPORT_ADMIN: ["analytics:read", "users:read", "users:write", "runtime:read", "runtime:write", "logs:read", "projects:read", "fraud:read", "fraud:write", "support:read", "support:write", "cases:read", "cases:write", "kb:write"],

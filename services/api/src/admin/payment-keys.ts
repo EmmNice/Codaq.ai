@@ -1,15 +1,17 @@
 /**
- * Connect Bachs from the staff console (SUPER_ADMIN, "payments:keys"). The secret key is
+ * Connect Bachs from the staff console ("payments:keys": super admins and technical admins). The secret key is
  * write-only: it is checked with Bachs, stored in this stage's app secret, and never returned or
  * logged (the audit log gets the mode and the last 4 characters). The same save registers Codaq's
  * webhook endpoint (or rotates its secret if it already exists) and stores the signing secret, so
- * one paste turns payments on.
+ * one paste turns payments on. Whoever holds the key decides where payments go, so every change
+ * also alerts on-call staff (the ops alert topic) with who made it.
  */
 import { GetSecretValueCommand, PutSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import { z } from "zod";
 import { Bachs, BACHS_EVENTS, BachsError } from "../lib/bachs.js";
 import { env } from "../lib/env.js";
 import { HttpError } from "../lib/http.js";
+import { notifyStaff } from "../lib/notify.js";
 import { Reason, staffAudit } from "./common.js";
 import type { Staff } from "./rbac.js";
 
@@ -70,6 +72,10 @@ export async function connectBachs(staff: Staff, body: z.infer<typeof PaymentKey
     endpointId: result.endpoint_id,
     replacedKey: Boolean(current.bachsSecretKey),
   });
+  await notifyStaff(
+    `Codaq ${env.stage}: Bachs payment key ${current.bachsSecretKey ? "replaced" : "connected"}`,
+    `${staff.email} (${staff.role}) ${current.bachsSecretKey ? "replaced" : "connected"} the Bachs ${bachs.mode} secret key (ending ${body.secretKey.slice(-4)}) on ${env.stage}.\nReason: ${body.reason}\nWebhook ${existing ? "rotated" : "created"}: ${result.endpoint_id}\n\nIf this wasn't expected, revoke that staff account in the console and connect the right key again.`,
+  );
   return {
     mode: bachs.mode,
     keyEnding: body.secretKey.slice(-4),
