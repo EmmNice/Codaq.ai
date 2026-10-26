@@ -132,7 +132,7 @@ export function ModelPicker({
                   type="button"
                   role="option"
                   aria-selected={selected}
-                  aria-disabled={Boolean(lock)}
+                  aria-description={lock ? `Needs ${PLANS[lock as PlanId]?.name ?? lock}. Opens what it unlocks.` : undefined}
                   onClick={() => {
                     setOpen(false);
                     // A locked mode explains what the upgrade unlocks instead of doing nothing.
