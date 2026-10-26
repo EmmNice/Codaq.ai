@@ -58,4 +58,4 @@ from the stack outputs (`aws cloudformation describe-stacks --stack-name CodaqDe
 | Plans and prices | `packages/core/src/plans.ts` |
 | AI models, rates, output limits | `packages/core/src/models.ts` |
 | Fraud thresholds | `packages/core/src/fraud.ts` (`FRAUD_LIMITS`) |
-| Secrets (Stripe, signing key) | AWS Secrets Manager `codaq-<stage>-app` — never in the repo |
+| Secrets (Bachs, signing key) | AWS Secrets Manager `codaq-<stage>-app` — never in the repo |

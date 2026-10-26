@@ -42,6 +42,7 @@ export const PERMISSIONS = [
   "cases:write",
   "kb:write", // support knowledge base articles
   "staff:manage", // invite admins, assign/change roles, revoke access (SUPER_ADMIN only)
+  "payments:keys", // connect the payment provider (paste the Bachs secret key) (SUPER_ADMIN only)
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

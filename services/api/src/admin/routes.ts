@@ -88,4 +88,5 @@ export const ADMIN_ROUTES = [
   ["GET", "/v1/settings"],
   ["PUT", "/v1/settings"],
   ["PUT", "/v1/settings/caps"],
+  ["PUT", "/v1/settings/payments"],
 ] as const;
