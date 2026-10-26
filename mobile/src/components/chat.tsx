@@ -586,8 +586,6 @@ export function Chat({
 
         {generations.map((g, gi) => (stream?.generationId === g.generationId ? null : (
           <View key={g.generationId}>
-            {/* Accessible 1px marker: Android drops plain container Views from the accessibility tree, so device tests count saved turns by this. */}
-            <View testID={`turn-${g.generationId}`} accessible accessibilityLabel={`turn-${g.generationId}`} importantForAccessibility="yes" style={{ width: 1, height: 1 }} />
             <Turn prompt={g.prompt}>
               {g.intent === "plan" ? (
                 <PlanCard
@@ -632,6 +630,8 @@ export function Chat({
                 )
               ) : null}
             </Turn>
+            {/* Accessible 1px marker at the END of the turn (it stays on screen when the chat is scrolled to the latest reply; Android leaves off-screen and plain container Views out of the accessibility tree). Device tests count saved turns by it. */}
+            <View testID={`turn-${g.generationId}`} accessible accessibilityLabel={`turn-${g.generationId}`} importantForAccessibility="yes" style={{ width: 1, height: 1 }} />
           </View>
         )))}
 
