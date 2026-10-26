@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { DecorativeImage } from "./decorative-image";
 import { User } from "lucide-react";
 import { LogoMark } from "@codaq/ui";
 import { StoreMock } from "./store-mock";
@@ -51,7 +51,7 @@ export function CodaqChat() {
       className="keep-dark relative isolate overflow-hidden rounded-[28px] bg-[linear-gradient(135deg,#1a0b22_0%,#2a0b2e_45%,#120a1e_100%)] text-white"
     >
       {/* Photo is an enhancement over the gradient base — if it fails to load, the gradient shows. */}
-      <Image src="/images/chat-collaboration.jpg" alt="" aria-hidden fill sizes="(min-width: 1152px) 1152px, 100vw" className="-z-10 object-cover opacity-45" />
+      <DecorativeImage src="/images/chat-collaboration.webp" alt="" aria-hidden fill sizes="(min-width: 1152px) 1152px, 100vw" className="-z-10 object-cover opacity-45" />
       <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-br from-black/85 via-black/70 to-black/45" />
       <div aria-hidden className="absolute -top-16 -right-8 -z-10 h-56 w-56 rounded-full bg-[radial-gradient(circle,rgba(255,19,240,0.3),transparent_70%)] blur-xl" />
 

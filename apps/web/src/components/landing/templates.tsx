@@ -14,7 +14,7 @@ interface Template {
   prompt: string;
 }
 
-/** Examples of what Codaq builds. Covers live in /public/images/templates/<slug>.jpg. */
+/** Examples of what Codaq builds. Covers live in /public/images/templates/<slug>.webp. */
 const TEMPLATES: Template[] = [
   {
     slug: "analytics-dashboard",
@@ -88,7 +88,7 @@ export function Templates() {
             <div key={t.slug}>
               <div className="relative aspect-[4/3] overflow-hidden rounded-2xl border border-line bg-charcoal">
                 <Image
-                  src={`/images/templates/${t.slug}.jpg`}
+                  src={`/images/templates/${t.slug}.webp`}
                   alt={`${t.title} example`}
                   fill
                   sizes="(min-width: 1024px) 370px, (min-width: 640px) 50vw, 100vw"

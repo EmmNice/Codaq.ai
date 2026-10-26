@@ -7,9 +7,9 @@ import { cn } from "@codaq/ui";
  * of a customer's app, not part of Codaq's theme.
  */
 const PRODUCTS = [
-  { name: "Wool overcoat", price: "$240", img: "/images/store/coat.jpg" },
-  { name: "Court sneaker", price: "$120", img: "/images/store/sneaker.jpg" },
-  { name: "Acetate sunglasses", price: "$85", img: "/images/store/sunglasses.jpg" },
+  { name: "Wool overcoat", price: "$240", img: "/images/store/coat.webp" },
+  { name: "Court sneaker", price: "$120", img: "/images/store/sneaker.webp" },
+  { name: "Acetate sunglasses", price: "$85", img: "/images/store/sunglasses.webp" },
 ];
 
 export function StoreMock({ className, compact = false }: { className?: string; compact?: boolean }) {
@@ -39,7 +39,7 @@ export function StoreMock({ className, compact = false }: { className?: string; 
         </div>
         {!compact && (
           <div className="overflow-hidden rounded-md">
-            <img src="/images/store/hero.jpg" alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" />
+            <img src="/images/store/hero.webp" alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" />
           </div>
         )}
       </div>
