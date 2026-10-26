@@ -3,7 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Gauge, KeyRound, Lock, Rocket, Sparkles, Zap } from "lucide-react";
 import Link from "next/link";
-import { MODE_ORDER, MODES, PLANS, type ByokProvider, type ModeChoiceId, type PlanId } from "@codaq/core";
+import { MODE_ORDER, MODES, PLANS, type ByokProvider, type ModeChoiceId, type ModelId, type PlanId } from "@codaq/core";
+import { Cpu } from "lucide-react";
 import { UnlockDialog } from "./unlock-dialog";
 import { cn } from "@codaq/ui";
 
@@ -11,7 +12,7 @@ import { cn } from "@codaq/ui";
  * What the customer picks: Auto (the default: Codaq picks the best model for each task) or one of
  * the Codaq modes, a manual choice of how hard Codaq works. The server enforces which a plan has.
  */
-export type ModeChoice = "auto" | ModeChoiceId | `byok:${ByokProvider}`;
+export type ModeChoice = "auto" | ModeChoiceId | `byok:${ByokProvider}` | ModelId;
 export type ModelChoice = ModeChoice;
 
 export interface ModeAccess {
@@ -37,6 +38,7 @@ export function ModelPicker({
   modes,
   byok,
   currentPlan,
+  models,
 }: {
   value: ModelChoice;
   onChange: (v: ModelChoice) => void;
@@ -48,6 +50,8 @@ export function ModelPicker({
   byok?: { provider: ByokProvider; label: string; model: string }[];
   /** For "Stay on <plan>" in the upgrade dialog. */
   currentPlan?: PlanId;
+  /** From /me: the plan's models. Paid plans can pin one (the ones the plan includes). */
+  models?: { id: string; label: string; description: string; available: boolean }[];
 }) {
   const [open, setOpen] = useState(false);
   const [unlock, setUnlock] = useState<ModeAccess | null>(null);
@@ -58,7 +62,9 @@ export function ModelPicker({
   // On Free (no modes) the only choice is Codaq's free setup, so it's called "Free", not "Auto".
   const auto: ModeAccess = noModes ? { ...AUTO, label: "Free", description: "Codaq's free setup. It picks the model for each task." } : AUTO;
   const keyOptions: ModeAccess[] = (byok ?? []).map((k) => ({ id: `byok:${k.provider}`, label: `${k.label} key`, description: `${k.model} on your own API key. No Codaq credit used.`, available: true, minPlan: "PRO" }));
-  const options = [auto, ...(modes ?? PUBLIC), ...keyOptions];
+  // Paid plans can also pick a specific model their plan includes (Plus: Haiku, Sonnet…).
+  const modelOptions: ModeAccess[] = noModes ? [] : (models ?? []).filter((m) => m.available).map((m) => ({ id: m.id, label: m.label, description: m.description, available: true, minPlan: "PRO" }));
+  const options = [auto, ...(modes ?? PUBLIC), ...modelOptions, ...keyOptions];
   // A saved mode the plan doesn't include falls back to Auto (the server would refuse it).
   const chosen = options.find((o) => o.id === value && o.available) ?? auto;
   // A chosen own key that was turned off or deleted (once the list has loaded): back to Auto,
@@ -115,19 +121,20 @@ export function ModelPicker({
           aria-label="AI mode"
           style={{ transform: shift ? `translateX(${shift}px)` : undefined }}
           className={cn(
-            "absolute z-30 w-[min(20rem,calc(100vw-1.5rem))] rounded-xl border border-line bg-charcoal p-1 shadow-2xl shadow-black/60",
+            "absolute z-30 max-h-[70vh] w-[min(20rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl border border-line bg-charcoal p-1 shadow-2xl shadow-black/60",
             align === "right" ? "right-0" : "left-0",
             direction === "up" ? "bottom-full mb-2" : "top-full mt-2",
           )}
         >
           {options.map((o, i) => {
-            const Icon = o.id.startsWith("byok:") ? KeyRound : (ICONS[o.id] ?? Gauge);
+            const Icon = o.id.startsWith("byok:") ? KeyRound : modelOptions.some((m) => m.id === o.id) ? Cpu : (ICONS[o.id] ?? Gauge);
             const lock = o.available ? null : o.minPlan;
             const selected = o.id === chosen.id;
             return (
               <li key={o.id}>
                 {i === 1 && <p className="border-t border-line-soft px-2.5 pt-2 pb-1 text-[11px] font-medium text-slate">Or choose how hard Codaq works</p>}
-                {i === 1 + (modes ?? PUBLIC).length && <p className="border-t border-line-soft px-2.5 pt-2 pb-1 text-[11px] font-medium text-slate">Your API keys</p>}
+                {modelOptions.length > 0 && i === 1 + (modes ?? PUBLIC).length && <p className="border-t border-line-soft px-2.5 pt-2 pb-1 text-[11px] font-medium text-slate">Or pick a model on your plan</p>}
+                {keyOptions.length > 0 && i === 1 + (modes ?? PUBLIC).length + modelOptions.length && <p className="border-t border-line-soft px-2.5 pt-2 pb-1 text-[11px] font-medium text-slate">Your API keys</p>}
                 <button
                   type="button"
                   role="option"
