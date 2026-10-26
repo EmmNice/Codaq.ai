@@ -4,6 +4,7 @@ import * as WebBrowser from "expo-web-browser";
 import { Check, Copy, ExternalLink, RefreshCw, Search } from "lucide-react-native";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Share, Switch, View, Alert as RNAlert, ScrollView, TextInput } from "react-native";
+import { formatUsd } from "@codaq/core";
 import { getAppConfig, useAppConfig } from "@/lib/app-config";
 import { Panel, Row, SettingsPage } from "@/components/settings-ui";
 import { Alert, Button, Input, PasswordInput, Spinner, Text } from "@/components/ui";
@@ -709,8 +710,97 @@ function ReferralsSection() {
   );
 }
 
+interface SpendingStatus {
+  enabled: boolean;
+  capMicro: number | null;
+  usedMicro: number;
+  remainingMicro: number | null;
+  paused: boolean;
+  warnAtPct: number[];
+  maxConcurrent: number | null;
+  planMaxConcurrent: number;
+  resetsAt: string;
+  options: { presetsUsd: number[]; minUsd: number; maxUsd: number; allowCustom: boolean; maxWarnings: number };
+}
+
+function SpendingSection() {
+  const t = useTheme();
+  const [st, setSt] = useState<SpendingStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [choice, setChoice] = useState("none");
+  const [custom, setCustom] = useState("");
+  const [warn, setWarn] = useState("");
+  const [conc, setConc] = useState<number | null>(null);
+  useEffect(() => {
+    api<SpendingStatus>("/me/spending").then((s) => {
+      setSt(s);
+      const usd = s.capMicro ? s.capMicro / 1e6 : null;
+      setChoice(usd === null ? "none" : s.options.presetsUsd.includes(usd) ? String(usd) : "custom");
+      setCustom(usd !== null && !s.options.presetsUsd.includes(usd) ? String(usd) : "");
+      setWarn(s.warnAtPct.join(", "));
+      setConc(s.maxConcurrent);
+    }, (e) => setError(userMessage(e)));
+  }, []);
+  if (!st) return error ? <Alert>{error}</Alert> : <Spinner />;
+  if (!st.enabled) return <Text tone="slate">Spending limits aren't available right now.</Text>;
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    try {
+      const capUsd = choice === "none" ? null : choice === "custom" ? Number(custom) : Number(choice);
+      const warnAtPct = warn.split(",").map((x) => Math.round(Number(x.trim()))).filter((x) => x >= 1 && x <= 100);
+      setSt(await api<SpendingStatus>("/me/spending", { method: "PUT", body: { capUsd, warnAtPct, maxConcurrent: conc } }));
+      setSaved(true);
+    } catch (e) {
+      setError(userMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const pct = st.capMicro ? Math.min(100, Math.round((st.usedMicro / st.capMicro) * 100)) : 0;
+  const chip = (id: string, label: string, on: boolean, press: () => void) => (
+    <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={press} style={{ borderRadius: radius.full, borderWidth: 1, borderColor: on ? t.pink : t.line, backgroundColor: on ? t.pinkTint : "transparent", paddingHorizontal: 14, paddingVertical: 7 }}>
+      <Text tone={on ? "white" : "slate2"} style={{ fontSize: 14 }}>{label}</Text>
+    </Pressable>
+  );
+  return (
+    <>
+      <Panel title="This month" description="The most you want to spend on AI building each month. When it's reached, new AI tasks pause until you raise it or the month resets. Free security fixes don't count.">
+        <Row label="Used">{`${formatUsd(st.usedMicro)}${st.capMicro ? ` of ${formatUsd(st.capMicro)}` : ""}`}</Row>
+        {st.capMicro ? (
+          <View style={{ height: 8, borderRadius: 4, backgroundColor: t.fill, overflow: "hidden", marginTop: 8 }}>
+            <View style={{ width: `${pct}%`, height: "100%", backgroundColor: st.paused ? t.danger : pct >= 80 ? t.warning : t.pink }} />
+          </View>
+        ) : null}
+        <Row label={st.paused ? "Limit reached" : "Left"} last>{st.capMicro ? `${st.paused ? "New AI tasks are paused. " : formatUsd(st.remainingMicro ?? 0) + ". "}Resets ${new Date(st.resetsAt).toLocaleDateString()}.` : "No limit set"}</Row>
+      </Panel>
+      <Panel title="Monthly limit">
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {chip("none", "No limit", choice === "none", () => setChoice("none"))}
+          {st.options.presetsUsd.map((p) => chip(String(p), `$${p}`, choice === String(p), () => setChoice(String(p))))}
+          {st.options.allowCustom ? chip("custom", "Custom", choice === "custom", () => setChoice("custom")) : null}
+        </View>
+        {choice === "custom" ? <Input label={`Amount in USD ($${st.options.minUsd}–$${st.options.maxUsd})`} value={custom} onChangeText={setCustom} keyboardType="decimal-pad" /> : null}
+        <Input label={`Warn me at (% of the limit, up to ${st.options.maxWarnings})`} value={warn} onChangeText={setWarn} placeholder="50, 80, 100" keyboardType="numbers-and-punctuation" />
+        <Text tone="slate" style={{ fontSize: 13, marginTop: 4 }}>{`Tasks at once (your plan allows ${st.planMaxConcurrent})`}</Text>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 6 }}>
+          {chip("max", "Plan maximum", conc === null, () => setConc(null))}
+          {Array.from({ length: st.planMaxConcurrent }, (_, i) => i + 1).map((n) => chip(`c${n}`, String(n), conc === n, () => setConc(n)))}
+        </View>
+        {error ? <Alert>{error}</Alert> : null}
+        {saved ? <Text tone="success" style={{ fontSize: 14 }}>Saved.</Text> : null}
+        <Button title="Save limit" busy={busy} onPress={() => void save()} style={{ marginTop: 8 }} />
+      </Panel>
+    </>
+  );
+}
+
 const PAGES: Record<string, () => React.ReactElement> = {
   profile: ProfileSection,
+  spending: SpendingSection,
   referrals: ReferralsSection,
   account: AccountSection,
   security: SecuritySection,

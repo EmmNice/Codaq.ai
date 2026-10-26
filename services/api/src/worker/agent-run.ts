@@ -48,6 +48,8 @@ import {
   settle,
   TooManyConcurrentError,
   SpendPausedError,
+  SpendingCapError,
+  capRemainingMicro,
 } from "../lib/ledger.js";
 import { getFiles, getProject, LIMITS, renameProject, saveVersion, VersionConflictError, type FileMap } from "../lib/projects.js";
 import { isCancelled } from "../lib/cancel.js";
@@ -157,7 +159,13 @@ export async function runToolAgent(
   const complexity = route.complexity;
   // A free security-fix task holds no credit: Codaq pays for it (bounded by the free-fix budget).
   const freeTask = Boolean(job.securityFix);
-  const reservedMicro = freeTask ? 0 : Math.min(job.balanceMicro, BUDGET_MICRO[complexity]);
+  // Never more than the customer's own monthly spending limit leaves (enforced again in reserve).
+  const capLeft = freeTask ? Number.POSITIVE_INFINITY : await capRemainingMicro(job.sub).catch(() => Number.POSITIVE_INFINITY);
+  const reservedMicro = freeTask ? 0 : Math.min(job.balanceMicro, BUDGET_MICRO[complexity], capLeft);
+  if (!freeTask && capLeft < MIN_BALANCE_TO_GENERATE) {
+    await send(job.connectionId, { type: "error", generationId: job.generationId, code: "SPENDING_CAP", message: "You've reached the monthly spending limit you set. Raise it in Settings → Usage to keep building, or wait until it resets on the 1st." });
+    return;
+  }
   if (!freeTask && reservedMicro < MIN_BALANCE_TO_GENERATE) {
     await send(job.connectionId, { type: "error", generationId: job.generationId, code: "INSUFFICIENT_BALANCE", message: "You're out of credits. Upgrade your plan to keep building.", balanceMicro: job.balanceMicro });
     return;
@@ -170,6 +178,7 @@ export async function runToolAgent(
     if (e instanceof InsufficientBalanceError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "INSUFFICIENT_BALANCE", message: "You're out of credits.", balanceMicro: e.balanceMicro }));
     if (e instanceof TooManyConcurrentError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "TOO_MANY_CONCURRENT", message: "Another generation is still running. Wait for it to finish." }));
     if (e instanceof AccountBlockedError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "ACCOUNT_BLOCKED", message: "Your account is paused." }));
+    if (e instanceof SpendingCapError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "SPENDING_CAP", message: e.message }));
     if (e instanceof SpendPausedError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: e.code, message: e.userMessage }));
     throw e;
   }

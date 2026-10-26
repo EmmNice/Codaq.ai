@@ -58,7 +58,11 @@ export default function SettingsPage() {
         ? "Enter a valid bug report email."
         : !(draft.supportDailyCapUsd >= 0 && draft.supportDailyCapUsd <= 1000)
           ? "The assistant's daily cap must be between $0 and $1,000."
-          : null;
+          : !(draft.spendingCaps.minUsd >= 1 && draft.spendingCaps.maxUsd >= draft.spendingCaps.minUsd)
+            ? "The highest customer spending limit must be at least the lowest."
+            : draft.spendingCaps.presetsUsd.some((p) => p < draft.spendingCaps.minUsd || p > draft.spendingCaps.maxUsd)
+              ? "Every quick choice must be between the lowest and highest limit."
+              : null;
   return (
     <Shell
       title="Platform settings"
@@ -278,6 +282,50 @@ export default function SettingsPage() {
                     )}
                   </div>
                   <p className="text-[11px] text-slate">Prices are set in USD; customers are charged in this currency at this rate. Plans can be bought in USD or NGN (the card is saved for renewals); top-ups in any currency enabled on your Bachs account.</p>
+                </div>
+              </Card>
+
+              <Card title="Customer spending limits">
+                <div className="space-y-3 p-4">
+                  <label className="flex items-center gap-2 text-sm text-white">
+                    <input type="checkbox" checked={draft.spendingCaps.enabled} onChange={(e) => setDraft({ ...draft, spendingCaps: { ...draft.spendingCaps, enabled: e.target.checked } })} />
+                    Customers can set a monthly spending limit
+                  </label>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block">
+                      <span className="text-xs font-medium text-slate-2">Quick choices (USD, comma separated)</span>
+                      <input
+                        value={draft.spendingCaps.presetsUsd.join(", ")}
+                        onChange={(e) => setDraft({ ...draft, spendingCaps: { ...draft.spendingCaps, presetsUsd: e.target.value.split(",").map((x) => Number(x.trim())).filter((x) => Number.isFinite(x) && x > 0) } })}
+                        className={cn(inputClass, "mt-1.5 font-mono")}
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-xs font-medium text-slate-2">Default warnings (% of the limit)</span>
+                      <input
+                        value={draft.spendingCaps.defaultWarnPct.join(", ")}
+                        onChange={(e) => setDraft({ ...draft, spendingCaps: { ...draft.spendingCaps, defaultWarnPct: e.target.value.split(",").map((x) => Math.round(Number(x.trim()))).filter((x) => x >= 1 && x <= 100) } })}
+                        className={cn(inputClass, "mt-1.5 font-mono")}
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-xs font-medium text-slate-2">Lowest custom limit ($)</span>
+                      <input type="number" min={1} value={draft.spendingCaps.minUsd} onChange={(e) => setDraft({ ...draft, spendingCaps: { ...draft.spendingCaps, minUsd: Number(e.target.value) } })} className={cn(inputClass, "mt-1.5 font-mono")} />
+                    </label>
+                    <label className="block">
+                      <span className="text-xs font-medium text-slate-2">Highest custom limit ($)</span>
+                      <input type="number" min={1} value={draft.spendingCaps.maxUsd} onChange={(e) => setDraft({ ...draft, spendingCaps: { ...draft.spendingCaps, maxUsd: Number(e.target.value) } })} className={cn(inputClass, "mt-1.5 font-mono")} />
+                    </label>
+                    <label className="block">
+                      <span className="text-xs font-medium text-slate-2">Most warning levels per customer</span>
+                      <input type="number" min={1} max={10} value={draft.spendingCaps.maxWarnings} onChange={(e) => setDraft({ ...draft, spendingCaps: { ...draft.spendingCaps, maxWarnings: Math.round(Number(e.target.value)) } })} className={cn(inputClass, "mt-1.5 font-mono")} />
+                    </label>
+                    <label className="mt-6 flex items-center gap-2 text-sm text-white">
+                      <input type="checkbox" checked={draft.spendingCaps.allowCustom} onChange={(e) => setDraft({ ...draft, spendingCaps: { ...draft.spendingCaps, allowCustom: e.target.checked } })} />
+                      Allow a custom amount
+                    </label>
+                  </div>
+                  <p className="text-[11px] text-slate">Customers pick their own monthly AI limit from these options in Settings → Usage. It&apos;s enforced on the server for every task (including several at once), and AI tasks pause when it&apos;s reached. Free security fixes don&apos;t count.</p>
                 </div>
               </Card>
 

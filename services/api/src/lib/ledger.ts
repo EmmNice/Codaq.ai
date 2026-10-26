@@ -198,6 +198,32 @@ export class SpendPausedError extends Error {
 }
 
 const SPEND_DAY_KEY = (sub: string, day: string) => ({ PK: `SPEND#${sub}`, SK: `DAY#${day}` });
+/** The customer's own monthly spending cap counter (settled + in flight), per UTC calendar month. */
+export const SPEND_MONTH_KEY = (sub: string, month: string) => ({ PK: `SPEND#${sub}`, SK: `MONTH#${month}` });
+export const thisMonth = (d = new Date()) => d.toISOString().slice(0, 7);
+
+export class SpendingCapError extends Error {
+  readonly code = "SPENDING_CAP";
+  constructor(public readonly capMicro: number, public readonly usedMicro: number) {
+    super(`You've reached the $${(capMicro / 1e6).toFixed(2)} monthly spending limit you set. Raise it in Settings → Usage to keep building, or wait until it resets on the 1st.`);
+  }
+}
+
+/** The account's own cap (customer-set, within the staff policy), or null when none applies. */
+export function customerCap(profile: { spendCapMicro?: number; spendCapMaxActive?: number } | null | undefined, policyEnabled: boolean) {
+  if (!policyEnabled || !profile) return null;
+  const capMicro = Number(profile.spendCapMicro);
+  return { capMicro: Number.isSafeInteger(capMicro) && capMicro > 0 ? capMicro : null, maxActive: Number(profile.spendCapMaxActive) > 0 ? Math.floor(Number(profile.spendCapMaxActive)) : null };
+}
+
+/** What this account may still reserve this month under its own cap (Infinity without one). */
+export async function capRemainingMicro(sub: string): Promise<number> {
+  const [{ platformConfig }, profile] = await Promise.all([import("./platform-config.js"), getProfile(sub)]);
+  const cap = customerCap(profile as never, (await platformConfig()).spendingCaps.enabled);
+  if (!cap?.capMicro) return Number.POSITIVE_INFINITY;
+  const used = Number((await ddb.send(new GetCommand({ TableName: env.tableName, Key: SPEND_MONTH_KEY(sub, thisMonth()), ConsistentRead: true }))).Item?.committedMicro ?? 0);
+  return Math.max(0, cap.capMicro - used);
+}
 
 /**
  * Atomically moves `amountMicro` from balance into a reservation before calling a model.
@@ -242,8 +268,17 @@ export async function reserve(input: {
   const { sub, amountMicro } = input;
   const rate = safeRate(input.rate);
   if (!Number.isSafeInteger(amountMicro) || amountMicro < 0 || (amountMicro === 0 && !input.free)) throw new RangeError("Invalid reservation");
-  const plan = input.plan ?? (await getProfile(sub))?.plan ?? "FREE";
-  const [policy, caps] = await Promise.all([securityPolicy(), spendCaps()]);
+  const [profileNow, { platformConfig }] = await Promise.all([getProfile(sub), import("./platform-config.js")]);
+  const plan = input.plan ?? profileNow?.plan ?? "FREE";
+  const [policy, caps, platform] = await Promise.all([securityPolicy(), spendCaps(), platformConfig()]);
+  // The customer's own limits: a monthly spending cap and how many tasks may run at once.
+  const myCap = input.free ? null : customerCap(profileNow as never, platform.spendingCaps.enabled);
+  const capMonth = myCap?.capMicro ? thisMonth() : null;
+  const maxActive = Math.min(input.maxActive ?? MAX_CONCURRENT_GENERATIONS, myCap?.maxActive ?? Number.POSITIVE_INFINITY);
+  if (capMonth && myCap?.capMicro) {
+    const used = Number((await ddb.send(new GetCommand({ TableName: env.tableName, Key: SPEND_MONTH_KEY(sub, capMonth), ConsistentRead: true }))).Item?.committedMicro ?? 0);
+    if (used + amountMicro > myCap.capMicro) throw new SpendingCapError(myCap.capMicro, used);
+  }
   if (policy.emergencyStop) throw new SpendPausedError("PAUSED", "Codaq has paused new AI tasks for a few minutes for maintenance. Running tasks will finish. Please try again shortly.");
   if (policy.pauseFreeAi && plan === "FREE") throw new SpendPausedError("PAUSED", "New AI tasks on the Free plan are paused for a short while. Paid plans aren't affected.");
 
@@ -303,7 +338,7 @@ export async function reserve(input: {
                 ":amt": amountMicro,
                 ":min": input.minBalanceMicro,
                 ":one": 1,
-                ":maxc": input.maxActive ?? MAX_CONCURRENT_GENERATIONS,
+                ":maxc": maxActive,
                 ":active": "ACTIVE",
                 ":thr": "throttled",
                 ":now": now,
@@ -334,6 +369,19 @@ export async function reserve(input: {
               ExpressionAttributeValues: { ":amt": amountMicro, ":room": ceilingMicro - amountMicro, ":ttl": ttlIn(3 * 86400) },
             },
           }]),
+          // 3. The customer's own monthly cap (settled + in flight), atomic with the reservation.
+          ...(capMonth && myCap?.capMicro
+            ? [{
+                Update: {
+                  TableName: env.tableName,
+                  Key: SPEND_MONTH_KEY(sub, capMonth),
+                  UpdateExpression: "ADD committedMicro :amt SET #ttl = if_not_exists(#ttl, :ttl)",
+                  ConditionExpression: "attribute_not_exists(committedMicro) OR committedMicro <= :room",
+                  ExpressionAttributeNames: { "#ttl": "ttl" },
+                  ExpressionAttributeValues: { ":amt": amountMicro, ":room": myCap.capMicro - amountMicro, ":ttl": ttlIn(70 * 86400) },
+                },
+              }]
+            : []),
           {
             Put: {
               TableName: env.tableName,
@@ -354,6 +402,7 @@ export async function reserve(input: {
                 rawEstMicro,
                 freePlan: free,
                 ...(input.free ? { freeTask: true } : {}),
+                ...(capMonth ? { capMonth } : {}),
                 createdAt: now,
                 GSI1PK: "RESV",
                 GSI1SK: now,
@@ -377,6 +426,10 @@ export async function reserve(input: {
     await rollbackCaps();
     if (!isConditionalFailure(err)) throw err;
     const reasons = (err as { CancellationReasons?: { Code?: string }[] }).CancellationReasons ?? [];
+    if (capMonth && reasons[2]?.Code === "ConditionalCheckFailed" && reasons[0]?.Code !== "ConditionalCheckFailed") {
+      const used = Number((await ddb.send(new GetCommand({ TableName: env.tableName, Key: SPEND_MONTH_KEY(sub, capMonth), ConsistentRead: true }))).Item?.committedMicro ?? 0);
+      throw new SpendingCapError(myCap!.capMicro!, used);
+    }
     if (input.free && reasons[1]?.Code === "ConditionalCheckFailed" && reasons[0]?.Code !== "ConditionalCheckFailed") {
       throw new FreeTaskLimitError(free ? FREE_TASKS_PER_DAY.FREE : FREE_TASKS_PER_DAY.PAID);
     }
@@ -393,7 +446,7 @@ export async function reserve(input: {
       if (r.restrictionLevel === "restricted") throw new SpendPausedError("RESTRICTED", "New tasks are paused on your account while our team reviews some recent activity. You can still view and export your work, or appeal from Settings.");
       if (active >= 1) throw new TooManyConcurrentError();
     }
-    if (active >= (input.maxActive ?? MAX_CONCURRENT_GENERATIONS)) throw new TooManyConcurrentError();
+    if (active >= maxActive) throw new TooManyConcurrentError();
     throw new InsufficientBalanceError(p.balanceMicro);
   }
   }
@@ -420,6 +473,7 @@ export async function accountSpendToday(sub: string): Promise<number> {
 
 /** Adjusts the ceiling counters from a reservation's estimate to its actual charge. */
 async function settleCounters(sub: string, resv: Record<string, unknown> | undefined, chargeMicro: number, rawCostMicro: number) {
+  if (typeof resv?.capMonth === "string") await settleMonth(sub, resv.capMonth, chargeMicro - Number(resv.committedMicro ?? resv.amountMicro ?? 0));
   const day = typeof resv?.spendDay === "string" ? resv.spendDay : today();
   const committed = Number(resv?.committedMicro ?? 0);
   const est = Number(resv?.rawEstMicro ?? 0);
@@ -855,4 +909,15 @@ export async function clawbackRefund(input: { reference: string; refundId: strin
     }
   }
   throw new Error("Could not apply the refund clawback: the balance kept changing.");
+}
+
+/** Moves the monthly cap counter from the reservation to the real charge, then sends warnings. */
+async function settleMonth(sub: string, month: string, deltaMicro: number) {
+  try {
+    const r = await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: SPEND_MONTH_KEY(sub, month), UpdateExpression: "ADD committedMicro :d", ExpressionAttributeValues: { ":d": deltaMicro }, ReturnValues: "ALL_NEW" }));
+    const { spendingCapWarnings } = await import("./spending-caps.js");
+    await spendingCapWarnings(sub, month, Number(r.Attributes?.committedMicro ?? 0), (r.Attributes?.warned as number[] | undefined) ?? []);
+  } catch (e) {
+    console.warn("monthly cap settle failed", e);
+  }
 }

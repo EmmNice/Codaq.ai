@@ -312,6 +312,20 @@ export const SettingsBody = z.object({
   usdExchangeRate: z.number().positive().max(1_000_000).optional(),
   supportModel: z.enum(SELECTABLE_MODELS.map((m) => m.id) as [string, ...string[]]).optional(),
   supportDailyCapUsd: z.number().min(0).max(1000).optional(),
+  /** Options customers choose their own monthly spending limit from. */
+  spendingCaps: z
+    .object({
+      enabled: z.boolean(),
+      presetsUsd: z.array(z.number().positive().max(100_000)).max(8),
+      minUsd: z.number().min(1).max(100_000),
+      maxUsd: z.number().min(1).max(100_000),
+      allowCustom: z.boolean(),
+      defaultWarnPct: z.array(z.number().int().min(1).max(100)).max(10),
+      maxWarnings: z.number().int().min(1).max(10),
+    })
+    .refine((c) => c.maxUsd >= c.minUsd, { message: "The maximum must be at least the minimum." })
+    .refine((c) => c.presetsUsd.every((p) => p >= c.minUsd && p <= c.maxUsd), { message: "Every preset must be between the minimum and maximum." })
+    .optional(),
   reason: Reason,
 });
 
