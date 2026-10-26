@@ -56,7 +56,7 @@ export interface SteerItem {
   id: string;
   text: string;
   /** queued: not sent yet (task still starting, or a chat reply). sent: waiting for the agent's next step. */
-  status: "queued" | "sent" | "applied";
+  status: "queued" | "sent" | "applied" | "waiting";
 }
 
 export interface PendingPermission {
@@ -289,7 +289,7 @@ export function AgentPanel({
               <div key={m.id} className="flex flex-col items-end gap-1">
                 <div className={cn("max-w-[85%] px-3.5 py-2 text-sm break-words whitespace-pre-wrap text-white", clean ? "rounded-xl border border-white/10 bg-white/[0.05]" : "rounded-2xl rounded-br-md bg-pink/[0.10] ring-1 ring-pink/20")}>{m.text}</div>
                 <span className="text-[11px] text-slate">
-                  {m.status === "applied" ? "Applied" : m.status === "sent" ? "Codaq will apply this at its next step" : stream.mode === "chat" ? "Will be sent when this reply finishes" : "Sending…"}
+                  {m.status === "waiting" ? "Queued: runs when this task finishes" : m.status === "applied" ? "Applied" : m.status === "sent" ? "Codaq will apply this at its next step" : stream.mode === "chat" ? "Will be sent when this reply finishes" : "Sending…"}
                 </span>
               </div>
             ))}

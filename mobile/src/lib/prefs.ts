@@ -7,17 +7,20 @@ import { useSyncExternalStore } from "react";
  * asks before sensitive steps ("ask", default) or works without asking ("auto").
  */
 export type Autonomy = "ask" | "auto";
-const state = { model: "auto", autonomy: "ask" as Autonomy, autonomyChosen: false, planDefault: true };
+export type SendBehavior = "steer" | "queue";
+const state = { model: "auto", autonomy: "ask" as Autonomy, autonomyChosen: false, planDefault: true, send: "steer" as SendBehavior, autoPreview: true };
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
-void AsyncStorage.multiGet(["codaq:model", "codaq:autonomy", "codaq:autonomy-chosen", "codaq:plan-default"]).then((pairs) => {
+void AsyncStorage.multiGet(["codaq:model", "codaq:autonomy", "codaq:autonomy-chosen", "codaq:plan-default", "codaq:send-behavior", "codaq:auto-preview"]).then((pairs) => {
   const m = pairs[0]?.[1];
   const a = pairs[1]?.[1];
   if (m) state.model = m;
   if (a === "auto" || a === "ask") state.autonomy = a;
   state.autonomyChosen = pairs[2]?.[1] === "1";
   state.planDefault = pairs[3]?.[1] !== "0";
+  state.send = pairs[4]?.[1] === "queue" ? "queue" : "steer";
+  state.autoPreview = pairs[5]?.[1] !== "0";
   emit();
 });
 
@@ -68,3 +71,21 @@ export function usePlanDefault(): [boolean, (v: boolean) => void] {
     },
   ];
 }
+
+function pref<K extends "send" | "autoPreview">(key: K, storageKey: string, encode: (v: (typeof state)[K]) => string): () => [(typeof state)[K], (v: (typeof state)[K]) => void] {
+  return () => {
+    const v = useSyncExternalStore(subscribe, () => state[key]);
+    return [
+      v,
+      (next) => {
+        state[key] = next;
+        void AsyncStorage.setItem(storageKey, encode(next));
+        emit();
+      },
+    ];
+  };
+}
+/** Messages sent while Codaq works: "steer" changes the current task, "queue" runs them next. */
+export const useSendBehavior = pref("send", "codaq:send-behavior", (v) => v);
+/** Open Preview by itself when a build finishes (default on). */
+export const useAutoPreview = pref("autoPreview", "codaq:auto-preview", (v) => (v ? "1" : "0"));

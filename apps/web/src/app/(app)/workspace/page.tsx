@@ -13,7 +13,7 @@ import { cn, LogoMark, Select, Spinner } from "@codaq/ui";
 import { CreditBadge } from "@/components/app/credit-badge";
 import { useSession } from "@/components/app/session";
 import { AgentPanel, type Notice, type PendingPermission, type PendingQuestion, type PendingSecret, type SteerItem, type StreamState } from "@/components/workspace/agent-panel";
-import { useAutonomy, useAutonomyChosen, useModelChoice, usePlanDefault } from "@/lib/agent-prefs";
+import { useAutonomy, useAutonomyChosen, useAutoPreview, useModelChoice, usePlanDefault, useSendBehavior } from "@/lib/agent-prefs";
 import { chooseAutonomy } from "@/components/app/autonomy-choice";
 import dynamic from "next/dynamic";
 // Loaded when first opened: keeps the editor's first load small on slow networks.
@@ -109,6 +109,8 @@ function Workspace() {
   const paid = me.plan !== "FREE";
   const autonomyChosen = useAutonomyChosen();
   const [planDefault] = usePlanDefault();
+  const [sendBehavior] = useSendBehavior();
+  const [autoPreview] = useAutoPreview();
   const [model, setModel] = useModelChoice();
   const modelRef = useRef(model);
   useEffect(() => {
@@ -474,7 +476,7 @@ function Workspace() {
       setQuestion(null);
       setSecret(null);
       updateStream(s);
-      setTab("preview");
+      if (autoPreview) setTab("preview");
       setMobilePane("chat");
       try {
         await socket.current!.send({ action: "generate", projectId, prompt, model, fixError, autonomy: autonomyRef.current, ...(securityFix ? { securityFix: true } : {}), ...(plan ? { plan: true } : {}), ...(attachments?.length ? { attachments } : {}) });
@@ -483,7 +485,7 @@ function Workspace() {
         setNotice({ kind: "error", text: (e as Error).message });
       }
     },
-    [files, me.balanceMicro, projectId, updateStream, updateSteers, paid, autonomyChosen, setAutonomy],
+    [files, me.balanceMicro, projectId, updateStream, updateSteers, paid, autonomyChosen, setAutonomy, autoPreview],
   );
   useEffect(() => {
     sendRef.current = send;
@@ -842,6 +844,12 @@ function Workspace() {
               const cur = streamRef.current;
               if (!cur) return;
               const id = `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+              // Queue (Settings → AI & agent): held back and run as the next task when this one ends.
+              // Answers to Codaq's question always go to the running task.
+              if (sendBehavior === "queue" && !question) {
+                updateSteers([...steersRef.current, { id, text, status: "waiting" }]);
+                return;
+              }
               const canSend = Boolean(cur.generationId) && cur.mode === "agent";
               if (canSend) void socket.current?.send({ action: "steer", generationId: cur.generationId, clientId: id, text });
               updateSteers([...steersRef.current, { id, text, status: canSend ? "sent" : "queued" }]);

@@ -328,6 +328,8 @@ try {
         await waitFor(byId("home-prompt"), 15_000, "home");
         const pinned = await (await driver.$(byId("workspace-switcher"))).isExisting();
         if (!pinned) await tapUntil(byDesc("Open menu"), byDesc("Close menu"), "menu");
+        // Less-used pages sit under More (like Replit).
+        if (!(await (await driver.$(`android=new UiSelector().text("${item}")`)).isExisting())) await tap(byText("More"), "More", 10_000);
         await tap(`android=new UiSelector().text("${item}")`, item, 10_000);
         await waitFor(until, 20_000, name);
         await driver.pause(800);

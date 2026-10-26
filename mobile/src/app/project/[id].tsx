@@ -21,7 +21,7 @@ import { config } from "@/lib/config";
 import { useAppConfig } from "@/lib/app-config";
 import { useDeviceLayout } from "@/lib/device";
 import { userMessage } from "@/lib/errors";
-import { useAutonomy, useAutonomyChosen, useModelChoice, usePlanDefault } from "@/lib/prefs";
+import { useAutonomy, useAutonomyChosen, useAutoPreview, useModelChoice, usePlanDefault, useSendBehavior } from "@/lib/prefs";
 import { useMe, useSession } from "@/lib/session";
 import { radius, useTheme } from "@/lib/theme";
 import { useAgent } from "@/lib/use-agent";
@@ -88,6 +88,8 @@ export default function ProjectScreen() {
   const paid = me.plan !== "FREE";
   const autonomyChosen = useAutonomyChosen();
   const [planDefault] = usePlanDefault();
+  const [sendBehavior] = useSendBehavior();
+  const [autoPreview] = useAutoPreview();
   const [checkOpen, setCheckOpen] = useState(false);
   const [cloudOpen, setCloudOpen] = useState(false);
   const byokKeys = useByokKeys(me.plan !== "FREE");
@@ -131,10 +133,10 @@ export default function ProjectScreen() {
   const lastGeneration = agent.generations[agent.generations.length - 1];
   useEffect(() => {
     const isBusy = Boolean(agent.stream);
-    if (!wasBusy.current && isBusy && wide) setPane("preview");
-    if (wasBusy.current && !isBusy && lastGeneration?.mode === "agent" && lastGeneration.files?.length) setPane("preview");
+    if (autoPreview && !wasBusy.current && isBusy && wide) setPane("preview");
+    if (autoPreview && wasBusy.current && !isBusy && lastGeneration?.mode === "agent" && lastGeneration.files?.length) setPane("preview");
     wasBusy.current = isBusy;
-  }, [agent.stream, lastGeneration, wide]);
+  }, [agent.stream, lastGeneration, wide, autoPreview]);
 
   const publish = async () => {
     // Staff can switch publishing off from the console (maintenance); say why instead of failing.
@@ -315,7 +317,7 @@ export default function ProjectScreen() {
             onBuildPlan={(plan) => void send(`Build this plan.\n\n${plan}`)}
             projectId={projectId}
             onStillBroken={(g) => void send(`It's still broken after your last fix ("${g.prompt.slice(0, 200)}"). Don't guess: reproduce it again, add temporary logging around the suspect code, read the values, find the real cause, then make the smallest fix and check it.`)}
-            onSteer={agent.steer}
+            onSteer={(text) => agent.steer(text, { queue: sendBehavior === "queue" && !agent.question })}
             onStop={agent.stop}
             onDecide={agent.decide}
           onUseCodaqModels={() => {
