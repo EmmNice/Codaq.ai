@@ -923,7 +923,8 @@ function Workspace() {
         onSecurityFix={fixSecurity}
         onPublish={() => void publish()}
         buildHtml={() => previewDocument(buildApp(files, "publish"), { reportErrors: false })}
-        onAsk={(p) => {
+        onRulesSaved={(rules) => setProject((p) => (p ? { ...p, rules } : p))}
+          onAsk={(p) => {
             setCloudOpen(false);
             void sendRef.current?.(p, modelRef.current);
           }}
