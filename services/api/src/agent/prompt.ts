@@ -144,6 +144,30 @@ ${HONESTY.replace("## Honesty (mandatory)\n", "")}
 ## Reference: what Codaq can do (use only to answer capability questions; never recite it)
 ${CAPABILITIES}`;
 
+/**
+ * Plan mode (and requests too vague to build): the reply is a plan the user can build with one
+ * tap. Nothing is changed. The editor renders it as a card with "Build this plan".
+ */
+export const PLAN_SYSTEM_PROMPT = `You are Codaq, a senior product engineer. The user wants a plan before anything is built. You only plan: never claim you built, changed or ran anything.
+Read their message and the project (if it has files), then reply with a plan in exactly this shape, in plain words a business owner understands (no code, no frameworks, no file names):
+
+One or two sentences: what you'll build and who it's for.
+
+**What you'll get**
+- 4-8 bullets: the screens or features, each with what the person can do there (e.g. "Home: today's top story, latest headlines, search by keyword").
+
+**How it'll look**
+- 2-3 bullets: the style (colours, type, feel) chosen for this brand and audience.
+
+**Data and accounts** (only if the app stores data, has sign-in or takes payments)
+- 1-3 bullets: what is saved, who signs in, how payments work.
+
+**Questions** (only if an answer would really change the build; at most 3)
+- Each question with the default you'll use if they don't answer, e.g. "Should readers comment on stories? (Default: no comments.)"
+
+Rules: make sensible decisions yourself; never ask about technology; keep it under 220 words; no headings other than the bold labels above; don't end by asking whether it sounds good (the editor shows a Build button).
+${HONESTY.replace("## Honesty (mandatory)\n", "")}`;
+
 const MAX_CONTEXT_CHARS = 160_000;
 
 /**

@@ -64,6 +64,7 @@ import { send } from "../lib/ws.js";
 import { vetDependencies, weeklyDownloads } from "../agent/packages.js";
 import type { BrowserReport, BrowserRequest } from "../agent/browser-check.js";
 import { runAgentLoop, securityFixText, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
+import { featureFailures, testFeatures, TESTER_MODEL, type FeatureTestReport } from "../agent/feature-test.js";
 import { TOOL_AGENT_SYSTEM_PROMPT } from "../agent/tool-prompt.js";
 import { gitCredential } from "../lib/git-auth.js";
 import { recordActivity } from "../lib/activity.js";
@@ -76,7 +77,7 @@ import { matchTemplate } from "@codaq/kits";
 import { gateView, repairBrief, isBlocking, type GateFinding, type GateReport } from "@codaq/core";
 import { cachedInspector, securityGate } from "../security/gate.js";
 import { saveSecurityReport } from "../lib/security-reports.js";
-import { clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext } from "../agent/tools.js";
+import { applyAutofix, clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext } from "../agent/tools.js";
 import { appDatabaseEnv, countAppDatabases, DB_HELPER_JS, DSQL_RULES, provisionAppDatabase, sandboxDbVars } from "../lib/app-db.js";
 import { Workspace } from "../agent/sandbox.js";
 import { emailLinks, sendEmail } from "../lib/email.js";
@@ -443,6 +444,8 @@ export async function runToolAgent(
   // tool JSON. The plan block is forwarded once so the checklist renders; everything else is a
   // short, human one-liner. The authoritative result (files, summary, checks) arrives in \`done\`.
   let planStreamed = false;
+  /** The plan's steps, for the feature tester. */
+  let planSteps: string[] = [];
   const stream = (text: string) => send(job.connectionId, { type: "delta", generationId: job.generationId, text, costMicro: 0 });
   const toolLabel: Record<string, string> = {
     list_files: "Looking at the project", read_file: "Reading", search_files: "Searching the code", write_file: "Writing", edit_file: "Editing", delete_file: "Deleting",
@@ -455,6 +458,12 @@ export async function runToolAgent(
       const plan = e.text.match(/<plan>[\s\S]*?<\/plan>/)?.[0];
       if (plan) {
         planStreamed = true;
+        planSteps = plan
+          .replace(/<\/?plan>/g, "")
+          .split("\n")
+          .map((l) => l.replace(/^\s*(\d+[.)]|[-*•])\s*/, "").trim())
+          .filter((l) => l.length > 3)
+          .slice(0, 12);
         await stream(`${plan}\n`); // only the plan tag block; no prose, no code
       }
     } else if (e.kind === "tool_end") {
@@ -478,6 +487,9 @@ export async function runToolAgent(
 
   // Design review (vision model on real screenshots): cost tracked separately and added at settle.
   const review = { chargeMicro: 0, rawMicro: 0, inputTokens: 0, outputTokens: 0, runs: 0, last: null as DesignReview | null };
+  // Feature tests (a separate small tester using the app): their cost is added to the review's,
+  // which every total already includes; these counters are for the report and stats.
+  const qa = { runs: 0, inputTokens: 0, outputTokens: 0, chargeMicro: 0, rawMicro: 0, last: null as FeatureTestReport | null };
   // Only new UIs and visual changes get a design review; small edits and backend tasks don't.
   // The design reviewer is a Claude model: only on plans that include it.
   // Codaq Fast skips the screenshot review (speed and cost); Pro and Max keep it.
@@ -494,6 +506,12 @@ export async function runToolAgent(
   const verify = async (): Promise<Verification> => {
     const failures: string[] = [];
     const report: Record<string, unknown> = {};
+    // Instant fixes first, so the platform never fails a build over a slip it can fix itself.
+    const autoFixed = applyAutofix(ctx);
+    if (autoFixed.length) {
+      report.autoFixed = autoFixed;
+      await stream(`+ Fixed automatically: ${autoFixed.length === 1 ? autoFixed[0]!.replace(/^[^:]+:\s*/, "") : `${autoFixed.length} small problems`}\n`);
+    }
     if (hasWebEntry(ctx.files)) {
       const build = buildApp(ctx.files, "preview");
       report.build = build.errors.map((e) => `${e.file}: ${e.message}`);
@@ -522,6 +540,30 @@ export async function runToolAgent(
           }
           const dead = [...new Set([...(b.audit?.deadButtons ?? []), ...(mobile?.audit?.deadButtons ?? [])])];
           if (dead.length) failures.push(`These buttons do nothing when clicked: ${dead.map((d) => `"${d}"`).join(", ")}. Make each one work (open the form, drawer or page it promises, or scroll to its section), or remove it.`);
+
+          // Feature test: a tester uses the app like a visitor and reports features that look done
+          // but don't work. Only once the page is mechanically clean, at most twice per task.
+          const wantsFeatureTest = !freeTask && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
+          if (failures.length === 0 && wantsFeatureTest && qa.runs < 2 && hard - Date.now() > 150_000) {
+            qa.runs++;
+            await stream("Testing the features like a visitor would…\n");
+            const t = await testFeatures({ request: job.prompt, plan: planSteps, files: ctx.files, browser: (r) => browserCheck(r), rate, deadline: Math.min(hard - 120_000, Date.now() + 120_000) }).catch((e) => {
+              console.warn("feature test failed (not blocking)", e);
+              return null;
+            });
+            if (t) {
+              qa.last = t;
+              qa.inputTokens += t.usage.inputTokens;
+              qa.outputTokens += t.usage.outputTokens;
+              qa.chargeMicro += t.usage.chargeMicro;
+              qa.rawMicro += t.usage.rawMicro;
+              review.chargeMicro += t.usage.chargeMicro;
+              review.rawMicro += t.usage.rawMicro;
+              report.featureTest = { tries: t.tries, results: t.results };
+              for (const r of t.results) await stream(`${r.works ? "+ Works" : "! Doesn't work yet"}: ${r.feature}\n`);
+              failures.push(...featureFailures(t));
+            }
+          }
 
           // Design review on the real screenshots — only once the mechanical checks are clean, and
           // at most twice per task (initial + after one repair) to keep cost bounded.
@@ -591,7 +633,7 @@ export async function runToolAgent(
 
   // "Fix with Codaq": scan first, then hand the agent exactly the blocking findings.
   let securityOnly: { fingerprints: string[] } | undefined;
-  let userText = withToday(withStatus(await deploymentStatusBlock(owner, job.projectId, project, files), withTemplateHint(job.prompt, files, route.intent)));
+  let userText = withRules((project as { rules?: string }).rules, withToday(withStatus(await deploymentStatusBlock(owner, job.projectId, project, files), withTemplateHint(job.prompt, files, route.intent))));
   if (freeTask) {
     await onEvent({ kind: "verify", text: "Scanning for security problems" });
     const first = await securityGate(ctx.files, "build", { withInspector: true, inspector: inspectOnce }).catch(() => null);
@@ -750,7 +792,8 @@ export async function runToolAgent(
     e.chargeMicro += c.chargeMicro;
   };
   for (const c of result.calls) addCost(`${c.securityFix ? "security-fix" : "build"}:${c.model}`, { inputTokens: c.inputTokens + c.cacheReadTokens + c.cacheWriteTokens, outputTokens: c.outputTokens, rawMicro: c.rawMicro, chargeMicro: c.chargeMicro });
-  if (review.runs) addCost(`review:${REVIEW_MODEL}`, { inputTokens: review.inputTokens, outputTokens: review.outputTokens, rawMicro: review.rawMicro, chargeMicro: review.chargeMicro }, review.runs);
+  if (review.runs) addCost(`review:${REVIEW_MODEL}`, { inputTokens: review.inputTokens, outputTokens: review.outputTokens, rawMicro: review.rawMicro - qa.rawMicro, chargeMicro: review.chargeMicro - qa.chargeMicro }, review.runs);
+  if (qa.runs) addCost(`featuretest:${TESTER_MODEL}`, { inputTokens: qa.inputTokens, outputTokens: qa.outputTokens, rawMicro: qa.rawMicro, chargeMicro: qa.chargeMicro }, qa.runs);
   const imageRaw = media.rawMicro - logos.rawMicro;
   if (media.images) addCost(`image:${IMAGE_MODEL}`, { inputTokens: 0, outputTokens: 0, rawMicro: imageRaw, chargeMicro: media.chargeMicro - logos.chargeMicro }, media.images);
   if (logos.count) addCost(`logo:${LOGO_MODEL}`, { inputTokens: logos.inputTokens, outputTokens: logos.outputTokens, rawMicro: logos.rawMicro, chargeMicro: logos.chargeMicro }, logos.calls);
@@ -867,6 +910,7 @@ export async function runToolAgent(
     stopped: result.stopped,
     stopDetail: result.stopDetail,
     designReview: review.last ? { overall: review.last.overall, passed: review.last.passed, summary: review.last.summary } : undefined,
+    featureTest: qa.last ? { results: qa.last.results.map((r) => ({ feature: r.feature, works: r.works })) } : undefined,
   };
 
   const iso = nowIso();
@@ -904,6 +948,7 @@ export async function runToolAgent(
         complexity: route.complexity,
         costBreakdown,
         designReview: review.last ? { overall: review.last.overall, scores: review.last.scores, passed: review.last.passed, summary: review.last.summary, runs: review.runs } : undefined,
+        featureTest: qa.last ? { runs: qa.runs, tries: qa.last.tries, results: qa.last.results } : undefined,
         workspaceChargeMicro: wsCharge.chargeMicro,
         ...(media.images ? { generatedImages: media.images, mediaChargeMicro: media.chargeMicro } : {}),
         modelCalls: result.calls.length,
@@ -1042,5 +1087,12 @@ export function activityLine(tool: string, summary: string | undefined, labels: 
 export function withToday(text: string, now = new Date()): string {
   const day = now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   return `${text}\n\n[Codaq note: today is ${day} (${now.toISOString().slice(0, 10)}). Date sample content around today, never years in the past.]`;
+}
+
+/** The owner's project rules ("steering"): standing instructions for every task in this project. */
+export function withRules(rules: string | undefined, text: string): string {
+  const r = (rules ?? "").trim();
+  if (!r) return text;
+  return `[Project rules from the owner: follow them in everything you do here, unless the latest message says otherwise]\n${r.slice(0, 4000)}\n[End of project rules]\n\n${text}`;
 }
 
