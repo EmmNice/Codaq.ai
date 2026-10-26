@@ -19,6 +19,7 @@ import { autoModelFor, byokModelSpec, parseByokChoice, type ByokProvider,
   rateForPlan,
   PlanModelError, ModeNotInPlanError, isModeChoice,
   limitsFor,
+  isPaidPlan,
   planAllowsModel,
   decideRoute,
   estimateTokens,
@@ -214,6 +215,12 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   let fellBack = false;
   const profile = await getProfile(job.sub);
   if (!profile) return void (await fail(job, "NO_PROFILE", "Account not found."));
+  // Plan mode and Autonomous mode are paid features: Free always gets Ask first and builds
+  // directly, whatever the client sent (an old app or a crafted request).
+  if (!isPaidPlan(profile.plan)) {
+    job.planOnly = false;
+    job.autonomy = "ask";
+  }
   if (profile.status !== "ACTIVE") {
     return void (await fail(job, "ACCOUNT_BLOCKED", `Your account is paused. Contact ${env.supportEmail}.`));
   }

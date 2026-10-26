@@ -1,5 +1,5 @@
 import { formatCredits, formatElapsed } from "@codaq/core";
-import { ArrowUp, Check, ChevronDown, ClipboardList, Hammer, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, ShieldAlert, ShieldCheck, Zap } from "lucide-react-native";
+import { ArrowUp, Check, ChevronDown, ClipboardList, Hammer, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, ShieldAlert, ShieldCheck } from "lucide-react-native";
 import { AttachButton, AttachmentChips, useAttachments } from "@/components/attachments";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Pressable, ScrollView, TextInput, View, type ScrollViewInstance } from "react-native";
@@ -7,7 +7,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { projectsApi, type BuildChecks, type Generation, type SecurityReport } from "@/lib/api";
 import { config } from "@/lib/config";
 import { useSession } from "@/lib/session";
-import type { Autonomy } from "@/lib/prefs";
 import { VoiceButton } from "@/components/voice-button";
 import { fonts, radius, useTheme } from "@/lib/theme";
 import type { Notice, PendingPermission, PendingQuestion, PendingSecret, SentMessage, StreamState } from "@/lib/use-agent";
@@ -463,8 +462,8 @@ export function Chat({
   disabled,
   model,
   onModelChange,
-  autonomy,
-  onAutonomyChange,
+  paid,
+  planDefault,
   onSend,
   onSteer,
   onStop,
@@ -489,8 +488,10 @@ export function Chat({
   disabled: boolean;
   model: string;
   onModelChange: (m: string) => void;
-  autonomy: Autonomy;
-  onAutonomyChange: (a: Autonomy) => void;
+  /** Paid plans get Plan mode (Ask first / Autonomous lives in Settings). */
+  paid: boolean;
+  /** Plan mode starts on (Settings → AI & agent). */
+  planDefault: boolean;
   /** plan: Plan mode (a plan to approve, nothing is changed). */
   onSend: (prompt: string, plan?: boolean, attachments?: string[]) => void;
   onSteer: (text: string) => void;
@@ -517,7 +518,7 @@ export function Chat({
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [prompt, setPrompt] = useState("");
-  const [planMode, setPlanMode] = useState(false);
+  const [planMode, setPlanMode] = useState(() => paid && planDefault);
   const [details, setDetails] = useState<Generation | null>(null);
   const [fixed, setFixed] = useState<string | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
@@ -534,7 +535,7 @@ export function Chat({
     if (!p || disabled || attach.uploading) return;
     if (busy) onSteer(p);
     else {
-      onSend(p, planMode, attach.ready.length ? attach.ready : undefined);
+      onSend(p, paid && planMode, attach.ready.length ? attach.ready : undefined);
       attach.clear();
     }
     setPrompt("");
@@ -743,6 +744,7 @@ export function Chat({
               <ModelPicker value={model} onChange={onModelChange} disabled={busy} />
               <VoiceButton disabled={busy} onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />
               {!busy ? <AttachButton disabled={disabled || attach.items.length >= 4} onPress={() => void attach.pick()} /> : null}
+              {paid ? (
               <Pressable
                 accessibilityRole="switch"
                 accessibilityState={{ checked: planMode }}
@@ -753,17 +755,6 @@ export function Chat({
                 <ClipboardList size={14} color={planMode ? t.white : t.slate2} />
                 <Text tone={planMode ? "white" : "slate2"} style={{ fontSize: 12 }}>Plan</Text>
               </Pressable>
-              {canBuild && !planMode ? (
-                <Pressable
-                  accessibilityRole="switch"
-                  accessibilityState={{ checked: autonomy === "auto" }}
-                  accessibilityHint={autonomy === "auto" ? "Codaq does sensitive steps without asking. Tap to make it ask first." : "Codaq asks before sensitive steps. Tap to let it work without asking."}
-                  onPress={() => onAutonomyChange(autonomy === "auto" ? "ask" : "auto")}
-                  style={{ flexDirection: "row", alignItems: "center", gap: 4, borderRadius: radius.full, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: autonomy === "auto" ? `${t.pink}33` : t.fill, borderWidth: autonomy === "auto" ? 1 : 0, borderColor: `${t.pink}66` }}
-                >
-                  {autonomy === "auto" ? <Zap size={14} color={t.white} /> : <ShieldCheck size={14} color={t.slate2} />}
-                  <Text tone={autonomy === "auto" ? "white" : "slate2"} style={{ fontSize: 12 }}>{autonomy === "auto" ? "Autonomous" : "Ask first"}</Text>
-                </Pressable>
               ) : null}
             </View>
             {busy ? (

@@ -10,6 +10,8 @@ import type { ModelChoice } from "@/components/prompt/model-picker";
 
 const MODEL_KEY = "codaq:model";
 const AUTONOMY_KEY = "codaq:autonomy";
+const AUTONOMY_CHOSEN_KEY = "codaq:autonomy-chosen";
+const PLAN_DEFAULT_KEY = "codaq:plan-default";
 const EVENT = "codaq:prefs";
 
 export type Autonomy = "ask" | "auto";
@@ -62,5 +64,22 @@ export function useAutonomy(): [Autonomy, (a: Autonomy) => void] {
     () => (read(AUTONOMY_KEY) === "auto" ? "auto" : "ask") as Autonomy,
     () => "ask" as Autonomy,
   );
-  return [value, useCallback((a: Autonomy) => write(AUTONOMY_KEY, a), [])];
+  return [
+    value,
+    useCallback((a: Autonomy) => {
+      write(AUTONOMY_CHOSEN_KEY, "1");
+      write(AUTONOMY_KEY, a);
+    }, []),
+  ];
+}
+
+/** Whether a paid user has picked Ask first / Autonomous yet (asked once, on their first message). */
+export function useAutonomyChosen(): boolean {
+  return useSyncExternalStore(listeners, () => read(AUTONOMY_CHOSEN_KEY) === "1", () => true);
+}
+
+/** Paid plans: start each request in Plan mode (default on). Settings → AI & agent. */
+export function usePlanDefault(): [boolean, (v: boolean) => void] {
+  const value = useSyncExternalStore(listeners, () => read(PLAN_DEFAULT_KEY) !== "0", () => true);
+  return [value, useCallback((v: boolean) => write(PLAN_DEFAULT_KEY, v ? "1" : "0"), [])];
 }
