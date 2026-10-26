@@ -217,7 +217,8 @@ export class CodaqStack extends Stack {
 
     // Automatic regression runs of the recorded agent tasks (after deploys, on a timer, from the
     // Console). The Console starts runs by function name, like the broadcast above.
-    new Regression(this, "Regression", { config, table: data.table, userPoolArn: customers.userPool.userPoolArn, alerts });
+    // Inside the Media nested stack: the parent is at CloudFormation's 500-resource limit.
+    new Regression(media, "Regression", { config, table: data.table, userPoolArn: customers.userPool.userPoolArn, alerts, rootStackName: this.stackName });
     admin.handler.addEnvironment("REGRESSION_FUNCTION", regressionFunctionName(config));
     admin.handler.addToRolePolicy(new iam.PolicyStatement({ actions: ["lambda:InvokeFunction"], resources: [`arn:aws:lambda:${Aws.REGION}:${Aws.ACCOUNT_ID}:function:${regressionFunctionName(config)}`] }));
     // Connect Bachs registers <PUBLIC_API_URL>/billing/webhook.

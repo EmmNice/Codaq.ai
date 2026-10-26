@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { Aws, Duration, NestedStack, Stack, aws_events as events, aws_events_targets as targets, aws_iam as iam, custom_resources as cr, type aws_dynamodb as dynamodb, type aws_sns as sns } from "aws-cdk-lib";
+import { Aws, Duration, NestedStack, aws_events as events, aws_events_targets as targets, aws_iam as iam, custom_resources as cr, type aws_dynamodb as dynamodb, type aws_sns as sns } from "aws-cdk-lib";
 import type { Construct } from "constructs";
 import type { StageConfig } from "../../config/stages.js";
 import { REPO_ROOT, resourceName, ServiceFunction } from "../shared.js";
@@ -11,6 +11,8 @@ export interface RegressionProps {
   table: dynamodb.ITableV2;
   userPoolArn: string;
   alerts: sns.ITopic;
+  /** The stack whose outputs the eval harness reads and whose updates count as deploys. */
+  rootStackName: string;
 }
 
 /** The regression runner's function name (the admin API starts runs by name, avoiding a cycle). */
@@ -34,7 +36,8 @@ function codeHash(): string {
 /**
  * Automatic regression runs of the recorded agent tasks (services/api/src/jobs/regression.ts):
  * after each deploy that changed the code, on a timer, and from the Console. A nested stack:
- * the parent stack is close to CloudFormation's 500-resource limit.
+ * the parent stack is at CloudFormation's 500-resource limit, so this sits inside another nested
+ * stack (adding it to the parent directly would be resource 501).
  */
 export class Regression extends NestedStack {
   readonly fn: ServiceFunction;
@@ -42,7 +45,6 @@ export class Regression extends NestedStack {
   constructor(scope: Construct, id: string, props: RegressionProps) {
     super(scope, id);
     const { config } = props;
-    const parent = Stack.of(scope);
     const fn = (this.fn = new ServiceFunction(this, "Regression", {
       config,
       table: props.table,
@@ -50,12 +52,12 @@ export class Regression extends NestedStack {
       handler: "main",
       timeout: Duration.minutes(15),
       memorySize: 1024,
-      environment: { STACK_NAME: parent.stackName, ALERT_TOPIC_ARN: props.alerts.topicArn },
+      environment: { STACK_NAME: props.rootStackName, ALERT_TOPIC_ARN: props.alerts.topicArn },
     }));
     // A failed run is recorded by the runner itself; an automatic retry would start a second one.
     fn.configureAsyncInvoke({ retryAttempts: 0 });
     props.alerts.grantPublish(fn);
-    fn.addToRolePolicy(new iam.PolicyStatement({ actions: ["cloudformation:DescribeStacks"], resources: [parent.stackId] }));
+    fn.addToRolePolicy(new iam.PolicyStatement({ actions: ["cloudformation:DescribeStacks"], resources: [`arn:aws:cloudformation:${Aws.REGION}:${Aws.ACCOUNT_ID}:stack/${props.rootStackName}/*`] }));
     // The eval harness's throwaway test account (SES-simulator addresses only, see eval/harness.ts).
     fn.addToRolePolicy(new iam.PolicyStatement({ actions: ["cognito-idp:ListUsers", "cognito-idp:AdminConfirmSignUp", "cognito-idp:AdminDeleteUser"], resources: [props.userPoolArn] }));
     // Hand-off to a fresh invocation before the 15-minute limit.
