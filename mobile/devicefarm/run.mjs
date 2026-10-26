@@ -466,8 +466,17 @@ try {
       await driver.pause(4000);
       await shot("task-running");
       // Drop the connection like the OS does; the server keeps working on the old one.
+      // The app now picks a running task back up in about a second, so the "reconnecting" state
+      // can come and go between two polls: either it is seen, or the recovery counter moves.
+      const recoveredBefore = Number(((await (await driver.$(byId("diag-recoveries"))).getAttribute("content-desc")) ?? "").replace(/\D+/g, "")) || 0;
       await (await driver.$(byId("diag-drop"))).click();
-      await waitFor(byDesc("task-stage-reconnecting"), 20_000, "reconnecting state");
+      const recovery = await Promise.any([
+        waitFor(byDesc("task-stage-reconnecting"), 20_000, "reconnecting state").then(() => "reconnecting shown"),
+        waitFor(byDesc(`diag-recoveries-${recoveredBefore + 1}`), 20_000, "task picked back up").then(() => "picked back up"),
+      ]).catch(() => {
+        throw new Error("after the drop the app neither showed reconnecting nor picked the task back up within 20s");
+      });
+      log("after drop:", recovery);
       await shot("task-reconnecting");
       await driver.execute("mobile: backgroundApp", { seconds: 25 });
       await waitFor(byDesc("task-idle turns-1"), 15 * 60_000, "task finished and its result shown");
@@ -512,6 +521,33 @@ try {
       await driver.pause(1500);
       await shot("ui-chat-dark");
       return "result appeared after 60s in background";
+    });
+
+    // Codaq's own dialog (not the grey system box) and the in-app Help & support screen.
+    await test("dialog-and-support", async () => {
+      const notes = [];
+      await link("codaq://projects");
+      await waitFor(byText("All your projects."), 15_000, "library");
+      const del = await driver.$(`android=new UiSelector().descriptionStartsWith("Delete ")`);
+      if (await del.isExisting()) {
+        await del.click();
+        const title = await waitFor(byId("dialog-title"), 10_000, "Codaq delete dialog");
+        if (!/^Delete "/.test(await title.getText())) throw new Error(`dialog title: ${await title.getText()}`);
+        await shot("ui-dialog-delete");
+        await (await waitFor(byId("dialog-cancel"), 5_000, "Cancel")).click();
+        await driver.pause(600);
+        if (await (await driver.$(byId("dialog"))).isExisting()) throw new Error("dialog still open after Cancel");
+        notes.push("delete dialog opens and cancels");
+      } else notes.push("no project to delete (dialog not checked)");
+      await link("codaq://support");
+      await waitFor(byText("Help & support"), 15_000, "support screen");
+      await (await waitFor(byId("support-new"), 10_000, "New request")).click();
+      await waitFor(byId("support-subject"), 10_000, "new request form");
+      await shot("ui-support-new");
+      await driver.back();
+      await waitFor(byId("support-new"), 10_000, "back to the list");
+      notes.push("support list, new request form and Back");
+      return notes.join("; ");
     });
   }
 } finally {

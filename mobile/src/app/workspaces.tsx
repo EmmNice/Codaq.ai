@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { Lock, Mail, Share2, Trash2, UserMinus } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
-import { Alert as RNAlert, Pressable, Share, View } from "react-native";
+import { Pressable, Share, View } from "react-native";
 import { Page, SectionLabel } from "@/components/page";
 import { Alert, Button, Card, Input, Spinner, Text } from "@/components/ui";
 import { workspacesApi, type WorkspaceMembers } from "@/lib/api";
@@ -10,6 +10,7 @@ import { userMessage } from "@/lib/errors";
 import { PERSONAL, useMe, useSession } from "@/lib/session";
 import { radius, useTheme } from "@/lib/theme";
 import { timeAgo } from "@/lib/time";
+import { showDialog } from "@/components/dialog";
 
 /** Port of apps/web/src/app/(app)/workspaces/page.tsx: name, members, invites, delete. */
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -123,7 +124,7 @@ export default function WorkspaceScreen() {
                 style={{ minHeight: 34, paddingHorizontal: 10, paddingVertical: 6 }}
                 textStyle={{ fontSize: 12 }}
                 onPress={() =>
-                  RNAlert.alert(m.sub === me.sub ? "Leave this workspace?" : `Remove ${m.email}?`, m.sub === me.sub ? "You'll lose access to its projects." : "They lose access to this workspace's projects.", [
+                  showDialog(m.sub === me.sub ? "Leave this workspace?" : `Remove ${m.email}?`, m.sub === me.sub ? "You'll lose access to its projects." : "They lose access to this workspace's projects.", [
                     { text: "Cancel", style: "cancel" },
                     {
                       text: m.sub === me.sub ? "Leave" : "Remove",
@@ -215,7 +216,7 @@ export default function WorkspaceScreen() {
             disabled={busy !== null}
             busy={busy === "delete"}
             onPress={() =>
-              RNAlert.alert(`Delete ${data.workspace.name}?`, "Its projects move back to your personal workspace. Collaborators lose access.", [
+              showDialog(`Delete ${data.workspace.name}?`, "Its projects move back to your personal workspace. Collaborators lose access.", [
                 { text: "Cancel", style: "cancel" },
                 { text: "Delete", style: "destructive", onPress: () => void act("delete", async () => (await workspacesApi.remove(id), await leaveTo("/projects"))) },
               ])

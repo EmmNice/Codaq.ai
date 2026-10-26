@@ -4,7 +4,7 @@ import * as WebBrowser from "expo-web-browser";
 import { ArrowLeft, Check, Cloud, Code2, Eye, FileCode2, GitPullRequest, Globe, MessageSquare, Rocket, Stethoscope, UploadCloud } from "lucide-react-native";
 import { ProjectCheck } from "@/components/project-check";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert as RNAlert, Pressable, ScrollView, Share, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, Share, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { buildApp, previewDocument } from "@codaq/core/preview";
 import { Chat } from "@/components/chat";
@@ -25,6 +25,7 @@ import { useAutonomy, useModelChoice } from "@/lib/prefs";
 import { useMe, useSession } from "@/lib/session";
 import { radius, useTheme } from "@/lib/theme";
 import { useAgent } from "@/lib/use-agent";
+import { showDialog } from "@/components/dialog";
 
 /**
  * Port of apps/web/src/app/(app)/workspace/page.tsx. Phones: Chat / Preview / Code tabs at the
@@ -122,7 +123,7 @@ export default function ProjectScreen() {
 
   const publish = async () => {
     // Staff can switch publishing off from the console (maintenance); say why instead of failing.
-    if (!appCfg.features.publish) return RNAlert.alert("Publishing is paused", appCfg.maintenanceMessage);
+    if (!appCfg.features.publish) return showDialog("Publishing is paused", appCfg.maintenanceMessage);
     setPublishing(true);
     try {
       const build = buildApp(agent.files, "publish");
@@ -131,13 +132,13 @@ export default function ProjectScreen() {
       const { url } = await projectsApi.publish(projectId, previewDocument(build, { reportErrors: false }));
       agent.setProject((p) => (p ? { ...p, publishedUrl: url } : p));
       void refreshProjects();
-      RNAlert.alert("Your app is live", url, [
+      showDialog("Your app is live", url, [
         { text: "Share", onPress: () => void Share.share({ message: url, url }) },
         { text: "Open", onPress: () => void WebBrowser.openBrowserAsync(url) },
         { text: "Done", style: "cancel" },
       ]);
     } catch (e) {
-      RNAlert.alert("Couldn't publish", userMessage(e));
+      showDialog("Couldn't publish", userMessage(e));
     } finally {
       setPublishing(false);
     }
@@ -272,6 +273,7 @@ export default function ProjectScreen() {
       </View>
 
       <View testID={busy ? "task-busy" : "task-idle"} accessible accessibilityLabel={`${busy ? "task-busy" : "task-idle"} turns-${agent.generations.length}`} style={{ height: 1 }} />
+      {config.diagnostics ? <View testID="diag-recoveries" accessible accessibilityLabel={`diag-recoveries-${agent.recoveries}`} style={{ width: 1, height: 1 }} /> : null}
       {config.diagnostics ? (
         <Pressable testID="diag-drop" accessibilityLabel="diag-drop" onPress={agent.simulateDrop} style={{ alignSelf: "flex-end", paddingHorizontal: 12, paddingVertical: 2 }}>
           <Text tone="slate" style={{ fontSize: 11 }}>Simulate connection loss</Text>
@@ -341,7 +343,20 @@ export default function ProjectScreen() {
       </View>
 
       {/* An empty project takes the repository; one with files starts a new project from it. */}
-      <CloudSheet projectId={project.projectId} published={Boolean(project.publishedUrl)} owner={project.role !== "editor"} open={cloudOpen} onClose={() => setCloudOpen(false)} />
+      <CloudSheet
+        projectId={project.projectId}
+        published={Boolean(project.publishedUrl)}
+        owner={project.role !== "editor"}
+        rules={project.rules}
+        open={cloudOpen}
+        onClose={() => setCloudOpen(false)}
+        onAsk={(prompt) => {
+          setCloudOpen(false);
+          setPane("chat");
+          void send(prompt);
+        }}
+        onRulesSaved={() => void load()}
+      />
       <ProjectCheck
         projectId={projectId}
         open={checkOpen}
