@@ -1,4 +1,5 @@
-import { Check, ChevronDown, Gauge, KeyRound, Lock, Rocket, Sparkles, Zap } from "lucide-react-native";
+import * as WebBrowser from "expo-web-browser";
+import { Check, ChevronDown, Cpu, Gauge, KeyRound, Lock, Rocket, Sparkles, X, Zap } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -7,7 +8,8 @@ import type { Me } from "@/lib/api";
 import { useByokKeys, type ByokKey } from "@/lib/byok";
 import { useSession } from "@/lib/session";
 import { radius, useTheme } from "@/lib/theme";
-import { Text } from "./ui";
+import { config } from "@/lib/config";
+import { Button, Text } from "./ui";
 
 /**
  * Port of apps/web/src/components/prompt/model-picker.tsx: the "● Auto ▾" pill, then the Codaq
@@ -26,7 +28,7 @@ export function validChoice(me: Me | null | undefined, value: string, byok?: Byo
   if (value === "auto" || !me) return "auto";
   // Your own API key: only while it's turned on (the server checks the plan and the key too).
   if (value.startsWith("byok:")) return byok?.some((k) => `byok:${k.provider}` === value) ? value : "auto";
-  const list: { id: string; available: boolean }[] = me.modes?.length ? me.modes : me.models;
+  const list: { id: string; available: boolean }[] = me.modes?.length ? [...me.modes, ...(me.plan !== "FREE" ? me.models : [])] : me.models;
   return list.some((o) => o.id === value && o.available) ? value : "auto";
 }
 
@@ -43,7 +45,10 @@ export function ModelPicker({ value, onChange, disabled }: { value: string; onCh
   const paid = Boolean(me && me.plan !== "FREE");
   const byok = useByokKeys(paid);
   const keyOptions = (byok ?? []).map((k) => ({ id: `byok:${k.provider}`, label: `${k.label} key`, description: `${k.model} on your own API key. No Codaq credit used.`, available: true, minPlan: undefined as string | undefined }));
-  const options = [auto, ...models, ...keyOptions];
+  // Paid plans can also pick a specific model their plan includes (Plus: Haiku, Sonnet…), as on the web.
+  const planModels = byModes && paid ? (me?.models ?? []).filter((m) => m.available).map((m) => ({ id: m.id, label: m.label, description: m.description, available: true, minPlan: undefined as string | undefined })) : [];
+  const options = [auto, ...models, ...planModels, ...keyOptions];
+  const [unlock, setUnlock] = useState<(typeof models)[number] & { models?: string[] } | null>(null);
   // A chosen key that was turned off or deleted (once the list has loaded): back to Auto.
   useEffect(() => {
     if (byok && value.startsWith("byok:") && !byok.some((k) => `byok:${k.provider}` === value)) onChange("auto");
@@ -86,20 +91,23 @@ export function ModelPicker({ value, onChange, disabled }: { value: string; onCh
           <Text tone="slate" weight="600" style={{ fontSize: 12, letterSpacing: 1.2, textTransform: "uppercase", paddingHorizontal: 12, paddingTop: 12, paddingBottom: 6 }}>{byModes ? "AI mode" : "AI model"}</Text>
           <ScrollView accessibilityRole="list">
             {options.map((o, i) => {
-              const Icon = o.id.startsWith("byok:") ? KeyRound : ICONS[o.id];
+              const Icon = o.id.startsWith("byok:") ? KeyRound : planModels.some((m) => m.id === o.id) ? Cpu : ICONS[o.id];
               const lock = o.id === "auto" ? null : lockFor(o.id);
               const selected = o.id === current.id;
               return (
                 <View key={o.id}>
-                {i === 1 + models.length && keyOptions.length ? <Text tone="slate" weight="500" style={{ borderTopWidth: 1, borderTopColor: t.lineSoft, marginTop: 4, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 4, fontSize: 12 }}>Your API keys</Text> : null}
+                {i === 1 + models.length && planModels.length ? <Text tone="slate" weight="500" style={{ borderTopWidth: 1, borderTopColor: t.lineSoft, marginTop: 4, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 4, fontSize: 12 }}>Or pick a model on your plan</Text> : null}
+                {i === 1 + models.length + planModels.length && keyOptions.length ? <Text tone="slate" weight="500" style={{ borderTopWidth: 1, borderTopColor: t.lineSoft, marginTop: 4, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 4, fontSize: 12 }}>Your API keys</Text> : null}
                 {i === 1 && byModes ? <Text tone="slate" weight="500" style={{ borderTopWidth: 1, borderTopColor: t.lineSoft, marginTop: 4, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 4, fontSize: 12 }}>Or choose how hard Codaq works</Text> : null}
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityState={{ selected, disabled: Boolean(lock) }}
-                  disabled={Boolean(lock)}
+                  accessibilityState={{ selected }}
+                  accessibilityHint={lock ? "Shows what upgrading unlocks" : undefined}
                   onPress={() => {
-                    onChange(o.id);
                     setOpen(false);
+                    // A locked mode explains what the upgrade unlocks instead of doing nothing (as on the web).
+                    if (lock) return setUnlock(models.find((m) => m.id === o.id) ?? null);
+                    onChange(o.id);
                   }}
                   style={({ pressed }) => ({ flexDirection: "row", alignItems: "flex-start", gap: 10, borderRadius: radius.lg, paddingHorizontal: 10, paddingVertical: 10, opacity: lock ? 0.6 : 1, backgroundColor: selected ? t.pinkTint : pressed ? t.fill : "transparent" })}
                 >
@@ -131,6 +139,66 @@ export function ModelPicker({ value, onChange, disabled }: { value: string; onCh
           ) : null}
         </View>
       </Modal>
+      {unlock ? <UnlockSheet mode={unlock.label} plan={unlock.minPlan ?? "PRO"} models={unlock.models ?? []} onClose={() => setUnlock(null)} /> : null}
     </>
+  );
+}
+
+/** "Unlock Codaq's full potential" (port of the web's UnlockDialog): the models a plan unlocks. */
+function UnlockSheet({ mode, plan, models, onClose }: { mode: string; plan: string; models: string[]; onClose: () => void }) {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const cfg = useAppConfig();
+  const p = cfg.plans[plan as keyof typeof cfg.plans];
+  const name = p?.name ?? plan;
+  const credit = p ? `$${Math.round(p.creditsMicro / 1_000_000)}` : null;
+  const [tab, setTab] = useState<"models" | "usage">("models");
+  const mark = (m: string) => (/^claude/i.test(m) ? { l: "A", c: "#d97757" } : /^gpt/i.test(m) ? { l: "◎", c: t.white } : /^llama/i.test(m) ? { l: "L", c: "#7dd3fc" } : { l: m.slice(0, 1), c: t.pink });
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+      <Pressable style={{ flex: 1, backgroundColor: t.scrim }} onPress={onClose} accessibilityLabel="Close" />
+      <View testID="unlock-sheet" accessibilityViewIsModal style={{ backgroundColor: t.charcoal, borderTopLeftRadius: radius["3xl"], borderTopRightRadius: radius["3xl"], borderWidth: 1, borderColor: t.line, padding: 24, paddingBottom: 24 + insets.bottom, gap: 16 }}>
+        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
+          <Text tone="white" weight="600" style={{ flex: 1, fontSize: 24, lineHeight: 30 }}>Unlock Codaq&apos;s full potential</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={10}>
+            <X size={22} color={t.slate2} />
+          </Pressable>
+        </View>
+        <View style={{ flexDirection: "row", gap: 6 }}>
+          {([["models", "High power models"], ["usage", "More usage"]] as const).map(([id, label]) => (
+            <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: tab === id }} onPress={() => setTab(id)} style={{ borderRadius: radius.xl, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: tab === id ? t.fill : "transparent" }}>
+              <Text tone={tab === id ? "white" : "slate2"} style={{ fontSize: 14 }}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <View style={{ minHeight: 170, borderRadius: radius["2xl"], borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.obsidian, padding: 8, gap: 4 }}>
+          {tab === "models" ? (
+            models.length ? (
+              models.map((m, i) => (
+                <View key={m} style={{ flexDirection: "row", alignItems: "center", gap: 12, borderRadius: radius.xl, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: i === 0 ? t.pinkTint : "transparent" }}>
+                  <View style={{ width: 24, height: 24, borderRadius: 6, alignItems: "center", justifyContent: "center", backgroundColor: `${mark(m).c}26` }}>
+                    <Text weight="700" style={{ color: mark(m).c, fontSize: 12 }}>{mark(m).l}</Text>
+                  </View>
+                  <Text tone="white" style={{ fontSize: 15 }}>{m}</Text>
+                </View>
+              ))
+            ) : (
+              <Text tone="slate" style={{ padding: 12, fontSize: 14 }}>Codaq&apos;s strongest models for this mode.</Text>
+            )
+          ) : (
+            <View style={{ padding: 10, gap: 8 }}>
+              {credit ? <Text style={{ fontSize: 14 }}><Text tone="white" weight="600">{credit}</Text> of AI credit every month</Text> : null}
+              <Text style={{ fontSize: 14 }}>{mode} for the tasks that need it, Auto for everything else</Text>
+              <Text style={{ fontSize: 14 }}>Plan mode and Autonomous mode</Text>
+            </View>
+          )}
+        </View>
+        <Text tone="slate" style={{ fontSize: 14, lineHeight: 20 }}>{mode} is included in {name}. Choose a mode per task.</Text>
+        {config.purchaseLinks ? <Button testID="unlock-upgrade" title={`Upgrade to ${name}`} onPress={() => (onClose(), void WebBrowser.openBrowserAsync(`${config.siteUrl}/billing`))} /> : null}
+        <Pressable accessibilityRole="button" onPress={onClose} style={{ alignItems: "center", paddingVertical: 4 }}>
+          <Text tone="slate2" style={{ fontSize: 14 }}>Not now</Text>
+        </Pressable>
+      </View>
+    </Modal>
   );
 }

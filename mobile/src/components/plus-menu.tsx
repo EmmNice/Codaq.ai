@@ -1,0 +1,62 @@
+import { Check, ClipboardList, GitPullRequest, Paperclip, Plus } from "lucide-react-native";
+import { useState } from "react";
+import { Modal, Pressable, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { radius, useTheme } from "@/lib/theme";
+import { Text } from "./ui";
+
+/**
+ * The chat box's "+" (like Replit, and the web's PlusMenu): attach, Plan mode (paid) and work on a
+ * repository in one sheet, so the box keeps only the model, the mic and send.
+ */
+export function PlusMenu({ onAttach, attachDisabled, planMode, onPlanModeChange, onRepo, disabled }: { onAttach?: () => void; attachDisabled?: boolean; planMode?: boolean; onPlanModeChange?: (v: boolean) => void; onRepo?: () => void; disabled?: boolean }) {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const [open, setOpen] = useState(false);
+  if (!onAttach && !onPlanModeChange && !onRepo) return null;
+  const run = (fn: () => void) => () => {
+    setOpen(false);
+    // Let the sheet close before the picker opens (Android drops a second modal opened at once).
+    setTimeout(fn, 250);
+  };
+  return (
+    <>
+      <Pressable testID="plus-menu" accessibilityRole="button" accessibilityLabel="More options" accessibilityHint="Attach, Plan mode, repository" disabled={disabled} onPress={() => setOpen(true)} hitSlop={6} style={({ pressed }) => ({ width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center", backgroundColor: pressed || open ? t.fill : "transparent", opacity: disabled ? 0.4 : 1 })}>
+        <Plus size={20} color={t.slate2} />
+      </Pressable>
+      <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)} statusBarTranslucent>
+        <Pressable style={{ flex: 1, backgroundColor: t.scrim }} onPress={() => setOpen(false)} accessibilityLabel="Close" />
+        <View accessibilityViewIsModal style={{ backgroundColor: t.charcoal, borderTopLeftRadius: radius["2xl"], borderTopRightRadius: radius["2xl"], borderWidth: 1, borderColor: t.line, padding: 8, paddingBottom: 8 + insets.bottom }}>
+          {onAttach ? <Row testID="plus-attach" icon={<Paperclip size={18} color={t.slate2} />} title="Attach images or a video" off={attachDisabled} onPress={run(onAttach)} /> : null}
+          {onPlanModeChange ? <Row testID="plus-plan" icon={<ClipboardList size={18} color={t.slate2} />} title="Plan mode" hint="Review a plan before anything is built" checked={Boolean(planMode)} onPress={() => (setOpen(false), onPlanModeChange(!planMode))} /> : null}
+          {onRepo ? <Row testID="plus-repo" icon={<GitPullRequest size={18} color={t.slate2} />} title="Work on a repository" onPress={run(onRepo)} /> : null}
+        </View>
+      </Modal>
+    </>
+  );
+}
+
+function Row({ icon, title, hint, onPress, checked, off, testID }: { icon: React.ReactNode; title: string; hint?: string; onPress: () => void; checked?: boolean; off?: boolean; testID: string }) {
+  const t = useTheme();
+  return (
+    <Pressable testID={testID} accessibilityRole={checked === undefined ? "button" : "switch"} accessibilityState={checked === undefined ? { disabled: off } : { checked, disabled: off }} disabled={off} onPress={onPress} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, borderRadius: radius.lg, paddingHorizontal: 12, paddingVertical: 12, opacity: off ? 0.4 : 1, backgroundColor: pressed ? t.fill : "transparent" })}>
+      {icon}
+      <View style={{ flex: 1 }}>
+        <Text tone="white" style={{ fontSize: 15 }}>{title}</Text>
+        {hint ? <Text tone="slate" style={{ fontSize: 12 }}>{hint}</Text> : null}
+      </View>
+      {checked ? <Check size={18} color={t.pink} /> : null}
+    </Pressable>
+  );
+}
+
+/** Shown next to "+" while Plan mode is on. Tap to turn it off. */
+export function PlanPill({ onOff }: { onOff: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable testID="plan-pill" accessibilityRole="button" accessibilityLabel="Plan mode on. Tap to build directly." onPress={onOff} style={{ flexDirection: "row", alignItems: "center", gap: 4, borderRadius: radius.full, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: `${t.pink}33`, borderWidth: 1, borderColor: `${t.pink}66` }}>
+      <ClipboardList size={14} color={t.white} />
+      <Text tone="white" style={{ fontSize: 12 }}>Plan ×</Text>
+    </Pressable>
+  );
+}

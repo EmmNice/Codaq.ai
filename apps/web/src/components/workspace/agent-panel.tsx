@@ -1,7 +1,9 @@
 "use client";
 
-import { formatCredits, formatElapsed } from "@codaq/core";
-import { AttachButton, AttachmentChips, useAttachments } from "@/components/prompt/attachments";
+import { formatCredits, formatElapsed, MODELS, MODES } from "@codaq/core";
+import { AttachmentChips, useAttachments } from "@/components/prompt/attachments";
+import { PlanPill, PlusMenu } from "@/components/prompt/plus-menu";
+import { timeAgo } from "@/lib/time";
 import { VoiceButton } from "@/components/prompt/voice-button";
 import { useByokKeys } from "@/lib/byok";
 import { useSession } from "@/components/app/session";
@@ -13,6 +15,7 @@ import { ClipboardList, Copy, Hammer, GitPullRequest,
   ArrowUp,
   Check,
   ChevronDown,
+  Sparkles,
   CircleCheck,
   CircleStop,
   CircleX,
@@ -27,7 +30,7 @@ import { ClipboardList, Copy, Hammer, GitPullRequest,
 } from "lucide-react";
 import { cn, LogoMark } from "@codaq/ui";
 import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker";
-import { useModelChoice, type Autonomy } from "@/lib/agent-prefs";
+import { useModelChoice } from "@/lib/agent-prefs";
 import { securityView, type BuildChecks, type Generation, type SecurityReport } from "@/lib/api";
 import { Markdown } from "./markdown";
 
@@ -108,8 +111,6 @@ export function AgentPanel({
   secret = null,
   onDecide,
   onSecret,
-  autonomy = "ask",
-  onAutonomyChange,
   starting,
   onPickRepo,
   planMode = false,
@@ -141,8 +142,6 @@ export function AgentPanel({
   secret?: PendingSecret | null;
   /** value null = skip. */
   onSecret?: (requestId: string, value: string | null) => void;
-  autonomy?: Autonomy;
-  onAutonomyChange?: (a: Autonomy) => void;
   /** Plan mode: Codaq replies with a plan to approve; nothing changes until "Build this plan". */
   planMode?: boolean;
   onPlanModeChange?: (on: boolean) => void;
@@ -159,7 +158,9 @@ export function AgentPanel({
   const canBuild = me.limits?.agent !== false;
   // Paid plans get the clean conversation layout: plain replies on the page, quiet user messages,
   // the agent's steps folded away (like a code assistant), instead of chat bubbles.
-  const clean = me.plan !== "FREE";
+  // One clean layout for everyone (like Replit). Thought/Tools cards and Plan mode are paid features.
+  const clean = true;
+  const paid = me.plan !== "FREE";
   const [prompt, setPrompt] = useState("");
   // Remembered across refreshes, so a chosen model doesn't snap back to Auto.
   const [model, setModel] = useModelChoice();
@@ -211,7 +212,7 @@ export function AgentPanel({
         {generations.map((g, i) =>
           // The saved copy of the task that's on screen live replaces it once the live one ends.
           stream?.generationId === g.generationId ? null : (
-          <Turn key={g.generationId} prompt={g.prompt} clean={clean}>
+          <Turn key={g.generationId} prompt={g.prompt} clean={clean} meta={`${paid ? modelLabel(g.model) : "Free"} · ${timeAgo(g.createdAt)}`}>
             {g.intent === "plan" ? (
               <PlanCard
                 clean={clean}
@@ -232,24 +233,13 @@ export function AgentPanel({
               checks={g.checks}
               onSecurityFix={i === generations.length - 1 && !stream ? onSecurityFix : undefined}
               onOpenFile={onOpenFile}
+              steps={paid ? g.steps : undefined}
               footer={
-                <>
-                  <UsageLine g={g} />
-                  {g.stopped === "balance" && <span className="text-warning">stopped: out of credit</span>}
-                  {g.stopped === "user" && <span>stopped</span>}
-                  {g.stopped === "limit" && <span className="text-warning">hit length limit</span>}
-                  {g.message && <CopyButton text={g.message} />}
-                  {onDetails && (g.files.length > 0 || (g.steps?.length ?? 0) > 0) && (
-                    <button type="button" onClick={() => onDetails(g)} className="inline-flex items-center gap-1 hover:text-white" title="Every step and change this task made">
-                      Details
-                    </button>
-                  )}
-                  {i < generations.length - 1 && g.version && (
-                    <button type="button" onClick={() => onRestore(i)} className="ml-auto inline-flex items-center gap-1 hover:text-white" title="Restore the project to this point">
-                      <RotateCcw className="size-3" /> Restore
-                    </button>
-                  )}
-                </>
+                <ReplyFooter
+                  g={g}
+                  onDetails={onDetails && (g.files.length > 0 || (g.steps?.length ?? 0) > 0) ? () => onDetails(g) : undefined}
+                  onRestore={i < generations.length - 1 && g.version ? () => onRestore(i) : undefined}
+                />
               }
             />
             )}
@@ -291,6 +281,7 @@ export function AgentPanel({
               // panel (what the AI is doing), kept separate from the final summary.
               message={stream.mode === "chat" ? stream.message : ""}
               activity={stream.mode !== "chat" ? stream.message : ""}
+              showTools={paid}
               onOpenFile={onOpenFile}
               footer={null}
             />
@@ -406,33 +397,19 @@ export function AgentPanel({
           />
           <div className="mt-1.5 flex items-center justify-between">
             <div className="flex items-center gap-1.5">
-              <ModelPicker value={model} onChange={setModel} direction="up" modes={me.modes} byok={byokKeys ?? undefined} currentPlan={me.plan} />
-              <VoiceButton disabled={disabled} onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />
-              {!busy && <AttachButton disabled={disabled} count={attach.items.length} onFiles={(f) => void attach.add(f)} />}
-              {onPlanModeChange && (
-                <button
-                  type="button"
-                  onClick={() => onPlanModeChange(!planMode)}
-                  aria-pressed={planMode}
-                  title={planMode ? "Plan mode: Codaq plans with you and changes nothing until you tap Build this plan. Click to build directly." : "Plan first: get a plan to review before anything is built."}
-                  className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs transition", planMode ? "bg-pink/20 text-white ring-1 ring-pink/40" : "bg-white/[0.06] text-slate-2 hover:text-white")}
-                >
-                  <ClipboardList className="size-3.5" /> Plan
-                </button>
-              )}
-              {onAutonomyChange && canBuild && !planMode && (
-                <button
-                  type="button"
-                  onClick={() => onAutonomyChange(autonomy === "auto" ? "ask" : "auto")}
-                  aria-pressed={autonomy === "auto"}
-                  title={autonomy === "auto" ? "Autonomous: Codaq does sensitive steps (deleting your files, new packages, destructive commands) without asking. Click to make it ask first." : "Codaq asks before sensitive steps. Click to let it work autonomously without asking."}
-                  className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs transition", autonomy === "auto" ? "bg-pink/20 text-white ring-1 ring-pink/40" : "bg-white/[0.06] text-slate-2 hover:text-white")}
-                >
-                  {autonomy === "auto" ? <Zap className="size-3.5" /> : <ShieldCheck className="size-3.5" />}
-                  {autonomy === "auto" ? "Autonomous" : "Ask first"}
-                </button>
-              )}
+              <PlusMenu
+                disabled={disabled}
+                onFiles={busy ? undefined : (f) => void attach.add(f)}
+                attachDisabled={attach.items.length >= 4}
+                planMode={planMode}
+                onPlanModeChange={busy ? undefined : onPlanModeChange}
+                onRepo={busy || !onPickRepo || generations.length > 0 ? undefined : onPickRepo}
+              />
+              <ModelPicker value={model} onChange={setModel} direction="up" modes={me.modes} models={me.models} byok={byokKeys ?? undefined} currentPlan={me.plan} />
+              {planMode && onPlanModeChange && !busy && <PlanPill onOff={() => onPlanModeChange(false)} />}
             </div>
+            <div className="flex items-center gap-1">
+            <VoiceButton disabled={disabled} onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />
             {busy ? (
               <div className="flex items-center gap-1.5">
                 {onSteer && prompt.trim() && (
@@ -456,6 +433,7 @@ export function AgentPanel({
                 <ArrowUp className="size-4" />
               </button>
             )}
+            </div>
           </div>
         </div>
       </form>
@@ -464,10 +442,10 @@ export function AgentPanel({
 }
 
 /** One exchange: the user's message on the right, Codaq's reply on the left. */
-function Turn({ prompt, children, clean }: { prompt: string; children: React.ReactNode; clean?: boolean }) {
+function Turn({ prompt, children, clean, meta }: { prompt: string; children: React.ReactNode; clean?: boolean; meta?: string }) {
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
+      <div className="flex flex-col items-end gap-1">
         <div
           className={cn(
             "max-w-[88%] px-4 py-2.5 text-[15px] break-words whitespace-pre-wrap",
@@ -476,6 +454,7 @@ function Turn({ prompt, children, clean }: { prompt: string; children: React.Rea
         >
           <LongText text={prompt} />
         </div>
+        {meta && <span className="px-1 text-[11px] text-slate">{meta}</span>}
       </div>
       {children}
     </div>
@@ -497,14 +476,49 @@ function LongText({ text }: { text: string }) {
   );
 }
 
-/** "Credits used: 2.31 · Time: 16s" under each finished reply (1 credit = $0.01). */
-function UsageLine({ g }: { g: Generation }) {
-  if (!g.chargedMicro && !g.latencyMs) return null;
+/** The model a reply used, as builders know it (Codaq Pro, Claude Sonnet 4.6…). */
+function modelLabel(id?: string): string {
+  if (!id) return "Auto";
+  const mode = Object.values(MODES).find((m) => m.id === id);
+  return mode?.label ?? MODELS[id as keyof typeof MODELS]?.label ?? "Auto";
+}
+
+/**
+ * Under each reply: "Copy · more ›" (like Replit). "more" opens the details that used to stack
+ * under every message: credits used, time, the task's Details and Restore.
+ */
+function ReplyFooter({ g, onDetails, onRestore }: { g: Generation; onDetails?: () => void; onRestore?: () => void }) {
+  const [more, setMore] = useState(false);
   return (
-    <span className="inline-flex items-center gap-3 tabular-nums" title="Credits this reply used (1 credit = $0.01) and how long it took">
-      <span>Credits used: {formatCredits(g.chargedMicro ?? 0)}</span>
-      {g.latencyMs ? <span>Time: {formatElapsed(g.latencyMs)}</span> : null}
-    </span>
+    <div className="w-full space-y-1.5">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {g.stopped === "balance" && <span className="text-warning">stopped: out of credit ·</span>}
+        {g.stopped === "user" && <span>stopped ·</span>}
+        {g.stopped === "limit" && <span className="text-warning">hit length limit ·</span>}
+        {g.message && <CopyButton text={g.message} />}
+        {g.message && <span aria-hidden>·</span>}
+        <button type="button" onClick={() => setMore((v) => !v)} aria-expanded={more} className="inline-flex items-center gap-0.5 hover:text-white">
+          more <ChevronDown className={cn("size-3 transition", !more && "-rotate-90")} />
+        </button>
+      </div>
+      {more && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-white/[0.06] bg-white/[0.02] px-2.5 py-1.5 tabular-nums">
+          <span title="1 credit = $0.01">Credits used: {formatCredits(g.chargedMicro ?? 0)}</span>
+          {g.latencyMs ? <span>Worked for {formatElapsed(g.latencyMs)}</span> : null}
+          <span>{modelLabel(g.model)}</span>
+          {onDetails && (
+            <button type="button" onClick={onDetails} className="hover:text-white" title="Every step and change this task made">
+              Details
+            </button>
+          )}
+          {onRestore && (
+            <button type="button" onClick={onRestore} className="inline-flex items-center gap-1 hover:text-white" title="Restore the project to this point">
+              <RotateCcw className="size-3" /> Restore
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -596,18 +610,25 @@ function WorkingBar({ stream, onStop }: { stream: StreamState; onStop: () => voi
   );
 }
 
-/** What the agent is doing, folded into one line (open it to see every step). */
+/**
+ * Paid plans: what Codaq did, like Kiro's "Thought + Tools (N)" cards. One folded card per task:
+ * live it shows the current step in italics with "Thinking (N)"; finished, "Tools (N)". Open it for
+ * every step. Never code or raw output.
+ */
 function Steps({ lines, live, clean }: { lines: string[]; live?: boolean; clean?: boolean }) {
   const [open, setOpen] = useState(false);
   if (!lines.length) return null;
   const last = lines[lines.length - 1]!.replace(/^[+!?]\s*/, "");
+  const reads = lines.filter((l) => /^\+?\s*(Reading|Searching|Looking|Checking|Testing|Choosing)/i.test(l.replace(/^[+!?]\s*/, ""))).length;
   return (
-    <div className={cn("overflow-hidden rounded-lg", clean ? "border-l-2 border-pink/50 bg-white/[0.03]" : "border border-line-soft bg-obsidian/60")}>
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-slate-2 hover:text-white">
-        {live ? <Loader2 className="size-3.5 shrink-0 animate-spin text-pink" /> : <Check className="size-3.5 shrink-0 text-success" />}
-        <span className="min-w-0 flex-1 truncate">{live ? last : `${lines.length} step${lines.length === 1 ? "" : "s"}`}</span>
-        <span className="shrink-0 text-[11px] text-slate">{live ? `${lines.length} step${lines.length === 1 ? "" : "s"}` : ""}</span>
-        <ChevronDown className={cn("size-3.5 shrink-0 transition", !open && "-rotate-90")} />
+    <div className={cn("overflow-hidden rounded-lg", clean ? "border-l-2 border-violet-400/70 bg-white/[0.04]" : "border border-line-soft bg-obsidian/60")}>
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[13px] text-slate-2 hover:text-white">
+        <Sparkles className={cn("size-3.5 shrink-0 text-violet-300", live && "animate-pulse")} />
+        <span className={cn("min-w-0 flex-1 truncate", live && "italic text-white/80")}>{live ? last : ""}</span>
+        <span className="shrink-0 text-xs text-violet-300">
+          {live ? `Thinking (${lines.length})` : reads ? `Thought (${reads}) + Tools (${lines.length - reads})` : `Tools (${lines.length})`}
+        </span>
+        <ChevronDown className={cn("size-3.5 shrink-0 text-violet-300 transition", !open && "-rotate-90")} />
       </button>
       {open && (
         <ul className="max-h-64 space-y-1 overflow-y-auto border-t border-white/[0.06] px-3 py-2">
@@ -644,7 +665,13 @@ function AgentReply({
   footer,
   onOpenFile,
   onSecurityFix,
+  steps,
+  showTools,
 }: {
+  /** Saved steps of a finished task (paid plans see them as a Tools card). */
+  steps?: string[];
+  /** Paid plans: show the live Thought/Tools card. */
+  showTools?: boolean;
   clean?: boolean;
   live?: boolean;
   status?: string | undefined;
@@ -683,7 +710,8 @@ function AgentReply({
         )}
 
         {/* What the agent is doing, one line; open it for every step. Never code or raw output. */}
-        {live && <Steps lines={activityLines} live clean={clean} />}
+        {live && showTools && <Steps lines={activityLines} live clean={clean} />}
+        {!live && steps && steps.length > 0 && <Steps lines={steps} clean={clean} />}
 
         {plan.length > 0 && !live && (
           <button type="button" onClick={() => setShowPlan((v) => !v)} aria-expanded={showPlan} className="flex items-center gap-1.5 text-xs text-slate hover:text-white">

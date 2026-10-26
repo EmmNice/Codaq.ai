@@ -1,13 +1,15 @@
-import { formatCredits, formatElapsed } from "@codaq/core";
-import { ArrowUp, Check, ChevronDown, ClipboardList, Hammer, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, ShieldAlert, ShieldCheck, Zap } from "lucide-react-native";
-import { AttachButton, AttachmentChips, useAttachments } from "@/components/attachments";
+import { formatCredits, formatElapsed, MODELS, MODES } from "@codaq/core";
+import * as Clipboard from "expo-clipboard";
+import { timeAgo } from "@/lib/time";
+import { PlanPill, PlusMenu } from "./plus-menu";
+import { ArrowUp, Check, ChevronDown, ClipboardList, Hammer, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, ShieldAlert, ShieldCheck, Sparkles, Copy } from "lucide-react-native";
+import { AttachmentChips, useAttachments } from "@/components/attachments";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Pressable, ScrollView, TextInput, View, type ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { projectsApi, type BuildChecks, type Generation, type SecurityReport } from "@/lib/api";
 import { config } from "@/lib/config";
 import { useSession } from "@/lib/session";
-import type { Autonomy } from "@/lib/prefs";
 import { VoiceButton } from "@/components/voice-button";
 import { fonts, radius, useTheme } from "@/lib/theme";
 import type { Notice, PendingPermission, PendingQuestion, PendingSecret, SentMessage, StreamState } from "@/lib/use-agent";
@@ -29,12 +31,23 @@ export function neutralUpgradeText(text: string): string {
 }
 
 /** Paid plans: the clean layout (quiet user messages, replies on the page, steps folded away). */
+/** One clean layout for everyone (like Replit); Thought/Tools cards and Plan mode are paid. */
 function useClean() {
+  return true;
+}
+function usePaid() {
   const { me } = useSession();
   return Boolean(me && me.plan !== "FREE");
 }
 
-function Turn({ prompt, children }: { prompt: string; children: ReactNode }) {
+/** The model a reply used, as builders know it. */
+function modelLabel(id?: string): string {
+  if (!id) return "Auto";
+  const mode = Object.values(MODES).find((m) => m.id === id);
+  return mode?.label ?? MODELS[id as keyof typeof MODELS]?.label ?? "Auto";
+}
+
+function Turn({ prompt, children, meta }: { prompt: string; children: ReactNode; meta?: string }) {
   const t = useTheme();
   const clean = useClean();
   return (
@@ -49,6 +62,7 @@ function Turn({ prompt, children }: { prompt: string; children: ReactNode }) {
         >
           <Text testID="chat-prompt" selectable selectionColor={`${t.pink}55`} tone="white" style={{ fontSize: 15, lineHeight: 22 }}>{prompt}</Text>
         </View>
+        {meta ? <Text tone="slate" style={{ fontSize: 11, marginTop: 4, paddingHorizontal: 4 }}>{meta}</Text> : null}
       </View>
       {children}
     </View>
@@ -144,18 +158,21 @@ function SecurityBadge({ report }: { report: SecurityReport }) {
 }
 
 /** What the agent is doing, folded into one line; tap to see every step. */
-function Steps({ lines, clean }: { lines: string[]; clean: boolean }) {
+/** Paid plans: what Codaq did, like Kiro's "Thought + Tools (N)" card (live: "Thinking (N)"). */
+function Steps({ lines, live }: { lines: string[]; clean: boolean; live?: boolean }) {
   const t = useTheme();
   const [open, setOpen] = useState(false);
   if (!lines.length) return null;
   const last = lines[lines.length - 1]!.replace(/^[+!?]\s*/, "");
+  const reads = lines.filter((l) => /^(Reading|Searching|Looking|Checking|Testing|Choosing)/i.test(l.replace(/^[+!?]\s*/, ""))).length;
+  const violet = "#a78bfa";
   return (
-    <View style={clean ? { borderLeftWidth: 2, borderLeftColor: `${t.pink}80`, backgroundColor: t.fill, borderRadius: radius.lg } : { borderRadius: radius.lg, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.obsidian }}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((v) => !v)} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 8 }}>
-        <ActivityIndicator size="small" color={t.pink} />
-        <Text numberOfLines={1} style={{ fontSize: 13, flex: 1 }}>{last}</Text>
-        <Text tone="slate" style={{ fontSize: 11 }}>{lines.length} step{lines.length === 1 ? "" : "s"}</Text>
-        <ChevronDown size={14} color={t.slate} style={{ transform: [{ rotate: open ? "0deg" : "-90deg" }] }} />
+    <View testID="tools-card" style={{ borderLeftWidth: 2, borderLeftColor: `${violet}b3`, backgroundColor: t.fill, borderRadius: radius.lg }}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((v) => !v)} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 10 }}>
+        <Sparkles size={14} color={violet} />
+        <Text numberOfLines={1} style={{ fontSize: 13, flex: 1, fontStyle: live ? "italic" : "normal" }}>{live ? last : ""}</Text>
+        <Text style={{ fontSize: 12, color: violet }}>{live ? `Thinking (${lines.length})` : reads ? `Thought (${reads}) + Tools (${lines.length - reads})` : `Tools (${lines.length})`}</Text>
+        <ChevronDown size={14} color={violet} style={{ transform: [{ rotate: open ? "0deg" : "-90deg" }] }} />
       </Pressable>
       {open ? (
         <View style={{ paddingHorizontal: 12, paddingBottom: 8, gap: 4 }}>
@@ -234,7 +251,10 @@ function AgentReply({
   checks,
   footer,
   onOpenFile,
+  steps,
 }: {
+  /** Saved steps of a finished task (paid plans see a Tools card). */
+  steps?: string[];
   live?: boolean;
   status?: string;
   plan: string[];
@@ -251,6 +271,7 @@ function AgentReply({
 }) {
   const t = useTheme();
   const clean = useClean();
+  const paid = usePaid();
   // Live: details open. A finished task folds them so the conversation stays readable.
   const [showFiles, setShowFiles] = useState(Boolean(live));
   const [showPlan, setShowPlan] = useState(Boolean(live));
@@ -273,7 +294,8 @@ function AgentReply({
               <Text tone="pink" testID="task-status" style={{ fontSize: 14 }}>{status}</Text>
             </View>
           ) : null}
-          {live ? <Steps lines={activityLines} clean={clean} /> : null}
+          {live && paid ? <Steps lines={activityLines} clean={clean} live /> : null}
+          {!live && paid && steps?.length ? <Steps lines={steps} clean={clean} /> : null}
           {plan.length && !live ? (
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: showPlan }} onPress={() => setShowPlan((v) => !v)} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               <Check size={14} color={t.success} />
@@ -325,7 +347,7 @@ function AgentReply({
           {checks?.featureTest?.results.length ? <FeatureTestBadge results={checks.featureTest.results} /> : null}
           {security ? <SecurityBadge report={security} /> : null}
         </View>
-        {footer ? <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 4 }}>{footer}</View> : null}
+        {footer ? <View style={{ paddingHorizontal: 4 }}>{footer}</View> : null}
       </View>
     </View>
   );
@@ -463,8 +485,8 @@ export function Chat({
   disabled,
   model,
   onModelChange,
-  autonomy,
-  onAutonomyChange,
+  paid,
+  planDefault,
   onSend,
   onSteer,
   onStop,
@@ -489,8 +511,10 @@ export function Chat({
   disabled: boolean;
   model: string;
   onModelChange: (m: string) => void;
-  autonomy: Autonomy;
-  onAutonomyChange: (a: Autonomy) => void;
+  /** Paid plans get Plan mode (Ask first / Autonomous lives in Settings). */
+  paid: boolean;
+  /** Plan mode starts on (Settings → AI & agent). */
+  planDefault: boolean;
   /** plan: Plan mode (a plan to approve, nothing is changed). */
   onSend: (prompt: string, plan?: boolean, attachments?: string[]) => void;
   onSteer: (text: string) => void;
@@ -517,7 +541,7 @@ export function Chat({
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [prompt, setPrompt] = useState("");
-  const [planMode, setPlanMode] = useState(false);
+  const [planMode, setPlanMode] = useState(() => paid && planDefault);
   const [details, setDetails] = useState<Generation | null>(null);
   const [fixed, setFixed] = useState<string | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
@@ -534,7 +558,7 @@ export function Chat({
     if (!p || disabled || attach.uploading) return;
     if (busy) onSteer(p);
     else {
-      onSend(p, planMode, attach.ready.length ? attach.ready : undefined);
+      onSend(p, paid && planMode, attach.ready.length ? attach.ready : undefined);
       attach.clear();
     }
     setPrompt("");
@@ -587,7 +611,7 @@ export function Chat({
 
         {generations.map((g, gi) => (stream?.generationId === g.generationId ? null : (
           <View key={g.generationId}>
-            <Turn prompt={g.prompt}>
+            <Turn prompt={g.prompt} meta={`${paid ? modelLabel(g.model) : "Free"} · ${timeAgo(g.createdAt)}`}>
               {g.intent === "plan" ? (
                 <PlanCard
                   plan={g.message}
@@ -605,23 +629,8 @@ export function Chat({
                 security={g.security}
                 checks={g.checks}
                 onOpenFile={onOpenFile}
-                footer={
-                  <>
-                    {g.chargedMicro || g.latencyMs ? (
-                      <Text testID="usage-line" tone="slate" style={{ fontSize: 11, fontVariant: ["tabular-nums"] }}>
-                        Credits used: {formatCredits(g.chargedMicro ?? 0)}{g.latencyMs ? `   Time: ${formatElapsed(g.latencyMs)}` : ""}
-                      </Text>
-                    ) : null}
-                    {g.stopped === "balance" ? <Text tone="warning" style={{ fontSize: 11 }}>stopped: out of credit</Text> : null}
-                    {g.stopped === "user" ? <Text tone="slate" style={{ fontSize: 11 }}>stopped</Text> : null}
-                    {g.stopped === "limit" ? <Text tone="warning" style={{ fontSize: 11 }}>hit length limit</Text> : null}
-                    {projectId && ((g.files ?? []).length > 0 || (g.steps?.length ?? 0) > 0) ? (
-                      <Pressable accessibilityRole="button" onPress={() => setDetails(g)} hitSlop={8}>
-                        <Text tone="slate" style={{ fontSize: 11 }}>Details</Text>
-                      </Pressable>
-                    ) : null}
-                  </>
-                }
+                steps={g.steps}
+                footer={<ReplyFooter g={g} onDetails={projectId && ((g.files ?? []).length > 0 || (g.steps?.length ?? 0) > 0) ? () => setDetails(g) : undefined} />}
               />
               )}
               {g.intent === "debug" && gi === generations.length - 1 && !stream && onStillBroken ? (
@@ -735,37 +744,19 @@ export function Chat({
           />
           <View style={{ marginTop: 6, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              {onPickRepo ? (
-                <Pressable testID="pick-repo" accessibilityRole="button" accessibilityLabel="Work on a GitHub or GitLab repository" disabled={busy} onPress={onPickRepo} hitSlop={6} style={{ padding: 6, opacity: busy ? 0.5 : 1 }}>
-                  <GitPullRequest size={18} color={t.slate2} />
-                </Pressable>
-              ) : null}
+              <PlusMenu
+                disabled={disabled}
+                onAttach={busy ? undefined : () => void attach.pick()}
+                attachDisabled={attach.items.length >= 4}
+                planMode={planMode}
+                onPlanModeChange={paid && !busy ? setPlanMode : undefined}
+                onRepo={busy ? undefined : onPickRepo}
+              />
               <ModelPicker value={model} onChange={onModelChange} disabled={busy} />
-              <VoiceButton disabled={busy} onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />
-              {!busy ? <AttachButton disabled={disabled || attach.items.length >= 4} onPress={() => void attach.pick()} /> : null}
-              <Pressable
-                accessibilityRole="switch"
-                accessibilityState={{ checked: planMode }}
-                accessibilityHint="Plan first: get a plan to review before anything is built."
-                onPress={() => setPlanMode((v) => !v)}
-                style={{ flexDirection: "row", alignItems: "center", gap: 4, borderRadius: radius.full, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: planMode ? `${t.pink}33` : t.fill, borderWidth: planMode ? 1 : 0, borderColor: `${t.pink}66` }}
-              >
-                <ClipboardList size={14} color={planMode ? t.white : t.slate2} />
-                <Text tone={planMode ? "white" : "slate2"} style={{ fontSize: 12 }}>Plan</Text>
-              </Pressable>
-              {canBuild && !planMode ? (
-                <Pressable
-                  accessibilityRole="switch"
-                  accessibilityState={{ checked: autonomy === "auto" }}
-                  accessibilityHint={autonomy === "auto" ? "Codaq does sensitive steps without asking. Tap to make it ask first." : "Codaq asks before sensitive steps. Tap to let it work without asking."}
-                  onPress={() => onAutonomyChange(autonomy === "auto" ? "ask" : "auto")}
-                  style={{ flexDirection: "row", alignItems: "center", gap: 4, borderRadius: radius.full, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: autonomy === "auto" ? `${t.pink}33` : t.fill, borderWidth: autonomy === "auto" ? 1 : 0, borderColor: `${t.pink}66` }}
-                >
-                  {autonomy === "auto" ? <Zap size={14} color={t.white} /> : <ShieldCheck size={14} color={t.slate2} />}
-                  <Text tone={autonomy === "auto" ? "white" : "slate2"} style={{ fontSize: 12 }}>{autonomy === "auto" ? "Autonomous" : "Ask first"}</Text>
-                </Pressable>
-              ) : null}
+              {paid && planMode && !busy ? <PlanPill onOff={() => setPlanMode(false)} /> : null}
             </View>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <VoiceButton disabled={busy} onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />
             {busy ? (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                 {prompt.trim() ? (
@@ -789,6 +780,7 @@ export function Chat({
                 <ArrowUp size={16} color={prompt.trim() ? "#fff" : t.slate} />
               </Pressable>
             )}
+            </View>
           </View>
         </View>
       </View>
@@ -796,3 +788,42 @@ export function Chat({
   );
 }
 
+
+/** Under each reply: "Copy · more ›" (like Replit); "more" shows credits, time, model and Details. */
+function ReplyFooter({ g, onDetails }: { g: Generation; onDetails?: () => void }) {
+  const t = useTheme();
+  const [more, setMore] = useState(false);
+  const [copied, setCopied] = useState(false);
+  return (
+    <View style={{ gap: 6 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+        {g.stopped === "balance" ? <Text tone="warning" style={{ fontSize: 12 }}>stopped: out of credit ·</Text> : null}
+        {g.stopped === "user" ? <Text tone="slate" style={{ fontSize: 12 }}>stopped ·</Text> : null}
+        {g.stopped === "limit" ? <Text tone="warning" style={{ fontSize: 12 }}>hit length limit ·</Text> : null}
+        {g.message ? (
+          <Pressable testID="reply-copy" accessibilityRole="button" hitSlop={8} onPress={() => void Clipboard.setStringAsync(g.message.replace(/<\/?summary>/g, "").trim()).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            {copied ? <Check size={13} color={t.slate} /> : <Copy size={13} color={t.slate} />}
+            <Text tone="slate" style={{ fontSize: 12 }}>{copied ? "Copied" : "Copy"}</Text>
+          </Pressable>
+        ) : null}
+        {g.message ? <Text tone="slate" style={{ fontSize: 12 }}>·</Text> : null}
+        <Pressable testID="reply-more" accessibilityRole="button" accessibilityState={{ expanded: more }} hitSlop={8} onPress={() => setMore((v) => !v)} style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+          <Text tone="slate" style={{ fontSize: 12 }}>more</Text>
+          <ChevronDown size={13} color={t.slate} style={{ transform: [{ rotate: more ? "0deg" : "-90deg" }] }} />
+        </Pressable>
+      </View>
+      {more ? (
+        <View testID="reply-more-panel" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 4, borderRadius: radius.lg, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.fill, paddingHorizontal: 10, paddingVertical: 6 }}>
+          <Text testID="usage-line" tone="slate" style={{ fontSize: 12, fontVariant: ["tabular-nums"] }}>Credits used: {formatCredits(g.chargedMicro ?? 0)}</Text>
+          {g.latencyMs ? <Text tone="slate" style={{ fontSize: 12 }}>Worked for {formatElapsed(g.latencyMs)}</Text> : null}
+          <Text tone="slate" style={{ fontSize: 12 }}>{modelLabel(g.model)}</Text>
+          {onDetails ? (
+            <Pressable accessibilityRole="button" hitSlop={8} onPress={onDetails}>
+              <Text tone="slate2" style={{ fontSize: 12 }}>Details</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
