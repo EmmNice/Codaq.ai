@@ -1,8 +1,8 @@
 import { ArrowUp, Check, ChevronDown, ClipboardList, Hammer, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, ShieldAlert, ShieldCheck, Zap } from "lucide-react-native";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Linking, Pressable, ScrollView, TextInput, View, type ScrollViewInstance } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Pressable, ScrollView, TextInput, View, type ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { BuildChecks, Generation, SecurityReport } from "@/lib/api";
+import { projectsApi, type BuildChecks, type Generation, type SecurityReport } from "@/lib/api";
 import { config } from "@/lib/config";
 import { useSession } from "@/lib/session";
 import type { Autonomy } from "@/lib/prefs";
@@ -372,6 +372,83 @@ function SecretBox({ secret, onAnswer }: { secret: PendingSecret; onAnswer: (req
   );
 }
 
+type Change = Awaited<ReturnType<typeof projectsApi.changes>>["changes"][number];
+
+/** Details of a finished task: every step, and what it changed in each file. */
+function TaskDetails({ projectId, generation, onClose }: { projectId: string; generation: Generation; onClose: () => void }) {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const [tab, setTab] = useState<"steps" | "changes">(generation.steps?.length ? "steps" : "changes");
+  const [changes, setChanges] = useState<Change[] | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  useEffect(() => {
+    projectsApi.changes(projectId, generation.generationId).then((r) => setChanges(r.changes), () => setChanges([]));
+  }, [projectId, generation.generationId]);
+  const steps = generation.steps ?? [];
+  return (
+    <Modal visible animationType="slide" onRequestClose={onClose} presentationStyle="pageSheet">
+      <View style={{ flex: 1, backgroundColor: t.charcoal, paddingTop: insets.top > 20 ? 12 : insets.top }}>
+        <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: t.lineSoft }}>
+          <View style={{ flex: 1 }}>
+            <Text tone="white" weight="600" style={{ fontSize: 16 }}>Details</Text>
+            <Text tone="slate" numberOfLines={1} style={{ fontSize: 12 }}>{generation.prompt}</Text>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={10} style={{ padding: 6 }}>
+            <CircleX size={20} color={t.slate2} />
+          </Pressable>
+        </View>
+        <View style={{ flexDirection: "row", gap: 6, paddingHorizontal: 12, paddingVertical: 8 }}>
+          {(["steps", "changes"] as const).map((id) => (
+            <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: tab === id }} onPress={() => setTab(id)} style={{ borderRadius: radius.lg, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: tab === id ? t.pinkTint : "transparent" }}>
+              <Text tone={tab === id ? "white" : "slate"} style={{ fontSize: 13 }}>{id === "steps" ? `Steps${steps.length ? ` (${steps.length})` : ""}` : `Changes${changes ? ` (${changes.length})` : ""}`}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <ScrollView contentContainerStyle={{ padding: 16, gap: 8, paddingBottom: insets.bottom + 24 }}>
+          {tab === "steps" ? (
+            steps.length ? (
+              steps.map((line, i) => (
+                <View key={i} style={{ flexDirection: "row", gap: 8, alignItems: "flex-start" }}>
+                  {line.startsWith("!") ? <ShieldAlert size={14} color={t.warning} /> : line.startsWith("?") ? <MessageCircleQuestion size={14} color={t.pink} /> : <Check size={14} color={line.startsWith("+") ? t.success : t.slate} />}
+                  <Text tone="slate2" style={{ fontSize: 13, flex: 1 }}>{line.replace(/^[+!?]\s*/, "")}</Text>
+                </View>
+              ))
+            ) : (
+              <Text tone="slate" style={{ fontSize: 13 }}>This task didn&apos;t record its steps.</Text>
+            )
+          ) : !changes ? (
+            <ActivityIndicator color={t.pink} />
+          ) : changes.length === 0 ? (
+            <Text tone="slate" style={{ fontSize: 13 }}>No file changes were recorded for this task.</Text>
+          ) : (
+            changes.map((c) => (
+              <View key={c.path} style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.obsidian, overflow: "hidden" }}>
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: open === c.path }} onPress={() => setOpen(open === c.path ? null : c.path)} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 10 }}>
+                  {c.status === "created" ? <FilePlus2 size={14} color={t.success} /> : <FilePen size={14} color={c.status === "deleted" ? t.danger : t.slate} />}
+                  <Text mono numberOfLines={1} style={{ fontSize: 12, flex: 1 }}>{c.path}</Text>
+                  <Text mono style={{ fontSize: 11, color: t.success }}>+{c.added}</Text>
+                  <Text mono style={{ fontSize: 11, color: t.danger }}>−{c.removed}</Text>
+                </Pressable>
+                {open === c.path ? (
+                  <ScrollView horizontal style={{ borderTopWidth: 1, borderTopColor: t.lineSoft }}>
+                    <View style={{ paddingVertical: 6 }}>
+                      {(c.diff || "This file is too large to show here.").split("\n").slice(0, 400).map((l, i) => (
+                        <Text key={i} mono style={{ fontSize: 11, lineHeight: 16, paddingHorizontal: 12, color: l[0] === "+" ? t.success : l[0] === "-" ? t.danger : t.slate2, backgroundColor: l[0] === "+" ? `${t.success}14` : l[0] === "-" ? `${t.danger}14` : "transparent" }}>
+                          {l === "@@" ? "⋯" : l || " "}
+                        </Text>
+                      ))}
+                    </View>
+                  </ScrollView>
+                ) : null}
+              </View>
+            ))
+          )}
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
 export function Chat({
   generations,
   stream,
@@ -396,6 +473,8 @@ export function Chat({
   pendingPrompt,
   onPickRepo,
   onBuildPlan,
+  projectId,
+  onStillBroken,
 }: {
   generations: Generation[];
   stream: StreamState | null;
@@ -428,11 +507,17 @@ export function Chat({
   onPickRepo?: () => void;
   /** "Build this plan" on a Plan-mode reply. */
   onBuildPlan?: (plan: string) => void;
+  /** Enables Details (steps and changes) on finished tasks. */
+  projectId?: string;
+  /** After a bug fix: "Still broken" sends Codaq back to find the real cause. */
+  onStillBroken?: (g: Generation) => void;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [prompt, setPrompt] = useState("");
   const [planMode, setPlanMode] = useState(false);
+  const [details, setDetails] = useState<Generation | null>(null);
+  const [fixed, setFixed] = useState<string | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
   const busy = Boolean(stream);
 
@@ -466,6 +551,7 @@ export function Chat({
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={insets.top + 57}>
+      {details && projectId ? <TaskDetails projectId={projectId} generation={details} onClose={() => setDetails(null)} /> : null}
       <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 20, gap: 24 }} keyboardShouldPersistTaps="handled">
         {pendingPrompt && !generations.length && !stream ? (
           <Turn prompt={pendingPrompt}>
@@ -518,10 +604,26 @@ export function Chat({
                     {g.stopped === "balance" ? <Text tone="warning" style={{ fontSize: 11 }}>stopped: out of credit</Text> : null}
                     {g.stopped === "user" ? <Text tone="slate" style={{ fontSize: 11 }}>stopped</Text> : null}
                     {g.stopped === "limit" ? <Text tone="warning" style={{ fontSize: 11 }}>hit length limit</Text> : null}
+                    {projectId && ((g.files ?? []).length > 0 || (g.steps?.length ?? 0) > 0) ? (
+                      <Pressable accessibilityRole="button" onPress={() => setDetails(g)} hitSlop={8}>
+                        <Text tone="slate" style={{ fontSize: 11 }}>Details</Text>
+                      </Pressable>
+                    ) : null}
                   </>
                 }
               />
               )}
+              {g.intent === "debug" && gi === generations.length - 1 && !stream && onStillBroken ? (
+                fixed === g.generationId ? (
+                  <Text tone="success" style={{ fontSize: 12 }}>Great, marked as fixed.</Text>
+                ) : (
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, borderRadius: radius.xl, borderWidth: 1, borderColor: t.line, backgroundColor: t.fill, padding: 12 }}>
+                    <Text tone="slate2" style={{ fontSize: 13, flexBasis: "100%" }}>Try it in Preview. Is the problem gone?</Text>
+                    <Button title="Fixed" variant="outline" onPress={() => setFixed(g.generationId)} style={{ minHeight: 34, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} />
+                    <Button title="Still broken" onPress={() => onStillBroken(g)} style={{ minHeight: 34, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} />
+                  </View>
+                )
+              ) : null}
             </Turn>
           </View>
         )))}

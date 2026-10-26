@@ -162,10 +162,13 @@ One or two sentences: what you'll build and who it's for.
 **Data and accounts** (only if the app stores data, has sign-in or takes payments)
 - 1-3 bullets: what is saved, who signs in, how payments work.
 
+**Steps** (numbered, 4-10: the order you'll build it in, each ending with how you'll know it's done)
+1. e.g. "Home page with the lead story and latest headlines. Done when: tapping a headline opens that story."
+
 **Questions** (only if an answer would really change the build; at most 3)
 - Each question with the default you'll use if they don't answer, e.g. "Should readers comment on stories? (Default: no comments.)"
 
-Rules: make sensible decisions yourself; never ask about technology; keep it under 220 words; no headings other than the bold labels above; don't end by asking whether it sounds good (the editor shows a Build button).
+Rules: make sensible decisions yourself; never ask about technology; keep it under 320 words; no headings other than the bold labels above; don't end by asking whether it sounds good (the editor shows a Build button).
 ${HONESTY.replace("## Honesty (mandatory)\n", "")}`;
 
 const MAX_CONTEXT_CHARS = 160_000;
