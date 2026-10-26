@@ -1,5 +1,6 @@
 "use client";
 
+import { VoiceButton } from "@/components/prompt/voice-button";
 import { useByokKeys } from "@/lib/byok";
 import { useSession } from "@/components/app/session";
 import Link from "next/link";
@@ -377,6 +378,7 @@ export function AgentPanel({
           <div className="mt-1.5 flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <ModelPicker value={model} onChange={setModel} direction="up" modes={me.modes} byok={byokKeys ?? undefined} />
+              <VoiceButton disabled={disabled} onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />
               {onPlanModeChange && (
                 <button
                   type="button"
