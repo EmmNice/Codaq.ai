@@ -150,7 +150,7 @@ export function Shell({ title, actions, children }: { title: string; actions?: R
           {canSearch && <CustomerSearch className="w-full max-w-md" />}
           <div className="ml-auto flex items-center gap-3 text-xs">
             <EnvBadge prod={prod} stage={stage} />
-            <span className="text-slate">{staff.email}</span>
+            <span className="text-slate">{staff.name || staff.email}</span>
           </div>
         </div>
         <header className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-b border-line-soft px-4 py-2.5 sm:px-6">
@@ -215,7 +215,10 @@ function SidebarContent({ prod, stage }: { prod: boolean; stage: string }) {
         })}
       </nav>
       <div className="border-t border-line-soft p-4">
-        <p className="truncate text-xs text-white">{staff.email}</p>
+        <Link href="/profile" className="block rounded-md hover:bg-white/[0.04]" title="Your profile">
+          <p className="truncate text-xs text-white">{staff.name || staff.email}</p>
+          {staff.name && <p className="truncate text-[11px] text-slate">{staff.email}</p>}
+        </Link>
         <p className="mt-1 inline-flex items-center gap-1.5 rounded-md border border-line-soft px-1.5 py-0.5 text-[11px] text-slate-2" title={staff.role}>
           <ShieldCheck className="size-3 text-accent" /> {roleLabel(staff.role)}
         </p>

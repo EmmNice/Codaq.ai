@@ -42,6 +42,8 @@ const setPlan = (plan: string) =>
 
 try {
   await h.setup(1_000_000);
+  // Staff need a full name on their profile before the console lets them act.
+  await staff("PUT", "/v1/me/profile", { fullName: "Eval Staff", title: "Automated check" });
 
   // ── Live support ──────────────────────────────────────────────────────────
   await setPlan("FREE");

@@ -5,6 +5,7 @@
  */
 export const ADMIN_ROUTES = [
   ["GET", "/v1/me"],
+  ["PUT", "/v1/me/profile"],
   ["GET", "/v1/overview"],
   // Users
   ["GET", "/v1/users"],
@@ -68,6 +69,8 @@ export const ADMIN_ROUTES = [
   ["GET", "/v1/support/tickets/{ticketId}"],
   ["POST", "/v1/support/tickets/{ticketId}/reply"],
   ["POST", "/v1/support/tickets/{ticketId}/update"],
+  ["POST", "/v1/support/tickets/{ticketId}/transfer"],
+  ["GET", "/v1/support/assignees"],
   // Community: Codaq Ambassador applications
   ["GET", "/v1/ambassadors"],
   ["POST", "/v1/ambassadors/{sub}/decision"],
@@ -88,6 +91,7 @@ export const ADMIN_ROUTES = [
   ["POST", "/v1/staff/invite"],
   ["POST", "/v1/staff/{sub}/role"],
   ["POST", "/v1/staff/{sub}/revoke"],
+  ["POST", "/v1/staff/{sub}/departments"],
   // Audit & settings
   ["GET", "/v1/audit"],
   ["GET", "/v1/settings"],
