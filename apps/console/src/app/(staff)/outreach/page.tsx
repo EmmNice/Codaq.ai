@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { OUTREACH_STARTERS } from "@codaq/core";
 import { Alert, cn } from "@codaq/ui";
 import { Shell } from "@/components/shell";
 import { Card, ErrorNote, inputClass, Loading, Pill, ReasonDialog, RefreshButton, Table, Td, num, useLoad, when } from "@/components/ui";
@@ -14,10 +15,7 @@ const PLANS = [
   ["TEAM", "Team"],
 ] as const;
 
-const STARTER = {
-  subject: "Quick question, {{first_name|there}}",
-  body: "Hi {{first_name|there}},\n\nI'm {{sender_first_name}}, I work on Codaq. I saw you signed up recently and wanted to say hello.\n\nWhat are you hoping to build? If anything got in your way, just reply to this email. It comes straight to me.\n\n{{sender_first_name}}",
-};
+const STARTER = OUTREACH_STARTERS[0]!;
 
 export default function OutreachPage() {
   const { data, error, loading, refresh } = useLoad(() => adminApi.outreach(), []);
@@ -71,31 +69,41 @@ export default function OutreachPage() {
                       <span className="font-mono text-white">{data.sender ? `${data.sender.name} <${data.sender.email}>` : "(no sender yet)"}</span> · replies go to{" "}
                       <span className="font-mono text-white">{data.sender?.replyTo ?? "-"}</span>
                     </p>
-                    {data.templates.length > 0 && (
-                      <label className="block text-xs text-slate-2">
-                        Template
-                        <select
-                          className={cn(inputClass, "mt-1.5")}
-                          value={templateId ?? ""}
-                          onChange={(e) => {
-                            const t = data.templates.find((x) => x.id === e.target.value);
-                            setTemplateId(t?.id);
-                            if (t) {
-                              setSubject(t.subject);
-                              setBody(t.body);
-                            }
-                            changed();
-                          }}
-                        >
-                          <option value="">None</option>
-                          {data.templates.map((t) => (
+                    <label className="block text-xs text-slate-2">
+                      Start from
+                      <select
+                        className={cn(inputClass, "mt-1.5")}
+                        value={templateId ?? ""}
+                        onChange={(e) => {
+                          const t = [...data.templates, ...data.starters].find((x) => x.id === e.target.value);
+                          // Starters are a starting point: saving one makes your own template.
+                          setTemplateId(t && !t.id.startsWith("starter-") ? t.id : undefined);
+                          if (t) {
+                            setSubject(t.subject);
+                            setBody(t.body);
+                          }
+                          changed();
+                        }}
+                      >
+                        <option value="">Blank / what&apos;s below</option>
+                        {data.templates.length > 0 && (
+                          <optgroup label="Your templates">
+                            {data.templates.map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                        <optgroup label="Codaq starters">
+                          {data.starters.map((t) => (
                             <option key={t.id} value={t.id}>
                               {t.name}
                             </option>
                           ))}
-                        </select>
-                      </label>
-                    )}
+                        </optgroup>
+                      </select>
+                    </label>
                     <label className="block text-xs text-slate-2">
                       Subject
                       <input className={cn(inputClass, "mt-1.5")} value={subject} maxLength={150} onChange={(e) => (setSubject(e.target.value), changed())} />
@@ -180,7 +188,7 @@ export default function OutreachPage() {
                       </button>
                       <button
                         type="button"
-                        disabled={busy !== null || Boolean(blocked) || !preview || preview.problems.length > 0 || preview.audience.count === 0}
+                        disabled={busy !== null || Boolean(blocked) || !preview || preview.problems.length > 0 || preview.blockers.length > 0 || preview.audience.count === 0}
                         onClick={() => setConfirming(true)}
                         className="ml-auto rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
                         title={!preview ? "Preview first" : undefined}
@@ -192,8 +200,25 @@ export default function OutreachPage() {
                     {preview && (
                       <div className="space-y-3 rounded-lg border border-line-soft p-3 text-xs">
                         {preview.problems.length > 0 && <Alert kind="error">{preview.problems.join(" ")}</Alert>}
+                        {preview.blockers.length > 0 && (
+                          <div className="rounded-md border border-warning/40 p-2.5 text-warning">
+                            <p className="font-medium">Before you can send:</p>
+                            <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                              {preview.blockers.map((b) => (
+                                <li key={b}>{b}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        {preview.audience.count === 0 && (
+                          <p className="text-slate-2">
+                            {preview.audience.customers === 0
+                              ? "This environment has no customer accounts yet, so nobody would receive it. Below is how it looks for an example customer."
+                              : "No customers match these filters (anyone who unsubscribed or turned off product emails is always left out). Below is how it looks for an example customer."}
+                          </p>
+                        )}
                         <p className="text-slate-2">
-                          <span className="font-semibold text-white">{num(preview.audience.count)}</span> customer{preview.audience.count === 1 ? "" : "s"}
+                          Would go to <span className="font-semibold text-white">{num(preview.audience.count)}</span> customer{preview.audience.count === 1 ? "" : "s"} (of {num(preview.audience.customers)})
                           {preview.audience.cappedAt ? ` (capped at ${num(preview.audience.cappedAt)} per campaign; ${num(preview.audience.matched)} match)` : ""}
                           {!preview.audience.complete ? " (counted from the newest 5,000 accounts)" : ""}
                           {Object.keys(preview.audience.excluded).length > 0 &&
@@ -204,7 +229,7 @@ export default function OutreachPage() {
                         {preview.samples.map((s) => (
                           <div key={s.to} className="rounded-md bg-obsidian p-3">
                             <p className="text-[11px] text-slate">
-                              To {s.to} · <span className="text-white">{s.subject}</span>
+                              {s.example ? "Example customer" : `To ${s.to}`} · <span className="text-white">{s.subject}</span>
                             </p>
                             <pre className="mt-2 font-sans text-xs whitespace-pre-wrap text-slate-2">{s.text}</pre>
                           </div>

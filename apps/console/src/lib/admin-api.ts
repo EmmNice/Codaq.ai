@@ -236,13 +236,17 @@ export interface OutreachHome {
   canManage: boolean;
   policy: { companyName: string; postalAddress: string; maxRecipientsPerCampaign: number; maxPerSenderPerDay: number };
   variables: Record<string, string>;
+  starters: { id: string; name: string; subject: string; body: string }[];
   templates: OutreachTemplate[];
   campaigns: OutreachCampaign[];
 }
 export interface OutreachPreview {
   problems: string[];
-  audience: { count: number; matched: number; complete: boolean; excluded: Record<string, number>; cappedAt: number | null };
-  samples: { to: string; subject: string; text: string }[];
+  /** What still stops the caller from sending (sender, verification, postal address). */
+  blockers: string[];
+  audience: { count: number; matched: number; complete: boolean; excluded: Record<string, number>; cappedAt: number | null; customers: number };
+  /** `example`: nobody matched, so it's filled in for an example customer. */
+  samples: { to: string; subject: string; text: string; example?: boolean }[];
 }
 
 export interface ActiveRegression {

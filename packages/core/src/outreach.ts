@@ -133,3 +133,49 @@ export function excludedBecause(c: OutreachCandidate, s: OutreachSegment, now = 
   if (s.signedUpMaxDays !== undefined && !(ageDays <= s.signedUpMaxDays)) return "signed up too long ago";
   return null;
 }
+
+/**
+ * Starter templates in the Console (Outreach → Template → Codaq starters). Short, personal,
+ * plain text, one question each, so they read like a note from a person rather than a newsletter.
+ */
+export const OUTREACH_STARTERS: { id: string; name: string; subject: string; body: string }[] = [
+  {
+    id: "starter-welcome",
+    name: "Welcome, from a person",
+    subject: "Welcome to Codaq, {{first_name|there}}",
+    body: "Hi {{first_name|there}},\n\nI'm {{sender_first_name}}, one of the people building Codaq. Thanks for signing up.\n\nI'm curious: what are you hoping to build? A sentence is plenty. I read every reply, and if something isn't clear I'll point you to the quickest way to get it done.\n\nThanks,\n{{sender_first_name}}",
+  },
+  {
+    id: "starter-first-build",
+    name: "Check-in after the first build",
+    subject: "How did your first build go?",
+    body: "Hi {{first_name|there}},\n\n{{sender_first_name}} here from Codaq. I saw you've started building and wanted to check in.\n\nDid it come out the way you pictured? If anything felt slow or confusing, tell me what it was. Just reply to this email and it comes straight to me.\n\nIf it helps, you can ask Codaq for changes in plain words, like \"make the header darker\" or \"add a contact form\", and it'll update the app for you.\n\n{{sender_first_name}}",
+  },
+  {
+    id: "starter-stuck",
+    name: "Stuck? Offer a hand",
+    subject: "Can I help you finish it?",
+    body: "Hi {{first_name|there}},\n\nIt's {{sender_first_name}} from Codaq. It looks like your project hasn't moved in a little while, which usually means something got in the way.\n\nWhat's the one thing you'd want fixed or added next? Reply with it and I'll send you the exact steps, or look at it with you.\n\n{{sender_first_name}}",
+  },
+  {
+    id: "starter-upgrade",
+    name: "Plan suggestion (no pressure)",
+    subject: "A quick tip for your {{plan_name}} plan",
+    body: "Hi {{first_name|there}},\n\n{{sender_first_name}} from Codaq. You've been building a lot lately, so I wanted to make sure you're on the plan that fits.\n\nPaid plans add more credit every month, stronger models for bigger apps, and the option to remove the Codaq badge from what you publish. You can compare them here: {{app_url}}/pricing\n\nIf you're not sure which one makes sense, reply with what you're building and I'll give you an honest answer, even if it's \"stay where you are\".\n\n{{sender_first_name}}",
+  },
+  {
+    id: "starter-feedback",
+    name: "Ask for feedback",
+    subject: "One question about Codaq",
+    body: "Hi {{first_name|there}},\n\nI'm {{sender_first_name}} on the Codaq team. If you could change one thing about Codaq, what would it be?\n\nNo survey, no form. Just hit reply. We decide a lot of what we build next from answers like yours.\n\nThank you,\n{{sender_first_name}}",
+  },
+  {
+    id: "starter-come-back",
+    name: "Come back (quiet accounts)",
+    subject: "Still thinking about that app, {{first_name|there}}?",
+    body: "Hi {{first_name|there}},\n\n{{sender_first_name}} from Codaq here. It's been a while, so I wanted to share what's new: Codaq now handles bigger builds in one go, fixes errors on its own, and checks your app in a real browser before it says it's done.\n\nIf you still have that idea, it's a good time to try it again: {{app_url}}\n\nAnd if Codaq wasn't right for you, I'd really like to know why. Reply anytime.\n\n{{sender_first_name}}",
+  },
+];
+
+/** Example customer for previews when nobody matches yet. */
+export const OUTREACH_EXAMPLE = { name: "Ada Okafor", customerId: "cdq_example1234", plan: "PRO", company: "Ada's Bakery" } as const;
