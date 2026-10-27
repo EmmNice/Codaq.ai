@@ -11,6 +11,7 @@
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { buildApp } from "@codaq/core/preview";
+import { multiplierOf, rateForPlan } from "@codaq/core";
 import type { BrowserReport } from "../agent/browser-check.js";
 import { ddb, newId, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
@@ -119,8 +120,10 @@ export async function diagnose(me: { sub: string }, event: AuthedEvent) {
     MEM.browser * (browser.ms / 1000) * LAMBDA_GB_SECOND_USD +
     insp.billed() * INSPECTOR_SCAN_USD;
   const rawMicro = Math.max(1, Math.ceil(rawUsd * 1e6));
-  const markup = config.diagnosticsMarkupX;
-  const chargeMicro = Math.min(DIAGNOSE_MAX_CHARGE_MICRO, Math.ceil(rawMicro * markup));
+  // Never below the plan's own rate (Pay as you go 4×) or the margin floor.
+  const markup = Math.max(config.diagnosticsMarkupX, multiplierOf(rateForPlan(config, profile.plan)));
+  if (rawMicro * markup > DIAGNOSE_MAX_CHARGE_MICRO) console.warn("diagnose: price capped below the markup", { rawMicro, markup });
+  const chargeMicro = Math.min(DIAGNOSE_MAX_CHARGE_MICRO, Math.max(rawMicro, Math.ceil(rawMicro * markup)));
   const id = newId();
   const charged = await chargeUsage({ sub: me.sub, kind: "DIAGNOSTIC", chargeMicro, rawMicro, idempotencyKey: `diag:${id}`, details: { projectId, note: "Project check" } });
 
