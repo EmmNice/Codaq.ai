@@ -17,6 +17,12 @@ Two agents work on this repository and the same AWS account (040949441432) at th
 - **`CodaqProd`**: only with the user's approval (see the table).
 - Never change another stage's settings with `-c` overrides; that is how the dev spend cap got reset.
 
+## Stack layout and the 500-resource limit (2026-10-27)
+
+- CloudFormation allows 500 resources per stack, and AWS doesn't raise it. The customer HTTP API's routes, integrations and invoke permissions now live in the nested stack `Platform/ApiRoutes` (`infra/lib/constructs/api-routes.ts`). Add new routes with `routes.route(...)` and `routes.lambda(...)`, never with `http.addRoutes`.
+- CI fails if any stack passes 450 resources (`infra/scripts/check-stack-sizes.mjs`). Put new resources in a nested stack.
+- The migration (plan: `docs/audit/STACK_LIMIT_PLAN.md`) is a 3-step process per stage. **Don't deploy a stage while its migration is running.** Deploying code from before this change to a migrated stage fails safely ("route already exists") and rolls back, so rebase first.
+
 ## Code that ships to dev before it's ready
 
 Because this branch auto-deploys to `CodaqDev`, every new capability is **off by default** and turned on per stage in `infra/config/stages.ts` (`capabilities` field). New capabilities are on for `lab` only, and on for dev or prod only once they're verified on lab. A half-finished feature must never break dev builds.

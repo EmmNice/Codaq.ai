@@ -37,3 +37,5 @@ jobs:
           cd infra
           npm run prebuild
           npx cdk synth --all >/dev/null
+          # CloudFormation allows 500 resources per stack and AWS doesn't raise it: fail early.
+          node scripts/check-stack-sizes.mjs cdk.out
