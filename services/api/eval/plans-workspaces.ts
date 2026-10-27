@@ -46,7 +46,8 @@ try {
   const meFree = (await A("GET", "/me")).body;
   const claudeOpen = meFree.models.filter((m: { provider: string; available: boolean }) => m.provider === "Anthropic" && m.available);
   check("Free: no Claude model is available", claudeOpen.length === 0, meFree.models.map((m: { id: string; available: boolean }) => `${m.id}:${m.available}`));
-  check("Free: limits say no agent, workspaces, collaborators or badge removal", meFree.limits.agent === false && meFree.limits.extraWorkspaces === 0 && meFree.limits.membersPerWorkspace === 0 && meFree.limits.removeBadge === false, meFree.limits);
+  // Free includes the agent on gpt-oss-120b (entitlements FREE.agentModel); no workspaces or seats.
+  check("Free: limits say agent on gpt-oss-120b, no workspaces, collaborators or badge removal", meFree.limits.agent === true && meFree.limits.agentModel === "gpt-oss-120b" && meFree.limits.extraWorkspaces === 0 && meFree.limits.membersPerWorkspace === 0 && meFree.limits.removeBadge === false, meFree.limits);
   const freeOpen = meFree.models.filter((m: { available: boolean }) => m.available).map((m: { id: string }) => m.id).sort();
   check("Free: exactly gpt-oss-120b, Llama 4 and Nova Pro", JSON.stringify(freeOpen) === JSON.stringify(["gpt-oss-120b", "llama-4-maverick", "nova-pro"]), freeOpen);
   const pendingShown = meFree.models.filter((m: { id: string }) => /5-5|fable|gpt-6/.test(m.id)).map((m: { id: string }) => m.id);
@@ -62,9 +63,9 @@ try {
   const build = await h.generate(pFree, 'Change the heading in src/App.jsx to "Hello from Free". Change nothing else.', { timeoutMs: 180_000 });
   const bal1 = (await A("GET", "/me")).body.balanceMicro;
   const filesAfter = (await A("GET", `/projects/${pFree}`)).body.files ?? {};
-  check("Free: the building agent is refused (AGENT_NOT_IN_PLAN)", build.error?.code === "AGENT_NOT_IN_PLAN", build.error ?? { model: build.model });
-  check("Free: the refused build changed no files", !String(filesAfter["src/App.jsx"] ?? "").includes("Hello from Free"));
-  check("Free: the refused build cost nothing", bal1 === bal0, { bal0, bal1 });
+  check("Free: the agent builds on gpt-oss-120b", Boolean(build.done) && build.model === "gpt-oss-120b", build.error ?? { model: build.model });
+  check("Free: the build changed the file", String(filesAfter["src/App.jsx"] ?? "").includes("Hello from Free"));
+  check("Free: the build was charged", bal1 < bal0, { bal0, bal1 });
   const wsFree = await A("POST", "/workspaces", { name: "Should fail" });
   check("Free: creating a workspace is refused (Pro needed)", wsFree.status === 403 && wsFree.body.error === "PLAN_REQUIRED", wsFree.body);
   const hideFree = await A("PUT", `/projects/${pFree}/settings`, { hideBadge: true });
