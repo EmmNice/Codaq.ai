@@ -418,9 +418,11 @@ async function settleTopUp(tx: PaymentResult, sub: string): Promise<{ applied: b
     if (isConditionalFailure(e)) return { applied: false, reason: "already applied" };
     throw e;
   }
+  let granted = false;
   try {
     const paidMicro = usdMicro(Number(c.amountMinor), String(c.currency), Number(c.usdRate ?? 1));
     const { plan } = await addPurchasedCredit({ sub, creditMicro: Number(c.creditMicro), paidMicro, reference: tx.reference });
+    granted = true;
     await recordGrant(tx, Number(c.creditMicro), "topup");
     // Kept so staff can find and refund a top-up from the customer's page.
     await ddb.send(
@@ -443,9 +445,22 @@ async function settleTopUp(tx: PaymentResult, sub: string): Promise<{ applied: b
     await notify(sub, { kind: "payment", title: "Payment received", body: `${money(tx.amountMinor, tx.currency)} paid. ${formatUsd(Number(c.creditMicro))} of credit was added to your balance.`, url: "/billing" });
     return { applied: true };
   } catch (e) {
+    // Once the credit is granted the payment stays recorded (refunds and disputes need it); a
+    // failing receipt or notification must never undo that or make every retry fail.
+    if (granted || (await grantExists(`bachs:${tx.reference}`))) {
+      await recordGrant(tx, Number(c.creditMicro), "topup");
+      console.error("top-up applied, follow-up step failed", { reference: tx.reference, error: (e as Error).message });
+      return { applied: true };
+    }
     await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: paymentKey(tx.reference) })).catch(() => undefined);
     throw e;
   }
+}
+
+/** True when the credit for this idempotency key was already granted (its lock exists). */
+async function grantExists(idempotencyKey: string): Promise<boolean> {
+  const r = await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `GRANT#${idempotencyKey}`, SK: "GRANT" }, ConsistentRead: true })).catch(() => null);
+  return Boolean(r?.Item);
 }
 
 // ───────────────────────── Settling payments ─────────────────────────
@@ -501,6 +516,7 @@ export async function settlePayment(tx: PaymentResult, client?: Bachs): Promise<
     if (isConditionalFailure(e)) return { applied: false, reason: "already applied" };
     throw e;
   }
+  let granted = false;
   try {
     const profile = await getProfile(sub);
     if (!profile) throw new Error("account not found");
@@ -522,6 +538,7 @@ export async function settlePayment(tx: PaymentResult, client?: Bachs): Promise<
       idempotencyKey: `bachs:${tx.reference}`,
       paidMicro,
     });
+    granted = true;
     // What this payment bought, so a later refund takes back the refunded share (clawbackRefund).
     await recordGrant(tx, periodCreditsMicro(expected.plan, expected.interval), "plan");
     // The card this checkout saved (renewals charge it); a renewal keeps the card it used.
@@ -573,7 +590,16 @@ export async function settlePayment(tx: PaymentResult, client?: Bachs): Promise<
     });
     return { applied: true };
   } catch (e) {
-    // Let a retry (webhook redelivery / renewal job) apply it.
+    // After the plan credit is granted, keep the payment record (refunds and disputes find it by
+    // charge id) and report success: retrying would only fail on the grant lock forever. The
+    // subscription record is saved again best-effort so renewals keep working.
+    if (granted || (await grantExists(`bachs:${tx.reference}`))) {
+      await recordGrant(tx, periodCreditsMicro(expected.plan, expected.interval), "plan");
+      console.error("PAYMENT APPLIED, FOLLOW-UP FAILED", { reference: tx.reference, sub, error: (e as Error).message });
+      await audit({ actor: "bachs", action: "PAYMENT_FOLLOWUP_FAILED", target: sub, details: { reference: tx.reference, error: (e as Error).message.slice(0, 300) } }).catch(() => undefined);
+      return { applied: true };
+    }
+    // Nothing was granted: let a retry (webhook redelivery / renewal job) apply it.
     await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: paymentKey(tx.reference) })).catch(() => undefined);
     throw e;
   }
