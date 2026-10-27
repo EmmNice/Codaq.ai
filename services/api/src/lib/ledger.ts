@@ -1,5 +1,5 @@
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { canonicalEmail, FREE_SIGNUP_CREDIT, keys, safeRate, type LedgerKind, type UserProfile } from "@codaq/core";
+import { canonicalEmail, FREE_SIGNUP_CREDIT, keys, purchasedShareOf, safeRate, settlementOf, type LedgerKind, type UserProfile } from "@codaq/core";
 import { ddb, isConditionalFailure, newId, nowIso, today, ttlIn } from "./db.js";
 import { customerIdReservation, generateCustomerId } from "./customer-id.js";
 import { env } from "./env.js";
@@ -7,6 +7,7 @@ import { notifyStaff } from "./notify.js";
 import { spendCaps } from "./platform-config.js";
 import { securityPolicy, signal } from "./security.js";
 import { notify } from "./notifications.js";
+import { sharded } from "./shards.js";
 
 /**
  * Credit ledger. Every balance change is a single DynamoDB transaction that both updates the
@@ -30,7 +31,7 @@ export function ledgerItem(sub: string, kind: LedgerKind, amountMicro: number, e
   const id = newId();
   return {
     ...keys.ledger(sub, iso, id),
-    GSI1PK: "LEDGER",
+    GSI1PK: sharded("LEDGER", id),
     GSI1SK: `${iso}#${id}`,
     type: "LEDGER",
     sub,
@@ -202,6 +203,26 @@ const SPEND_DAY_KEY = (sub: string, day: string) => ({ PK: `SPEND#${sub}`, SK: `
 export const SPEND_MONTH_KEY = (sub: string, month: string) => ({ PK: `SPEND#${sub}`, SK: `MONTH#${month}` });
 export const thisMonth = (d = new Date()) => d.toISOString().slice(0, 7);
 
+export type CreditState = Pick<UserProfile, "balanceMicro" | "purchasedMicro" | "heldPurchasedMicro" | "creditEpoch">;
+/** Bought credit on hold by running tasks (part of purchasedMicro, not in the balance). */
+export const heldOf = (p: Pick<UserProfile, "heldPurchasedMicro"> | null | undefined) => Math.max(0, Number(p?.heldPurchasedMicro ?? 0));
+
+/**
+ * A condition that the credit figures are still the ones a bought share was worked out from (so
+ * two tasks starting at once can't both count the same bought credit). Accounts without bought
+ * credit only need it to stay that way, so their writes don't conflict with each other.
+ */
+export function sameCreditState(p: CreditState): { expr: string; values: Record<string, number> } {
+  if (!(Number(p.purchasedMicro ?? 0) > 0)) return { expr: "(attribute_not_exists(purchasedMicro) OR purchasedMicro <= :csP)", values: { ":csP": 0 } };
+  const h = heldOf(p);
+  return {
+    expr: `balanceMicro = :csB AND purchasedMicro = :csP AND ${h > 0 ? "heldPurchasedMicro = :csH" : "(attribute_not_exists(heldPurchasedMicro) OR heldPurchasedMicro = :csH)"}`,
+    values: { ":csB": p.balanceMicro, ":csP": Number(p.purchasedMicro), ":csH": h },
+  };
+}
+const sameState = (a: CreditState | null | undefined, b: CreditState | null | undefined) =>
+  Boolean(a && b) && a!.balanceMicro === b!.balanceMicro && Number(a!.purchasedMicro ?? 0) === Number(b!.purchasedMicro ?? 0) && heldOf(a) === heldOf(b) && Number(a!.creditEpoch ?? 0) === Number(b!.creditEpoch ?? 0);
+
 export class SpendingCapError extends Error {
   readonly code = "SPENDING_CAP";
   constructor(public readonly capMicro: number, public readonly usedMicro: number) {
@@ -319,7 +340,13 @@ export async function reserve(input: {
       .send(new UpdateCommand({ TableName: env.tableName, Key: keys.statsDay(day), UpdateExpression: free ? "ADD committedRawMicro :e, freeCommittedRawMicro :e" : "ADD committedRawMicro :e", ExpressionAttributeValues: { ":e": -rawEstMicro } }))
       .catch((e) => console.error("cap rollback failed", e));
 
+  // The plan period this hold belongs to, and how much of it is bought credit: if the plan renews
+  // or ends before the hold settles, only the unused bought share goes back (see settle).
+  let held = profileNow;
   for (let attempt = 0; ; attempt++) {
+  const epoch = Number(held?.creditEpoch ?? 0);
+  const purchasedShareMicro = input.free || !held ? 0 : purchasedShareOf(amountMicro, held.balanceMicro, held.purchasedMicro, heldOf(held));
+  const cs = held ? sameCreditState(held) : { expr: "attribute_exists(PK)", values: {} };
   try {
     await ddb.send(
       new TransactWriteCommand({
@@ -328,13 +355,19 @@ export async function reserve(input: {
             Update: {
               TableName: env.tableName,
               Key: keys.user(sub),
+              // The hold's bought share stays counted as bought credit (heldPurchasedMicro) until it settles.
               UpdateExpression:
-                "SET balanceMicro = balanceMicro - :amt, reservedMicro = reservedMicro + :amt, activeGenerations = activeGenerations + :one, updatedAt = :now",
+                "SET balanceMicro = balanceMicro - :amt, reservedMicro = reservedMicro + :amt, activeGenerations = activeGenerations + :one, updatedAt = :now ADD heldPurchasedMicro :share",
               // Restricted accounts can't start work; throttled ones run one task at a time.
+              // The period and credit-state checks make a renewal or another task landing in
+              // between retry with fresh values.
               ConditionExpression:
-                "#status = :active AND balanceMicro >= :amt AND balanceMicro >= :min AND activeGenerations < :maxc AND (attribute_not_exists(restrictedUntil) OR restrictedUntil < :now OR (restrictionLevel = :thr AND activeGenerations < :one))",
+                `#status = :active AND balanceMicro >= :amt AND balanceMicro >= :min AND activeGenerations < :maxc AND (attribute_not_exists(restrictedUntil) OR restrictedUntil < :now OR (restrictionLevel = :thr AND activeGenerations < :one)) AND (attribute_not_exists(creditEpoch) OR creditEpoch = :ep) AND ${cs.expr}`,
               ExpressionAttributeNames: { "#status": "status" },
               ExpressionAttributeValues: {
+                ...cs.values,
+                ":share": purchasedShareMicro,
+                ":ep": epoch,
                 ":amt": amountMicro,
                 ":min": input.minBalanceMicro,
                 ":one": 1,
@@ -401,10 +434,12 @@ export async function reserve(input: {
                 committedMicro: amountMicro,
                 rawEstMicro,
                 freePlan: free,
+                creditEpoch: epoch,
+                purchasedShareMicro,
                 ...(input.free ? { freeTask: true } : {}),
                 ...(capMonth ? { capMonth } : {}),
                 createdAt: now,
-                GSI1PK: "RESV",
+                GSI1PK: sharded("RESV", input.generationId),
                 GSI1SK: now,
                 ttl: ttlIn(RESERVATION_TTL_SECONDS * 6),
               },
@@ -422,6 +457,17 @@ export async function reserve(input: {
     if (attempt < 5 && rs.some((r) => r.Code === "TransactionConflict") && !rs.some((r) => r.Code === "ConditionalCheckFailed")) {
       await new Promise((r) => setTimeout(r, 25 + Math.random() * 75 * (attempt + 1)));
       continue;
+    }
+    if (attempt < 6 && rs[0]?.Code === "ConditionalCheckFailed") {
+      // The credit figures moved (a renewal, another task) between reading and reserving: retry
+      // with fresh values. A real refusal (out of credit, daily ceiling, too many tasks…) then
+      // fails again on unchanged figures and is reported for what it is.
+      const fresh = await getProfile(sub);
+      if (fresh && !sameState(fresh, held)) {
+        held = fresh;
+        await new Promise((r) => setTimeout(r, 10 + Math.random() * 40 * (attempt + 1)));
+        continue;
+      }
     }
     await rollbackCaps();
     if (!isConditionalFailure(err)) throw err;
@@ -531,7 +577,7 @@ export async function settle(input: {
   let shortfall = 0;
   const resvItem = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: keys.reservation(sub, generationId), ConsistentRead: true }))).Item;
 
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     const profile = await getProfile(sub);
     if (!profile) throw new Error("Profile missing at settle");
     const extra = charge - reservedMicro;
@@ -539,7 +585,16 @@ export async function settle(input: {
       shortfall = extra - profile.balanceMicro;
       charge = reservedMicro + profile.balanceMicro;
     }
-    const delta = reservedMicro - charge; // refund (+) or extra charge (−) to balance
+    // A hold from an earlier plan period (the plan renewed or ended while it ran): that period's
+    // plan credit is gone, so only the unused bought share comes back, still as bought credit.
+    // The hold's bought share is released: what the task used is no longer bought credit, the
+    // rest is bought credit in the balance again.
+    const epoch = Number(profile.creditEpoch ?? 0);
+    const stale = typeof resvItem?.creditEpoch === "number" && resvItem.creditEpoch !== epoch;
+    const st = settlementOf(reservedMicro, Number(resvItem?.purchasedShareMicro ?? 0), charge, stale);
+    const delta = st.balanceDelta; // refund (+) or extra charge (−) to balance
+    const expiredMicro = st.expiredMicro;
+    const shareMoves = st.purchasedDelta !== 0 || st.heldDelta !== 0;
     try {
       await ddb.send(
         new TransactWriteCommand({
@@ -556,10 +611,14 @@ export async function settle(input: {
                 TableName: env.tableName,
                 Key: keys.user(sub),
                 UpdateExpression:
-                  "SET balanceMicro = balanceMicro + :delta, reservedMicro = reservedMicro - :resv, activeGenerations = activeGenerations - :one, updatedAt = :now ADD lifetimeSpendMicro :charge, lifetimeRawCostMicro :raw, promptCount :one",
+                  "SET balanceMicro = balanceMicro + :delta, reservedMicro = reservedMicro - :resv, activeGenerations = activeGenerations - :one, updatedAt = :now ADD lifetimeSpendMicro :charge, lifetimeRawCostMicro :raw, promptCount :one" +
+                  (shareMoves ? ", purchasedMicro :pd, heldPurchasedMicro :hd" : ""),
                 // DynamoDB conditions can't do arithmetic: "balance + delta >= 0" ⇔ "balance >= -delta".
-                ConditionExpression: "balanceMicro >= :need",
+                // The period check makes a renewal landing mid-settle retry with the new period.
+                ConditionExpression: "balanceMicro >= :need AND (attribute_not_exists(creditEpoch) OR creditEpoch = :ep)",
                 ExpressionAttributeValues: {
+                  ":ep": epoch,
+                  ...(shareMoves ? { ":pd": st.purchasedDelta, ":hd": st.heldDelta } : {}),
                   ":delta": delta,
                   ":need": Math.max(0, -delta),
                   ":resv": reservedMicro,
@@ -581,6 +640,8 @@ export async function settle(input: {
                   outputTokens: input.outputTokens,
                   rawCostMicro: input.rawCostMicro,
                   shortfallMicro: shortfall || undefined,
+                  // Unused plan credit from the period that ended while this task ran.
+                  expiredPlanCreditMicro: expiredMicro || undefined,
                   reason: input.reason,
                 }),
               },
@@ -614,13 +675,14 @@ export async function settle(input: {
 }
 
 /** Aggregated platform financials for the admin dashboard and the spend kill-switch. */
-async function recordStats(s: { rawCostMicro: number; chargeMicro: number; plan: string; shortfallMicro: number; modelId?: string }) {
+async function recordStats(s: { rawCostMicro: number; chargeMicro: number; plan: string; shortfallMicro: number; modelId?: string; countRequest?: boolean }) {
   const values = {
     ":raw": s.rawCostMicro,
     ":rev": s.chargeMicro,
     ":short": s.shortfallMicro,
     // Code-runner sessions are compute, not AI requests.
-    ":one": s.modelId === "code-runner" ? 0 : 1,
+    // Usage fees (databases, checks, clips) aren't AI requests either.
+    ":one": s.modelId === "code-runner" || s.countRequest === false ? 0 : 1,
     ":freeRaw": s.plan === "FREE" ? s.rawCostMicro : 0,
   };
   const expr =
@@ -694,64 +756,232 @@ export async function getDayStats(day = today()) {
  * Charges a usage fee that isn't tied to a task (e.g. one day of an app's database). Takes what
  * the balance allows — the balance never goes below zero — and records the rest as shortfall.
  * Idempotent per `idempotencyKey`: a re-run of the same day charges nothing.
+ *
+ * The charge counts like task spend: toward the account's daily safety ceiling, its own monthly
+ * spending cap (except paid project checks, which the cap doesn't cover) and the platform's daily
+ * caps and alerts. With `enforce` (a charge taken before the work, e.g. a video clip) it is
+ * refused like a task would be: SpendPausedError / SpendingCapError / AccountBlockedError. Without
+ * it (work already done) the charge is only counted.
  */
-export async function chargeUsage(input: { sub: string; kind: LedgerKind; chargeMicro: number; rawMicro: number; idempotencyKey: string; details: Record<string, unknown> }): Promise<{ charged: number; shortfall: number; duplicate: boolean }> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const profile = await getProfile(input.sub);
-    if (!profile) return { charged: 0, shortfall: input.chargeMicro, duplicate: false };
+export async function chargeUsage(input: { sub: string; kind: LedgerKind; chargeMicro: number; rawMicro: number; idempotencyKey: string; details: Record<string, unknown>; enforce?: boolean }): Promise<{ charged: number; shortfall: number; duplicate: boolean }> {
+  const enforce = input.enforce === true;
+  const first = await getProfile(input.sub);
+  if (!first) return { charged: 0, shortfall: input.chargeMicro, duplicate: false };
+  const plan = first.plan ?? "FREE";
+  const free = plan === "FREE";
+  const [{ platformConfig }, policy, caps] = await Promise.all([import("./platform-config.js"), securityPolicy(), spendCaps()]);
+  const platform = await platformConfig();
+  if (enforce && policy.emergencyStop) throw new SpendPausedError("PAUSED", "Codaq has paused new AI tasks for a few minutes for maintenance. Running tasks will finish. Please try again shortly.");
+  if (enforce && policy.pauseFreeAi && free) throw new SpendPausedError("PAUSED", "New AI tasks on the Free plan are paused for a short while. Paid plans aren't affected.");
+  const myCap = input.kind === "DIAGNOSTIC" ? null : customerCap(first as never, platform.spendingCaps.enabled);
+  const capMonth = myCap?.capMicro ? thisMonth() : null;
+  const day = today();
+  const ceilingMicro = Math.round((policy.dailyCeilingUsd[plan as keyof typeof policy.dailyCeilingUsd] ?? policy.dailyCeilingUsd.FREE) * 1_000_000);
+  const raw = Math.max(0, Math.round(input.rawMicro));
+
+  // Platform caps (in-flight aware, like reserve): refused when enforcing, counted either way.
+  const rawExpr = free ? "ADD committedRawMicro :e, freeCommittedRawMicro :e" : "ADD committedRawMicro :e";
+  try {
+    await ddb.send(
+      new UpdateCommand({
+        TableName: env.tableName,
+        Key: keys.statsDay(day),
+        UpdateExpression: rawExpr,
+        ...(enforce
+          ? {
+              ConditionExpression: free
+                ? "(attribute_not_exists(committedRawMicro) OR committedRawMicro <= :g) AND (attribute_not_exists(freeCommittedRawMicro) OR freeCommittedRawMicro <= :f)"
+                : "attribute_not_exists(committedRawMicro) OR committedRawMicro <= :g",
+            }
+          : {}),
+        ExpressionAttributeValues: { ":e": raw, ...(enforce ? { ":g": caps.globalMicro - raw, ...(free ? { ":f": caps.freeMicro - raw } : {}) } : {}) },
+      }),
+    );
+  } catch (err) {
+    if (!isConditionalFailure(err)) throw err;
+    const d = (await getDayStats(day)) as Record<string, unknown>;
+    const globalHit = Number(d.committedRawMicro ?? 0) > caps.globalMicro - raw;
+    console.error(globalHit ? "GLOBAL DAILY SPEND CAP HIT" : "FREE DAILY SPEND CAP HIT", { day, caps, kind: input.kind });
+    throw globalHit
+      ? new SpendPausedError("CAPACITY", "Codaq is at capacity right now. Please try again later.")
+      : new SpendPausedError("FREE_CAPACITY", "Free capacity for today is used up. Upgrade for priority access.");
+  }
+  const rollbackRaw = () =>
+    ddb.send(new UpdateCommand({ TableName: env.tableName, Key: keys.statsDay(day), UpdateExpression: rawExpr, ExpressionAttributeValues: { ":e": -raw } })).catch((e) => console.error("usage cap rollback failed", e));
+
+  let profile = first;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    // Charged before the work (enforce): all or nothing, so nothing is charged and refunded for
+    // work that won't happen. After the work: what the balance allows, the rest is shortfall.
+    if (enforce && profile.balanceMicro < input.chargeMicro) {
+      await rollbackRaw();
+      return { charged: 0, shortfall: input.chargeMicro, duplicate: false };
+    }
     const take = Math.max(0, Math.min(profile.balanceMicro, input.chargeMicro));
     const shortfall = input.chargeMicro - take;
+    const now = nowIso();
+    // Plan credit is spent first; the bought credit this uses is spent (no longer bought credit).
+    const epoch = Number(profile.creditEpoch ?? 0);
+    const share = purchasedShareOf(take, profile.balanceMicro, profile.purchasedMicro, heldOf(profile));
+    const cs = sameCreditState(profile);
     try {
       await ddb.send(
         new TransactWriteCommand({
           TransactItems: [
-            { Put: { TableName: env.tableName, Item: { PK: `USAGECHARGE#${input.idempotencyKey}`, SK: "CHARGE", sub: input.sub, createdAt: nowIso(), ttl: ttlIn(400 * 86400) }, ConditionExpression: "attribute_not_exists(PK)" } },
+            {
+              Put: {
+                TableName: env.tableName,
+                // What a refund needs to undo this charge exactly (period, bought share, counters).
+                Item: { PK: `USAGECHARGE#${input.idempotencyKey}`, SK: "CHARGE", sub: input.sub, kind: input.kind, takenMicro: take, creditEpoch: epoch, purchasedShareMicro: share, spendDay: day, ...(capMonth ? { capMonth } : {}), createdAt: now, ttl: ttlIn(400 * 86400) },
+                ConditionExpression: "attribute_not_exists(PK)",
+              },
+            },
             {
               Update: {
                 TableName: env.tableName,
                 Key: keys.user(input.sub),
-                UpdateExpression: "SET balanceMicro = balanceMicro - :take, updatedAt = :now ADD lifetimeSpendMicro :take, lifetimeRawCostMicro :raw",
-                ConditionExpression: "attribute_exists(PK) AND balanceMicro >= :take",
-                ExpressionAttributeValues: { ":take": take, ":raw": input.rawMicro, ":now": nowIso() },
+                UpdateExpression: "SET balanceMicro = balanceMicro - :take, updatedAt = :now ADD lifetimeSpendMicro :take, lifetimeRawCostMicro :raw" + (share ? ", purchasedMicro :negShare" : ""),
+                // Same plan period and credit figures as read (a renewal or a task settling in
+                // between makes this retry with fresh values).
+                ConditionExpression:
+                  `attribute_exists(PK) AND balanceMicro >= :take AND (attribute_not_exists(creditEpoch) OR creditEpoch = :ep) AND ${cs.expr}` +
+                  (enforce ? " AND #status = :active AND (attribute_not_exists(restrictedUntil) OR restrictedUntil < :now OR restrictionLevel = :thr)" : ""),
+                ...(enforce ? { ExpressionAttributeNames: { "#status": "status" } } : {}),
+                ExpressionAttributeValues: { ":take": take, ":raw": raw, ":now": now, ":ep": epoch, ...cs.values, ...(share ? { ":negShare": -share } : {}), ...(enforce ? { ":active": "ACTIVE", ":thr": "throttled" } : {}) },
               },
             },
-            { Put: { TableName: env.tableName, Item: ledgerItem(input.sub, input.kind, -take, { ...input.details, rawMicro: input.rawMicro, shortfallMicro: shortfall }) } },
+            { Put: { TableName: env.tableName, Item: ledgerItem(input.sub, input.kind, -take, { ...input.details, rawMicro: raw, shortfallMicro: shortfall }) } },
+            // The account's daily safety ceiling (same counter tasks use).
+            {
+              Update: {
+                TableName: env.tableName,
+                Key: SPEND_DAY_KEY(input.sub, day),
+                UpdateExpression: "ADD committedMicro :amt SET #ttl = if_not_exists(#ttl, :ttl)",
+                ...(enforce ? { ConditionExpression: "attribute_not_exists(committedMicro) OR committedMicro <= :room" } : {}),
+                ExpressionAttributeNames: { "#ttl": "ttl" },
+                ExpressionAttributeValues: { ":amt": take, ":ttl": ttlIn(3 * 86400), ...(enforce ? { ":room": ceilingMicro - take } : {}) },
+              },
+            },
+            // The customer's own monthly cap.
+            ...(capMonth && myCap?.capMicro
+              ? [{
+                  Update: {
+                    TableName: env.tableName,
+                    Key: SPEND_MONTH_KEY(input.sub, capMonth),
+                    UpdateExpression: "ADD committedMicro :amt SET #ttl = if_not_exists(#ttl, :ttl)",
+                    ...(enforce ? { ConditionExpression: "attribute_not_exists(committedMicro) OR committedMicro <= :room" } : {}),
+                    ExpressionAttributeNames: { "#ttl": "ttl" },
+                    ExpressionAttributeValues: { ":amt": take, ":ttl": ttlIn(70 * 86400), ...(enforce ? { ":room": myCap.capMicro - take } : {}) },
+                  },
+                }]
+              : []),
           ],
         }),
       );
-      await addStats({ [`usage_${input.kind.toLowerCase()}_raw_micro`]: input.rawMicro, [`usage_${input.kind.toLowerCase()}_charged_micro`]: take, ...(shortfall ? { [`usage_${input.kind.toLowerCase()}_shortfall_micro`]: shortfall } : {}) });
+      const k = input.kind.toLowerCase();
+      await Promise.all([
+        recordStats({ rawCostMicro: raw, chargeMicro: take, plan, shortfallMicro: shortfall, countRequest: false }),
+        addStats({ [`usage_${k}_raw_micro`]: raw, [`usage_${k}_charged_micro`]: take, ...(shortfall ? { [`usage_${k}_shortfall_micro`]: shortfall } : {}) }),
+        capMonth ? settleMonth(input.sub, capMonth, 0) : undefined,
+      ]);
+      void warnNearCeiling(input.sub, day, take, ceilingMicro, policy.warnAtPct);
       return { charged: take, shortfall, duplicate: false };
     } catch (err) {
-      const reasons = (err as { CancellationReasons?: { Code?: string }[] }).CancellationReasons;
-      if (reasons?.[0]?.Code === "ConditionalCheckFailed") return { charged: 0, shortfall: 0, duplicate: true };
-      if (!isConditionalFailure(err)) throw err;
+      const reasons = (err as { CancellationReasons?: { Code?: string }[] }).CancellationReasons ?? [];
+      const failed = (i: number) => reasons[i]?.Code === "ConditionalCheckFailed";
+      if (failed(0)) {
+        await rollbackRaw();
+        return { charged: 0, shortfall: 0, duplicate: true };
+      }
+      if (!isConditionalFailure(err) && !reasons.some((r) => r.Code === "TransactionConflict")) {
+        await rollbackRaw();
+        throw err;
+      }
+      if (failed(3)) {
+        await rollbackRaw();
+        await signal({ kind: "spend_ceiling", sub: input.sub, note: `daily ceiling $${ceilingMicro / 1e6} (${plan})`, recordOnly: true });
+        throw new SpendPausedError("DAILY_CEILING", `You've reached today's safety limit of $${(ceilingMicro / 1e6).toFixed(0)} of AI usage for your plan. Your credit is untouched; new tasks resume at 00:00 UTC. Contact support if you need a higher limit.`);
+      }
+      if (failed(4) && myCap?.capMicro) {
+        await rollbackRaw();
+        const used = Number((await ddb.send(new GetCommand({ TableName: env.tableName, Key: SPEND_MONTH_KEY(input.sub, capMonth!), ConsistentRead: true }))).Item?.committedMicro ?? 0);
+        throw new SpendingCapError(myCap.capMicro, used);
+      }
+      const p = await getProfile(input.sub);
+      if (!p) {
+        await rollbackRaw();
+        return { charged: 0, shortfall: input.chargeMicro, duplicate: false };
+      }
+      if (enforce && failed(1) && p.status !== "ACTIVE") {
+        await rollbackRaw();
+        throw new AccountBlockedError(p.status);
+      }
+      const r = p as unknown as { restrictionLevel?: string; restrictedUntil?: string };
+      if (enforce && failed(1) && r.restrictedUntil && r.restrictedUntil > now && r.restrictionLevel === "restricted") {
+        await rollbackRaw();
+        throw new SpendPausedError("RESTRICTED", "New tasks are paused on your account while our team reviews some recent activity. You can still view and export your work, or appeal from Settings.");
+      }
       // The balance changed between the read and the write (a task settled): retry with the new balance.
+      profile = p;
+      await new Promise((r) => setTimeout(r, 10 + Math.random() * 40 * (attempt + 1)));
     }
   }
+  await rollbackRaw();
   throw new Error("Could not charge usage: the balance kept changing.");
 }
 
 /**
  * Gives back a usage charge (e.g. a paid video clip that failed). Idempotent per charge key; the
- * money returns to the balance and the refund is its own ledger line.
+ * money returns to the balance and the refund is its own ledger line. The spend counters the
+ * charge added are taken back. If the plan renewed or ended since the charge, only the bought
+ * share comes back (that period's plan credit is gone), still as bought credit.
  */
 export async function refundUsage(sub: string, amountMicro: number, chargeKey: string, reason: string): Promise<void> {
   if (amountMicro <= 0) return;
-  try {
-    await ddb.send(
-      new TransactWriteCommand({
-        TransactItems: [
-          { Put: { TableName: env.tableName, Item: { PK: `USAGEREFUND#${chargeKey}`, SK: "REFUND", sub, createdAt: nowIso(), ttl: ttlIn(400 * 86400) }, ConditionExpression: "attribute_not_exists(PK)" } },
-          { Update: { TableName: env.tableName, Key: keys.user(sub), UpdateExpression: "SET balanceMicro = balanceMicro + :amt, updatedAt = :now ADD lifetimeSpendMicro :neg", ConditionExpression: "attribute_exists(PK)", ExpressionAttributeValues: { ":amt": amountMicro, ":neg": -amountMicro, ":now": nowIso() } } },
-          { Put: { TableName: env.tableName, Item: ledgerItem(sub, "USAGE_REFUND", amountMicro, { chargeKey, reason }) } },
-        ],
-      }),
-    );
-  } catch (err) {
-    const reasons = (err as { CancellationReasons?: { Code?: string }[] }).CancellationReasons;
-    if (reasons?.[0]?.Code === "ConditionalCheckFailed") return; // already refunded
-    throw err;
+  const charge = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `USAGECHARGE#${chargeKey}`, SK: "CHARGE" }, ConsistentRead: true }))).Item;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const profile = await getProfile(sub);
+    if (!profile) return;
+    // The bought credit the charge used becomes bought credit again. After a renewal or plan end
+    // only that bought share comes back: the old period's plan credit is gone.
+    const epoch = Number(profile.creditEpoch ?? 0);
+    const stale = typeof charge?.creditEpoch === "number" && charge.creditEpoch !== epoch;
+    const share = Math.max(0, Math.min(amountMicro, Number(charge?.purchasedShareMicro ?? 0)));
+    const back = stale ? share : amountMicro;
+    try {
+      await ddb.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            { Put: { TableName: env.tableName, Item: { PK: `USAGEREFUND#${chargeKey}`, SK: "REFUND", sub, createdAt: nowIso(), ttl: ttlIn(400 * 86400) }, ConditionExpression: "attribute_not_exists(PK)" } },
+            {
+              Update: {
+                TableName: env.tableName,
+                Key: keys.user(sub),
+                UpdateExpression: "SET balanceMicro = balanceMicro + :amt, updatedAt = :now ADD lifetimeSpendMicro :neg" + (share ? ", purchasedMicro :pd" : ""),
+                ConditionExpression: "attribute_exists(PK) AND (attribute_not_exists(creditEpoch) OR creditEpoch = :ep)",
+                ExpressionAttributeValues: { ":amt": back, ":neg": -amountMicro, ":ep": epoch, ":now": nowIso(), ...(share ? { ":pd": share } : {}) },
+              },
+            },
+            { Put: { TableName: env.tableName, Item: ledgerItem(sub, "USAGE_REFUND", back, { chargeKey, reason, ...(stale ? { expiredPlanCreditMicro: amountMicro - back || undefined } : {}) }) } },
+          ],
+        }),
+      );
+      break;
+    } catch (err) {
+      const reasons = (err as { CancellationReasons?: { Code?: string }[] }).CancellationReasons;
+      if (reasons?.[0]?.Code === "ConditionalCheckFailed") return; // already refunded
+      if (reasons?.[1]?.Code === "ConditionalCheckFailed" && attempt < 3) continue; // the plan period changed meanwhile
+      throw err;
+    }
   }
+  // Undo what the charge added to the spend counters (best effort, like settle).
+  const day = typeof charge?.spendDay === "string" ? charge.spendDay : null;
+  const k = typeof charge?.kind === "string" ? charge.kind.toLowerCase() : null;
+  await Promise.all([
+    day && ddb.send(new UpdateCommand({ TableName: env.tableName, Key: SPEND_DAY_KEY(sub, day), UpdateExpression: "ADD committedMicro :d", ConditionExpression: "attribute_exists(PK)", ExpressionAttributeValues: { ":d": -amountMicro } })),
+    typeof charge?.capMonth === "string" && settleMonth(sub, charge.capMonth, -amountMicro),
+    k && addStats({ chargedMicro: -amountMicro, [`usage_${k}_charged_micro`]: -amountMicro, [`usage_${k}_refunded_micro`]: amountMicro }),
+  ]).catch((e) => console.warn("usage refund counters failed", e));
 }
 
 /** Admin credit top-up / deduction. Never takes a balance below zero. */
@@ -792,8 +1022,23 @@ export async function grantPlanCredits(input: {
   paidMicro?: number;
   /** Bought pay-as-you-go credit that stays on top of the plan credit (see purchasedCreditKept). */
   purchasedKeptMicro?: number;
+  /**
+   * The credit figures `purchasedKeptMicro` was worked out from. When given, the grant only applies
+   * if they are unchanged (a task settling in between would otherwise be overwritten) and throws
+   * BalanceMovedError so the caller recomputes. Bought credit running tasks hold stays bought credit.
+   */
+  expect?: CreditState;
+  /**
+   * A new credit period (renewal, new plan): holds from before it settle without returning old plan
+   * credit. False for a switch between paid plans, where the old plan's credit carries over.
+   */
+  newPeriod?: boolean;
 }) {
   const kept = Math.max(0, input.purchasedKeptMicro ?? 0);
+  const expect = input.expect;
+  const cs = expect ? sameCreditState(expect) : null;
+  const held = expect ? heldOf(expect) : 0;
+  try {
   await ddb.send(
     new TransactWriteCommand({
       TransactItems: [
@@ -811,13 +1056,16 @@ export async function grantPlanCredits(input: {
             // Plan credit replaces (does not stack on) the previous period's remainder. Bought
             // credit that wasn't used yet is kept on top.
             UpdateExpression:
-              "SET balanceMicro = :bal, periodCreditsMicro = :c, purchasedMicro = :kept, #plan = :plan, GSI2PK = :g, currentPeriodEnd = :end, updatedAt = :now",
-            ConditionExpression: "attribute_exists(PK)",
+              "SET balanceMicro = :bal, periodCreditsMicro = :c, purchasedMicro = :kept, #plan = :plan, GSI2PK = :g, currentPeriodEnd = :end, updatedAt = :now" +
+              (input.newPeriod === false ? "" : " ADD creditEpoch :one"),
+            ConditionExpression: cs ? `attribute_exists(PK) AND balanceMicro = :eb AND (attribute_not_exists(creditEpoch) OR creditEpoch = :eEp) AND ${cs.expr}` : "attribute_exists(PK)",
             ExpressionAttributeNames: { "#plan": "plan" },
             ExpressionAttributeValues: {
+              ...(input.newPeriod === false ? {} : { ":one": 1 }),
+              ...(cs && expect ? { ":eb": expect.balanceMicro, ":eEp": Number(expect.creditEpoch ?? 0), ...cs.values } : {}),
               ":c": input.creditsMicro,
               ":bal": input.creditsMicro + kept,
-              ":kept": kept,
+              ":kept": kept + held,
               ":plan": input.plan,
               ":g": "USERS",
               ":end": input.periodEnd ?? null,
@@ -834,6 +1082,19 @@ export async function grantPlanCredits(input: {
       ],
     }),
   );
+  } catch (err) {
+    const reasons = (err as { CancellationReasons?: { Code?: string }[] }).CancellationReasons;
+    if (expect !== undefined && reasons?.[0]?.Code !== "ConditionalCheckFailed" && reasons?.[1]?.Code === "ConditionalCheckFailed") throw new BalanceMovedError();
+    throw err;
+  }
+}
+
+/** The balance changed while a plan grant was being worked out: read it again and retry. */
+export class BalanceMovedError extends Error {
+  readonly code = "BALANCE_MOVED";
+  constructor() {
+    super("The balance changed during the grant");
+  }
 }
 
 /**

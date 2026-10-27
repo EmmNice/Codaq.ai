@@ -2,6 +2,7 @@ import { QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { ddb } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { RESERVATION_TTL_SECONDS } from "../lib/ledger.js";
+import { queryAllShards } from "../lib/shards.js";
 import { settleOrphan, type ReservationItem } from "./orphans.js";
 import { pruneWafIpSet } from "../lib/waf.js";
 import { sweepExpiredCredits } from "../admin/credit-allocation.js";
@@ -37,19 +38,10 @@ async function settleStuckRun(r: ReservationItem & { GSI1SK?: string }) {
 export async function main() {
   const cutoff = new Date(Date.now() - RESERVATION_TTL_SECONDS * 1000).toISOString();
   let settled = 0;
-  let lastKey: Record<string, unknown> | undefined;
-  do {
-    const res = await ddb.send(
-      new QueryCommand({
-        TableName: env.tableName,
-        IndexName: "GSI1",
-        KeyConditionExpression: "GSI1PK = :pk AND GSI1SK < :cutoff",
-        ExpressionAttributeValues: { ":pk": "RESV", ":cutoff": cutoff },
-        ExclusiveStartKey: lastKey,
-        Limit: 100,
-      }),
-    );
-    for (const r of res.Items ?? []) {
+  // Every reservation shard (and the old unsharded key) older than the cutoff.
+  {
+    const stale = await queryAllShards({ index: "GSI1", base: "RESV", sk: "GSI1SK < :cutoff", values: { ":cutoff": cutoff } });
+    for (const r of stale) {
       // Code-runner reservations last as long as the run, and the runner reaper settles them. One
       // still here well after the longest possible run leaked (a failed release or a run stuck in
       // STOPPING): settle it from the run record so the customer's credit and slot come back.
@@ -62,8 +54,7 @@ export async function main() {
       await settleOrphan(r as ReservationItem, "swept");
       settled++;
     }
-    lastKey = res.LastEvaluatedKey;
-  } while (lastKey);
+  }
 
   const blocks = await ddb.send(
     new QueryCommand({

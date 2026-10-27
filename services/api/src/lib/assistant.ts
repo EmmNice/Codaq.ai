@@ -14,6 +14,7 @@ import { env } from "./env.js";
 import { relevantKnowledge } from "./knowledge.js";
 import { addStats } from "./ledger.js";
 import { platformConfig } from "./platform-config.js";
+import { sharded } from "./shards.js";
 
 export interface AssistantTurn {
   role: "user" | "assistant";
@@ -202,7 +203,7 @@ export async function answer(input: { sessionId: string; turns: AssistantTurn[];
           model: model.id,
           latencyMs: Date.now() - started,
           rawCostMicro: cost.rawCostMicro,
-          GSI2PK: `ASSIST#${today()}`,
+          GSI2PK: sharded(`ASSIST#${today()}`, input.sessionId),
           GSI2SK: `${nowIso()}#${input.sessionId}`,
           ttl: ttlIn(30 * 86400),
         },

@@ -49,7 +49,7 @@ import { ddb, isConditionalFailure, nowIso, ttlIn } from "./db.js";
 import { emailLinks, sendEmail } from "./email.js";
 import { env } from "./env.js";
 import { HttpError } from "./http.js";
-import { addPurchasedCredit, addStats, getProfile, grantPlanCredits } from "./ledger.js";
+import { addPurchasedCredit, addStats, BalanceMovedError, getProfile, grantPlanCredits, heldOf, sameCreditState } from "./ledger.js";
 import { Bachs, BachsError, PAID_STATUSES, PENDING_STATUSES, toMinor, type BachsCheckout, type BachsPayment, type BachsPaymentMethod } from "./bachs.js";
 import { platformConfig } from "./platform-config.js";
 import { appSecret } from "./secrets.js";
@@ -518,26 +518,38 @@ export async function settlePayment(tx: PaymentResult, client?: Bachs): Promise<
   }
   let granted = false;
   try {
-    const profile = await getProfile(sub);
+    let profile = await getProfile(sub);
     if (!profile) throw new Error("account not found");
     const start = expected.periodStart;
     const end = periodEnd(start, expected.interval);
     const paidMicro = usdMicro(expected.amountMinor, expected.currency, expected.usdRate);
+    const switching = Boolean(purpose === "subscribe" && existing && existing.status === "active");
     // Bought pay-as-you-go credit always stays. On a switch between paid plans the rest of the
-    // old plan's credit comes along for this period; a renewal replaces plan credit.
-    const kept = purchasedCreditKept(profile.purchasedMicro, profile.balanceMicro);
-    const switching = purpose === "subscribe" && existing && existing.status === "active";
-    const carry = switching ? Math.max(0, profile.balanceMicro - kept) : 0;
-    await grantPlanCredits({
-      sub,
-      plan: expected.plan,
-      purchasedKeptMicro: kept,
-      creditsMicro: periodCreditsMicro(expected.plan, expected.interval) + carry,
-      periodEnd: end.toISOString(),
-      source: `bachs:${tx.reference}`,
-      idempotencyKey: `bachs:${tx.reference}`,
-      paidMicro,
-    });
+    // old plan's credit comes along for this period; a renewal replaces plan credit. The grant
+    // only lands on the balance it was worked out from (a task settling meanwhile retries it).
+    for (let attempt = 0; ; attempt++) {
+      const kept = purchasedCreditKept(profile.purchasedMicro, profile.balanceMicro, heldOf(profile));
+      const carry = switching ? Math.max(0, profile.balanceMicro - kept) : 0;
+      try {
+        await grantPlanCredits({
+          sub,
+          plan: expected.plan,
+          purchasedKeptMicro: kept,
+          creditsMicro: periodCreditsMicro(expected.plan, expected.interval) + carry,
+          periodEnd: end.toISOString(),
+          source: `bachs:${tx.reference}`,
+          idempotencyKey: `bachs:${tx.reference}`,
+          paidMicro,
+          expect: profile,
+          newPeriod: !switching,
+        });
+        break;
+      } catch (e) {
+        if (!(e instanceof BalanceMovedError) || attempt >= 5) throw e;
+        await new Promise((r) => setTimeout(r, 50 + Math.random() * 150));
+        profile = (await getProfile(sub)) ?? profile;
+      }
+    }
     granted = true;
     // What this payment bought, so a later refund takes back the refunded share (clawbackRefund).
     await recordGrant(tx, periodCreditsMicro(expected.plan, expected.interval), "plan");
@@ -655,24 +667,47 @@ export async function removeCard(sub: string, actor: string) {
 export async function endSubscription(sub: string, reason: string, actor: string) {
   const s = await getSubscription(sub);
   if (!s || s.status === "ended") return;
+  // The account first, then the subscription record: if the account update can't be applied, the
+  // subscription stays as it was and the next run ends it properly (never "ended" with the paid
+  // plan and its credit still on the account).
+  // Plan credit is removed and a new credit period starts (holds from before it give back only
+  // bought credit). Applied to the credit figures it was worked out from; retried if a task
+  // settled meanwhile. Bought credit running tasks hold stays bought credit.
+  let kept = 0;
+  let nextPlan: "PAYG" | "FREE" = "FREE";
+  let done = false;
+  for (let attempt = 0; attempt < 8 && !done; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, 50 + Math.random() * 150 * attempt));
+    const profile = await getProfile(sub);
+    if (!profile) {
+      done = true;
+      break;
+    }
+    const held = heldOf(profile);
+    kept = purchasedCreditKept(profile.purchasedMicro, profile.balanceMicro, held);
+    nextPlan = kept + held > 0 ? "PAYG" : "FREE";
+    const cs = sameCreditState(profile);
+    done = await ddb
+      .send(
+        new UpdateCommand({
+          TableName: env.tableName,
+          Key: keys.user(sub),
+          UpdateExpression: "SET #p = :plan, balanceMicro = :kept, purchasedMicro = :purchased, periodCreditsMicro = :zero, updatedAt = :now ADD creditEpoch :one REMOVE currentPeriodEnd",
+          ConditionExpression: `attribute_exists(PK) AND balanceMicro = :eb AND (attribute_not_exists(creditEpoch) OR creditEpoch = :eEp) AND ${cs.expr}`,
+          ExpressionAttributeNames: { "#p": "plan" },
+          ExpressionAttributeValues: { ":plan": nextPlan, ":kept": kept, ":purchased": kept + held, ":zero": 0, ":one": 1, ":eb": profile.balanceMicro, ":eEp": Number(profile.creditEpoch ?? 0), ...cs.values, ":now": nowIso() },
+        }),
+      )
+      .then(
+        () => true,
+        (e) => {
+          if (!isConditionalFailure(e)) throw e;
+          return false;
+        },
+      );
+  }
+  if (!done) throw new Error(`Could not end the plan for ${sub}: the balance kept changing. The renewal job will retry.`);
   await save({ ...s, status: "ended", nextAttemptAt: null, endedReason: reason, pendingReference: null, pendingChargeId: null });
-  const profile = await getProfile(sub);
-  const kept = profile ? purchasedCreditKept(profile.purchasedMicro, profile.balanceMicro) : 0;
-  const nextPlan = kept > 0 ? "PAYG" : "FREE";
-  await ddb
-    .send(
-      new UpdateCommand({
-        TableName: env.tableName,
-        Key: keys.user(sub),
-        UpdateExpression: "SET #p = :plan, balanceMicro = :kept, purchasedMicro = :kept, periodCreditsMicro = :zero, updatedAt = :now REMOVE currentPeriodEnd",
-        ConditionExpression: "attribute_exists(PK)",
-        ExpressionAttributeNames: { "#p": "plan" },
-        ExpressionAttributeValues: { ":plan": nextPlan, ":kept": kept, ":zero": 0, ":now": nowIso() },
-      }),
-    )
-    .catch((e) => {
-      if (!isConditionalFailure(e)) throw e;
-    });
   await audit({ actor, action: "SUBSCRIPTION_ENDED", target: sub, details: { reason, plan: s.plan, keptCreditMicro: kept } });
   if (reason !== "account_deleted") {
     await notify(sub, { kind: "payment", title: reason === "payment_failed" ? "Your plan ended: payment failed" : "Your plan has ended", body: `You're now on ${PLANS[nextPlan].name}. Credit you bought stays in your balance.`, url: "/billing" });
