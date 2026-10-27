@@ -27,6 +27,7 @@ const RUN_USER = "1000:1000";
 /** Writable task-storage volumes; everything else in the container is read-only. */
 const RUN_VOLUMES = { tmp: "/tmp", app: "/app", home: "/home/codaq" } as const;
 import { Egress } from "./egress.js";
+import type { ApiRoutes } from "./api-routes.js";
 
 /**
  * us-east-1 AZs beyond the VPC's first two (a, b), on free /22s after the VPC's own subnets.
@@ -50,6 +51,8 @@ export interface CodeRunnerProps {
   userSecretsKey: kms.IKey;
   httpApi: apigw.HttpApi;
   authorizer: authorizers.HttpUserPoolAuthorizer;
+  /** Where the customer API's routes live (PlatformApi.routes). */
+  routes: ApiRoutes;
 }
 
 /**
@@ -267,8 +270,8 @@ export class CodeRunner extends Construct {
     props.projectsBucket.grantRead(apiFn);
     props.userSecretsKey.grantDecrypt(apiFn);
 
-    const integration = new integrations.HttpLambdaIntegration("RunnerInt", apiFn);
-    const route = (path: string, method: apigw.HttpMethod) => props.httpApi.addRoutes({ path, methods: [method], integration, authorizer: props.authorizer });
+    const integration = props.routes.lambda("RunnerInt", apiFn);
+    const route = (path: string, method: apigw.HttpMethod) => props.routes.route(path, method, integration);
     route("/projects/{projectId}/runs", apigw.HttpMethod.GET);
     route("/projects/{projectId}/runs", apigw.HttpMethod.POST);
     route("/projects/{projectId}/runs/{runId}", apigw.HttpMethod.GET);
