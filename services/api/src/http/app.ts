@@ -438,7 +438,18 @@ export const main = handler(async (event: AuthedEvent) => {
       const a = await projectAccess(me.sub, id!);
       const [files, active] = await Promise.all([getFiles(a.ownerSub, id!), activeTask(id!).catch(() => null)]);
       // `active`: a task is running on the project now (the editor attaches to it over the socket).
-      return json(200, { project: { ...a.project, role: a.role }, files, ...(active ? { active } : {}) });
+      // Owners get the full record; collaborators only what the editor needs (no internal keys,
+      // deploy ids or private repository paths).
+      const p = a.project as unknown as Record<string, unknown>;
+      const project =
+        a.role === "owner"
+          ? { ...p, role: a.role }
+          : {
+              ...Object.fromEntries(["projectId", "name", "description", "version", "fileCount", "createdAt", "updatedAt", "publishedUrl", "publishedAt", "workspaceId", "hideBadge", "rules"].filter((k) => k in p).map((k) => [k, p[k]])),
+              ...(p.importedFrom ? { importedFrom: { host: (p.importedFrom as { host?: string }).host, repo: (p.importedFrom as { repo?: string }).repo, url: (p.importedFrom as { url?: string }).url, pullRequestUrl: (p.importedFrom as { pullRequestUrl?: string }).pullRequestUrl, pullRequestNumber: (p.importedFrom as { pullRequestNumber?: number }).pullRequestNumber } } : {}),
+              role: a.role,
+            };
+      return json(200, { project, files, ...(active ? { active } : {}) });
     }
     case "PUT /projects/{projectId}/files": {
       const a = await projectWith(me.sub, id!, "edit");
