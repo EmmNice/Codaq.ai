@@ -97,10 +97,10 @@ const BUILD_VERBS = /\b(build|create|make|generate|scaffold|develop|design|imple
 const DEBUG_WORDS = /\b([Ff]ix|[Dd]ebug|[Bb]ugs?|[Bb]roken|[Cc]rash|error|errors|crash(es|ing)?|exception|stack ?trace|not working|doesn'?t work|isn'?t working|blank (page|screen)|is blank|shows nothing|fails?|failing|undefined is not)\b|\b[A-Z]?\w*Error\b|Traceback|Exception\b/;
 const TEST_WORDS = /\b(unit tests?|tests?|test suite|pytest|jest|vitest|run the tests|write tests|add tests|e2e)\b/i;
 const DEPLOY_WORDS = /\b(deploy|deployment|go live|publish|ship it|production ready|host it)\b/i;
-const CHANGE_VERBS = /\b(change|fix|update|modify|edit|rename|remove|delete|replace|move|refactor|restyle|resize|improve|tweak|adjust|convert|translate|debug|optimi[sz]e|clean up)\b/i;
+const CHANGE_VERBS = /\b(change|fix|update|modify|edit|rename|remove|delete|replace|move|refactor|restyle|resize|improve|tweak|adjust|convert|translate|debug|optimi[sz]e|clean up|turn (this|it|that|the \w+) into|adapt|repurpose)\b/i;
 const QUESTION_START = /^(what|why|how|when|where|which|who|can you explain|explain|tell me|is it|are there|does|do you|should|could you explain|what's|whats)\b/i;
 const SMALL_TALK = /^(h(i|ello|ey|owdy)|yo|sup|good (morning|afternoon|evening)|thanks?( you)?|thx|ty|ok(ay)?|cool|nice|great|awesome|bye|see you|how are you|who are you|what can you do)\b[\s!.?,]*([a-z]+[\s!.?,]*){0,4}$/i;
-const ARTIFACT = /\b(app|website|site|page|dashboard|component|feature|api|backend|frontend|form|button|header|footer|navbar|screen|landing|store|shop|crm|database|login|auth|chart|table|game|bot|tool|portfolio|blog|news ?paper|news|magazine|menu|resume|cv|invitation|flyer|poster|layout|mockup|template|gallery|quiz|calculator|tracker|planner|catalog(ue)?)\b/i;
+const ARTIFACT = /\b(app|website|site|page|dashboard|component|feature|api|backend|frontend|form|button|header|footer|navbar|screen|landing|store|shop|crm|database|login|auth|chart|table|game|bot|tool|portfolio|blog|news ?paper|news|magazine|menu|resume|cv|invitation|flyer|poster|layout|mockup|template|gallery|quiz|calculator|tracker|planner|catalog(ue)?|(pitch )?decks?|slides?|slideshow|presentation|pitch|one-?pager|brand kit|launch graphics|social kit)\b/i;
 /**
  * A direct request to make something, however it's phrased: "can you run a newspaper design for me",
  * "could you do a menu for my restaurant", "I need a website for my salon", "make me a quiz".
@@ -327,6 +327,9 @@ export function decideRoute(input: {
     // alone over-calls heavy (a tip calculator was sent to Opus and cost $2.83), so it's capped at standard.
     if (finalIntent === "build") effComplexity = complex || bigProject ? "heavy" : "standard";
     else if ((complex || bigProject) && effComplexity === "light") effComplexity = "standard"; // substantial change/debug
+    // A new deliverable from the project (a pitch deck, a set of launch graphics) is real design
+    // work, however short the message: never the cheapest model.
+    if (finalIntent === "change" && effComplexity === "light" && NEW_DELIVERABLE.test(input.prompt)) effComplexity = "standard";
     // Debugging a full-stack app needs the strongest reasoning.
     if (finalIntent === "debug" && input.project?.hasBackend && effComplexity !== "light") effComplexity = "heavy";
   }
@@ -355,8 +358,11 @@ export function decideRoute(input: {
   return { intent: finalIntent, mode, complexity: effComplexity, model, codaqMode, reason: classified ? "classifier" : "heuristic" };
 }
 
+/** Asks for a whole new piece of work built from the project: "turn this into a pitch deck", "launch graphics". */
+const NEW_DELIVERABLE = /\b((pitch )?decks?|slides|slideshow|presentation|one-?pager|launch (graphics|kit|posts|assets)|social (media )?kit|brand kit|(set|series|pack) of (graphics|posts|designs))\b/i;
+
 const MEDIA_REQUEST =
-  /\b(generate|create|make|design|draw|produce|edit|remove|cut ?out|upscale|enlarge|sharpen|swap|replace)\b.{0,80}\b(images?|photos?|pictures?|illustrations?|posters?|flyers?|banners?|thumbnails?|graphics?|social (media )?posts?|instagram|stor(y|ies)|ads?|adverts?|business cards?|invitations?|backgrounds?|cut-?outs?)\b/i;
+  /\b(generate|create|make|design|draw|produce|edit|remove|cut ?out|upscale|enlarge|sharpen|swap|replace)\b.{0,80}\b(images?|photos?|pictures?|illustrations?|posters?|flyers?|banners?|thumbnails?|graphics?|social (media )?posts?|instagram|stor(y|ies)|ads?|adverts?|business cards?|invitations?|backgrounds?|cut-?outs?|(pitch )?decks?|slides?|presentations?)\b/i;
 
 /** "Design a flyer for my shop", "remove the background from this photo": make it, don't explain it. */
 export function isMediaRequest(prompt: string): boolean {

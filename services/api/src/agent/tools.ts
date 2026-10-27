@@ -8,6 +8,7 @@
  *   - `files`: the project as Codaq stores it (what gets saved as a new version),
  *   - the workspace container: where commands, installs, tests and servers actually run.
  */
+import { BRAND_FILE, brandCss, brandWithLogo, inlineBrandAssets, readBrand } from "./brand.js";
 import { FILE_WRITE_TOOLS, READ_ONLY_REFUSAL } from "./scope.js";
 import { VIDEO_VOICES, voiceGuide, type VideoVoice } from "../media/voices.js";
 import { autofix } from "@codaq/core";
@@ -243,20 +244,36 @@ export const GRAPHIC_SIZES: Record<string, { width: number; height: number }> = 
   flyer: { width: 1275, height: 1650 },
   banner: { width: 1920, height: 600 },
   "business-card": { width: 1050, height: 600 },
+  /** A 16:9 presentation slide (pitch decks): one design per slide. */
+  slide: { width: 1920, height: 1080 },
 };
-const MAX_DESIGNS = 8;
+/** Enough for a full pitch deck (10-12 slides) or a launch set, with a few re-renders. */
+const MAX_DESIGNS = 16;
 const designs = new WeakMap<object, number>();
+
+/**
+ * Browsers ignore @import after any other rule, so web fonts must come first: moves every
+ * @import (the brand kit's and the design's own) to the top of the stylesheet.
+ */
+export function hoistImports(css: string): string {
+  const imports: string[] = [];
+  const rest = css.replace(/@import\s+(?:url\()?\s*["'][^"']+["']\s*\)?[^;]*;\s*/g, (m) => {
+    imports.push(m.trim());
+    return "";
+  });
+  return imports.length ? `${[...new Set(imports)].join("\n")}\n${rest}` : css;
+}
 
 /** A tiny React app that shows the design at its exact size (rendered by the browser check). */
 export function graphicApp(html: string, css: string, size: { width: number; height: number }): string {
   const base = `html,body,#root{margin:0;padding:0;width:${size.width}px;height:${size.height}px;overflow:hidden;background:#fff}.codaq-graphic{width:${size.width}px;height:${size.height}px;position:relative;overflow:hidden}`;
-  return `const CSS = ${JSON.stringify(base + css)};\nconst HTML = ${JSON.stringify(html)};\nexport default function App() {\n  return (<><style>{CSS}</style><div className="codaq-graphic" dangerouslySetInnerHTML={{ __html: HTML }} /></>);\n}\n`;
+  return `const CSS = ${JSON.stringify(hoistImports(base + css))};\nconst HTML = ${JSON.stringify(html)};\nexport default function App() {\n  return (<><style>{CSS}</style><div className="codaq-graphic" dangerouslySetInnerHTML={{ __html: HTML }} /></>);\n}\n`;
 }
 
 /** The same design as a standalone HTML file, saved in the project so it can be changed later. */
 export function graphicSource(name: string, html: string, css: string, size: { width: number; height: number }): string {
   const esc = name.replace(/[<>&"]/g, "");
-  return `<!doctype html>\n<html><head><meta charset="utf-8"><title>${esc}</title>\n<!-- Codaq design: ${size.width}x${size.height}px. Ask Codaq to change it and render it again. -->\n<style>html,body{margin:0}.codaq-graphic{width:${size.width}px;height:${size.height}px;position:relative;overflow:hidden}\n${css}</style></head>\n<body><div class="codaq-graphic">\n${html}\n</div></body></html>\n`;
+  return `<!doctype html>\n<html><head><meta charset="utf-8"><title>${esc}</title>\n<!-- Codaq design: ${size.width}x${size.height}px. Ask Codaq to change it and render it again. -->\n<style>${hoistImports(`html,body{margin:0}.codaq-graphic{width:${size.width}px;height:${size.height}px;position:relative;overflow:hidden}\n${css}`)}</style></head>\n<body><div class="codaq-graphic">\n${html}\n</div></body></html>\n`;
 }
 
 export const TOOLS = [
@@ -520,6 +537,7 @@ export const TOOLS = [
             z.object({ type: z.literal("fill"), selector: z.string().max(200), value: z.string().max(500) }),
             z.object({ type: z.literal("press"), key: z.string().max(30) }),
             z.object({ type: z.literal("wait"), ms: z.number().int().max(5000) }),
+            z.object({ type: z.literal("route"), path: z.string().regex(/^\/[\w\-/]{0,100}$/) }),
           ]),
         )
         .max(20)
@@ -531,10 +549,10 @@ export const TOOLS = [
         viewport: { type: "string", enum: ["desktop", "mobile"], description: "mobile = 390x844" },
         actions: {
           type: "array",
-          description: "Steps to run after load, e.g. [{type:'clickText',text:'add to cart'},{type:'fill',selector:'input',value:'Milk'},{type:'click',selector:'button[type=submit]'}]. clickText clicks the visible button/link whose text matches (regex, case-insensitive).",
+          description: "Steps to run after load, e.g. [{type:'clickText',text:'add to cart'},{type:'fill',selector:'input',value:'Milk'},{type:'click',selector:'button[type=submit]'}]. clickText clicks the visible button/link whose text matches (regex, case-insensitive). route opens an in-app page directly, e.g. {type:'route',path:'/deck'}.",
           items: {
             type: "object",
-            properties: { type: { type: "string", enum: ["click", "clickText", "fill", "press", "wait"] }, selector: { type: "string" }, text: { type: "string" }, value: { type: "string" }, key: { type: "string" }, ms: { type: "integer" } },
+            properties: { type: { type: "string", enum: ["click", "clickText", "fill", "press", "wait", "route"] }, selector: { type: "string" }, text: { type: "string" }, value: { type: "string" }, key: { type: "string" }, ms: { type: "integer" }, path: { type: "string" } },
             required: ["type"],
           },
         },
@@ -738,10 +756,10 @@ export const TOOLS = [
   define({
     name: "create_graphic",
     description:
-      "Design a professional graphic as an image file the user can download and post or print: social posts and stories, flyers, posters, banners, ads, YouTube thumbnails, business cards, event invites, menus. You write the design in HTML + CSS at the exact size (real text, so spelling and fonts are always right); Codaq renders it to a PNG and shows it to you. Look at it critically (hierarchy, contrast, spacing, nothing cut off) and call again with fixes if needed. Use generate_image (quality pro/premium, no text) for background artwork or photos, and edit_image to cut out products. Saves the design's source to designs/<name>.html so it can be changed later.",
+      "Design a professional graphic as an image file the user can download and post or print: social posts and stories, flyers, posters, banners, ads, YouTube thumbnails, business cards, event invites, menus, and presentation slides (format 'slide', 1920x1080, one call per slide). You write the design in HTML + CSS at the exact size (real text, so spelling and fonts are always right); Codaq renders it to a PNG and shows it to you. Look at it critically (hierarchy, contrast, spacing, nothing cut off) and call again with fixes if needed. Use generate_image (quality pro/premium, no text) for background artwork or photos, and edit_image to cut out products. When the project has a brand kit, its fonts are already loaded and its colours are CSS variables (var(--brand-primary), var(--font-display), var(--font-body)); use src=\"brand:logo\", \"brand:logo-dark\" or \"brand:icon\" for the project's own logo. Saves the design's source to designs/<name>.html so it can be changed later.",
     schema: z.object({
       name: z.string().min(1).max(60),
-      format: z.enum(["instagram-post", "instagram-portrait", "story", "facebook-post", "x-post", "linkedin-post", "youtube-thumbnail", "poster", "flyer", "banner", "business-card", "custom"]),
+      format: z.enum(["instagram-post", "instagram-portrait", "story", "facebook-post", "x-post", "linkedin-post", "youtube-thumbnail", "poster", "flyer", "banner", "business-card", "slide", "custom"]),
       width: z.number().int().min(200).max(2400).optional(),
       height: z.number().int().min(200).max(2400).optional(),
       html: z.string().min(20).max(40_000),
@@ -753,13 +771,13 @@ export const TOOLS = [
         name: { type: "string", description: "Short file name, e.g. 'summer-sale-post'" },
         format: {
           type: "string",
-          enum: ["instagram-post", "instagram-portrait", "story", "facebook-post", "x-post", "linkedin-post", "youtube-thumbnail", "poster", "flyer", "banner", "business-card", "custom"],
+          enum: ["instagram-post", "instagram-portrait", "story", "facebook-post", "x-post", "linkedin-post", "youtube-thumbnail", "poster", "flyer", "banner", "business-card", "slide", "custom"],
           description: "Sets the exact pixel size (custom: give width and height)",
         },
         width: { type: "integer", description: "custom only" },
         height: { type: "integer", description: "custom only" },
         html: { type: "string", description: "The design's markup. It fills a box of exactly the format's size (position:relative, overflow hidden). Images: only URLs from generate_image, edit_image, use_attachment or find_images. No scripts." },
-        css: { type: "string", description: "Styles. You may @import Google Fonts. Use large, confident type, a clear hierarchy, generous margins and strong contrast." },
+        css: { type: "string", description: "Styles. You may @import Google Fonts (the brand kit's are already loaded). Use large, confident type, a clear hierarchy, generous margins and strong contrast." },
       },
       required: ["name", "format", "html"],
     },
@@ -773,10 +791,13 @@ export const TOOLS = [
       designs.set(ctx, n);
       if (n > MAX_DESIGNS) return { ok: false, error: `You've rendered ${MAX_DESIGNS} designs in this task. Finish with the best ones.` };
       const slug = input.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50) || "design";
-      const r = await ctx.browser({ files: { "src/App.jsx": graphicApp(input.html, input.css ?? "", size) }, viewport: size, screenshot: true, waitMs: 1500 });
+      // The brand kit's fonts and colours, and the project's own logo files, so it matches the site.
+      const kitCss = brandCss(readBrand(ctx.files));
+      const css = kitCss + inlineBrandAssets(input.css ?? "", ctx.files);
+      const r = await ctx.browser({ files: { "src/App.jsx": graphicApp(inlineBrandAssets(input.html, ctx.files), css, size) }, viewport: size, screenshot: true, waitMs: 1500 });
       if (!r.screenshot) return { ok: false, error: "The design couldn't be rendered.", pageErrors: r.pageErrors.slice(0, 3) };
       const { url } = await ctx.media!.storeDesign!({ png: r.screenshot, name: input.name, format: input.format, width: size.width, height: size.height });
-      if (!ctx.readOnly) putFile(ctx, `designs/${slug}.html`, graphicSource(input.name, input.html, input.css ?? "", size));
+      if (!ctx.readOnly) putFile(ctx, `designs/${slug}.html`, graphicSource(input.name, input.html, kitCss + (input.css ?? ""), size));
       return {
         ok: true,
         url,
@@ -928,11 +949,13 @@ export const TOOLS = [
       putFile(ctx, "src/brand/logo-dark.svg", kit.logoDark);
       putFile(ctx, "src/brand/icon.svg", kit.icon);
       putFile(ctx, "public/favicon.svg", kit.icon);
+      // The palette and font go in the brand kit, so later decks and graphics use them too.
+      putFile(ctx, BRAND_FILE, brandWithLogo(ctx.files, input.brand, kit.palette, kit.fontSuggestion));
       const html = ctx.files["index.html"];
       if (html && !/rel=["']icon["']/.test(html)) putFile(ctx, "index.html", html.replace(/<\/head>/i, '  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />\n  </head>'));
       return {
         ok: true,
-        files: ["src/brand/logo.svg", "src/brand/logo-dark.svg", "src/brand/icon.svg", "public/favicon.svg"],
+        files: ["src/brand/logo.svg", "src/brand/logo-dark.svg", "src/brand/icon.svg", "public/favicon.svg", BRAND_FILE],
         palette: kit.palette,
         fontSuggestion: kit.fontSuggestion,
         rationale: kit.rationale,
@@ -1040,14 +1063,14 @@ export const TOOLS = [
     schema: z.object({
       viewport: z.enum(["desktop", "mobile"]).optional(),
       scrollTo: z.number().min(0).max(1).optional(),
-      actions: z.array(z.object({ type: z.enum(["click", "clickText", "wait"]), selector: z.string().max(200).optional(), text: z.string().max(200).optional(), ms: z.number().int().max(5000).optional() })).max(5).optional(),
+      actions: z.array(z.object({ type: z.enum(["click", "clickText", "wait", "route"]), selector: z.string().max(200).optional(), text: z.string().max(200).optional(), ms: z.number().int().max(5000).optional(), path: z.string().regex(/^\/[\w\-/]{0,100}$/).optional() })).max(5).optional(),
     }),
     jsonSchema: {
       type: "object",
       properties: {
         viewport: { type: "string", enum: ["desktop", "mobile"] },
         scrollTo: { type: "number", description: "0 = top, 0.5 = middle, 1 = bottom of the page" },
-        actions: { type: "array", items: { type: "object", properties: { type: { type: "string", enum: ["click", "clickText", "wait"] }, selector: { type: "string" }, text: { type: "string" }, ms: { type: "integer" } }, required: ["type"] } },
+        actions: { type: "array", description: "route opens an in-app page directly, e.g. {type:'route',path:'/deck'}", items: { type: "object", properties: { type: { type: "string", enum: ["click", "clickText", "wait", "route"] }, selector: { type: "string" }, text: { type: "string" }, ms: { type: "integer" }, path: { type: "string" } }, required: ["type"] } },
       },
     },
     summary: (i) => `look at the page (${i.viewport ?? "desktop"}${i.scrollTo ? `, scrolled ${Math.round(i.scrollTo * 100)}%` : ""})`,
