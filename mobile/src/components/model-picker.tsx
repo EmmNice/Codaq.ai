@@ -1,5 +1,5 @@
 import * as WebBrowser from "expo-web-browser";
-import { Check, ChevronDown, Cpu, Gauge, KeyRound, Lock, Rocket, Sparkles, X, Zap } from "lucide-react-native";
+import { Check, ChevronDown, Gauge, KeyRound, Lock, Rocket, Sparkles, X, Zap } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -9,6 +9,7 @@ import { useByokKeys, type ByokKey } from "@/lib/byok";
 import { useSession } from "@/lib/session";
 import { radius, useTheme } from "@/lib/theme";
 import { config } from "@/lib/config";
+import { ModelLogo } from "./model-logo";
 import { Button, Text } from "./ui";
 
 /**
@@ -91,7 +92,7 @@ export function ModelPicker({ value, onChange, disabled }: { value: string; onCh
           <Text tone="slate" weight="600" style={{ fontSize: 12, letterSpacing: 1.2, textTransform: "uppercase", paddingHorizontal: 12, paddingTop: 12, paddingBottom: 6 }}>{byModes ? "AI mode" : "AI model"}</Text>
           <ScrollView accessibilityRole="list">
             {options.map((o, i) => {
-              const Icon = o.id.startsWith("byok:") ? KeyRound : planModels.some((m) => m.id === o.id) ? Cpu : ICONS[o.id];
+              const Icon = o.id.startsWith("byok:") ? KeyRound : ICONS[o.id];
               const lock = o.id === "auto" ? null : lockFor(o.id);
               const selected = o.id === current.id;
               return (
@@ -111,7 +112,7 @@ export function ModelPicker({ value, onChange, disabled }: { value: string; onCh
                   }}
                   style={({ pressed }) => ({ flexDirection: "row", alignItems: "flex-start", gap: 10, borderRadius: radius.lg, paddingHorizontal: 10, paddingVertical: 10, opacity: lock ? 0.6 : 1, backgroundColor: selected ? t.pinkTint : pressed ? t.fill : "transparent" })}
                 >
-                  {o.id === "auto" ? <Sparkles size={16} color={t.pink} style={{ marginTop: 2 }} /> : Icon ? <Icon size={16} color={t.pink} style={{ marginTop: 2 }} /> : <View style={{ marginTop: 6, width: 8, height: 8, borderRadius: 4, backgroundColor: `${t.slate}99` }} />}
+                  {o.id === "auto" ? <Sparkles size={16} color={t.pink} style={{ marginTop: 2 }} /> : planModels.some((m) => m.id === o.id) ? <ModelLogo name={o.label} size={20} /> : Icon ? <Icon size={16} color={t.pink} style={{ marginTop: 2 }} /> : <View style={{ marginTop: 6, width: 8, height: 8, borderRadius: 4, backgroundColor: `${t.slate}99` }} />}
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text tone="white" weight="500" numberOfLines={1} style={{ fontSize: 14 }}>
                       {o.label}
@@ -153,7 +154,6 @@ function UnlockSheet({ mode, plan, models, onClose }: { mode: string; plan: stri
   const name = p?.name ?? plan;
   const credit = p ? `$${Math.round(p.creditsMicro / 1_000_000)}` : null;
   const [tab, setTab] = useState<"models" | "usage">("models");
-  const mark = (m: string) => (/^claude/i.test(m) ? { l: "A", c: "#d97757" } : /^gpt/i.test(m) ? { l: "◎", c: t.white } : /^llama/i.test(m) ? { l: "L", c: "#7dd3fc" } : { l: m.slice(0, 1), c: t.pink });
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <Pressable style={{ flex: 1, backgroundColor: t.scrim }} onPress={onClose} accessibilityLabel="Close" />
@@ -176,9 +176,7 @@ function UnlockSheet({ mode, plan, models, onClose }: { mode: string; plan: stri
             models.length ? (
               models.map((m, i) => (
                 <View key={m} style={{ flexDirection: "row", alignItems: "center", gap: 12, borderRadius: radius.xl, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: i === 0 ? t.pinkTint : "transparent" }}>
-                  <View style={{ width: 24, height: 24, borderRadius: 6, alignItems: "center", justifyContent: "center", backgroundColor: `${mark(m).c}26` }}>
-                    <Text weight="700" style={{ color: mark(m).c, fontSize: 12 }}>{mark(m).l}</Text>
-                  </View>
+                  <ModelLogo name={m} />
                   <Text tone="white" style={{ fontSize: 15 }}>{m}</Text>
                 </View>
               ))
