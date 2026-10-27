@@ -6,7 +6,7 @@
  */
 import { SendEmailCommand, SESv2Client } from "@aws-sdk/client-sesv2";
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { ANNOUNCEMENT_STARTERS, EMAIL_CATEGORIES, EMAIL_TOPICS, OUTREACH_EXAMPLE, OUTREACH_LIMITS, OUTREACH_STARTERS, OUTREACH_VARIABLES, importantProblems, isPromotional, renderOutreach, templateProblems, type EmailCategory, type OutreachFooter, type OutreachSegment } from "@codaq/core";
+import { LOGO_PNG_BASE64, ANNOUNCEMENT_STARTERS, EMAIL_CATEGORIES, EMAIL_TOPICS, OUTREACH_EXAMPLE, OUTREACH_LIMITS, OUTREACH_STARTERS, OUTREACH_VARIABLES, importantProblems, isPromotional, renderOutreach, templateProblems, type EmailCategory, type OutreachFooter, type OutreachSegment } from "@codaq/core";
 import { z } from "zod";
 import { ddb, newId, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
@@ -182,7 +182,9 @@ export async function previewOutreach(staff: Staff, b: z.infer<typeof PreviewBod
     blockers: await sendBlockers(b.style === "announcement" ? sender : profile?.outreachSender, policy.postalAddress, b.style),
     audience: { count: Math.min(audience.count, policy.maxRecipientsPerCampaign), matched: audience.count, complete: audience.complete, excluded: audience.excluded, cappedAt: audience.count > policy.maxRecipientsPerCampaign ? policy.maxRecipientsPerCampaign : null, customers: audience.scanned },
     from: `${sender.name} <${sender.email || "(no sender yet)"}>`,
-    samples: samples.map(({ unsubscribeUrl: _u, ...s }) => s),
+    // The logo is inlined, as in the sent email (it travels inside the message), so the preview
+    // shows it under the console's strict image policy too.
+    samples: samples.map(({ unsubscribeUrl: _u, ...s }) => ({ ...s, html: s.html.replace(/src="[^"]*\/email\/codaq-mark\.png"/g, `src="data:image/png;base64,${LOGO_PNG_BASE64}"`) })),
   };
 }
 

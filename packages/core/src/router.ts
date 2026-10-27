@@ -306,6 +306,10 @@ export function decideRoute(input: {
   // Making or editing an image or a design (poster, social post, background removal…) needs the
   // agent's design tools; chat can only describe it.
   if ((finalIntent === "question" || finalIntent === "conversation" || finalIntent === "clarify") && isMediaRequest(input.prompt)) finalIntent = input.fileCount > 0 ? "change" : "build";
+  // "Turn this into a pitch deck", "now make launch graphics": a new piece of work made from the
+  // project. The classifier sometimes reads it as a plan to discuss (live: it answered that decks
+  // can't be built); it's work for the agent, unless it's phrased as a question.
+  if (["question", "conversation", "clarify", "plan"].includes(finalIntent) && NEW_DELIVERABLE.test(input.prompt) && !QUESTION_START.test(input.prompt.trim()) && !/\?\s*$/.test(input.prompt)) finalIntent = input.fileCount > 0 ? "change" : "build";
   // Changing, debugging, testing or deploying a project with no files is really a build.
   if ((finalIntent === "change" || finalIntent === "debug" || finalIntent === "test") && input.fileCount === 0) finalIntent = "build";
   if (finalIntent === "deploy" && input.fileCount === 0) finalIntent = "clarify";
