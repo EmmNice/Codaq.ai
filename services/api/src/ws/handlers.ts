@@ -158,9 +158,20 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
 
   const stop = Stop.safeParse(body);
   if (stop.success) {
-    await ddb.send(
-      new PutCommand({ TableName: env.tableName, Item: { ...cancelKey(stop.data.generationId), sub, ttl: ttlIn(3600) } }),
-    );
+    // First writer wins: another account that knows the id can't replace the owner's Stop.
+    await ddb
+      .send(
+        new PutCommand({
+          TableName: env.tableName,
+          Item: { ...cancelKey(stop.data.generationId), sub, ttl: ttlIn(3600) },
+          ConditionExpression: "attribute_not_exists(PK) OR #s = :sub",
+          ExpressionAttributeNames: { "#s": "sub" },
+          ExpressionAttributeValues: { ":sub": sub },
+        }),
+      )
+      .catch((e) => {
+        if ((e as { name?: string }).name !== "ConditionalCheckFailedException") throw e;
+      });
     return ok;
   }
 

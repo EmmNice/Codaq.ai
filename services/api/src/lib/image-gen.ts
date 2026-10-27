@@ -128,7 +128,7 @@ const MAX_EDIT_BYTES = 10 * 1024 * 1024;
 /** Reads one of Codaq's stored images (generated, designed or an attachment the agent published). */
 export async function readOwnAsset(url: string): Promise<Buffer> {
   if (!isOwnAsset(url)) throw new ImageGenerationError("Only images Codaq made or published for this project can be edited. Publish an attachment with use_attachment first.", "FAILED");
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new ImageGenerationError("That image couldn't be read.", "FAILED");
   const bytes = Buffer.from(await res.arrayBuffer());
   if (bytes.length > MAX_EDIT_BYTES) throw new ImageGenerationError("That image is too large to edit (10 MB at most).", "FAILED");

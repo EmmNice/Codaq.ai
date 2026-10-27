@@ -146,7 +146,10 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
         content: contactMessage({ ref: ticket.ref, name: body.name, email: body.email, company: body.company, topic, subject: body.subject, message: body.message, signedIn: Boolean(sub) }, emailLinks()),
         idempotencyKey: `contact-${ticket.id}`,
       }).catch((e) => console.warn("contact email failed", (e as Error).message));
-      await sendEmail({ to: body.email.toLowerCase(), category: "support", content: supportConfirmation({ ticketId: ticket.ref, subject: body.subject }, emailLinks()), idempotencyKey: `ticket-confirm-${ticket.id}` }).catch((e) =>
+      // The address isn't verified, so the confirmation carries no text the visitor typed (no relay
+      // for phishing) and is capped platform-wide per day.
+      if ((await hit("CONTACT_CONFIRM_ALL", "all", DAY)) <= 300)
+        await sendEmail({ to: body.email.toLowerCase(), category: "support", content: supportConfirmation({ ticketId: ticket.ref, subject: "Your message to Codaq" }, emailLinks()), idempotencyKey: `ticket-confirm-${ticket.id}` }).catch((e) =>
         console.warn("contact confirmation email failed", (e as Error).message),
       );
       await notifyStaff(`Codaq contact (#${ticket.ref}): ${body.subject}`, `${lines.join("\n")}\n\nReply to ${body.email}. Ticket #${ticket.ref} is in the console's support inbox.`);
