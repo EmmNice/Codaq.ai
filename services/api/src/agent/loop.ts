@@ -148,6 +148,19 @@ const UNAVAILABLE = new Set(["ResourceNotFoundException", "AccessDeniedException
 const TRANSIENT = new Set(["ServiceUnavailableException", "ThrottlingException", "InternalServerException", "ModelTimeoutException", "ModelStreamErrorException"]);
 const TRANSIENT_RETRIES = 3;
 
+/**
+ * What to do after a reply hit its output limit. The limit can be small near the end of a part
+ * (it shrinks with the time left), and retrying the same whole-file write just gets cut off again
+ * (seen in the long-task eval), so the agent is told the room it has and how to split the file.
+ */
+export function cutOffText(maxTokens: number, paths: string[]): string {
+  const lines = Math.max(40, Math.floor((maxTokens * 0.8) / 12));
+  return [
+    `Your reply was cut off at its length limit (about ${maxTokens} tokens, roughly ${lines} lines of code)${paths.length ? `, so ${paths.join(", ")} was not written` : ""}.`,
+    `Don't retry the same write. Keep each call under about ${lines} lines: split a large file into smaller components in their own files, or write its first part ending with the line \`// codaq:more\` and then use edit_file to replace that line with the next part.`,
+  ].join(" ");
+}
+
 export function parsePlanText(text: string): string[] {
   const body = text.match(/<plan>([\s\S]*?)(<\/plan>|$)/)?.[1] ?? "";
   return body
@@ -478,7 +491,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       // rejects the next request unless every toolUse gets a toolResult (ValidationException, seen
       // in the long-task eval). Answer each one as not run, then ask for smaller steps.
       const cut: ContentBlock[] = uses.map((u2) => ({ toolResult: { toolUseId: u2.toolUse!.toolUseId, status: "error", content: [{ text: JSON.stringify({ ok: false, error: "Your reply was cut off before this call was complete, so it was not run." }) }] } }) as ContentBlock);
-      messages.push({ role: "user", content: [...cut, { text: "Your reply was cut off at the length limit. Continue with smaller steps (one file per write_file call)." }] });
+      messages.push({ role: "user", content: [...cut, { text: cutOffText(callMax, uses.map((u2) => String((u2.toolUse!.input as { path?: string } | undefined)?.path ?? "")).filter(Boolean)) }] });
       continue;
     }
 

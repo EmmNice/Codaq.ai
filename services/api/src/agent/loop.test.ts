@@ -347,3 +347,14 @@ describe("a reply cut off mid tool call", () => {
     expect(JSON.stringify(results[0])).toContain("t1");
   });
 });
+
+describe("cutOffText", () => {
+  it("names the file, the room left and how to split", async () => {
+    const { cutOffText } = await import("./loop.js");
+    const t = cutOffText(2000, ["src/pages/Settings.jsx"]);
+    expect(t).toContain("src/pages/Settings.jsx was not written");
+    expect(t).toContain("about 133 lines");
+    expect(t).toMatch(/Don't retry the same write/);
+    expect(t).toContain("// codaq:more");
+  });
+});
