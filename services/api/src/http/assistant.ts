@@ -5,7 +5,7 @@
  *                            customer's plan includes human support for this topic.
  */
 import { CognitoJwtVerifier } from "aws-jwt-verify";
-import { contactMessage, formatUsd, humanSupportAllowed, PLANS, type PlanId } from "@codaq/core";
+import { contactMessage, formatUsd, humanSupportAllowed, PLANS, supportConfirmation, type PlanId } from "@codaq/core";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { z } from "zod";
 import { answer, type AccountFacts } from "../lib/assistant.js";
@@ -106,6 +106,10 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
         priority: "normal",
         context: `assistant session ${body.sessionId}`,
       });
+      // The customer gets the ticket number by email straight away.
+      await sendEmail({ to: p.email, category: "support", content: supportConfirmation({ ticketId: ticket.ref, subject: firstQuestion.slice(0, 100) }, emailLinks()), idempotencyKey: `ticket-confirm-${ticket.id}` }).catch((e) =>
+        console.warn("handoff confirmation email failed", (e as Error).message),
+      );
       await notifyStaff(`Codaq support: assistant hand-off (#${ticket.ref})`, `${p.email} (${p.plan}) asked for a person. Topic: ${body.topic}.`);
       return json(201, { ticket: { id: ticket.id, ref: ticket.ref } });
     }
@@ -135,6 +139,9 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
         content: contactMessage({ ref: ticket.ref, name: body.name, email: body.email, company: body.company, topic, subject: body.subject, message: body.message, signedIn: Boolean(sub) }, emailLinks()),
         idempotencyKey: `contact-${ticket.id}`,
       }).catch((e) => console.warn("contact email failed", (e as Error).message));
+      await sendEmail({ to: body.email.toLowerCase(), category: "support", content: supportConfirmation({ ticketId: ticket.ref, subject: body.subject }, emailLinks()), idempotencyKey: `ticket-confirm-${ticket.id}` }).catch((e) =>
+        console.warn("contact confirmation email failed", (e as Error).message),
+      );
       await notifyStaff(`Codaq contact (#${ticket.ref}): ${body.subject}`, `${lines.join("\n")}\n\nReply to ${body.email}. Ticket #${ticket.ref} is in the console's support inbox.`);
       return json(201, { ok: true, ref: ticket.ref });
     }
