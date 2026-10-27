@@ -97,6 +97,7 @@ import { emailLinks, sendEmail } from "../lib/email.js";
 import { REVIEW_MODEL, reviewDesign, type DesignReview } from "../agent/design-review.js";
 import { createLogoKit, LOGO_MODEL, type LogoBrief } from "../agent/logo-kit.js";
 import { IMAGE_EDITS, IMAGE_MODEL, IMAGE_QUALITIES, MAX_IMAGES_PER_TASK, editImage, generateImage, imageChargeMicro, imageGenerationConfigured, readOwnAsset, storeAsset, type AspectRatio, type ImageEdit, type ImageQuality } from "../lib/image-gen.js";
+import { sharded } from "../lib/shards.js";
 
 /** Cheaper models Auto steps down to if the routed model is unavailable. */
 /**
@@ -444,7 +445,7 @@ export async function runToolAgent(
               start = { bytes: await obj.Body!.transformToByteArray(), mediaType: startImage.contentType };
             }
             const chargeKey = `clip:${job.generationId}:${clips.count}`;
-            const paid = await chargeUsage({ sub: job.sub, kind: "VIDEO_CLIP", chargeMicro: price.chargeMicro, rawMicro: price.rawMicro, idempotencyKey: chargeKey, details: { generationId: job.generationId, projectId: job.projectId, duration: req.duration, resolution: req.resolution } });
+            const paid = await chargeUsage({ sub: job.sub, kind: "VIDEO_CLIP", chargeMicro: price.chargeMicro, rawMicro: price.rawMicro, idempotencyKey: chargeKey, enforce: true, details: { generationId: job.generationId, projectId: job.projectId, duration: req.duration, resolution: req.resolution } });
             if (paid.shortfall > 0) {
               if (paid.charged > 0) await refundUsage(job.sub, paid.charged, chargeKey, "video clip not affordable");
               throw new Error(`This clip costs ${formatUsd(price.chargeMicro)} and the balance doesn't cover it.`);
@@ -1205,7 +1206,7 @@ export async function runToolAgent(
       TableName: env.tableName,
       Item: {
         ...keys.generation(job.projectId, iso, job.generationId),
-        GSI2PK: `GEN#${iso.slice(0, 10)}`,
+        GSI2PK: sharded(`GEN#${iso.slice(0, 10)}`, job.generationId),
         GSI2SK: `${iso}#${job.generationId}`,
         type: "GENERATION",
         sub: job.sub,

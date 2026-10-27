@@ -20,9 +20,9 @@
  * Older records say role "editor": that's a developer.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { BatchGetCommand, DeleteCommand, GetCommand, PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { DeleteCommand, GetCommand, PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { can, canAssign, canonicalEmail, keys, limitsFor, MAX_VIEWERS, normalizeRole, ROLE_LABELS, usesSeat, type InvitableRole, type PlanId, type WorkspacePermission, type WorkspaceRole } from "@codaq/core";
-import { ddb, newId, nowIso, ttlIn } from "./db.js";
+import { batchGetAll, ddb, newId, nowIso, ttlIn } from "./db.js";
 import { env } from "./env.js";
 import { HttpError } from "./http.js";
 import { getProfile } from "./ledger.js";
@@ -138,17 +138,22 @@ async function workspaceRole(sub: string, id: string) {
 
 export async function listWorkspaces(sub: string) {
   const memberships = await queryAll({ TableName: env.tableName, IndexName: "GSI1", KeyConditionExpression: "GSI1PK = :u AND begins_with(GSI1SK, :w)", ExpressionAttributeValues: { ":u": `USER#${sub}`, ":w": "WSMEMBER#" } });
-  const out = [];
-  for (const m of memberships) {
-    if (m.sub !== sub) continue;
-    const id = String(m.GSI1SK).slice("WSMEMBER#".length);
-    const ws = await getWorkspace(id);
+  const mine = memberships.filter((m) => m.sub === sub).map((m) => ({ id: String(m.GSI1SK).slice("WSMEMBER#".length), role: m.role }));
+  // Two batch reads in all (workspaces, then the other owners' profiles), however many workspaces.
+  const rows = (await batchGetAll(env.tableName, mine.map((m) => meta(m.id)), { consistent: true })) as unknown as { workspaceId: string; name: string; ownerSub: string; createdAt: string }[];
+  const byId = new Map(rows.map((w) => [w.workspaceId, w]));
+  const otherOwners = [...new Set(rows.filter((w) => w.ownerSub !== sub).map((w) => w.ownerSub))];
+  const owners = new Map((await batchGetAll(env.tableName, otherOwners.map((o) => keys.user(o)), { consistent: true })).map((p) => [String(p.sub), p as { name?: string; email: string; status?: string; plan: PlanId }]));
+  const out: { workspaceId: string; name: string; role: WorkspaceRole; ownerName?: string; ownerSub: string; createdAt: string }[] = [];
+  for (const m of mine) {
+    const ws = byId.get(m.id);
     if (!ws) continue;
     const own = ws.ownerSub === sub;
     const role: WorkspaceRole = own ? "owner" : normalizeRole(m.role) === "owner" ? "developer" : normalizeRole(m.role);
-    if (!own && !(await ownerAllowsMembers(ws.ownerSub))) continue;
-    const owner = own ? null : await getProfile(ws.ownerSub);
-    out.push({ workspaceId: id, name: ws.name, role, ownerName: owner ? owner.name || owner.email.split("@")[0] : undefined, createdAt: ws.createdAt });
+    const owner = own ? null : owners.get(ws.ownerSub);
+    // Collaborators only while the owner's account is open and on a plan with members.
+    if (!own && !(owner && live(owner.status) && limitsFor(owner.plan).membersPerWorkspace > 0)) continue;
+    out.push({ workspaceId: m.id, name: ws.name, role, ownerName: owner ? owner.name || owner.email.split("@")[0] : undefined, ownerSub: ws.ownerSub, createdAt: ws.createdAt });
   }
   return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
@@ -208,19 +213,21 @@ export async function moveProject(sub: string, projectId: string, workspaceId: s
 
 /** Projects shared with the caller through workspaces they're a collaborator in. */
 export async function sharedProjects(sub: string): Promise<(Project & { workspaceId: string; shared: true; role: WorkspaceRole })[]> {
+  const shared = (await listWorkspaces(sub)).filter((x) => x.role !== "owner");
+  // Each workspace's project pointers in parallel, then one batch read of all the projects.
+  const perWs = await Promise.all(
+    shared.map(async (w) => {
+      const ptrs = await queryAll({ TableName: env.tableName, KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)", ExpressionAttributeValues: { ":pk": `WORKSPACE#${w.workspaceId}`, ":p": "PROJECT#" } });
+      return { w, keys: ptrs.filter((p) => p.ownerSub === w.ownerSub).map((p) => keys.project(w.ownerSub, String(p.projectId))) };
+    }),
+  );
+  const projects = await batchGetAll(env.tableName, perWs.flatMap((x) => x.keys));
   const out: (Project & { workspaceId: string; shared: true; role: WorkspaceRole })[] = [];
-  for (const w of (await listWorkspaces(sub)).filter((x) => x.role !== "owner")) {
-    const ws = await getWorkspace(w.workspaceId);
-    if (!ws) continue;
-    const ptrs = await queryAll({ TableName: env.tableName, KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)", ExpressionAttributeValues: { ":pk": `WORKSPACE#${w.workspaceId}`, ":p": "PROJECT#" } });
-    const wanted = ptrs.filter((p) => p.ownerSub === ws.ownerSub).map((p) => keys.project(ws.ownerSub, String(p.projectId)));
-    for (let i = 0; i < wanted.length; i += 100) {
-      const r = await ddb.send(new BatchGetCommand({ RequestItems: { [env.tableName]: { Keys: wanted.slice(i, i + 100) } } }));
-      for (const p of r.Responses?.[env.tableName] ?? []) {
-        // Strict: only projects that still sit in THIS workspace and belong to its owner.
-        if (p.deleted || p.workspaceId !== w.workspaceId || String(p.PK) !== `USER#${ws.ownerSub}`) continue;
-        out.push({ ...(p as Project), workspaceId: w.workspaceId, shared: true, role: w.role });
-      }
+  for (const { w } of perWs) {
+    for (const p of projects) {
+      // Strict: only projects that still sit in THIS workspace and belong to its owner.
+      if (p.deleted || p.workspaceId !== w.workspaceId || String(p.PK) !== `USER#${w.ownerSub}`) continue;
+      out.push({ ...(p as unknown as Project), workspaceId: w.workspaceId, shared: true, role: w.role });
     }
   }
   return out;

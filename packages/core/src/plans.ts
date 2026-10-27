@@ -138,6 +138,31 @@ export function purchasedCreditKept(purchasedMicro: number | undefined, balanceM
   return Math.max(0, Math.min(purchasedMicro ?? 0, balanceMicro));
 }
 
+/**
+ * How much of a hold of `amountMicro` taken from `balanceMicro` is bought credit. Plan credit is
+ * spent first, so only what's beyond the plan credit left comes from bought credit.
+ */
+export function purchasedShareOf(amountMicro: number, balanceMicro: number, purchasedMicro: number | undefined): number {
+  const kept = purchasedCreditKept(purchasedMicro, balanceMicro);
+  const planLeft = Math.max(0, balanceMicro - kept);
+  return Math.max(0, Math.min(kept, amountMicro - planLeft));
+}
+
+/**
+ * A hold (or usage charge) that settles after the plan renewed or ended: the old period's plan
+ * credit is gone, so only the unused bought share goes back (and stays bought credit). The charge
+ * uses the hold's plan share first, like any spend. A charge over the hold takes the extra from the
+ * balance as usual (returned as a negative delta).
+ */
+export function staleSettlement(heldMicro: number, purchasedShareMicro: number, chargeMicro: number): { balanceDelta: number; purchasedDelta: number } {
+  const bought = Math.max(0, Math.min(purchasedShareMicro, heldMicro));
+  const planPart = heldMicro - bought;
+  const boughtUsed = Math.min(bought, Math.max(0, chargeMicro - planPart));
+  const refund = bought - boughtUsed;
+  const overrun = Math.max(0, chargeMicro - heldMicro);
+  return { balanceDelta: refund - overrun, purchasedDelta: refund };
+}
+
 /** Yearly billing: 12 months at 10% off, charged once a year. */
 export const YEARLY_DISCOUNT = 0.1;
 export function yearlyPriceMicro(monthlyMicro: number): number {

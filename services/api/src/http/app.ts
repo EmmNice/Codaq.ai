@@ -382,7 +382,7 @@ export const main = handler(async (event: AuthedEvent) => {
       return json(200, { projects: [...own.map((p) => ({ ...p, role: "owner" })), ...shared].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) });
     }
     case "GET /workspaces":
-      return json(200, { workspaces: await listWorkspaces(me.sub) });
+      return json(200, { workspaces: (await listWorkspaces(me.sub)).map(({ ownerSub: _o, ...w }) => w) });
     case "POST /workspaces": {
       const { name } = parseBody(event, WorkspaceBody);
       return json(201, { workspace: await createWorkspace(me.sub, name) });

@@ -101,6 +101,11 @@ export interface UserProfile {
   plan: "FREE" | "PAYG" | "PRO" | "SCALE" | "TEAM";
   /** Pay-as-you-go credit bought and not yet used (plan credit is spent first). */
   purchasedMicro?: number;
+  /**
+   * Goes up by one each time plan credit is replaced (a renewal, a new plan, a plan ending). Holds
+   * stamped with an older value settle without returning old-period plan credit.
+   */
+  creditEpoch?: number;
   status: AccountStatus;
   role: "USER" | "ADMIN";
   /** Spendable balance in micro-USD. Never negative (enforced by conditional writes). */

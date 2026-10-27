@@ -8,7 +8,8 @@ import { HttpError } from "../lib/http.js";
 import { getDayStats } from "../lib/ledger.js";
 import { platformConfig, spendCaps } from "../lib/platform-config.js";
 import { ACTIVE_RUNS, finishRun, getRun } from "../runner/runs.js";
-import { dailyCounters, globalCounters, gsi2Page, isDay, page, rate, staffAudit } from "./common.js";
+import { dailyCounters, globalCounters, isDay, page, rate, staffAudit } from "./common.js";
+import { queryShards, shardPartitions } from "../lib/shards.js";
 import type { Staff } from "./rbac.js";
 import { activeRegression } from "./regression.js";
 import { alarmStates, customerTotals } from "./platform.js";
@@ -36,7 +37,7 @@ export async function overview() {
     getDayStats(),
     spendCaps(),
     platformConfig(),
-    countAll({ IndexName: "GSI1", KeyConditionExpression: "GSI1PK = :pk", ExpressionAttributeValues: { ":pk": ACTIVE_RUNS } }),
+    Promise.all(shardPartitions(ACTIVE_RUNS).map((pk) => countAll({ IndexName: "GSI1", KeyConditionExpression: "GSI1PK = :pk", ExpressionAttributeValues: { ":pk": pk } }))).then((n) => n.reduce((a, b) => a + b, 0)),
     // Every alert, not just the oldest page: a filter applies after a page is read.
     countAll({ KeyConditionExpression: "PK = :pk", FilterExpression: "#s = :o", ExpressionAttributeNames: { "#s": "status" }, ExpressionAttributeValues: { ":pk": "FRAUD", ":o": "OPEN" } }),
     alarmStates(),
@@ -172,7 +173,7 @@ export async function evalRuns() {
 
 export async function listGenerations(day: string | undefined, cursor?: string) {
   const d = isDay(day) ? day! : today();
-  const res = await gsi2Page(`GEN#${d}`, cursor, 50);
+  const res = await queryShards({ index: "GSI2", base: `GEN#${d}`, limit: 50, cursor });
   return {
     day: d,
     generations: res.items.map((g) => ({
@@ -270,8 +271,8 @@ export async function recentLogs(fn: string | undefined, level: string | undefin
 export async function listRuns(scope: string | undefined, cursor?: string) {
   const res =
     scope === "active"
-      ? await page({ IndexName: "GSI1", KeyConditionExpression: "GSI1PK = :pk", ExpressionAttributeValues: { ":pk": ACTIVE_RUNS }, ScanIndexForward: false, Limit: 100 }, cursor)
-      : await gsi2Page("RUNS", cursor, 50);
+      ? await queryShards({ index: "GSI1", base: ACTIVE_RUNS, limit: 100, cursor })
+      : await queryShards({ index: "GSI2", base: "RUNS", limit: 50, cursor });
   const { total } = await dailyCounters(30);
   return {
     runs: res.items.map((r) => ({

@@ -2,16 +2,15 @@
  * Knowledge base in the console: staff articles (create, edit, unpublish, delete), the built-in
  * articles from the code (read-only), and what customers have been asking the assistant.
  */
-import { QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { builtinKnowledge, defaultPlanModels } from "@codaq/core";
 import { z } from "zod";
 import { answer } from "../lib/assistant.js";
-import { ddb, newId } from "../lib/db.js";
-import { env } from "../lib/env.js";
+import { newId } from "../lib/db.js";
 import { ArticleBody, deleteArticle, listArticles, saveArticle } from "../lib/knowledge.js";
 import { platformConfig } from "../lib/platform-config.js";
 import { lastDays, staffAudit } from "./common.js";
 import type { Staff } from "./rbac.js";
+import { queryShards } from "../lib/shards.js";
 
 export { ArticleBody };
 export const TestQuestionBody = z.object({ question: z.string().trim().min(3).max(1000) });
@@ -19,8 +18,8 @@ export const TestQuestionBody = z.object({ question: z.string().trim().min(3).ma
 async function recentQuestions(days = 3) {
   const out: Record<string, unknown>[] = [];
   for (const day of lastDays(days)) {
-    const r = await ddb.send(new QueryCommand({ TableName: env.tableName, IndexName: "GSI2", KeyConditionExpression: "GSI2PK = :p", ExpressionAttributeValues: { ":p": `ASSIST#${day}` }, ScanIndexForward: false, Limit: 100 }));
-    out.push(...(r.Items ?? []).map((i) => ({ at: i.GSI2SK?.split("#")[0], question: i.question, reply: i.reply, topic: i.topic, needsHuman: i.needsHuman, plan: i.plan, signedIn: Boolean(i.sub) })));
+    const r = await queryShards({ index: "GSI2", base: `ASSIST#${day}`, limit: 100 });
+    out.push(...r.items.map((i: Record<string, any>) => ({ at: i.GSI2SK?.split("#")[0], question: i.question, reply: i.reply, topic: i.topic, needsHuman: i.needsHuman, plan: i.plan, signedIn: Boolean(i.sub) })));
   }
   return out.slice(0, 150);
 }
