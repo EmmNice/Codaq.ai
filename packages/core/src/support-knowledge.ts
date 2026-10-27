@@ -66,7 +66,7 @@ The picker next to the prompt box has Auto and three AI modes.
 - Codaq Fast: quickest and cheapest, for small edits and simple pages. Costs less than Auto.
 - Codaq Pro: balanced; costs the same as Auto.
 - Codaq Max: strongest models with deeper reasoning and more steps, for complex apps and hard bugs. Costs more.
-Plans: Free has Auto only; Plus and Pay as you go have Auto, Fast and Pro; Scale and Team have all three, including Max. The server refuses a mode the plan doesn't include. Never quote internal multipliers; just say Fast costs less and Max more. Newer models (Claude 5.5, GPT-6) are used automatically once available.`),
+Plans: Free has Auto only; Plus and Pay as you go have Auto and Fast; Scale has Auto, Fast and Pro; Team has all three, including Max (and the Opus models). The server refuses a mode the plan doesn't include. Never quote internal multipliers; just say Fast costs less and Max more. Newer models (Claude 5.5, GPT-6) are used automatically once available.`),
     a("byok", "Using your own API key (BYOK)", ["byok", "own key", "api key", "openai", "anthropic", "gemini", "openrouter", "bring your own"], `
 Paid plans (Plus, Scale, Team, Pay as you go) can add their own OpenAI, Anthropic, Google Gemini or OpenRouter key in Settings → API integration, then choose it under "Your API keys" in the prompt box picker. Requests on their key use no Codaq AI credit; the provider bills them. Workspace time, Console runs and databases are still charged from Codaq credit. On a customer key, Codaq doesn't run its own AI extras (design review, generated images, logo kit).
 - Codaq checks a key with the provider before saving it; wrong, revoked or out-of-credit keys aren't saved.
