@@ -146,6 +146,19 @@ export async function aiOperations() {
       stoppedForBalance: total.stopped_balance ?? 0,
       stoppedAtLengthLimit: total.stopped_limit ?? 0,
     },
+    // Long tasks (capability longTasks): multi-part tasks over the last 30 days.
+    longTasks: {
+      handoffs: total.long_task_handoffs ?? 0,
+      finished: total.long_task_finished ?? 0,
+      unfinished: total.long_task_unfinished ?? 0,
+      stopped: total.long_task_stopped ?? 0,
+      parts: total.long_task_total_parts ?? 0,
+      chargedMicro: total.long_task_charged_micro ?? 0,
+      rawMicro: total.long_task_raw_micro ?? 0,
+      ms: total.long_task_ms ?? 0,
+      agentErrors: total.agent_errors ?? 0,
+      timeStops: total.stopped_time ?? 0,
+    },
   };
 }
 

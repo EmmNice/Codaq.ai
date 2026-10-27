@@ -17,6 +17,12 @@ export interface Continuation {
   handoff: string;
   /** Files the earlier parts created or changed: the next part gets their current contents up front. */
   recent?: string[];
+  /** The task's part limit, fixed when it started (staff lowering it still applies). */
+  maxParts?: number;
+  /** The previous part's generation id (a Stop sent to it stops the task). */
+  from?: string;
+  /** What the earlier parts were charged and cost, and how long they took. */
+  prior?: { chargedMicro: number; rawMicro: number; ms: number };
 }
 
 const PRELOAD_CHARS = 30_000;
@@ -109,8 +115,10 @@ export function shouldContinue(c: {
   agent: boolean;
   readOnly: boolean;
   securityOnly: boolean;
-  /** Files changed or tool calls made: a part that did nothing won't do better next time. */
+  /** Files changed: a part that did nothing won't do better next time. */
   progress: boolean;
+  /** The task's parts so far are below the Console's per-task cost cap. */
+  withinBudget: boolean;
 }): boolean {
-  return c.enabled && c.stopped === "time" && c.part < c.maxParts && c.agent && !c.readOnly && !c.securityOnly && c.progress;
+  return c.enabled && c.stopped === "time" && c.part < c.maxParts && c.agent && !c.readOnly && !c.securityOnly && c.progress && c.withinBudget;
 }

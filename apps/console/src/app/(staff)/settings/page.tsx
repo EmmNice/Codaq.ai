@@ -381,7 +381,12 @@ export default function SettingsPage() {
                   <label className="block max-w-xs">
                     <span className="text-xs font-medium text-slate-2">Long tasks: parts per task</span>
                     <input type="number" min={1} max={6} step={1} value={draft.longTaskParts} onChange={(e) => setDraft({ ...draft, longTaskParts: Number(e.target.value) })} className={cn(inputClass, "mt-1.5 font-mono")} />
-                    <span className="mt-1 block text-[11px] text-slate">A task that runs out of time (about 15 minutes) carries on in a new run, up to this many runs in all. Each run is reserved and charged like a task and counts toward spending limits. 1 = never continue.</span>
+                    <span className="mt-1 block text-[11px] text-slate">A task that runs out of time (about 15 minutes) carries on in a new run, up to this many runs in all (a hard limit, fixed when the task starts; lowering it also applies to tasks already running). Each run is reserved and charged like a task and counts toward spending limits. 1 = never continue.</span>
+                  </label>
+                  <label className="block max-w-xs">
+                    <span className="text-xs font-medium text-slate-2">Long tasks: most a task may be charged before another part (USD)</span>
+                    <input type="number" min={1} max={500} step={1} value={draft.longTaskMaxUsd} onChange={(e) => setDraft({ ...draft, longTaskMaxUsd: Number(e.target.value) })} className={cn(inputClass, "mt-1.5 font-mono")} />
+                    <span className="mt-1 block text-[11px] text-slate">Once all parts of a task together reach this, no further part starts; the work so far is saved and the customer can ask to continue.</span>
                   </label>
                   <fieldset className="space-y-2 rounded-lg border border-line-soft p-3">
                     <legend className="px-1 text-xs font-medium text-slate-2">Regression runs (recorded agent tasks)</legend>

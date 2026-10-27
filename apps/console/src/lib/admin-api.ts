@@ -163,6 +163,7 @@ export interface AiOps {
   models: ModelOps[];
   routing: { intents: { intent: string; count: number }[]; chat: number; agent: number; fallbacks: number; routerModel: string; autoTable: string };
   quality: { buildPassed: number; buildFailed: number; securityHighFindings: number; repliesWithUnverifiedClaims: number; stoppedForBalance: number; stoppedAtLengthLimit: number };
+  longTasks?: { handoffs: number; finished: number; unfinished: number; stopped: number; parts: number; chargedMicro: number; rawMicro: number; ms: number; agentErrors: number; timeStops: number };
 }
 
 export interface EvalRun {
@@ -433,6 +434,7 @@ export interface PlatformConfig {
   diagnosticsMarkupX: number;
   videoClips: { enabled: boolean; maxPerTask: number; allowHd: boolean; paidPlansOnly: boolean; markupX: number };
   longTaskParts: number;
+  longTaskMaxUsd: number;
   regression: { afterDeploy: "off" | "quick" | "full"; scheduled: "off" | "quick" | "full"; everyHours: number; maxUsdPerRun: number; retryFailures: boolean };
   spendingCaps: { enabled: boolean; presetsUsd: number[]; minUsd: number; maxUsd: number; allowCustom: boolean; defaultWarnPct: number[]; maxWarnings: number };
   updatedAt?: string;

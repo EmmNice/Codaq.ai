@@ -4,20 +4,18 @@
  *
  *   STACK=CodaqLab npx tsx eval/long-task-live.ts
  *
- * Like eval/forced-timeout.ts it temporarily lowers the worker's timeout (WORKER_TIMEOUT_FOR_TEST,
- * default 330 s, so each part has about 3 minutes), runs one heavy build on a throwaway account,
- * checks every part, and restores the timeout.
+ * The throwaway test account gets a short time limit per part (TEST_PART_SECONDS, default 180;
+ * worker/generate.ts honours it only for SES-simulator test accounts), so this runs safely on
+ * production: nobody else's tasks change. LONG_PROMPT / LONG_SEED (a JSON file of project files)
+ * pick the task; LONG_KIND names it in the output.
  */
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, GetCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
-import { GetFunctionConfigurationCommand, LambdaClient, UpdateFunctionConfigurationCommand } from "@aws-sdk/client-lambda";
+import { DynamoDBDocumentClient, GetCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { Harness } from "./harness.js";
 
 const STACK = process.env.STACK ?? "CodaqLab";
-const stage = STACK.replace(/^Codaq/, "").toLowerCase();
-const WORKER = `codaq-${stage}-worker`;
-const TEST_TIMEOUT = Number(process.env.WORKER_TIMEOUT_FOR_TEST ?? 330);
-const lambda = new LambdaClient({});
+const TEST_PART_MS = Number(process.env.TEST_PART_SECONDS ?? 180) * 1000;
+const SEED = process.env.LONG_SEED ? JSON.parse((await import("node:fs")).readFileSync(process.env.LONG_SEED, "utf8")) : undefined;
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const h = new Harness(STACK);
 const token = () => (h as unknown as { token: string }).token;
@@ -49,19 +47,10 @@ async function build(projectId: string, prompt: string) {
 }
 
 await h.setup(30_000_000);
-const cfg0 = await lambda.send(new GetFunctionConfigurationCommand({ FunctionName: WORKER }));
-const original = cfg0.Timeout!;
-const settle = async () => {
-  for (let i = 0; i < 30; i++) {
-    if ((await lambda.send(new GetFunctionConfigurationCommand({ FunctionName: WORKER }))).LastUpdateStatus === "Successful") return;
-    await new Promise((r) => setTimeout(r, 2_000));
-  }
-};
 const started = Date.now();
 try {
-  await lambda.send(new UpdateFunctionConfigurationCommand({ FunctionName: WORKER, Timeout: TEST_TIMEOUT }));
-  await settle();
-  const pid = await h.createProject("long task");
+  await ddb.send(new UpdateCommand({ TableName: h.out.TableName, Key: { PK: `USER#${h.sub}`, SK: "PROFILE" }, UpdateExpression: "SET testPartMs = :t", ExpressionAttributeValues: { ":t": TEST_PART_MS } }));
+  const pid = await h.createProject(`long task ${process.env.LONG_KIND ?? "build"}`, SEED);
   const msgs = await build(
     pid,
     process.env.LONG_PROMPT ?? "Build a complete multi-page admin dashboard for a logistics company: a responsive sidebar layout, an overview page with KPI cards and three charts, a shipments table with sorting, filtering and pagination, a drivers page with profiles, a customers page, and a settings page. Use realistic sample data.",
@@ -83,11 +72,18 @@ try {
   check("the editor's socket was moved to each next part (resume)", resumes.length === dones.filter((d) => d.continues).length && resumes.every((r, i) => r.generationId === dones[i]?.continues?.generationId), resumes.map((r) => r.generationId));
   check("every part is recorded on one task, in order", gens.length >= 2 && gens.every((g, i) => (g.part ?? 1) === i + 1 && g.taskId === gens[0]!.generationId), gens.map((g) => [g.part, g.taskId === gens[0]!.generationId]));
   check("each part links to the next", gens.slice(0, -1).every((g, i) => g.continuedAs === gens[i + 1]!.generationId), gens.map((g) => g.continuedAs));
-  check("stopped within the Console's part limit (3)", gens.length <= 3, gens.length);
+  const limit = Number(process.env.EXPECT_MAX_PARTS ?? 2);
+  check(`stopped within the Console's part limit (${limit})`, gens.length <= limit, gens.length);
+  const last = gens.at(-1)!;
+  const failing = (last.checks?.verification?.failures ?? []) as string[];
+  check("no success claim when the final checks failed", !failing.length || !/\b(all (checks|tests) pass(ed)?|everything works|fully working)\b/i.test(String(last.message ?? "")), { failing: failing.slice(0, 2), message: String(last.message ?? "").slice(0, 160) });
+  check("nothing was deployed or published by the task", !msgs.some((m) => /deploy|publish/i.test(String(m.type))) && !gens.some((g) => g.deployed || g.published), null);
+  check("the whole task's cost and time are on the last part", gens.length < 2 || (last.taskTotals?.parts === gens.length && Math.abs(last.taskTotals.chargedMicro - gens.reduce((s2, g) => s2 + Number(g.chargedMicro), 0)) <= gens.length), last.taskTotals);
+  console.log(`  KIND=${process.env.LONG_KIND ?? "build"} parts=${gens.length} charged=$${(gens.reduce((s2, g) => s2 + Number(g.chargedMicro), 0) / 1e6).toFixed(2)} raw=$${(gens.reduce((s2, g) => s2 + Number(g.rawCostMicro ?? 0), 0) / 1e6).toFixed(2)} minutes=${minutes} final_checks=${failing.length ? "failing" : "ok"}`);
   check("later parts built on earlier work (files from part 1 still there)", (gens[0]?.files ?? []).filter((f: string) => !(f in files)).length === 0, (gens[0]?.files ?? []).filter((f: string) => !(f in files)));
   check("every later part changed files (no part spent its time only re-reading)", gens.slice(1).every((g) => (g.files ?? []).length > 0), gens.map((g) => (g.files ?? []).length));
   check("no bare 'Done.' when time ran out", !dones.some((d) => /^Done\.?$/.test(String(d.message ?? "").trim().split("\n")[0]!) && (d.continues || gens.at(-1)?.stopped === "time")), dones.map((d) => String(d.message).slice(0, 60)));
-  check("the app was built", Object.keys(files).filter((f) => /\.(jsx|tsx)$/.test(f)).length >= 5, Object.keys(files).length);
+  if (!SEED) check("the app was built", Object.keys(files).filter((f) => /\.(jsx|tsx)$/.test(f)).length >= 5, Object.keys(files).length);
   check("each part was charged its own usage", gens.every((g) => Number(g.chargedMicro) > 0), gens.map((g) => g.chargedMicro));
   const resv = await Promise.all(gens.map((g) => ddb.send(new GetCommand({ TableName: h.out.TableName, Key: { PK: `USER#${h.sub}`, SK: `RESV#${g.generationId}` } }))));
   check("every part's reservation was settled", resv.every((r) => !r.Item), resv.map((r) => Boolean(r.Item)));
@@ -95,8 +91,6 @@ try {
   const live = await ddb.send(new GetCommand({ TableName: h.out.TableName, Key: { PK: `PROJECT#${pid}`, SK: "LIVE" } }));
   check("nothing left marked as running on the project", !live.Item, live.Item);
 } finally {
-  await lambda.send(new UpdateFunctionConfigurationCommand({ FunctionName: WORKER, Timeout: original })).then(settle).catch((e) => console.error("RESTORE FAILED: set the worker timeout back by hand", e));
-  console.log(`restored ${WORKER} timeout to ${original}s`);
   await h.teardown();
 }
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");

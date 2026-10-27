@@ -120,6 +120,23 @@ export default function AiOperationsPage() {
               </Card>
             </div>
 
+            {ai.longTasks && (() => {
+              const lt = ai.longTasks!;
+              const ended = lt.finished + lt.unfinished + lt.stopped;
+              return (
+                <Card title="Long tasks (30 days)">
+                  <div className="p-4">
+                    <MetricGrid>
+                      <Metric label="Multi-part tasks" value={num(ended)} hint={`${num(lt.handoffs)} hand-offs · ${ended ? (lt.parts / ended).toFixed(1) : "0"} parts on average`} />
+                      <Metric label="Finished" value={pct(ended ? Math.round((lt.finished / ended) * 1000) / 10 : null)} hint={`${num(lt.finished)} finished · ${num(lt.unfinished)} out of time · ${num(lt.stopped)} stopped`} tone={ended && lt.unfinished / ended > 0.3 ? "warn" : undefined} />
+                      <Metric label="Avg per task" value={ended ? usd(Math.round(lt.chargedMicro / ended)) : "—"} hint={`real cost ${ended ? usd(Math.round(lt.rawMicro / ended)) : "—"} · ${ended ? Math.round(lt.ms / ended / 60_000) : 0} min`} />
+                      <Metric label="Agent errors (all tasks)" value={num(lt.agentErrors)} hint={`${num(lt.timeStops)} parts stopped for time`} tone={lt.agentErrors ? "warn" : undefined} />
+                    </MetricGrid>
+                  </div>
+                </Card>
+              );
+            })()}
+
             <Card
               title={`Regression runs (${evals.runs.length})`}
               actions={
