@@ -101,7 +101,9 @@ try {
   // ── Scale plan: collaborators ──────────────────────────────────────────
   await setPlan(subA, "SCALE");
   const meScale = (await A("GET", "/me")).body;
-  check("Scale: every enabled model available, Boost on", meScale.models.every((m: { available: boolean }) => m.available) && meScale.models.some((m: { id: string }) => m.id === "claude-opus-4-6") && meScale.limits.boost === true && meScale.limits.parallelTasks === 4, meScale.limits);
+  // Opus is Team-only (Codaq Max); Scale has Sonnet and Haiku with Fast and Pro.
+  const scaleModel = (id: string) => meScale.models.find((m: { id: string }) => m.id === id)?.available;
+  check("Scale: Sonnet available, Opus locked (Team), Boost on", scaleModel("claude-sonnet-4-6") === true && scaleModel("claude-opus-4-6") !== true && meScale.limits.boost === true && meScale.limits.parallelTasks === 4, { limits: meScale.limits, models: meScale.models.filter((m: { available: boolean }) => m.available).map((m: { id: string }) => m.id) });
   const emailB = `ooto+ws${Date.now().toString(36)}@simulator.amazonses.com`;
   const pwB = "Collab-Passw0rd-1";
   await hx.resetSignupCounters();
