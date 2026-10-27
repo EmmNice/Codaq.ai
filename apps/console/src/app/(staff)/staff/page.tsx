@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Lock } from "lucide-react";
-import { ADMIN_ROLE_DESCRIPTIONS, isAdminRole } from "@codaq/core";
+import { ADMIN_ROLE_DESCRIPTIONS, DEPARTMENT_DESCRIPTIONS, DEPARTMENT_LABELS, DEPARTMENTS, isAdminRole, type Department } from "@codaq/core";
 import { Alert, cn } from "@codaq/ui";
 import { Shell } from "@/components/shell";
 import { useStaff } from "@/components/staff-session";
@@ -15,11 +15,12 @@ export default function StaffPage() {
   const { staff } = useStaff();
   const allowed = can.manageStaff(staff.role);
   const { data, error, loading, refresh } = useLoad(() => (allowed ? adminApi.staff() : Promise.resolve(null)), [allowed]);
-  const [form, setForm] = useState({ email: "", role: "" });
+  const [form, setForm] = useState<{ email: string; role: string; departments: Department[] }>({ email: "", role: "", departments: [] });
   const [formError, setFormError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [action, setAction] = useState<{ sub: string; email: string; kind: "revoke" | "role"; role?: string } | null>(null);
+  const [action, setAction] = useState<{ sub: string; email: string; kind: "revoke" | "role" | "departments"; role?: string; departments?: Department[] } | null>(null);
+  const [editDeps, setEditDeps] = useState<{ sub: string; email: string; departments: Department[] } | null>(null);
 
   if (!allowed) {
     return (
@@ -34,10 +35,11 @@ export default function StaffPage() {
     setFormError(null);
     if (!form.email.includes("@")) return setFormError("Enter a valid email address.");
     if (!form.role) return setFormError("Choose a role.");
+    if (!form.departments.length) return setFormError("Choose at least one department.");
     setBusy(true);
     try {
-      const r = await adminApi.inviteStaff({ email: form.email.trim().toLowerCase(), role: form.role, reason: `Invited ${form.email} as ${form.role}` });
-      setForm({ email: "", role: "" });
+      const r = await adminApi.inviteStaff({ email: form.email.trim().toLowerCase(), role: form.role, departments: form.departments, reason: `Invited ${form.email} as ${form.role} (${form.departments.join(", ")})` });
+      setForm({ email: "", role: "", departments: [] });
       setNotice(r.note);
       await refresh();
     } catch (e) {
@@ -50,8 +52,10 @@ export default function StaffPage() {
   const run = async (reason: string) => {
     if (!action) return;
     if (action.kind === "revoke") await adminApi.revokeStaff(action.sub, reason);
+    else if (action.kind === "departments" && action.departments) await adminApi.setStaffDepartments(action.sub, action.departments, reason);
     else if (action.role) await adminApi.changeStaffRole(action.sub, action.role, reason);
-    setNotice(action.kind === "revoke" ? "Access revoked and sessions terminated." : "Role updated.");
+    setNotice(action.kind === "revoke" ? "Access revoked and sessions terminated." : action.kind === "departments" ? "Departments updated." : "Role updated.");
+    setEditDeps(null);
     await refresh();
   };
 
@@ -82,6 +86,8 @@ export default function StaffPage() {
               </button>
             </div>
             {describeRole(form.role) && <p className="text-[11px] text-slate-2">{roleLabel(form.role)}: {describeRole(form.role)}</p>}
+            <DepartmentPicker value={form.departments} onChange={(departments) => setForm({ ...form, departments })} />
+            <p className="text-[11px] text-slate">The role decides what they can do; the department decides which support tickets come to them. They add their full name when they first sign in.</p>
           </div>
         </Card>
 
@@ -89,14 +95,17 @@ export default function StaffPage() {
           {data && (
             <>
               <Card title={`Admins (${data.staff.length})`} actions={<button type="button" className="text-xs text-accent-300 hover:underline" onClick={() => void refresh()}>Refresh</button>}>
-                <Table head={["Email", "Role", "Status", "Added", ""]} empty={data.staff.length === 0 && "No staff accounts."} minWidth={760}>
+                <Table head={["Person", "Role", "Departments", "Status", "Added", ""]} empty={data.staff.length === 0 && "No staff accounts."} minWidth={760}>
                   {data.staff.map((m) => {
                     const isMe = m.sub === staff.sub;
                     // The server refuses role changes and revocation for super admins (SUPER_ADMIN_LOCKED).
                     const locked = can.isSuperAdmin(m.roles);
                     return (
                       <tr key={m.sub}>
-                        <Td className="text-white">{m.email}{isMe && <span className="ml-2 text-[11px] text-slate">(you)</span>}</Td>
+                        <Td>
+                          <p className="text-white">{m.name || <span className="text-warning">No name yet</span>}{isMe && <span className="ml-2 text-[11px] text-slate">(you)</span>}</p>
+                          <p className="text-[11px] text-slate">{m.email}{m.title ? ` · ${m.title}` : ""}</p>
+                        </Td>
                         <Td>
                           {locked ? (
                             <span className="inline-flex items-center gap-1.5 text-xs text-slate-2">
@@ -122,6 +131,17 @@ export default function StaffPage() {
                             </>
                           )}
                         </Td>
+                        <Td>
+                          <div className="flex max-w-[260px] flex-wrap items-center gap-1">
+                            {(m.departments ?? []).map((d) => (
+                              <span key={d} className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] text-slate-2">{DEPARTMENT_LABELS[d]}</span>
+                            ))}
+                            {!(m.departments ?? []).length && <span className="text-[11px] text-slate">None</span>}
+                            <button type="button" onClick={() => setEditDeps({ sub: m.sub, email: m.email, departments: m.departments ?? [] })} className="text-[11px] text-accent-300 hover:underline">
+                              Edit
+                            </button>
+                          </div>
+                        </Td>
                         <Td><Pill value={statusLabel(m)} /></Td>
                         <Td className="text-xs text-slate">{when(m.createdAt)}</Td>
                         <Td>
@@ -145,6 +165,29 @@ export default function StaffPage() {
                 </Table>
               </Card>
 
+              {editDeps && (
+                <Card title={`Departments for ${editDeps.email}`}>
+                  <div className="space-y-3 p-4">
+                    <DepartmentPicker value={editDeps.departments} onChange={(departments) => setEditDeps({ ...editDeps, departments })} />
+                    <div className="flex gap-2">
+                      <button type="button" disabled={!editDeps.departments.length} onClick={() => setAction({ sub: editDeps.sub, email: editDeps.email, kind: "departments", departments: editDeps.departments })} className="btn-primary px-4 py-2 text-xs disabled:opacity-50">Save departments</button>
+                      <button type="button" onClick={() => setEditDeps(null)} className="btn-ghost px-3 py-2 text-xs">Cancel</button>
+                    </div>
+                  </div>
+                </Card>
+              )}
+
+              <Card title="Departments">
+                <dl className="grid gap-px bg-line-soft sm:grid-cols-2">
+                  {DEPARTMENTS.map((d) => (
+                    <div key={d} className="bg-charcoal px-4 py-3">
+                      <dt className="text-xs font-medium text-white">{DEPARTMENT_LABELS[d]}</dt>
+                      <dd className="mt-0.5 text-[11px] text-slate">{DEPARTMENT_DESCRIPTIONS[d]}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </Card>
+
               <Card title="What each role can do">
                 <dl className="grid gap-px bg-line-soft sm:grid-cols-2">
                   {[...new Set(["SUPER_ADMIN", ...roles])].map((r) => (
@@ -161,11 +204,12 @@ export default function StaffPage() {
 
               {data.invites.length > 0 && (
                 <Card title="Recent invitations">
-                  <Table head={["Email", "Role", "Status", "Invited by", "Expires"]} minWidth={680}>
+                  <Table head={["Email", "Role", "Departments", "Status", "Invited by", "Expires"]} minWidth={760}>
                     {data.invites.map((i) => (
                       <tr key={i.id}>
                         <Td className="text-white">{i.email}</Td>
                         <Td className="text-xs">{roleLabel(i.role)}</Td>
+                        <Td className="text-xs text-slate-2">{(i.departments ?? []).map((d) => DEPARTMENT_LABELS[d]).join(", ") || "—"}</Td>
                         <Td><Pill value={i.status} /></Td>
                         <Td className="text-xs text-slate">{i.invitedBy ?? "—"}</Td>
                         <Td className="text-xs text-slate">{when(i.expiresAt)}</Td>
@@ -181,17 +225,45 @@ export default function StaffPage() {
 
       <ReasonDialog
         open={Boolean(action)}
-        title={action?.kind === "revoke" ? `Revoke ${action?.email}?` : `Change ${action?.email} to ${roleLabel(action?.role)}?`}
+        title={action?.kind === "revoke" ? `Revoke ${action?.email}?` : action?.kind === "departments" ? `Change ${action?.email}'s departments?` : `Change ${action?.email} to ${roleLabel(action?.role)}?`}
         description={
           action?.kind === "revoke"
             ? "This disables the account, strips all roles and terminates every active session immediately."
-            : "The new role takes effect immediately; the admin is signed out so the change applies to their next sign-in."
+            : action?.kind === "departments"
+              ? `New departments: ${(action.departments ?? []).map((d) => DEPARTMENT_LABELS[d]).join(", ")}. Tickets for these departments can be handed to them.`
+              : "The new role takes effect immediately; the admin is signed out so the change applies to their next sign-in."
         }
-        confirmLabel={action?.kind === "revoke" ? "Revoke access" : "Change role"}
+        confirmLabel={action?.kind === "revoke" ? "Revoke access" : action?.kind === "departments" ? "Save departments" : "Change role"}
         danger={action?.kind === "revoke"}
         onClose={() => setAction(null)}
         onConfirm={run}
       />
     </Shell>
+  );
+}
+
+/** Choose one or more departments (chips). */
+function DepartmentPicker({ value, onChange }: { value: Department[]; onChange: (v: Department[]) => void }) {
+  return (
+    <fieldset>
+      <legend className="text-xs font-medium text-slate-2">Departments</legend>
+      <div className="mt-1.5 flex flex-wrap gap-2">
+        {DEPARTMENTS.map((d) => {
+          const on = value.includes(d);
+          return (
+            <button
+              key={d}
+              type="button"
+              aria-pressed={on}
+              title={DEPARTMENT_DESCRIPTIONS[d]}
+              onClick={() => onChange(on ? value.filter((x) => x !== d) : [...value, d])}
+              className={cn("rounded-full border px-3 py-1 text-xs transition", on ? "border-accent bg-accent/15 text-white" : "border-line text-slate-2 hover:text-white")}
+            >
+              {DEPARTMENT_LABELS[d]}
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
   );
 }

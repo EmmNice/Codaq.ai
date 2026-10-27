@@ -7,6 +7,8 @@ import { getConfig } from "./config";
 /** Typed client for the Codaq Admin API (services/api/src/admin/handler.ts). */
 
 /** Any assigned role name (seven enterprise roles + three legacy roles). */
+import type { Department } from "@codaq/core";
+export type { Department };
 export type Role = AdminRole | string;
 export type AccountStatus = "ACTIVE" | "PAUSED" | "FLAGGED_FOR_FRAUD" | "SUSPENDED" | "BANNED" | "PENDING_DELETION";
 export type Plan = "FREE" | "PAYG" | "PRO" | "SCALE" | "TEAM";
@@ -18,6 +20,11 @@ export interface Staff {
   role: Role;
   roles?: string[];
   permissions?: string[];
+  /** From the staff profile. A staff member must add their full name before using the console. */
+  name?: string;
+  title?: string;
+  departments?: Department[];
+  profileComplete?: boolean;
 }
 
 export interface Overview {
@@ -577,15 +584,19 @@ export const adminApi = {
   rejectCredit: (id: string, reason: string) => call<{ request: CreditRequest }>(`/v1/credit-requests/${enc(id)}/reject`, { body: { reason } }),
   revokeCredit: (id: string, reason: string) => call<{ request: CreditRequest; reclaimedMicro: number }>(`/v1/credit-requests/${enc(id)}/revoke`, { body: { reason } }),
 
-  tickets: (p: { status?: string; cursor?: string | null; channel?: "live" } = {}) => call<{ tickets: Ticket[]; cursor: Cursor }>(`/v1/support/tickets${qs(p)}`),
-  ticket: (id: string) => call<{ ticket: Ticket; messages: TicketMessage[] }>(`/v1/support/tickets/${enc(id)}`),
+  tickets: (p: { status?: string; cursor?: string | null; channel?: "live"; department?: string; mine?: "1" } = {}) => call<{ tickets: Ticket[]; cursor: Cursor }>(`/v1/support/tickets${qs(p)}`),
+  ticket: (id: string) => call<TicketDetail>(`/v1/support/tickets/${enc(id)}`),
+  assignees: () => call<{ assignees: Assignee[]; departments: Department[] }>("/v1/support/assignees"),
+  transferTicket: (id: string, body: { department: Department; assigneeSub?: string; note: string }) => call<TicketDetail>(`/v1/support/tickets/${enc(id)}/transfer`, { body }),
+  updateProfile: (body: { fullName: string; title?: string }) => call<{ profile: { fullName: string; title?: string; departments: Department[] } }>("/v1/me/profile", { method: "PUT", body }),
+  setStaffDepartments: (sub: string, departments: Department[], reason: string) => call<{ profile: unknown }>(`/v1/staff/${enc(sub)}/departments`, { body: { departments, reason } }),
   ambassadors: (p: { status?: string; cursor?: string | null } = {}) => call<{ applications: AmbassadorApplication[]; cursor: Cursor }>(`/v1/ambassadors${qs(p)}`),
   decideAmbassador: (sub: string, body: { decision: "approved" | "rejected"; note?: string; reason: string }) =>
     call<{ application: AmbassadorApplication }>(`/v1/ambassadors/${encodeURIComponent(sub)}/decision`, { body }),
   replyTicket: (id: string, body: string, internal: boolean) =>
-    call<{ ticket: Ticket; messages: TicketMessage[] }>(`/v1/support/tickets/${enc(id)}/reply`, { body: { body, internal } }),
+    call<TicketDetail>(`/v1/support/tickets/${enc(id)}/reply`, { body: { body, internal } }),
   updateTicket: (id: string, body: { status?: string; priority?: string; assignToMe?: boolean; unassign?: boolean }) =>
-    call<{ ticket: Ticket; messages: TicketMessage[] }>(`/v1/support/tickets/${enc(id)}/update`, { body }),
+    call<TicketDetail>(`/v1/support/tickets/${enc(id)}/update`, { body }),
 
   subscriptions: (p: { filter?: SubscriptionFilter; cursor?: string | null } = {}) => call<{ subscriptions: SubscriptionRow[]; cursor: Cursor }>(`/v1/subscriptions${qs(p)}`),
   subscriptionAction: (sub: string, body: SubscriptionAction) =>
@@ -612,7 +623,7 @@ export const adminApi = {
     call<{ reply: string; topic: string; needsHuman: boolean; handoff: { available: boolean; reason?: string } }>("/v1/knowledge/test", { body: { question } }),
 
   staff: () => call<StaffList>("/v1/staff"),
-  inviteStaff: (body: { email: string; role: string; reason: string }) => call<{ invite: StaffInvite; note: string }>("/v1/staff/invite", { body }),
+  inviteStaff: (body: { email: string; role: string; departments: Department[]; reason: string }) => call<{ invite: StaffInvite; note: string }>("/v1/staff/invite", { body }),
   changeStaffRole: (sub: string, role: string, reason: string) => call<{ ok: true; email: string; role: string }>(`/v1/staff/${enc(sub)}/role`, { body: { role, reason } }),
   revokeStaff: (sub: string, reason: string) => call<{ ok: true; email: string }>(`/v1/staff/${enc(sub)}/revoke`, { body: { reason } }),
 };
@@ -652,6 +663,9 @@ export interface Ticket {
   messageCount: number;
   lastAuthor: "customer" | "staff";
   assignee?: string;
+  assigneeName?: string;
+  assigneeSub?: string;
+  department?: Department;
   createdAt: string;
   updatedAt: string;
   /** "live": live chat (paid plans), answered on screen in real time. */
@@ -667,9 +681,35 @@ export interface TicketMessage {
   context?: string;
 }
 
+export interface TicketEvent {
+  id: string;
+  kind: "assigned" | "unassigned" | "transferred" | "status" | "priority";
+  byName: string;
+  byEmail: string;
+  note?: string;
+  from?: string;
+  to?: string;
+  createdAt: string;
+}
+export interface TicketDetail {
+  ticket: Ticket;
+  messages: TicketMessage[];
+  events?: TicketEvent[];
+}
+export interface Assignee {
+  sub: string;
+  name: string;
+  email: string;
+  title?: string;
+  departments: Department[];
+}
+
 export interface StaffMember {
   sub: string;
   email: string;
+  name?: string;
+  title?: string;
+  departments?: Department[];
   roles: string[];
   primaryRole: string | null;
   enabled: boolean;
@@ -680,6 +720,7 @@ export interface StaffInvite {
   id: string;
   email: string;
   role: string;
+  departments?: Department[];
   status: string;
   invitedBy?: string;
   expiresAt: string;
@@ -697,6 +738,7 @@ export interface StaffList {
   staff: StaffMember[];
   invites: StaffInvite[];
   assignableRoles: string[];
+  departments?: Department[];
 }
 
 export type CreditRequestStatus = "pending" | "approved" | "rejected" | "expired" | "revoked";

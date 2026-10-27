@@ -20,6 +20,8 @@ export interface Staff {
   role: string;
   /** Effective permissions (union of all roles). */
   perms: Set<Permission>;
+  /** Full name from their staff profile (required before they can act). */
+  name?: string;
 }
 
 export function staffFrom(event: APIGatewayProxyEventV2WithJWTAuthorizer): Staff {

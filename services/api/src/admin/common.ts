@@ -64,5 +64,5 @@ export function rate(n: number, d: number): number | null {
 }
 
 export function staffAudit(staff: Staff, action: string, target: string, details: Record<string, unknown>) {
-  return audit({ actor: `staff:${staff.sub}`, action: `STAFF_${action}`, target, details: { ...details, staffEmail: staff.email, staffRole: staff.role } });
+  return audit({ actor: `staff:${staff.sub}`, action: `STAFF_${action}`, target, details: { ...details, staffName: staff.name, staffEmail: staff.email, staffRole: staff.role } });
 }
