@@ -237,7 +237,7 @@ export async function setCampaign(id: string, fields: Partial<Pick<Campaign, "st
   }
   const adds = Object.entries(add ?? {}).filter(([, v]) => v);
   for (const [k, v] of adds) values[`:c_${k}`] = v;
-  names["#c"] = "counts";
+  if (adds.length) names["#c"] = "counts";
   await ddb.send(
     new UpdateCommand({
       TableName: env.tableName,

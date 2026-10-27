@@ -24,6 +24,10 @@ vi.mock("./db.js", () => ({
         return {};
       }
       if (name === "UpdateCommand") {
+        // Like DynamoDB: every name and value passed must be used in the expressions.
+        const expr = `${i.UpdateExpression ?? ""} ${i.ConditionExpression ?? ""}`;
+        for (const n of Object.keys(i.ExpressionAttributeNames ?? {})) if (!expr.includes(n)) throw new Error(`unused name ${n}`);
+        for (const n of Object.keys(i.ExpressionAttributeValues ?? {})) if (!new RegExp(`${n}(?![\\w])`).test(expr)) throw new Error(`unused value ${n}`);
         const key = k(i.Key);
         const cur = m.items.get(key);
         const v = i.ExpressionAttributeValues ?? {};
@@ -137,6 +141,14 @@ describe("outreach sending", () => {
     m.items.set("OUTREACH#c1|R#u1", { ...row });
     m.sesError = { name: "MessageRejected" };
     expect(await sendOne("c1", "u1")).toBe("failed");
+  });
+});
+
+describe("campaign updates", () => {
+  it("a status-only update is a valid request (the expand step does this first)", async () => {
+    const { setCampaign } = await import("./outreach.js");
+    await expect(setCampaign("c1", { status: "expanding" })).resolves.toBeUndefined();
+    await expect(setCampaign("c1", {}, { sent: 1 })).resolves.toBeUndefined();
   });
 });
 

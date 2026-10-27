@@ -134,7 +134,8 @@ export async function previewOutreach(staff: Staff, b: z.infer<typeof PreviewBod
 /** Sends the email to the caller's own reply-to inbox, rendered with their own details. */
 export async function testOutreach(staff: Staff, b: z.infer<typeof TestBody>) {
   contentOrThrow(b.subject, b.body);
-  const [sender, policy] = await Promise.all([senderFor(staff), footerReady()]);
+  const sender = await senderFor(staff);
+  const policy = await footerReady();
   if ((await hit("OUTREACH_TEST", staff.sub, DAY)) > 30) throw new HttpError(429, "RATE_LIMITED", "That's a lot of test emails today. Try again tomorrow.");
   const me = { sub: staff.sub, email: sender.replyTo, name: staff.name ?? sender.name, customerId: "cdq_example123", plan: "PRO" };
   const mail = renderOutreach(b, valuesFor(me, sender), policy, `${env.publicSiteUrl}/unsubscribe?t=test`);
@@ -152,7 +153,8 @@ export async function testOutreach(staff: Staff, b: z.infer<typeof TestBody>) {
 
 export async function startCampaign(staff: Staff, b: z.infer<typeof CampaignBody>) {
   contentOrThrow(b.subject, b.body);
-  const [sender, policy] = await Promise.all([senderFor(staff), footerReady()]);
+  const sender = await senderFor(staff);
+  const policy = await footerReady();
   const audience = await previewAudience(b.segment as OutreachSegment);
   const count = Math.min(audience.count, policy.maxRecipientsPerCampaign);
   if (!count) throw new HttpError(400, "EMPTY_AUDIENCE", "No customers match this audience (people who opted out are always left out).");
