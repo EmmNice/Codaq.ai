@@ -1,5 +1,6 @@
 "use client";
 
+import { can } from "@codaq/core";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Check, Copy, ExternalLink, Globe, Loader2, RefreshCw, Trash2 } from "lucide-react";
@@ -122,7 +123,7 @@ export function DomainsPanel({ project }: { project: Project }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
-  const owner = project.role !== "editor";
+  const owner = can(project.role ?? "owner", "publish");
 
   const load = useCallback(() => api<NonNullable<typeof info>>(`/projects/${project.projectId}/domain`).then(setInfo, (e) => setError((e as Error).message)), [project.projectId]);
   useEffect(() => {

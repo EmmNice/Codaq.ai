@@ -40,7 +40,7 @@ export const DOC_CATEGORIES: DocCategory[] = [
       d("account/create-account", "Creating an account", "Sign-up, email verification, the free credit and the one-account-per-email rule."),
       d("account/sign-in-and-security", "Signing in and account security", "Passwords, resets, two-factor authentication, sessions and paused accounts."),
       d("account/profile-and-settings", "Profile and settings", "Name, username, customer ID, appearance, AI defaults and connected accounts."),
-      d("account/workspaces-and-collaborators", "Workspaces and collaborators", "Group projects, invite people, and who pays for what."),
+      d("account/workspaces-and-collaborators", "Workspaces and collaborators", "Group projects, invite people with roles, and who pays for what."),
       d("account/notifications", "Notifications, recaps and exports", "Agent sounds and alerts, emails, the weekly recap and exporting all your apps."),
       d("account/close-account", "Closing or deleting your account", "What happens when you close an account, the 14-day restore window and what's kept."),
     ],
@@ -59,7 +59,7 @@ export const DOC_CATEGORIES: DocCategory[] = [
       d("building/secrets-and-env", "API keys and environment variables", "How to give your app secrets safely, and where they're used."),
       d("building/running-code", "Running backends in the Console", "Run Python, Node and Go servers, daily minutes and what they cost."),
       d("building/databases", "Databases", "Managed PostgreSQL-compatible databases for your apps, and how they're billed."),
-      d("building/images-and-logos", "Images and logos", "Stock photos, generated images and the logo kit."),
+      d("building/images-and-logos", "Images, logos and designs", "Stock photos, generated and edited images, the logo kit and graphic design."),
     ],
   },
   {

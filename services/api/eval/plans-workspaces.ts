@@ -129,11 +129,11 @@ try {
   check("the invitation can't be used twice", reuse.status === 404, reuse.status);
 
   const listB = (await B("GET", "/projects")).body.projects ?? [];
-  check("B sees the shared project, marked as shared", listB.some((p: { projectId: string; role: string }) => p.projectId === pShared && p.role === "editor"), listB.map((p: { name: string }) => p.name));
+  check("B sees the shared project, marked as shared", listB.some((p: { projectId: string; role: string }) => p.projectId === pShared && p.role === "developer"), listB.map((p: { name: string }) => p.name));
   check("B does NOT see A's personal projects", !listB.some((p: { projectId: string }) => p.projectId === pPrivate || p.projectId === pFree));
   check("B: A's personal project → 404", (await B("GET", `/projects/${pPrivate}`)).status === 404);
   const openB = await B("GET", `/projects/${pShared}`);
-  check("B opens the shared project", openB.status === 200 && openB.body.files?.["notes.md"] === "AGENCY-SHARED" && openB.body.project?.role === "editor");
+  check("B opens the shared project", openB.status === 200 && openB.body.files?.["notes.md"] === "AGENCY-SHARED" && openB.body.project?.role === "developer");
   const saveB = await B("PUT", `/projects/${pShared}/files`, { files: { ...openB.body.files, "notes.md": "edited by B" }, baseVersion: openB.body.project.version });
   const afterA = await A("GET", `/projects/${pShared}`);
   check("B's edit is saved to A's project (A sees it)", saveB.status === 200 && afterA.body.files?.["notes.md"] === "edited by B", { status: saveB.status });
@@ -148,10 +148,10 @@ try {
   check("B's agent task saves into A's project", Boolean(run.done) && String(v2.body.files?.["src/App.jsx"] ?? "").includes("Edited by the collaborator"), { error: run.error, model: run.model });
   check("the task is billed to B, not the owner", balA1 === balA0, { balA0, balA1 });
   check("B can't publish the shared project", (await B("POST", `/projects/${pShared}/publish`, {})).status >= 400);
-  check("B can't change its settings", (await B("PUT", `/projects/${pShared}/settings`, { hideBadge: true })).status === 404);
+  check("B (developer) can't change its settings (403)", (await B("PUT", `/projects/${pShared}/settings`, { hideBadge: true })).status === 403);
   check("B can't delete it", (await B("DELETE", `/projects/${pShared}`)).status === 404);
-  check("B can't read its secrets (env)", (await B("GET", `/projects/${pShared}/env`)).status === 404);
-  check("B can't invite others", (await B("POST", `/workspaces/${wsId}/invites`, { email: "x@example.com" })).status === 404);
+  check("B (developer) can't read its secrets (403)", (await B("GET", `/projects/${pShared}/env`)).status === 403);
+  check("B (developer) can't invite others (403)", (await B("POST", `/workspaces/${wsId}/invites`, { email: "x@example.com" })).status === 403);
   check("B can't delete the workspace", (await B("DELETE", `/workspaces/${wsId}`)).status === 404);
   const membersB = await B("GET", `/workspaces/${wsId}/members`);
   check("B sees members but not pending invites", membersB.status === 200 && membersB.body.invites.length === 0 && membersB.body.members.length === 2);

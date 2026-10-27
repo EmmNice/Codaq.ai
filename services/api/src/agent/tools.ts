@@ -131,9 +131,15 @@ export type Decision = "approved" | "denied" | "timeout";
 
 export interface MediaTools {
   /** Generates and stores one image; returns its permanent URL. Throws with a user-safe message. */
-  generateImage?: (req: { prompt: string; negativePrompt?: string; aspectRatio: string }) => Promise<{ url: string }>;
+  generateImage?: (req: { prompt: string; negativePrompt?: string; aspectRatio: string; quality?: "standard" | "pro" | "premium" }) => Promise<{ url: string }>;
   /** Images still allowed in this task. */
   imagesLeft?: () => number;
+  /** Price per image for each quality, in the customer's money (e.g. "$0.12"), for the model to mention. */
+  imagePrices?: Record<"standard" | "pro" | "premium", string>;
+  /** Edits one of Codaq's stored images (remove background, swap an object, sharpen and enlarge). */
+  editImage?: (req: { action: "remove_background" | "replace" | "upscale"; image: string; search?: string; prompt?: string }) => Promise<{ url: string }>;
+  /** Stores a rendered design (base64 PNG) and records it for the reply's Designs card. */
+  storeDesign?: (req: { png: string; name: string; format: string; width: number; height: number }) => Promise<{ url: string }>;
   /** Names of the files the user attached to this message. */
   attachmentNames?: string[];
   /** Publishes one attached image to the permanent assets CDN so the app can show it. */
@@ -222,6 +228,35 @@ function execOutput(r: ExecResult) {
     stdout: redact(r.stdout),
     stderr: redact(r.stderr),
   };
+}
+
+/** Exact pixel sizes of common design formats. */
+export const GRAPHIC_SIZES: Record<string, { width: number; height: number }> = {
+  "instagram-post": { width: 1080, height: 1080 },
+  "instagram-portrait": { width: 1080, height: 1350 },
+  story: { width: 1080, height: 1920 },
+  "facebook-post": { width: 1200, height: 630 },
+  "x-post": { width: 1600, height: 900 },
+  "linkedin-post": { width: 1200, height: 627 },
+  "youtube-thumbnail": { width: 1280, height: 720 },
+  poster: { width: 1240, height: 1754 },
+  flyer: { width: 1275, height: 1650 },
+  banner: { width: 1920, height: 600 },
+  "business-card": { width: 1050, height: 600 },
+};
+const MAX_DESIGNS = 8;
+const designs = new WeakMap<object, number>();
+
+/** A tiny React app that shows the design at its exact size (rendered by the browser check). */
+export function graphicApp(html: string, css: string, size: { width: number; height: number }): string {
+  const base = `html,body,#root{margin:0;padding:0;width:${size.width}px;height:${size.height}px;overflow:hidden;background:#fff}.codaq-graphic{width:${size.width}px;height:${size.height}px;position:relative;overflow:hidden}`;
+  return `const CSS = ${JSON.stringify(base + css)};\nconst HTML = ${JSON.stringify(html)};\nexport default function App() {\n  return (<><style>{CSS}</style><div className="codaq-graphic" dangerouslySetInnerHTML={{ __html: HTML }} /></>);\n}\n`;
+}
+
+/** The same design as a standalone HTML file, saved in the project so it can be changed later. */
+export function graphicSource(name: string, html: string, css: string, size: { width: number; height: number }): string {
+  const esc = name.replace(/[<>&"]/g, "");
+  return `<!doctype html>\n<html><head><meta charset="utf-8"><title>${esc}</title>\n<!-- Codaq design: ${size.width}x${size.height}px. Ask Codaq to change it and render it again. -->\n<style>html,body{margin:0}.codaq-graphic{width:${size.width}px;height:${size.height}px;position:relative;overflow:hidden}\n${css}</style></head>\n<body><div class="codaq-graphic">\n${html}\n</div></body></html>\n`;
 }
 
 export const TOOLS = [
@@ -622,6 +657,7 @@ export const TOOLS = [
       aspectRatio: z.enum(["16:9", "21:9", "3:2", "5:4", "1:1", "4:5", "2:3", "9:16"]),
       avoid: z.string().max(300).optional(),
       section: z.string().max(40).optional(),
+      quality: z.enum(["standard", "pro", "premium"]).optional(),
     }),
     jsonSchema: {
       type: "object",
@@ -630,6 +666,12 @@ export const TOOLS = [
         aspectRatio: { type: "string", enum: ["16:9", "21:9", "3:2", "5:4", "1:1", "4:5", "2:3", "9:16"], description: "16:9 or 21:9 for heroes, 4:5 for products, 1:1 for cards" },
         avoid: { type: "string", description: "Things to keep out of the image" },
         section: { type: "string", description: "Where it will be used, e.g. hero" },
+        quality: {
+          type: "string",
+          enum: ["standard", "pro", "premium"],
+          description:
+            "standard (default): fast, cheapest, fine for app photos. pro: richer detail for marketing visuals. premium: the best quality, for posters, ads and hero artwork the user will print or post. Costs rise with quality, so use pro/premium for designs and when the user asks for professional or high-quality images.",
+        },
       },
       required: ["prompt", "aspectRatio"],
     },
@@ -644,17 +686,107 @@ export const TOOLS = [
         return { ok: false, error: "Image models garble text. Build logos, wordmarks and any lettering in code (inline SVG/CSS), and generate only the photo/illustration without text." };
       }
       try {
-        const img = await ctx.media.generateImage({ prompt: input.prompt, negativePrompt: input.avoid, aspectRatio: input.aspectRatio });
+        const img = await ctx.media.generateImage({ prompt: input.prompt, negativePrompt: input.avoid, aspectRatio: input.aspectRatio, quality: input.quality });
         return {
           ok: true,
           url: img.url,
           aspectRatio: input.aspectRatio,
+          quality: input.quality ?? "standard",
+          ...(ctx.media.imagePrices ? { cost: ctx.media.imagePrices[input.quality ?? "standard"] } : {}),
           imagesLeft: ctx.media.imagesLeft?.() ?? 0,
           usage: `Use the url as-is in <img src> with a descriptive alt, object-cover and aspect-[${input.aspectRatio.replace(":", "/")}]. It is permanent; don't re-generate the same image.`,
         };
       } catch (e) {
         return { ok: false, error: `${(e as Error).message} Rephrase the prompt, or use find_images / a designed block instead.` };
       }
+    },
+  }),
+
+  define({
+    name: "edit_image",
+    description:
+      "Edit an image Codaq made or published for this project (a generate_image/create_graphic/use_attachment URL): remove_background (a clean cut-out with a transparent background, e.g. a product photo), replace (swap one object for another: search what to change, prompt what to put there), or upscale (sharper and 4× larger, for print or a crisp hero; up to about 1 megapixel in). Costs the user credit. Returns a new permanent PNG URL; the original stays.",
+    schema: z.object({
+      action: z.enum(["remove_background", "replace", "upscale"]),
+      image: z.string().url().max(500),
+      search: z.string().max(300).optional(),
+      prompt: z.string().max(1000).optional(),
+    }),
+    jsonSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["remove_background", "replace", "upscale"] },
+        image: { type: "string", description: "URL of an image Codaq stored for this project" },
+        search: { type: "string", description: "replace only: the object to change, e.g. 'the coffee cup'" },
+        prompt: { type: "string", description: "replace only: what to put there, e.g. 'a glass of iced latte with a striped straw'" },
+      },
+      required: ["action", "image"],
+    },
+    summary: (i) => `edit image: ${i.action.replace("_", " ")}`,
+    available: (ctx) => Boolean(ctx.media?.editImage),
+    handler: async (input, ctx) => {
+      if (input.action === "replace" && (!input.search?.trim() || !input.prompt?.trim())) return { ok: false, error: "replace needs both search (what to change) and prompt (what to put there)." };
+      try {
+        const r = await ctx.media!.editImage!({ action: input.action, image: input.image, search: input.search, prompt: input.prompt });
+        return { ok: true, url: r.url, usage: "Use the new URL (PNG). For a cut-out, place it on a coloured or gradient background in code. Don't edit the same image the same way twice." };
+      } catch (e) {
+        return { ok: false, error: (e as Error).message };
+      }
+    },
+  }),
+
+  define({
+    name: "create_graphic",
+    description:
+      "Design a professional graphic as an image file the user can download and post or print: social posts and stories, flyers, posters, banners, ads, YouTube thumbnails, business cards, event invites, menus. You write the design in HTML + CSS at the exact size (real text, so spelling and fonts are always right); Codaq renders it to a PNG and shows it to you. Look at it critically (hierarchy, contrast, spacing, nothing cut off) and call again with fixes if needed. Use generate_image (quality pro/premium, no text) for background artwork or photos, and edit_image to cut out products. Saves the design's source to designs/<name>.html so it can be changed later.",
+    schema: z.object({
+      name: z.string().min(1).max(60),
+      format: z.enum(["instagram-post", "instagram-portrait", "story", "facebook-post", "x-post", "linkedin-post", "youtube-thumbnail", "poster", "flyer", "banner", "business-card", "custom"]),
+      width: z.number().int().min(200).max(2400).optional(),
+      height: z.number().int().min(200).max(2400).optional(),
+      html: z.string().min(20).max(40_000),
+      css: z.string().max(40_000).optional(),
+    }),
+    jsonSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Short file name, e.g. 'summer-sale-post'" },
+        format: {
+          type: "string",
+          enum: ["instagram-post", "instagram-portrait", "story", "facebook-post", "x-post", "linkedin-post", "youtube-thumbnail", "poster", "flyer", "banner", "business-card", "custom"],
+          description: "Sets the exact pixel size (custom: give width and height)",
+        },
+        width: { type: "integer", description: "custom only" },
+        height: { type: "integer", description: "custom only" },
+        html: { type: "string", description: "The design's markup. It fills a box of exactly the format's size (position:relative, overflow hidden). Images: only URLs from generate_image, edit_image, use_attachment or find_images. No scripts." },
+        css: { type: "string", description: "Styles. You may @import Google Fonts. Use large, confident type, a clear hierarchy, generous margins and strong contrast." },
+      },
+      required: ["name", "format", "html"],
+    },
+    summary: (i) => `design ${i.format.replace(/-/g, " ")}: ${i.name}`,
+    available: (ctx) => Boolean(ctx.media?.storeDesign),
+    handler: async (input, ctx) => {
+      const size = input.format === "custom" ? (input.width && input.height ? { width: input.width, height: input.height } : null) : GRAPHIC_SIZES[input.format];
+      if (!size) return { ok: false, error: "A custom format needs width and height (200-2400 px)." };
+      if (/<script\b|\son\w+\s*=|javascript:/i.test(input.html + (input.css ?? ""))) return { ok: false, error: "Designs are static: remove scripts and event handlers." };
+      const n = (designs.get(ctx) ?? 0) + 1;
+      designs.set(ctx, n);
+      if (n > MAX_DESIGNS) return { ok: false, error: `You've rendered ${MAX_DESIGNS} designs in this task. Finish with the best ones.` };
+      const slug = input.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50) || "design";
+      const r = await ctx.browser({ files: { "src/App.jsx": graphicApp(input.html, input.css ?? "", size) }, viewport: size, screenshot: true, waitMs: 1500 });
+      if (!r.screenshot) return { ok: false, error: "The design couldn't be rendered.", pageErrors: r.pageErrors.slice(0, 3) };
+      const { url } = await ctx.media!.storeDesign!({ png: r.screenshot, name: input.name, format: input.format, width: size.width, height: size.height });
+      if (!ctx.readOnly) putFile(ctx, `designs/${slug}.html`, graphicSource(input.name, input.html, input.css ?? "", size));
+      return {
+        ok: true,
+        url,
+        width: size.width,
+        height: size.height,
+        brokenImages: r.brokenImages.slice(0, 3),
+        source: ctx.readOnly ? undefined : `designs/${slug}.html`,
+        usage: "Look at the image. If anything is off (text too small or crowded, low contrast, cut off, unbalanced), call create_graphic again with the same name and the fix. When it's right, tell the user it's ready to download (the reply shows it). Don't paste the URL as code.",
+        _image: r.screenshot,
+      };
     },
   }),
 

@@ -1,5 +1,5 @@
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { customerSecurity } from "@codaq/core";
+import { customerSecurity, INVITABLE_ROLES } from "@codaq/core";
 import { activeRestriction, notificationPrefs, buildAppConfig, MODE_ORDER, MODELS, MODES, modeModelFor, minPlanForMode, modesForPlan, isPaidPlan, keys, USERNAME_PATTERN, USERNAME_RULE, purchasablePlanForModel, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
 import { z } from "zod";
 import { referralDashboard } from "../lib/referrals.js";
@@ -12,6 +12,7 @@ const VoiceBody = z.object({ audio: z.string().min(100).max(6_000_000), contentT
 const SpendingBody = z.object({ capUsd: z.number().positive().max(100_000).nullable(), warnAtPct: z.array(z.number().int().min(1).max(100)).max(10).optional(), maxConcurrent: z.number().int().min(1).max(50).nullable().optional() });
 import { getSecurityReport, listSecurityReports } from "../lib/security-reports.js";
 import { recordActivity } from "../lib/activity.js";
+import { audit } from "../lib/audit.js";
 import { listNotifications, markRead } from "../lib/notifications.js";
 import { exportStatus, startExport } from "../lib/exports.js";
 import { ddb, nowIso } from "../lib/db.js";
@@ -46,10 +47,11 @@ import {
   PERSONAL,
   previewInvite,
   projectAccess,
+  projectWith,
   removeMember,
   renameWorkspace,
-  requireOwner,
   revokeInvite,
+  setMemberRole,
   sharedProjects,
 } from "../lib/workspaces.js";
 import { emailLinks, sendEmail } from "../lib/email.js";
@@ -96,7 +98,9 @@ const Onboarding = z.object({
   role: z.string().trim().max(40).optional(),
 });
 const WorkspaceBody = z.object({ name: z.string().trim().min(1).max(60) });
-const InviteBody = z.object({ email: z.email().max(254) });
+// PUT /workspaces/{id}: rename, or change one member's role (same route, so no new API resources).
+const WorkspaceUpdate = z.union([WorkspaceBody.strict(), z.object({ member: z.string().min(1).max(128), role: z.enum(INVITABLE_ROLES as [string, ...string[]]) }).strict()]);
+const InviteBody = z.object({ email: z.email().max(254), role: z.enum(INVITABLE_ROLES as [string, ...string[]]).optional() });
 const TokenBody = z.object({ token: z.string().min(20).max(100) });
 const DeleteMe = z.object({
   /** The account email, typed by the user to confirm. */
@@ -261,15 +265,21 @@ export const main = handler(async (event: AuthedEvent) => {
       return json(200, await requestAccountDeletion(me.sub, me.sub, { cancelRenewal }));
     }
     case "PUT /projects/{projectId}/settings": {
-      const project = await getProject(me.sub, id!); // owner only
+      // Owner or admin; moving between workspaces is the owner's alone (the workspaces are theirs).
+      const a = await projectWith(me.sub, id!, "settings");
+      const project = a.project;
+      const owner = a.ownerSub;
       const body = parseBody(event, ProjectSettings);
-      if (body.workspaceId) await moveProject(me.sub, project.projectId, body.workspaceId);
+      if (body.workspaceId) {
+        if (a.role !== "owner") throw new HttpError(403, "ROLE_FORBIDDEN", "Only the owner can move a project to another workspace.");
+        await moveProject(me.sub, project.projectId, body.workspaceId);
+      }
       if (body.rules !== undefined) {
         const rules = maskChatSecrets(body.rules).text.trim();
         await ddb.send(
           new UpdateCommand({
             TableName: env.tableName,
-            Key: keys.project(me.sub, project.projectId),
+            Key: keys.project(owner, project.projectId),
             UpdateExpression: rules ? "SET #r = :r, updatedAt = :now" : "REMOVE #r SET updatedAt = :now",
             ExpressionAttributeNames: { "#r": "rules" },
             ExpressionAttributeValues: { ...(rules ? { ":r": rules } : {}), ":now": nowIso() },
@@ -279,13 +289,13 @@ export const main = handler(async (event: AuthedEvent) => {
       }
       if (body.hideBadge === undefined) return json(200, { workspaceId: body.workspaceId });
       if (body.hideBadge === true) {
-        const p = await getProfile(me.sub);
+        const p = await getProfile(owner);
         if (!limitsFor(p?.plan).removeBadge) throw new HttpError(403, "PLAN_REQUIRED", "Removing the \"Made with Codaq\" badge needs a paid plan.", { requiredPlan: "PRO" });
       }
       await ddb.send(
         new UpdateCommand({
           TableName: env.tableName,
-          Key: keys.project(me.sub, project.projectId),
+          Key: keys.project(owner, project.projectId),
           UpdateExpression: "SET hideBadge = :h, updatedAt = :now",
           ExpressionAttributeValues: { ":h": Boolean(body.hideBadge), ":now": nowIso() },
         }),
@@ -378,8 +388,14 @@ export const main = handler(async (event: AuthedEvent) => {
       return json(201, { workspace: await createWorkspace(me.sub, name) });
     }
     case "PUT /workspaces/{workspaceId}": {
-      const { name } = parseBody(event, WorkspaceBody);
-      await renameWorkspace(me.sub, event.pathParameters!.workspaceId!, name);
+      const body = parseBody(event, WorkspaceUpdate);
+      const wid = event.pathParameters!.workspaceId!;
+      if ("member" in body) {
+        const r = await setMemberRole(me.sub, wid, body.member, body.role as (typeof INVITABLE_ROLES)[number]);
+        await audit({ actor: me.sub, action: "WORKSPACE_ROLE_CHANGE", target: wid, details: { member: body.member, role: body.role } });
+        return json(200, { ok: true, ...r });
+      }
+      await renameWorkspace(me.sub, wid, body.name);
       return json(200, { ok: true });
     }
     case "DELETE /workspaces/{workspaceId}":
@@ -388,13 +404,14 @@ export const main = handler(async (event: AuthedEvent) => {
     case "GET /workspaces/{workspaceId}/members":
       return json(200, await listMembers(me.sub, event.pathParameters!.workspaceId!));
     case "POST /workspaces/{workspaceId}/invites": {
-      const { email } = parseBody(event, InviteBody);
+      const { email, role } = parseBody(event, InviteBody);
       if ((await hit("INVITE", me.sub, MINUTE)) > 10) throw new HttpError(429, "RATE_LIMITED");
-      const inv = await inviteMember(me.sub, event.pathParameters!.workspaceId!, email);
+      const inv = await inviteMember(me.sub, event.pathParameters!.workspaceId!, email, (role ?? "developer") as (typeof INVITABLE_ROLES)[number]);
       const url = `${env.publicSiteUrl}/invite?token=${encodeURIComponent(inv.token)}`;
-      const mail = await sendEmail({ to: email.toLowerCase(), category: "support", content: workspaceInvite({ ownerName: inv.ownerName, workspaceName: inv.workspaceName, url, expiresIso: inv.expiresAt }, emailLinks()), idempotencyKey: `invite-${inv.inviteId}` }).catch(() => ({ sent: false }));
-      // When email can't be sent (SES not live yet) the owner gets the link to share themselves.
-      return json(201, { inviteId: inv.inviteId, expiresAt: inv.expiresAt, emailed: mail.sent, link: mail.sent ? undefined : url });
+      const mail = await sendEmail({ to: email.toLowerCase(), category: "support", content: workspaceInvite({ ownerName: inv.inviterName, workspaceName: inv.workspaceName, url, expiresIso: inv.expiresAt, role: inv.role }, emailLinks()), idempotencyKey: `invite-${inv.inviteId}` }).catch(() => ({ sent: false }));
+      await audit({ actor: me.sub, action: "WORKSPACE_INVITE", target: event.pathParameters!.workspaceId!, details: { role: inv.role } });
+      // When email can't be sent (SES not live yet) the inviter gets the link to share themselves.
+      return json(201, { inviteId: inv.inviteId, role: inv.role, expiresAt: inv.expiresAt, emailed: mail.sent, link: mail.sent ? undefined : url });
     }
     case "DELETE /workspaces/{workspaceId}/invites/{inviteId}":
       await revokeInvite(me.sub, event.pathParameters!.workspaceId!, event.pathParameters!.inviteId!);
@@ -423,7 +440,7 @@ export const main = handler(async (event: AuthedEvent) => {
       return json(200, { project: { ...a.project, role: a.role }, files, ...(active ? { active } : {}) });
     }
     case "PUT /projects/{projectId}/files": {
-      const a = await projectAccess(me.sub, id!);
+      const a = await projectWith(me.sub, id!, "edit");
       const { files, baseVersion } = parseBody(event, SaveFiles);
       try {
         const version = await saveVersion(a.ownerSub, id!, validateFiles(files), { expectedVersion: baseVersion });
@@ -507,7 +524,7 @@ export const main = handler(async (event: AuthedEvent) => {
       });
     }
     case "POST /projects/{projectId}/restore/{version}": {
-      const a = await projectAccess(me.sub, id!);
+      const a = await projectWith(me.sub, id!, "edit");
       const v = Number(event.pathParameters?.version);
       if (!Number.isInteger(v) || v < 0 || v > a.project.version) throw new HttpError(400, "INVALID_VERSION");
       const version = await saveVersion(a.ownerSub, id!, await getVersionFiles(a.ownerSub, id!, v));

@@ -93,7 +93,7 @@ import { Workspace } from "../agent/sandbox.js";
 import { emailLinks, sendEmail } from "../lib/email.js";
 import { REVIEW_MODEL, reviewDesign, type DesignReview } from "../agent/design-review.js";
 import { createLogoKit, LOGO_MODEL, type LogoBrief } from "../agent/logo-kit.js";
-import { IMAGE_MODEL, MAX_IMAGES_PER_TASK, generateImage, imageChargeMicro, imageGenerationConfigured, storeAsset, type AspectRatio } from "../lib/image-gen.js";
+import { IMAGE_EDITS, IMAGE_MODEL, IMAGE_QUALITIES, MAX_IMAGES_PER_TASK, editImage, generateImage, imageChargeMicro, imageGenerationConfigured, readOwnAsset, storeAsset, type AspectRatio, type ImageEdit, type ImageQuality } from "../lib/image-gen.js";
 
 /** Cheaper models Auto steps down to if the routed model is unavailable. */
 /**
@@ -138,6 +138,8 @@ const WEB_LANGS = /\.(jsx|tsx)$/;
 /** Credit check-in step for Ask-first tasks. */
 const CHECK_IN_MICRO = 3_000_000;
 const MAX_VIDEOS_PER_TASK = 3;
+/** Background removals, object swaps and upscales per task. */
+const MAX_EDITS_PER_TASK = 8;
 
 /** Headroom kept for one video render (Lambda minutes + voice), before markup. */
 const VIDEO_BUDGET_MICRO = 150_000;
@@ -269,7 +271,7 @@ export async function runToolAgent(
   };
 
   // Paid media (generated images): metered like design reviews and added to the bill at settle.
-  const media = { chargeMicro: 0, rawMicro: 0, images: 0 };
+  const media = { chargeMicro: 0, rawMicro: 0, images: 0, edits: 0, designs: [] as { url: string; name: string; format: string; width: number; height: number }[] };
   const logos = { count: 0, calls: 0, inputTokens: 0, outputTokens: 0, rawMicro: 0, chargeMicro: 0 };
   let lastModelCharge = 0; // latest cumulative model charge reported by the loop (onCharge)
   const spentSoFar = () =>
@@ -278,14 +280,33 @@ export async function runToolAgent(
     !byok && capability("imageGeneration") && imageGenerationConfigured()
       ? {
           imagesLeft: () => MAX_IMAGES_PER_TASK - media.images,
-          generateImage: async (req: { prompt: string; negativePrompt?: string; aspectRatio: string }) => {
+          imagePrices: Object.fromEntries(Object.entries(IMAGE_QUALITIES).map(([q, v]) => [q, formatUsd(imageChargeMicro(rate, v.rawMicro).chargeMicro)])) as Record<ImageQuality, string>,
+          generateImage: async (req: { prompt: string; negativePrompt?: string; aspectRatio: string; quality?: ImageQuality }) => {
+            const raw = IMAGE_QUALITIES[req.quality ?? "standard"].rawMicro;
             // Never let an image push the task past its reserved credit.
-            if (spentSoFar() + imageChargeMicro(rate).chargeMicro > reservedMicro) throw new Error("Not enough task budget left for another image.");
+            if (spentSoFar() + imageChargeMicro(rate, raw).chargeMicro > reservedMicro) throw new Error("Not enough task budget left for another image.");
             media.images++; // counted on attempt: a refused prompt still used an attempt
             const img = await generateImage({ ...req, aspectRatio: req.aspectRatio as AspectRatio, projectId: job.projectId, rate });
             media.chargeMicro += img.chargeMicro;
             media.rawMicro += img.rawMicro;
             return { url: img.url };
+          },
+          editImage: async (req: { action: ImageEdit; image: string; search?: string; prompt?: string }) => {
+            if (media.edits >= MAX_EDITS_PER_TASK) throw new Error(`Image edit limit for this task reached (${MAX_EDITS_PER_TASK}).`);
+            if (spentSoFar() + imageChargeMicro(rate, IMAGE_EDITS[req.action].rawMicro).chargeMicro > reservedMicro) throw new Error("Not enough task budget left for another image edit.");
+            const bytes = await readOwnAsset(req.image);
+            media.edits++;
+            const out = await editImage({ action: req.action, image: bytes, search: req.search, prompt: req.prompt, projectId: job.projectId, rate });
+            media.chargeMicro += out.chargeMicro;
+            media.rawMicro += out.rawMicro;
+            return { url: out.url };
+          },
+          // Rendering a design is free (our browser check); only the images in it are billed.
+          storeDesign: async (req: { png: string; name: string; format: string; width: number; height: number }) => {
+            const url = await storeAsset(job.projectId, Buffer.from(req.png, "base64"), "png", "image/png");
+            // The same name again is a revised version: the reply shows the latest one.
+            media.designs = [...media.designs.filter((d) => d.name !== req.name), { url, name: req.name, format: req.format, width: req.width, height: req.height }];
+            return { url };
           },
         }
       : undefined;
@@ -590,7 +611,7 @@ export async function runToolAgent(
     list_files: "Looking at the project", read_file: "Reading", search_files: "Searching the code", write_file: "Writing", edit_file: "Editing", delete_file: "Deleting",
     run_command: "Running", start_server: "Starting the server", http_request: "Testing an endpoint", server_logs: "Reading server logs",
     check_build: "Checking the build", check_in_browser: "Opening it in a browser", prepare_deployment: "Checking deployment readiness", git_status: "Reviewing changes",
-    find_images: "Choosing images", generate_image: "Creating an image", create_logo: "Designing your logo", rename_file: "Renaming", look_at_page: "Looking at the page", ask_user: "Asking you", request_permission: "Asking for permission", provision_database: "Setting up your database", request_secret: "Asking for a key", add_module: "Adding a tested module", use_template: "Starting from a tested template",
+    find_images: "Choosing images", generate_image: "Creating an image", edit_image: "Editing an image", create_graphic: "Designing your graphic", create_logo: "Designing your logo", rename_file: "Renaming", look_at_page: "Looking at the page", ask_user: "Asking you", request_permission: "Asking for permission", provision_database: "Setting up your database", request_secret: "Asking for a key", add_module: "Adding a tested module", use_template: "Starting from a tested template",
   };
   const onEvent = async (e: LoopEvent) => {
     if (e.kind === "text" && e.text && !planStreamed) {
@@ -1086,6 +1107,7 @@ export async function runToolAgent(
     ...(syncResult && (syncResult.added.length || syncResult.updated.length || syncResult.skipped.length) ? { workspaceSync: syncResult } : {}),
     ...(userStopped ? { savedFiles: false } : {}),
     ...(result.verification?.report.backend ? { backend: result.verification.report.backend } : {}),
+    ...(media.designs.length ? { designs: media.designs } : {}),
     build: web
       ? { status: (result.verification?.report.build as string[] | undefined)?.length ? ("failed" as const) : ("passed" as const), errors: ((result.verification?.report.build as string[]) ?? []).slice(0, 10), warnings: 0 }
       : { status: "not-applicable" as const, errors: [], warnings: 0 },
@@ -1155,7 +1177,7 @@ export async function runToolAgent(
         designReview: review.last ? { overall: review.last.overall, scores: review.last.scores, passed: review.last.passed, summary: review.last.summary, runs: review.runs } : undefined,
         featureTest: qa.last ? { runs: qa.runs, tries: qa.last.tries, results: qa.last.results } : undefined,
         workspaceChargeMicro: wsCharge.chargeMicro,
-        ...(media.images ? { generatedImages: media.images, mediaChargeMicro: media.chargeMicro } : {}),
+        ...(media.images || media.edits || media.designs.length ? { generatedImages: media.images, imageEdits: media.edits, designs: media.designs.length, mediaChargeMicro: media.chargeMicro } : {}),
         modelCalls: result.calls.length,
         workspaceSeconds: Math.round(workspaceSeconds),
         stopped: result.stopped,

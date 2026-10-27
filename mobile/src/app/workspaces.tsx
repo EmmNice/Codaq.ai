@@ -1,4 +1,5 @@
 import { router, useLocalSearchParams } from "expo-router";
+import { can, canAssign, INVITABLE_ROLES, ROLE_DESCRIPTIONS, ROLE_LABELS, usesSeat, type InvitableRole } from "@codaq/core";
 import { Lock, Mail, Share2, Trash2, UserMinus } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, Share, View } from "react-native";
@@ -59,7 +60,7 @@ function WorkspaceList() {
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text tone="white" numberOfLines={1} style={{ fontSize: 14 }}>{w.name}{w.workspaceId === workspaceId ? " · Current" : ""}</Text>
-              <Text tone="slate" style={{ fontSize: 12 }}>{w.workspaceId === PERSONAL ? "Only you" : w.role === "owner" ? "Owned by you" : `Shared with you${w.ownerName ? ` by ${w.ownerName}` : ""}`}</Text>
+              <Text tone="slate" style={{ fontSize: 12 }}>{w.workspaceId === PERSONAL ? "Only you" : w.role === "owner" ? "Owned by you" : `${ROLE_LABELS[w.role]} · shared${w.ownerName ? ` by ${w.ownerName}` : ""}`}</Text>
             </View>
             {w.workspaceId !== PERSONAL ? (
               <Button title="Members" variant="ghost" style={{ minHeight: 34, paddingHorizontal: 10, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} onPress={() => router.push({ pathname: "/workspaces", params: { id: w.workspaceId } })} />
@@ -100,6 +101,7 @@ function WorkspaceDetail({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState<InvitableRole>("developer");
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; link?: string } | null>(null);
 
@@ -152,16 +154,25 @@ function WorkspaceDetail({ id }: { id: string }) {
       </Page>
     );
 
-  const owner = data.workspace.role === "owner";
-  const limit = me.limits?.membersPerWorkspace ?? 0;
-  const seatsUsed = data.members.filter((m) => m.role !== "owner").length + data.invites.length;
+  const myRole = data.workspace.role;
+  const owner = myRole === "owner";
+  const manage = can(myRole, "members");
+  const limit = data.limits?.seats ?? (owner ? (me.limits?.membersPerWorkspace ?? 0) : 0);
+  const seatsUsed = data.members.filter((m) => usesSeat(m.role)).length + data.invites.filter((i) => usesSeat(i.role)).length;
   const emailOk = EMAIL.test(email.trim());
+  // Only the owner hands out the admin role.
+  const assignable = INVITABLE_ROLES.filter((r) => canAssign(myRole, r));
+  const changeRole = (m: WorkspaceMembers["members"][number]) =>
+    showDialog(`Role for ${m.email}`, assignable.map((r) => `${ROLE_LABELS[r]}: ${ROLE_DESCRIPTIONS[r]}`).join("\n\n"), [
+      ...assignable.filter((r) => r !== m.role).map((r) => ({ text: ROLE_LABELS[r], onPress: () => void act(`role-${m.sub}`, async () => (await workspacesApi.setRole(id, m.sub, r), await load())) })),
+      { text: "Cancel", style: "cancel" as const },
+    ]);
 
   return (
-    <Page title={data.workspace.name} subtitle={owner ? "Your workspace." : "Shared with you. You can open, edit and build its projects."} onRefresh={load}>
+    <Page title={data.workspace.name} subtitle={owner ? "Your workspace." : `Shared with you as ${ROLE_LABELS[myRole]}. ${ROLE_DESCRIPTIONS[myRole]}`} onRefresh={load}>
       {error ? <Alert>{error}</Alert> : null}
 
-      {owner ? (
+      {can(myRole, "settings") ? (
         <Card style={{ padding: 20, gap: 12 }}>
           <Text tone="white" weight="600" style={{ fontSize: 16 }}>Name</Text>
           <Input value={name} onChangeText={setName} maxLength={60} accessibilityLabel="Workspace name" />
@@ -179,18 +190,24 @@ function WorkspaceDetail({ id }: { id: string }) {
       <Card style={{ padding: 20, gap: 4 }}>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 8 }}>
           <Text tone="white" weight="600" style={{ fontSize: 16 }}>Members</Text>
-          {owner && limit > 0 ? <Text tone="slate" style={{ fontSize: 12 }}>{seatsUsed} of {limit} collaborators</Text> : null}
+          {manage && limit > 0 ? <Text tone="slate" style={{ fontSize: 12 }}>{seatsUsed} of {limit} seats · viewers free</Text> : null}
         </View>
-        {data.members.map((m, i) => (
+        {data.members.map((m, i) => {
+          const self = m.sub === me.sub;
+          const editable = manage && !self && m.role !== "owner" && canAssign(myRole, m.role);
+          return (
           <View key={m.sub} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: t.lineSoft }}>
             <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: t.fill, alignItems: "center", justifyContent: "center" }}>
               <Text tone="white" weight="600" style={{ fontSize: 14 }}>{m.email.charAt(0).toUpperCase()}</Text>
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text tone="white" numberOfLines={1} style={{ fontSize: 14 }}>{m.email}{m.sub === me.sub ? " (you)" : ""}</Text>
-              <Text tone="slate" style={{ fontSize: 12 }}>{m.role === "owner" ? "Owner" : "Editor"} · joined {timeAgo(m.joinedAt)}</Text>
+              <Text tone="slate" style={{ fontSize: 12 }}>{ROLE_LABELS[m.role]} · joined {timeAgo(m.joinedAt)}</Text>
             </View>
-            {m.role !== "owner" && (owner || m.sub === me.sub) ? (
+            {editable ? (
+              <Button title="Role" variant="outline" disabled={busy !== null} busy={busy === `role-${m.sub}`} accessibilityLabel={`Change role for ${m.email}`} style={{ minHeight: 34, paddingHorizontal: 10, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} onPress={() => changeRole(m)} />
+            ) : null}
+            {m.role !== "owner" && (editable || self) ? (
               <Button
                 title={m.sub === me.sub ? "Leave" : "Remove"}
                 variant="ghost"
@@ -211,7 +228,8 @@ function WorkspaceDetail({ id }: { id: string }) {
               />
             ) : null}
           </View>
-        ))}
+          );
+        })}
         {data.invites.map((inv) => (
           <View key={inv.inviteId} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderTopWidth: 1, borderTopColor: t.lineSoft }}>
             <View style={{ width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderStyle: "dashed", borderColor: t.line, alignItems: "center", justifyContent: "center" }}>
@@ -219,15 +237,15 @@ function WorkspaceDetail({ id }: { id: string }) {
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text numberOfLines={1} style={{ fontSize: 14 }}>{inv.email}</Text>
-              <Text tone="slate" style={{ fontSize: 12 }}>Invited · expires {new Date(inv.expiresAt).toLocaleDateString()}</Text>
+              <Text tone="slate" style={{ fontSize: 12 }}>Invited as {ROLE_LABELS[inv.role]} · expires {new Date(inv.expiresAt).toLocaleDateString()}</Text>
             </View>
-            {owner ? (
+            {canAssign(myRole, inv.role) ? (
               <Button title="Withdraw" variant="ghost" disabled={busy !== null} style={{ minHeight: 34, paddingHorizontal: 10, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} onPress={() => void act(inv.inviteId, async () => (await workspacesApi.revokeInvite(id, inv.inviteId), await load()))} />
             ) : null}
           </View>
         ))}
 
-        {owner ? (
+        {manage ? (
           limit > 0 ? (
             <View style={{ marginTop: 12, gap: 12, borderTopWidth: 1, borderTopColor: t.lineSoft, paddingTop: 16 }}>
               <Input
@@ -239,8 +257,23 @@ function WorkspaceDetail({ id }: { id: string }) {
                 autoComplete="email"
                 value={email}
                 onChangeText={setEmail}
-                hint="They join as an editor: they can open, edit and build projects in this workspace, on their own credit. Publishing, deploying, secrets and deleting stay with you."
               />
+              <View accessibilityRole="radiogroup" accessibilityLabel="Role" style={{ gap: 8 }}>
+                <Text tone="slate2" style={{ fontSize: 13 }}>Role</Text>
+                {assignable.map((r) => (
+                  <Pressable
+                    key={r}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: inviteRole === r }}
+                    onPress={() => setInviteRole(r)}
+                    style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: inviteRole === r ? t.pink : t.line, backgroundColor: inviteRole === r ? t.pinkTint : "transparent", padding: 12, gap: 2 }}
+                  >
+                    <Text tone="white" weight="600" style={{ fontSize: 14 }}>{ROLE_LABELS[r]}{usesSeat(r) ? "" : " · free"}</Text>
+                    <Text tone="slate" style={{ fontSize: 12 }}>{ROLE_DESCRIPTIONS[r]}</Text>
+                  </Pressable>
+                ))}
+                <Text tone="slate" style={{ fontSize: 12 }}>Everyone uses their own credits for AI work. Your plan, payments and account settings stay yours.</Text>
+              </View>
               <Button
                 title="Send invitation"
                 busy={busy === "invite"}
@@ -249,8 +282,8 @@ function WorkspaceDetail({ id }: { id: string }) {
                 onPress={() =>
                   void act("invite", async () => {
                     const to = email.trim();
-                    const r = await workspacesApi.invite(id, to);
-                    setNotice(r.emailed ? { text: `Invitation sent to ${to}.` } : { text: `Invitation created. Email isn't set up yet, so send ${to} this link:`, link: r.link });
+                    const r = await workspacesApi.invite(id, to, inviteRole);
+                    setNotice(r.emailed ? { text: `Invitation sent to ${to} as ${ROLE_LABELS[r.role]}.` } : { text: `Invitation created. Email isn't set up yet, so send ${to} this link:`, link: r.link });
                     setEmail("");
                     await load();
                   })
@@ -271,7 +304,7 @@ function WorkspaceDetail({ id }: { id: string }) {
           ) : (
             <View style={{ marginTop: 12, flexDirection: "row", alignItems: "center", gap: 12, borderRadius: radius.xl, borderWidth: 1, borderStyle: "dashed", borderColor: t.line, padding: 14 }}>
               <Lock size={16} color={t.slate} />
-              <Text style={{ flex: 1, fontSize: 14 }}>{(() => { const p = firstPlanWith(cfg, (l) => l.membersPerWorkspace > 0); return p ? `Inviting collaborators is part of the ${p.name} plan and higher.` : "Inviting collaborators isn't included in your plan."; })()}</Text>
+              <Text style={{ flex: 1, fontSize: 14 }}>{(() => { const p = firstPlanWith(cfg, (l) => l.membersPerWorkspace > 0); return p ? `Inviting people is part of the ${p.name} plan and higher.` : "Inviting people isn't included in your plan."; })()}</Text>
               <Button title="See plans" variant="outline" onPress={() => router.push("/plans")} style={{ minHeight: 34, paddingHorizontal: 12, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} />
             </View>
           )

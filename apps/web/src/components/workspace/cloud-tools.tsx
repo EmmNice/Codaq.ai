@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { Activity, Check, Cloud, Copy, Database, ExternalLink, Globe, KeyRound, Loader2, Rocket, ScrollText, ShieldAlert, Wrench, X } from "lucide-react";
-import { formatUsd } from "@codaq/core";
+import { can, formatUsd } from "@codaq/core";
 import { Alert } from "@codaq/ui";
 import type { Generation, Project, SecurityBlockedDetails } from "@/lib/api";
 import { confirmDialog } from "@/components/app/confirm";
@@ -147,14 +147,14 @@ export function CloudTools({
               </button>
               <p className="text-xs text-slate">Published apps are public. Free SSL is included.</p>
               {unpublishError && <Alert>{unpublishError}</Alert>}
-              {project.publishedUrl && project.role !== "editor" && (
+              {project.publishedUrl && can(project.role ?? "owner", "publish") && (
                 <button type="button" onClick={() => void unpublish()} disabled={unpublishing || publishing} className="btn-ghost w-full py-2 text-sm text-[#ffb3c1] hover:text-danger">
                   {unpublishing ? <Loader2 className="size-4 animate-spin" /> : null} Unpublish
                 </button>
               )}
             </div>
           )}
-          {tab === "deploy" && <DeployPanel projectId={project.projectId} buildHtml={buildHtml} onSecurityFix={onSecurityFix} />}
+          {tab === "deploy" && <DeployPanel projectId={project.projectId} buildHtml={buildHtml} onSecurityFix={onSecurityFix} shared={(project.role ?? "owner") !== "owner"} />}
           {tab === "domains" && <DomainsPanel project={project} />}
           {tab === "monitoring" && <MonitoringPanel project={project} generations={generations} />}
           {tab === "database" && <DatabasePanel projectId={project.projectId} onAsk={onAsk} />}
@@ -175,7 +175,7 @@ function RulesPanel({ project, onSaved }: { project: Project; onSaved?: (rules: 
   const [saved, setSaved] = useState(project.rules ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const owner = project.role !== "editor";
+  const owner = can(project.role ?? "owner", "settings");
   const save = async () => {
     setBusy(true);
     setError(null);
@@ -203,7 +203,7 @@ function RulesPanel({ project, onSaved }: { project: Project; onSaved?: (rules: 
         className="block w-full resize-y rounded-xl border border-line bg-obsidian px-3 py-2.5 text-sm text-white outline-none placeholder:text-slate focus:border-pink/60"
       />
       <div className="flex items-center justify-between gap-3">
-        <span className="text-[11px] text-slate">{owner ? `${rules.length}/4000 · never put passwords or keys here` : "Only the owner can change the rules."}</span>
+        <span className="text-[11px] text-slate">{owner ? `${rules.length}/4000 · never put passwords or keys here` : "Only the owner or an admin can change the rules."}</span>
         {owner && (
           <button type="button" onClick={save} disabled={busy || rules === saved} className="btn-primary px-4 py-1.5 text-xs">
             {busy ? <Loader2 className="size-3.5 animate-spin" /> : rules === saved ? <Check className="size-3.5" /> : null} {rules === saved ? "Saved" : "Save rules"}

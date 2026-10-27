@@ -27,7 +27,7 @@ export function NewProjectDialog({
   onImport?: () => void;
 }) {
   const { refreshProjects, workspace, workspaceId } = useSession();
-  const shared = workspace?.role === "editor";
+  const shared = Boolean(workspace && workspace.role !== "owner");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

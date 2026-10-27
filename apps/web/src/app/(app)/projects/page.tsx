@@ -1,5 +1,6 @@
 "use client";
 
+import { can, ROLE_LABELS } from "@codaq/core";
 import { confirmDialog } from "@/components/app/confirm";
 import Link from "next/link";
 import { useState } from "react";
@@ -59,21 +60,21 @@ export default function ProjectsPage() {
                       <p className="truncate font-medium text-white">{p.name}</p>
                       <p className="truncate text-xs text-slate">{p.description ?? `${p.fileCount} files`}</p>
                     </div>
-                    {p.role === "editor" && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] text-slate-2">
-                        <Users className="size-3" /> Shared
+                    {p.role && p.role !== "owner" && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] text-slate-2" title={`Shared with you: ${ROLE_LABELS[p.role]}`}>
+                        <Users className="size-3" /> {ROLE_LABELS[p.role]}
                       </span>
                     )}
                     {p.publishedUrl && <Globe className="size-4 text-success" aria-label="Published" />}
                     <span className="text-xs text-slate">v{p.version}</span>
                     <span className="w-20 text-right text-xs text-slate">{timeAgo(p.updatedAt)}</span>
                   </Link>
-                  {p.role !== "editor" && (
+                  {(p.role ?? "owner") === "owner" && (
                   <button type="button" onClick={() => setSettingsFor(p)} aria-label={`Settings for ${p.name}`} title="Project settings" className="rounded-lg p-2 text-slate transition hover:bg-white/[0.06] hover:text-white">
                     <Settings2 className="size-4" />
                   </button>
                   )}
-                  {p.role !== "editor" && (
+                  {can(p.role ?? "owner", "delete") && (
                   <button type="button" onClick={() => void remove(p.projectId, p.name)} disabled={deleting !== null} aria-label={`Delete ${p.name}`} title="Delete project" className="mr-3 rounded-lg p-2 text-slate transition hover:bg-danger/10 hover:text-danger">
                     {deleting === p.projectId ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
                   </button>
