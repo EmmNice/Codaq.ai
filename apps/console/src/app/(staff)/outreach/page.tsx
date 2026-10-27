@@ -49,7 +49,7 @@ export default function OutreachPage() {
   const changed = () => setPreview(null);
   const insert = (v: string) => (setBody((b) => `${b}{{${v}}}`), changed());
 
-  const blocked = data && (!data.sender ? "You don't have a sender identity yet. A super admin sets it under Senders & access below." : !data.sender.verified ? `${data.sender.email} isn't verified for sending yet.` : !data.policy.postalAddress ? "Add the company's postal address in Platform settings → Outreach. Every email's footer needs it." : null);
+  const blocked = data && (!data.sender ? "You don't have a sender identity yet. A super admin sets it under Senders & access below." : !data.sender.verified ? `${data.sender.email} isn't verified for sending yet.` : !data.policy.postalAddress ? "Add the company's postal address in Platform settings > Outreach. Every email's footer needs it." : null);
 
   return (
     <Shell title="Outreach" actions={<RefreshButton onClick={() => void refresh()} loading={loading} />}>
@@ -231,7 +231,7 @@ export default function OutreachPage() {
                             <p className="text-[11px] text-slate">
                               {s.example ? "Example customer" : `To ${s.to}`} · <span className="text-white">{s.subject}</span>
                             </p>
-                            <pre className="mt-2 font-sans text-xs whitespace-pre-wrap text-slate-2">{s.text}</pre>
+                            <pre className="mt-2 font-sans text-xs whitespace-pre-wrap text-slate-2 [overflow-wrap:anywhere]">{s.text}</pre>
                           </div>
                         ))}
                       </div>
