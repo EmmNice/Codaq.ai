@@ -39,13 +39,14 @@ async function chat(sessionId: string, turns: Turn[]) {
 try {
   await h.setup(1_000_000);
   await setPlan("PRO");
+  await staff("PUT", "/v1/me/profile", { fullName: "Grace Hopper", title: "Support" });
 
   // ── Simple issue + "I want a human": the assistant helps, no ticket ─────────
   const s1 = `eval-simple-${Date.now().toString(36)}`;
   const q1: Turn[] = [{ role: "user", text: "I want to speak to a human. My preview is blank after the last change." }];
   const a1 = await chat(s1, q1);
   check("asking for a person about a blank preview is handled here (simple)", a1.severity === "simple" && a1.needsHuman === false, { severity: a1.severity, reply: a1.reply.slice(0, 160) });
-  check("…and the reply gives real steps (Fix with AI / restore / reload)", /fix with ai|restore|reload|refresh/i.test(a1.reply), a1.reply.slice(0, 200));
+  check("…and it starts fixing it (steps, or a diagnostic question)", /fix with ai|restore|reload|refresh|code tab|error/i.test(a1.reply) && !/ticket|pass(ed)? (this|it) to/i.test(a1.reply), a1.reply.slice(0, 200));
   const h1 = await h.api("POST", "/assistant/handoff", { sessionId: s1, topic: a1.topic, turns: [...q1, { role: "assistant", text: a1.reply }] });
   check("a team request for a simple issue is refused by the server", h1.status === 409 && h1.body.error === "ASSISTANT_CAN_HELP", h1.body);
   const a1b = await chat(`eval-q-${Date.now().toString(36)}`, [{ role: "user", text: "Let me talk to a real person. How do I cancel my plan?" }]);
@@ -82,7 +83,6 @@ try {
 
   // ── Live chat: the agent's first name; the customer's details for the agent ─
   await setPlan("PRO");
-  await staff("PUT", "/v1/me/profile", { fullName: "Grace Hopper", title: "Support" });
   const start = await h.api("POST", "/support/live", { body: "Hi, quick question about my project." });
   const chatId = start.body.ticket?.id as string;
   check("customer starts a live chat; nobody has it yet", start.status === 201 && !start.body.agent, start.body.agent);
