@@ -1114,18 +1114,23 @@ export async function runToolAgent(
   const maxParts = capability("longTasks") ? ((await platformConfig().catch(() => null))?.longTaskParts ?? 1) : 1;
   let next: { generationId: string; part: number; maxParts: number; handoff: string } | null = null;
   if (
-    shouldContinue({ enabled: maxParts > 1, stopped: result.stopped, part, maxParts, agent: route.mode === "agent", readOnly, securityOnly: freeTask, progress: changed.length + ctx.deleted.size > 0 || result.toolCalls > 2 })
+    shouldContinue({ enabled: maxParts > 1, stopped: result.stopped, part, maxParts, agent: route.mode === "agent", readOnly, securityOnly: freeTask, progress: changed.length + ctx.deleted.size > 0 })
   ) {
     const unread = [...pendingMessages.splice(0), ...(await pollSteer().catch(() => []))].map((m) => m.text);
     next = {
       generationId: newId(),
       part: part + 1,
       maxParts,
-      handoff: handoffText({ part, maxParts, plan: result.plan, finalText: result.finalText, changed, deleted: [...ctx.deleted], activity: activityLog, failures: result.verification?.failures ?? [], unread }),
+      handoff: handoffText({ part, maxParts, plan: result.plan, finalText: result.finalText, changed, deleted: [...ctx.deleted], activity: activityLog, failures: result.verification?.failures ?? [], unread, files: ctx.files }),
     };
     notes.unshift(`This task needed more time. Everything so far is saved${version !== undefined ? ` (version ${version})` : ""}, and Codaq is carrying on with part ${next.part} of up to ${maxParts}.`);
   }
-  const message = [summaryText(result.finalText) || (userStopped ? "Stopped." : "Done."), ...notes].join("\n\n");
+  // Out of time with nothing more to come: say so, never a bare "Done." (the long-task eval showed it).
+  if (!next && result.stopped === "time" && !userStopped) {
+    notes.unshift(`This task ran out of time before it was finished${job.continuation ? ` (it used all ${maxParts} parts)` : ""}. What it did is saved${version !== undefined ? ` as version ${version}` : ""}; ask Codaq to continue and it will pick up from there.`);
+  }
+  const lead = summaryText(result.finalText) || (userStopped ? "Stopped." : result.stopped === "time" ? "" : "Done.");
+  const message = [lead, ...notes].filter(Boolean).join("\n\n");
   const web = hasWebEntry(ctx.files);
   const checks = {
     ...(mergeConflicts.length ? { mergeConflicts } : {}),

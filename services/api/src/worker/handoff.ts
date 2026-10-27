@@ -28,6 +28,20 @@ export interface HandoffInput {
   failures: string[];
   /** Messages the user sent that the previous part didn't get to. */
   unread: string[];
+  /** The project's files, so the next part knows what's there without re-reading everything. */
+  files?: Record<string, string>;
+}
+
+/** "path (N lines; exports A, B)" for each source file, most recently changed first. */
+export function fileMap(files: Record<string, string>, changed: string[], max = 60): string[] {
+  const order = [...new Set([...changed, ...Object.keys(files).sort()])].filter((p) => p in files && !/(^|\/)(package-lock\.json|node_modules\/)/.test(p));
+  return order.slice(0, max).map((p) => {
+    const src = files[p]!;
+    const lines = src.split("\n").length;
+    const names = [...src.matchAll(/export\s+(?:default\s+)?(?:async\s+)?(?:function|const|class|let)\s+([A-Za-z0-9_]+)/g)].map((m) => m[1]!);
+    const routes = [...src.matchAll(/<Route\s+[^>]*path=["']([^"']+)["']/g)].map((m) => m[1]!);
+    return `${p} (${lines} lines${names.length ? `; exports ${[...new Set(names)].slice(0, 6).join(", ")}` : ""}${routes.length ? `; routes ${routes.slice(0, 8).join(" ")}` : ""})`;
+  });
 }
 
 const MAX_CHARS = 6_000;
@@ -35,7 +49,7 @@ const MAX_CHARS = 6_000;
 export function handoffText(i: HandoffInput): string {
   const lines: string[] = [];
   lines.push(
-    `(Codaq: this is part ${i.part + 1} of up to ${i.maxParts} of one task. Part ${i.part} ran out of time; everything it did is saved, so the project files you see are the current state. Carry on from where it stopped. Don't redo work that's done and don't start over.)`,
+    `(Codaq: this is part ${i.part + 1} of up to ${i.maxParts} of one task. Part ${i.part} ran out of time; everything it did is saved, so the project files you see are the current state. Carry on from where it stopped. Don't redo work that's done and don't start over. Skip the plan and the design brief (they're below): go straight to the first unfinished step and write code.)`,
   );
   if (i.plan.length) lines.push("", "The plan for the whole task:", ...i.plan.map((s, n) => `${n + 1}. ${s}`));
   const said = summaryText(i.finalText).trim();
@@ -43,6 +57,9 @@ export function handoffText(i: HandoffInput): string {
   if (i.changed.length || i.deleted.length) {
     lines.push("", `Files part ${i.part} created or changed: ${i.changed.slice(0, 60).join(", ")}${i.changed.length > 60 ? ` and ${i.changed.length - 60} more` : ""}`);
     if (i.deleted.length) lines.push(`Files it deleted: ${i.deleted.slice(0, 30).join(", ")}`);
+  }
+  if (i.files && Object.keys(i.files).length) {
+    lines.push("", "The project's files now (read a file only when you need to change it or use it; don't re-read files to re-check work that's done):", ...fileMap(i.files, i.changed).map((f) => `- ${f}`));
   }
   const recent = i.activity.filter((l) => l.trim()).slice(-15);
   if (recent.length) lines.push("", "Its last steps:", ...recent.map((l) => `- ${l}`));

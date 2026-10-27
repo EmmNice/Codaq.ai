@@ -85,6 +85,8 @@ try {
   check("each part links to the next", gens.slice(0, -1).every((g, i) => g.continuedAs === gens[i + 1]!.generationId), gens.map((g) => g.continuedAs));
   check("stopped within the Console's part limit (3)", gens.length <= 3, gens.length);
   check("later parts built on earlier work (files from part 1 still there)", (gens[0]?.files ?? []).filter((f: string) => !(f in files)).length === 0, (gens[0]?.files ?? []).filter((f: string) => !(f in files)));
+  check("every later part changed files (no part spent its time only re-reading)", gens.slice(1).every((g) => (g.files ?? []).length > 0), gens.map((g) => (g.files ?? []).length));
+  check("no bare 'Done.' when time ran out", !dones.some((d) => /^Done\.?$/.test(String(d.message ?? "").trim().split("\n")[0]!) && (d.continues || gens.at(-1)?.stopped === "time")), dones.map((d) => String(d.message).slice(0, 60)));
   check("the app was built", Object.keys(files).filter((f) => /\.(jsx|tsx)$/.test(f)).length >= 5, Object.keys(files).length);
   check("each part was charged its own usage", gens.every((g) => Number(g.chargedMicro) > 0), gens.map((g) => g.chargedMicro));
   const resv = await Promise.all(gens.map((g) => ddb.send(new GetCommand({ TableName: h.out.TableName, Key: { PK: `USER#${h.sub}`, SK: `RESV#${g.generationId}` } }))));
