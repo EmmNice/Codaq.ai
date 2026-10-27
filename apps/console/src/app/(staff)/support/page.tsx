@@ -7,9 +7,9 @@ import { Briefcase, Loader2 } from "lucide-react";
 import { Alert, cn } from "@codaq/ui";
 import { Shell } from "@/components/shell";
 import { useStaff } from "@/components/staff-session";
-import { Card, ErrorNote, inputClass, Loading, Pill, Table, Tabs, Td, useLoad, when } from "@/components/ui";
+import { Card, day, ErrorNote, inputClass, Loading, Pill, Table, Tabs, Td, usd, useLoad, when } from "@/components/ui";
 import { DEPARTMENT_LABELS, DEPARTMENTS, type Department } from "@codaq/core";
-import { adminApi, can, type Assignee, type TicketDetail } from "@/lib/admin-api";
+import { adminApi, can, type Assignee, type TicketCustomer, type TicketDetail } from "@/lib/admin-api";
 
 const TABS = [
   { id: "live", label: "Live chats" },
@@ -214,6 +214,8 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
           )}
         </Card>
 
+        <div className="space-y-4">
+        {data.customer && <CustomerCard c={data.customer} />}
         <Card title="Details">
           <dl className="space-y-2.5 p-4 text-xs">
             <div className="flex justify-between gap-2"><dt className="text-slate">Customer</dt><dd className="truncate text-white"><Link href={`/users/view?sub=${encodeURIComponent(t.sub)}`} className="hover:underline">{t.email}</Link></dd></div>
@@ -266,6 +268,7 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
           )}
           <History events={data.events ?? []} />
         </Card>
+        </div>
       </div>
     </div>
   );
@@ -330,5 +333,36 @@ function History({ events }: { events: NonNullable<TicketDetail["events"]> }) {
         ))}
       </ol>
     </div>
+  );
+}
+
+/** Who the agent is helping: the account at a glance, next to the conversation. */
+function CustomerCard({ c }: { c: TicketCustomer }) {
+  const rows: [string, React.ReactNode][] = [
+    ["Name", c.name ?? "—"],
+    ["Email", c.email],
+    ["Username", c.username ? `@${c.username}` : "—"],
+    ["Customer ID", c.customerId ? <span className="font-mono">{c.customerId}</span> : "—"],
+    ["Plan", c.subscription ? `${c.plan} · ${c.subscription.interval}ly · ${c.subscription.renews ? "renews" : "ends"} ${day(c.subscription.periodEnd)}` : c.plan],
+    ["Account", <Pill key="s" value={c.status} />],
+    ["Credit", usd(c.balanceMicro)],
+    ["Projects", c.projects ?? "—"],
+    ["Other requests", c.otherTickets > 1 ? `${c.otherTickets - 1} more` : "None"],
+    ["Customer since", day(c.createdAt)],
+  ];
+  return (
+    <Card title="Customer">
+      <dl className="space-y-2 p-4 text-xs">
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex justify-between gap-3">
+            <dt className="shrink-0 text-slate">{k}</dt>
+            <dd className="min-w-0 truncate text-right text-white">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="border-t border-line-soft px-4 py-2.5">
+        <Link href={`/users/view?sub=${encodeURIComponent(c.sub)}`} className="text-xs text-accent-300 hover:underline">Open full customer record →</Link>
+      </div>
+    </Card>
   );
 }

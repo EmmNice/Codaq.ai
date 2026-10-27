@@ -301,7 +301,7 @@ export function securityAlert(data: { title: string; detail: string; actionUrl?:
   });
 }
 
-export function supportConfirmation(data: { ticketId: string; subject: string }, links?: EmailLinks): EmailContent {
+export function supportConfirmation(data: { ticketId: string; subject: string; summary?: string }, links?: EmailLinks): EmailContent {
   return render({
     subject: `We received your request (#${data.ticketId})`,
     preheader: "Our team will reply by email.",
@@ -311,6 +311,7 @@ export function supportConfirmation(data: { ticketId: string; subject: string },
     blocks: [
       { p: "Thanks for getting in touch. Our team will reply by email and in the request thread." },
       { details: [["Reference", `#${data.ticketId}`], ["Subject", data.subject]] },
+      ...(data.summary ? [{ p: `What we passed to the team: ${escapeHtml(data.summary).replace(/\n/g, "<br/>")}` }] : []),
       { muted: "Reply to this email if you want to add anything." },
     ],
   });

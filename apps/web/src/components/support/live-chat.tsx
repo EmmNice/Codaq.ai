@@ -16,7 +16,7 @@ interface LiveMessage {
 }
 interface LiveState {
   available: boolean;
-  chat: { ticket: { id: string; ref: string; status: string }; messages: LiveMessage[] } | null;
+  chat: { ticket: { id: string; ref: string; status: string }; messages: LiveMessage[]; agent?: { firstName: string } | null } | null;
 }
 
 /**
@@ -83,14 +83,30 @@ export function LiveChat() {
           <span className="relative inline-flex size-2 rounded-full bg-success" />
         </span>
         <p className="shrink-0 font-medium whitespace-nowrap text-white">Live chat</p>
-        <span className="min-w-0 truncate text-xs text-slate">A person from the Codaq team replies here</span>
+        <span className="min-w-0 truncate text-xs text-slate">
+          {state.chat?.agent ? (
+            <>
+              <span className="text-white">{state.chat.agent.firstName}</span> from the Codaq team is helping you
+            </>
+          ) : state.chat ? (
+            "Waiting for the next available person on our team…"
+          ) : (
+            "A person from the Codaq team replies here"
+          )}
+        </span>
       </div>
       <div className="max-h-80 space-y-3 overflow-y-auto px-5 py-4">
         {!state.chat && <p className="flex items-center gap-2 text-sm text-slate"><MessageCircle className="size-4" /> Say hello, tell us what you need, and we&apos;ll reply right here.</p>}
         {state.chat?.messages.map((m) => (
           <div key={m.id} className={cn("flex flex-col", m.author === "customer" ? "items-end" : "items-start")}>
+            {m.author === "staff" && (
+              <span className="mb-1 flex items-center gap-1.5 text-[11px] text-slate-2">
+                <span className="grid size-5 place-items-center rounded-full bg-pink/20 text-[10px] font-semibold text-pink">{staffFirst(m.authorName).charAt(0)}</span>
+                {staffFirst(m.authorName)} · Codaq team
+              </span>
+            )}
             <div className={cn("max-w-[85%] rounded-2xl px-3.5 py-2 text-sm whitespace-pre-wrap", m.author === "customer" ? "bg-pink/15 text-white" : "border border-line bg-white/[0.04] text-slate-2")}>{m.body}</div>
-            <span className="mt-1 text-[11px] text-slate">{m.author === "staff" ? "Codaq Support" : "You"} · {timeAgo(m.createdAt)}</span>
+            <span className="mt-1 text-[11px] text-slate">{m.author === "staff" ? "" : "You · "}{timeAgo(m.createdAt)}</span>
           </div>
         ))}
         <div ref={bottom} />
@@ -123,4 +139,10 @@ export function LiveChat() {
       </form>
     </div>
   );
+}
+
+/** "Grace from Codaq Support" → "Grace"; older replies just say "Codaq Support". */
+function staffFirst(authorName: string): string {
+  const m = /^(.+?) from Codaq Support$/.exec(authorName ?? "");
+  return m ? m[1]! : "Codaq Support";
 }
