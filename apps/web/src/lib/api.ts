@@ -148,6 +148,8 @@ export interface Generation {
   intent?: string;
   /** The task's steps, for Details (agent tasks since step history is kept). */
   steps?: string[];
+  /** The task timeline (narration, reasoning, tools with details), when the task recorded one. */
+  timeline?: import("@codaq/core").TimelineItem[];
   createdAt: string;
 }
 

@@ -14,9 +14,11 @@ import { config } from "@/lib/config";
 import { useSession } from "@/lib/session";
 import { VoiceButton } from "@/components/voice-button";
 import { fonts, radius, useTheme } from "@/lib/theme";
+import type { TimelineItem } from "@codaq/core";
 import type { Notice, PendingPermission, PendingQuestion, PendingSecret, SentMessage, StreamState } from "@/lib/use-agent";
 import { LogoMark } from "./logo";
 import { Markdown } from "./markdown";
+import { Timeline } from "./timeline";
 import { ModelPicker } from "./model-picker";
 import { Button, Text } from "./ui";
 
@@ -279,9 +281,12 @@ function AgentReply({
   footer,
   onOpenFile,
   steps,
+  timeline,
 }: {
-  /** Saved steps of a finished task (paid plans see a Tools card). */
+  /** Saved steps of a finished task (older tasks, before the timeline). */
   steps?: string[];
+  /** Narration, reasoning and tools in order (paid plans; the agent's own plan is never shown). */
+  timeline?: TimelineItem[];
   live?: boolean;
   status?: string;
   plan: string[];
@@ -299,8 +304,6 @@ function AgentReply({
   const t = useTheme();
   const clean = useClean();
   const paid = usePaid();
-  // Live: details open. A finished task folds them so the conversation stays readable.
-  const [showPlan, setShowPlan] = useState(Boolean(live));
   const activityLines = (activity ?? "").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("<"));
   return (
     <View style={clean ? { gap: 6 } : { flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
@@ -320,31 +323,15 @@ function AgentReply({
               <Text tone="pink" testID="task-status" style={{ fontSize: 14 }}>{status}</Text>
             </View>
           ) : null}
-          {live && paid ? <Steps lines={activityLines} clean={clean} live /> : null}
-          {!live && paid && steps?.length ? <Steps lines={steps} clean={clean} /> : null}
-          {plan.length && !live ? (
-            <Pressable accessibilityRole="button" accessibilityState={{ expanded: showPlan }} onPress={() => setShowPlan((v) => !v)} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <Check size={14} color={t.success} />
-              <Text tone="slate" style={{ fontSize: 12 }}>Plan: {plan.length} step{plan.length === 1 ? "" : "s"} done</Text>
-              <ChevronDown size={14} color={t.slate} style={{ transform: [{ rotate: showPlan ? "0deg" : "-90deg" }] }} />
-            </Pressable>
-          ) : null}
-          {plan.length && showPlan ? (
-            <View style={{ gap: 6 }}>
-              {plan.map((step, i) => {
-                const done = i < doneSteps;
-                const current = live && i === doneSteps;
-                return (
-                  <View key={i} style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
-                    <View style={{ marginTop: 2, width: 16, height: 16, borderRadius: 8, borderWidth: 1, borderColor: done ? t.success : current ? t.pink : t.line, backgroundColor: done ? `${t.success}26` : "transparent", alignItems: "center", justifyContent: "center" }}>
-                      {done ? <Check size={10} strokeWidth={3} color={t.success} /> : current ? <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: t.pink }} /> : null}
-                    </View>
-                    <Text tone={done ? "slate2" : current ? "white" : "slate"} numberOfLines={2} style={{ fontSize: 14, flex: 1 }}>{step}</Text>
-                  </View>
-                );
-              })}
-            </View>
-          ) : null}
+          {/* Like Kiro: narration, then "Thought + Tools" cards (tap a tool for its code, diff or output). Older tasks keep their steps card. */}
+          {paid && timeline?.length ? (
+            <Timeline items={timeline} live={live} />
+          ) : (
+            <>
+              {live && paid ? <Steps lines={activityLines} clean={clean} live /> : null}
+              {!live && paid && steps?.length ? <Steps lines={steps} clean={clean} /> : null}
+            </>
+          )}
           {/* No file names or code in the conversation (Details and Code have them). */}
           {message ? <View testID="chat-reply" collapsable={false}><Markdown text={message} /></View> : null}
           {checks ? <BuildCheckBadge checks={checks} /> : null}
@@ -559,7 +546,7 @@ export function Chat({
   useEffect(() => {
     const id = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50);
     return () => clearTimeout(id);
-  }, [generations.length, stream?.message, stream?.filesWritten.length, stream?.writing, steers.length, permission, question, secret, notice]);
+  }, [generations.length, stream?.message, stream?.filesWritten.length, stream?.writing, stream?.timeline?.length, steers.length, permission, question, secret, notice]);
 
   const submit = () => {
     const p = prompt.trim();
@@ -573,7 +560,9 @@ export function Chat({
   };
 
   const status = (s: StreamState) =>
-    s.stage === "connecting"
+    s.stopping
+      ? "Stopping…"
+      : s.stage === "connecting"
       ? "Connecting…"
       : s.stage === "reconnecting"
         ? "Reconnecting… Codaq keeps working while you're away."
@@ -638,6 +627,7 @@ export function Chat({
                 checks={g.checks}
                 onOpenFile={onOpenFile}
                 steps={g.steps}
+                timeline={g.timeline}
                 footer={<ReplyFooter g={g} onDetails={projectId && ((g.files ?? []).length > 0 || (g.steps?.length ?? 0) > 0) ? () => setDetails(g) : undefined} />}
               />
               )}
@@ -670,6 +660,7 @@ export function Chat({
               writing={stream.writing}
               message={stream.mode === "chat" ? stream.message : ""}
               activity={stream.mode !== "chat" ? stream.message : ""}
+              timeline={stream.timeline}
               onOpenFile={onOpenFile}
               footer={null}
             />
@@ -750,8 +741,9 @@ export function Chat({
             accessibilityLabel="Message Codaq"
             style={{ maxHeight: 140, minHeight: 44, paddingHorizontal: 6, paddingVertical: 4, color: t.white, fontFamily: fonts.regular, fontSize: 16, textAlignVertical: "top" }}
           />
-          <View style={{ marginTop: 6, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <View style={{ marginTop: 6, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+            {/* Shrinks first, so a long model name can never push Stop off a narrow screen. */}
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0, overflow: "hidden" }}>
               <PlusMenu
                 disabled={disabled}
                 onAttach={busy ? undefined : () => void attach.pick()}
@@ -763,7 +755,7 @@ export function Chat({
               <ModelPicker value={model} onChange={onModelChange} disabled={busy} />
               {paid && planMode && !busy ? <PlanPill onOff={() => setPlanMode(false)} /> : null}
             </View>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
             <VoiceButton disabled={busy} onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />
             {busy ? (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -772,9 +764,18 @@ export function Chat({
                     <ArrowUp size={16} color="#fff" />
                   </Pressable>
                 ) : null}
-                <Pressable accessibilityRole="button" accessibilityLabel="Stop" onPress={onStop} style={{ flexDirection: "row", alignItems: "center", gap: 6, borderRadius: radius.full, backgroundColor: t.fillActive, paddingHorizontal: 12, paddingVertical: 6 }}>
-                  <CircleStop size={16} color={t.white} />
-                  <Text tone="white" style={{ fontSize: 12 }}>Stop</Text>
+                <Pressable
+                  testID="stop-button"
+                  accessibilityRole="button"
+                  accessibilityLabel={stream?.stopping ? "Stopping" : "Stop"}
+                  accessibilityState={{ disabled: Boolean(stream?.stopping), busy: Boolean(stream?.stopping) }}
+                  disabled={Boolean(stream?.stopping)}
+                  onPress={onStop}
+                  hitSlop={10}
+                  style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36, borderRadius: radius.full, backgroundColor: pressed ? t.line : t.fillActive, paddingHorizontal: 14, paddingVertical: 8, opacity: stream?.stopping ? 0.6 : 1 })}
+                >
+                  {stream?.stopping ? <ActivityIndicator size="small" color={t.white} /> : <CircleStop size={16} color={t.white} />}
+                  <Text tone="white" style={{ fontSize: 13 }}>{stream?.stopping ? "Stopping…" : "Stop"}</Text>
                 </Pressable>
               </View>
             ) : (
