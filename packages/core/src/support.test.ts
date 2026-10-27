@@ -15,10 +15,13 @@ describe("support tickets", () => {
     expect(statusAfterMessage("staff", "closed")).toBe("closed"); // staff note on a closed ticket stays closed
   });
 
-  it("customers can only close or reopen their own tickets", () => {
+  it("customers can close their open requests but never reopen a finished one", () => {
     expect(canSetStatus("customer", "open", "closed")).toBe(true);
-    expect(canSetStatus("customer", "resolved", "open")).toBe(true);
-    expect(canSetStatus("customer", "closed", "open")).toBe(true);
+    // Resolved and closed requests are finished for the customer: no reopening, no closing again.
+    expect(canSetStatus("customer", "resolved", "open")).toBe(false);
+    expect(canSetStatus("customer", "closed", "open")).toBe(false);
+    expect(canSetStatus("customer", "resolved", "closed")).toBe(false);
+    expect(canSetStatus("customer", "pending_customer", "closed")).toBe(true);
     expect(canSetStatus("customer", "open", "resolved")).toBe(false); // only staff resolve
     expect(canSetStatus("customer", "open", "pending_customer")).toBe(false);
     expect(canSetStatus("customer", "closed", "closed")).toBe(false);

@@ -95,8 +95,8 @@ In `GET /me`, each entry in `models` has `id`, `label`, `provider`, `tier`, `ava
 | `GET /support/tickets` | | Your tickets, categories, priorities | |
 | `POST /support/tickets` | `subject` (4–140), `body` (10–8,000), `category`, optional `priority` (`low`, `normal`, `high`), `projectId`, `context` | `201` `ticket` | `TOO_MANY_TICKETS` |
 | `GET /support/tickets/{ticketId}` | | The ticket and messages | `TICKET_NOT_FOUND` |
-| `POST /support/tickets/{ticketId}/messages` | `body` | The ticket | `TICKET_CLOSED`, `TICKET_FULL` |
-| `POST /support/tickets/{ticketId}/status` | `status`: `open` or `closed` | The ticket | `INVALID_STATUS` |
+| `POST /support/tickets/{ticketId}/messages` | `body` | The ticket | `TICKET_CLOSED` (resolved or closed), `TICKET_FULL` |
+| `POST /support/tickets/{ticketId}/status` | `status`: `closed` (close an open request; resolved and closed requests can't be reopened, start a new one) | The ticket | `INVALID_STATUS` |
 
 ## Your app's database
 

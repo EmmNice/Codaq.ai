@@ -39,15 +39,18 @@ export function ticketRef(id: string): string {
   return id.replace(/[^a-z0-9]/gi, "").slice(-6).toUpperCase();
 }
 
-/** Who may move a ticket to which status. Customers can only close or reopen their own tickets. */
+/**
+ * Who may move a ticket to which status. Customers can close their own open requests; once a
+ * request is resolved or closed it's finished for them (they start a new one). Staff can reopen.
+ */
 export function canSetStatus(actor: "customer" | "staff", from: TicketStatus, to: TicketStatus): boolean {
   if (from === to) return false;
   if (actor === "staff") return from !== "closed" || to === "open"; // staff can reopen a closed ticket
-  // Customers: close anything open, or reopen a resolved/closed ticket.
-  if (to === "closed") return from !== "closed";
-  if (to === "open") return from === "resolved" || from === "closed";
-  return false;
+  return to === "closed" && (from === "open" || from === "pending_customer");
 }
+
+/** Resolved and closed requests are finished: the customer can't reply to or reopen them. */
+export const isFinished = (status: TicketStatus) => status === "resolved" || status === "closed";
 
 /** Status after a new message is added. */
 export function statusAfterMessage(author: "customer" | "staff", current: TicketStatus): TicketStatus {
