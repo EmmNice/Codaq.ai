@@ -538,7 +538,7 @@
    "workspaces",
    "collaborators"
   ],
-  "body": "A **workspace** groups projects. Everyone has a personal workspace. On the paid plans (and on Pay as you go after a paid plan) you can create more, and on Scale and Team you can invite collaborators into them."
+  "body": "A **workspace** groups projects. Everyone has a personal workspace. On the paid plans (and on Pay as you go after a paid plan) you can create more, and on Scale and Team you can invite people into them as Admins, Developers or Viewers."
  },
  {
   "id": "docs:account/workspaces-and-collaborators#plan-limits",
@@ -549,7 +549,7 @@
    "workspaces",
    "collaborators"
   ],
-  "body": "| Limit | Free | Pay as you go | Plus | Scale | Team |\n| --- | --- | --- | --- | --- | --- |\n| Tasks at the same time | 1 | 2 | 2 | 4 | 6 |\n| Extra workspaces | 0 | 5 | 5 | 20 | 100 |\n| Collaborators per workspace | 0 | 0 | 0 | 5 | 25 |\n| Console minutes per day (resets 00:00 UTC) | 15 | 180 | 180 | 600 | 1440 |\n| Projects | 10 | 200 | 200 | 200 | 200 |\n| Published apps | 3 | No limit | No limit | No limit | No limit |\n| Databases | 1 | 10 | 10 | 25 | 50 |\n\n\"Extra workspaces\" is in addition to your personal workspace. \"Collaborators\" counts members other than you plus invitations not yet accepted."
+  "body": "| Limit | Free | Pay as you go | Plus | Scale | Team |\n| --- | --- | --- | --- | --- | --- |\n| Tasks at the same time | 1 | 2 | 2 | 4 | 6 |\n| Extra workspaces | 0 | 5 | 5 | 20 | 100 |\n| Admins and developers per workspace | 0 | 0 | 0 | 5 | 25 |\n| Viewers per workspace (free) | 0 | 0 | 0 | 50 | 50 |\n| Console minutes per day (resets 00:00 UTC) | 15 | 180 | 180 | 600 | 1440 |\n| Projects | 10 | 200 | 200 | 200 | 200 |\n| Published apps | 3 | No limit | No limit | No limit | No limit |\n| Databases | 1 | 10 | 10 | 25 | 50 |\n\n\"Extra workspaces\" is in addition to your personal workspace. The seat limit counts Admins and Developers, members and invitations not yet accepted. Viewers are free, up to 50 per workspace."
  },
  {
   "id": "docs:account/workspaces-and-collaborators#creating-and-organising",
@@ -563,26 +563,26 @@
   "body": "Create a workspace from **Workspaces**. Names can be 1 to 60 characters. Move a project into a workspace from the project's settings. On Free, creating a workspace is refused with \"New workspaces are available on the Pro plan and higher.\""
  },
  {
-  "id": "docs:account/workspaces-and-collaborators#inviting-collaborators",
-  "title": "Workspaces and collaborators: Inviting collaborators",
+  "id": "docs:account/workspaces-and-collaborators#inviting-people",
+  "title": "Workspaces and collaborators: Inviting people",
   "url": "/docs/account/workspaces-and-collaborators",
   "tags": [
    "account",
    "workspaces",
    "collaborators"
   ],
-  "body": "On Scale and Team, open the workspace and invite people by email. They get an email with a link that's valid for **7 days**. If email can't be sent, you get the link to share yourself.\n\nThe invitation only works for the email it was sent to: the person must sign in (or sign up) with that email to accept. You can withdraw an invitation before it's accepted. You can invite up to 10 people a minute."
+  "body": "On Scale and Team, open the workspace, enter an email and pick a role. They get an email with a link that's valid for **7 days** that says which role they're joining as. If email can't be sent, you get the link to share yourself.\n\nThe invitation only works for the email it was sent to: the person must sign in (or sign up) with that email to accept. You can withdraw an invitation before it's accepted. You can invite up to 10 people a minute."
  },
  {
-  "id": "docs:account/workspaces-and-collaborators#what-collaborators-can-do",
-  "title": "Workspaces and collaborators: What collaborators can do",
+  "id": "docs:account/workspaces-and-collaborators#roles",
+  "title": "Workspaces and collaborators: Roles",
   "url": "/docs/account/workspaces-and-collaborators",
   "tags": [
    "account",
    "workspaces",
    "collaborators"
   ],
-  "body": "| Action | Owner | Collaborator |\n| --- | --- | --- |\n| Open projects, edit files, run the agent | Yes | Yes |\n| Run backends in the Console | Yes | Yes |\n| Publish, deploy, manage environment variables | Yes | No |\n| Change project settings, delete projects | Yes | No |\n| Invite or remove people | Yes | No |\n\nOwner-only actions are refused with \"Only the project's owner can do this.\""
+  "body": "| Action | Owner | Admin | Developer | Viewer |\n| --- | --- | --- | --- | --- |\n| Open projects, the preview and history | Yes | Yes | Yes | Yes |\n| Edit files, use the AI agent, run Check project | Yes | Yes | Yes | No |\n| Run backends in the Console, push to GitHub/GitLab | Yes | Yes | Yes | No |\n| Publish, unpublish, deploy, connect a domain | Yes | Yes | No | No |\n| See and change secret keys | Yes | Yes | No | No |\n| Project rules and badge, rename the workspace | Yes | Yes | No | No |\n| Invite, remove and change Developers and Viewers | Yes | Yes | No | No |\n| Make someone an Admin, or change an Admin | Yes | No | No | No |\n| Move or delete projects, delete the workspace | Yes | No | No | No |\n\nChange someone's role from the workspace's members list; it takes effect straight away. Nobody can change their own role. Admins deploy with the owner's connected Vercel, Netlify or Railway account. An action your role doesn't allow is refused with a message saying who can do it.\n\nInvitations sent before roles existed, and people who joined as \"collaborators\", are Developers."
  },
  {
   "id": "docs:account/workspaces-and-collaborators#who-pays",
@@ -593,7 +593,7 @@
    "workspaces",
    "collaborators"
   ],
-  "body": "- The **owner's plan** provides the workspaces and collaborator seats.\n- **Agent tasks and Console runs are charged to whoever starts them**, from their own credit. Credit isn't shared between members.\n- Projects always stay stored under the owner's account."
+  "body": "- The **owner's plan** provides the workspaces and seats.\n- Each person's own plan, payments and account settings stay theirs: nobody in a workspace can see or change another person's billing.\n- **Agent tasks and Console runs are charged to whoever starts them**, from their own credit. Credit isn't shared between members.\n- Projects always stay stored under the owner's account."
  },
  {
   "id": "docs:account/workspaces-and-collaborators#when-access-ends",
@@ -604,7 +604,7 @@
    "workspaces",
    "collaborators"
   ],
-  "body": "A collaborator can leave a workspace; the owner can remove anyone. The owner can't leave their own workspace (delete it instead). If the owner moves to a plan without collaborators, or closes their account, collaborators lose access to the workspace's projects straight away. Pending invitations stop working too."
+  "body": "Anyone can leave a workspace; the owner can remove anyone, and an Admin can remove Developers and Viewers. The owner can't leave their own workspace (delete it instead). If the owner moves to a plan without seats, or closes their account, everyone else loses access to the workspace's projects straight away. Pending invitations stop working too."
  },
  {
   "id": "docs:account/notifications",
@@ -1393,34 +1393,61 @@
  },
  {
   "id": "docs:building/images-and-logos#stock-photos",
-  "title": "Images and logos: Stock photos",
+  "title": "Images, logos and designs: Stock photos",
   "url": "/docs/building/images-and-logos",
   "tags": [
    "building with ai",
    "images",
-   "logos"
+   "logos",
+   "designs"
   ],
   "body": "The agent can search Codaq's curated photo library for heroes, product shots, galleries, team photos, backgrounds and more, and use them in your app. Searching is free."
  },
  {
   "id": "docs:building/images-and-logos#generated-images",
-  "title": "Images and logos: Generated images",
+  "title": "Images, logos and designs: Generated images",
   "url": "/docs/building/images-and-logos",
   "tags": [
    "building with ai",
    "images",
-   "logos"
+   "logos",
+   "designs"
   ],
-  "body": "The agent can create an image from a description (for example a custom illustration), up to **6 per task**. Each image is charged from your credit (see rates (/docs/billing/credits-and-usage#workspace-runs-images-and-databases)) and counts toward the task's budget; when the budget can't cover another you'll see \"Not enough task budget left for another image.\" Images with logos or text in them aren't generated this way, because image models draw text badly."
+  "body": "The agent can create an image from a description (for example a custom illustration), up to **6 per task**, in three qualities:\n\n- **Quick**: fast and cheapest, fine for photos inside an app.\n- **Pro**: richer detail, for marketing visuals.\n- **Premium**: the best quality, for posters, ads and artwork you'll print or post.\n\nEach image is charged from your credit (see rates (/docs/billing/credits-and-usage#workspace-runs-images-and-databases)) and counts toward the task's budget; when the budget can't cover another you'll see \"Not enough task budget left for another image.\" Images with logos or text in them aren't generated this way, because image models draw text badly."
+ },
+ {
+  "id": "docs:building/images-and-logos#editing-images",
+  "title": "Images, logos and designs: Editing images",
+  "url": "/docs/building/images-and-logos",
+  "tags": [
+   "building with ai",
+   "images",
+   "logos",
+   "designs"
+  ],
+  "body": "The agent can also edit images it made or that you attached (up to 8 edits per task):\n\n- **Remove the background**: a clean cut-out, for example a product on a coloured background.\n- **Swap an object**: \"replace the coffee cup with an iced latte\".\n- **Sharpen and enlarge**: 4× larger and crisper, for print or a large hero."
+ },
+ {
+  "id": "docs:building/images-and-logos#graphic-design",
+  "title": "Images, logos and designs: Graphic design",
+  "url": "/docs/building/images-and-logos",
+  "tags": [
+   "building with ai",
+   "images",
+   "logos",
+   "designs"
+  ],
+  "body": "Ask for a poster, flyer, social media post or story, banner, ad, YouTube thumbnail, business card, invitation or menu, for example \"make an Instagram post for our weekend sale, 20% off, ends Sunday\". The agent designs it at the exact size for that format, with real text on top of the artwork, so names, prices and dates are always spelled right. It looks at the result and fixes anything that's off before it finishes.\n\nThe finished design appears under the reply with a **PNG** download button (on the phone app, tap it to open it full size, or share it). Its source is saved in your project as `designs/<name>.html`, so you can ask for changes later (\"make the headline bigger\", \"try a dark version\").\n\nDesigning is free: you pay only for the images used in it (for example one Premium image for the background) and the AI's normal usage."
  },
  {
   "id": "docs:building/images-and-logos#logos",
-  "title": "Images and logos: Logos",
+  "title": "Images, logos and designs: Logos",
   "url": "/docs/building/images-and-logos",
   "tags": [
    "building with ai",
    "images",
-   "logos"
+   "logos",
+   "designs"
   ],
   "body": "Ask for a logo (\"design a logo for my bakery\") and the agent's logo kit draws one as SVG, reviews the rendered result and refines it. It writes `src/brand/logo.svg`, a dark version, an app icon and `public/favicon.svg`, and links the icon in `index.html`. It needs at least $0.30 left in the task budget."
  },
@@ -1807,7 +1834,7 @@
    "usage",
    "charged"
   ],
-  "body": "Models charge per **token** (roughly 4 characters of English or code). Every request has input tokens (your message, the project context and the conversation so far) and output tokens (what the model writes). Codaq uses the exact token counts reported for each request, multiplies them by the model's rate and rounds the total **up** to the nearest $0.000001.\n\nAgent tasks send the same project context on every step, so Claude models use prompt caching: input the model has already seen in this task costs a tenth of the normal input rate, and the first time it's stored costs 1.25 times the input rate.\n\n### Rates per model\n\nCredit per million tokens:\n\n| Model | Input, per 1M tokens | Output, per 1M tokens |\n| --- | --- | --- |\n| Claude Opus 4.6 | $16.50 | $82.50 |\n| Claude Sonnet 4.6 | $9.90 | $49.50 |\n| Claude Haiku 4.5 | $3.30 | $16.50 |\n| Llama 4 Maverick | $0.72 | $2.91 |\n| Nova Pro | $2.40 | $9.60 |\n| GPT-OSS 120B | $0.45 | $1.80 |\n| Claude Opus 5.5 (coming soon) | $13.20 | $66.00 |\n| Claude Sonnet 5.5 (coming soon) | $6.60 | $33.00 |\n| Claude Fable 5.1 (coming soon) | $33.00 | $165.00 |\n| Claude Opus 4.8 (coming soon) | $16.50 | $82.50 |\n| Claude Opus 4.7 (coming soon) | $16.50 | $82.50 |\n| Claude Opus 5 (coming soon) | $8.25 | $41.25 |\n| Claude Sonnet 5 (coming soon) | $6.60 | $33.00 |\n| Claude Haiku 5.5 (coming soon) | $0.33 | $1.65 |\n| Claude Fable 5 (coming soon) | $33.00 | $165.00 |\n| GPT-6.1 Sol (coming soon) | $6.60 | $33.00 |\n| GPT-6 Astra (coming soon) | $33.00 | $165.00 |\n| GPT-6 Luna (coming soon) | $0.33 | $1.65 |\n\nThe rate in force when a task starts is used for the whole task, even if it changes while the task runs.\n\n**Example.** A change on Claude Sonnet 4.6 that reads 100,000 input tokens and writes 20,000 output tokens costs 0.1 × $9.90 + 0.02 × $49.50 = **$1.98**, plus workspace time.\n\n### Workspace, runs, images and databases\n\n| What | Rate | How it's measured |\n| --- | --- | --- |\n| Agent workspace (while the agent builds and tests) | $0.0020/min | Per started minute, at least 1 minute per task that uses it |\n| Console run (your backend) | $0.0007/min | Per started minute, at least 1 minute |\n| Generated image | $0.12 | Per image |\n| Database storage | $0.99 per GB-month | Charged daily for the previous day |\n| Database compute | By use | Charged daily for the previous day; an idle database costs only its storage |"
+  "body": "Models charge per **token** (roughly 4 characters of English or code). Every request has input tokens (your message, the project context and the conversation so far) and output tokens (what the model writes). Codaq uses the exact token counts reported for each request, multiplies them by the model's rate and rounds the total **up** to the nearest $0.000001.\n\nAgent tasks send the same project context on every step, so Claude models use prompt caching: input the model has already seen in this task costs a tenth of the normal input rate, and the first time it's stored costs 1.25 times the input rate.\n\n### Rates per model\n\nCredit per million tokens:\n\n| Model | Input, per 1M tokens | Output, per 1M tokens |\n| --- | --- | --- |\n| Claude Opus 4.6 | $16.50 | $82.50 |\n| Claude Sonnet 4.6 | $9.90 | $49.50 |\n| Claude Haiku 4.5 | $3.30 | $16.50 |\n| Llama 4 Maverick | $0.72 | $2.91 |\n| Nova Pro | $2.40 | $9.60 |\n| GPT-OSS 120B | $0.45 | $1.80 |\n| Claude Opus 5.5 (coming soon) | $13.20 | $66.00 |\n| Claude Sonnet 5.5 (coming soon) | $6.60 | $33.00 |\n| Claude Fable 5.1 (coming soon) | $33.00 | $165.00 |\n| Claude Opus 4.8 (coming soon) | $16.50 | $82.50 |\n| Claude Opus 4.7 (coming soon) | $16.50 | $82.50 |\n| Claude Opus 5 (coming soon) | $8.25 | $41.25 |\n| Claude Sonnet 5 (coming soon) | $6.60 | $33.00 |\n| Claude Haiku 5.5 (coming soon) | $0.33 | $1.65 |\n| Claude Fable 5 (coming soon) | $33.00 | $165.00 |\n| GPT-6.1 Sol (coming soon) | $6.60 | $33.00 |\n| GPT-6 Astra (coming soon) | $33.00 | $165.00 |\n| GPT-6 Luna (coming soon) | $0.33 | $1.65 |\n\nThe rate in force when a task starts is used for the whole task, even if it changes while the task runs.\n\n**Example.** A change on Claude Sonnet 4.6 that reads 100,000 input tokens and writes 20,000 output tokens costs 0.1 × $9.90 + 0.02 × $49.50 = **$1.98**, plus workspace time.\n\n### Workspace, runs, images and databases\n\n| What | Rate | How it's measured |\n| --- | --- | --- |\n| Agent workspace (while the agent builds and tests) | $0.0020/min | Per started minute, at least 1 minute per task that uses it |\n| Console run (your backend) | $0.0007/min | Per started minute, at least 1 minute |\n| Quick image | $0.12 | Per image (Pay as you go: $0.16) |\n| Pro design image | $0.24 | Per image (Pay as you go: $0.32) |\n| Premium design image | $0.42 | Per image (Pay as you go: $0.56) |\n| Remove an image's background | $0.21 | Per image (Pay as you go: $0.28) |\n| Swap an object in an image | $0.21 | Per image (Pay as you go: $0.28) |\n| Sharpen and enlarge an image | $0.09 | Per image (Pay as you go: $0.12) |\n| Designing a graphic (create_graphic) | Free | Only the images used in it are charged |\n| Database storage | $0.99 per GB-month | Charged daily for the previous day |\n| Database compute | By use | Charged daily for the previous day; an idle database costs only its storage |"
  },
  {
   "id": "docs:billing/credits-and-usage#how-a-task-is-charged",
@@ -2124,7 +2151,7 @@
    "limits",
    "reference"
   ],
-  "body": "| Limit | Free | Pay as you go | Plus | Scale | Team |\n| --- | --- | --- | --- | --- | --- |\n| Tasks at the same time | 1 | 2 | 2 | 4 | 6 |\n| Extra workspaces | 0 | 5 | 5 | 20 | 100 |\n| Collaborators per workspace | 0 | 0 | 0 | 5 | 25 |\n| Console minutes per day (resets 00:00 UTC) | 15 | 180 | 180 | 600 | 1440 |\n| Projects | 10 | 200 | 200 | 200 | 200 |\n| Published apps | 3 | No limit | No limit | No limit | No limit |\n| Databases | 1 | 10 | 10 | 25 | 50 |"
+  "body": "| Limit | Free | Pay as you go | Plus | Scale | Team |\n| --- | --- | --- | --- | --- | --- |\n| Tasks at the same time | 1 | 2 | 2 | 4 | 6 |\n| Extra workspaces | 0 | 5 | 5 | 20 | 100 |\n| Admins and developers per workspace | 0 | 0 | 0 | 5 | 25 |\n| Viewers per workspace (free) | 0 | 0 | 0 | 50 | 50 |\n| Console minutes per day (resets 00:00 UTC) | 15 | 180 | 180 | 600 | 1440 |\n| Projects | 10 | 200 | 200 | 200 | 200 |\n| Published apps | 3 | No limit | No limit | No limit | No limit |\n| Databases | 1 | 10 | 10 | 25 | 50 |"
  },
  {
   "id": "docs:billing/limits#per-task-agent-",
@@ -2392,7 +2419,7 @@
    "http",
    "reference"
   ],
-  "body": "| Method and path | Body or query | Returns | Notable errors |\n| --- | --- | --- | --- |\n| `GET /projects` | | `projects[]` with your `role` | |\n| `POST /projects` | `name`, optional `description`, `workspaceId` | `201` `project` | `PROJECT_LIMIT` |\n| `GET /projects/{projectId}` | | `project`, `files` (path → content) | `PROJECT_NOT_FOUND` |\n| `PUT /projects/{projectId}/files` | `files` (path → content), optional `baseVersion` | `version` | `VERSION_CONFLICT`, `INVALID_PATH`, `FILE_TOO_LARGE`, `TOO_MANY_FILES`, `PROJECT_TOO_LARGE` |\n| `GET /projects/{projectId}/generations` | | `generations[]`: the 30 most recent AI tasks, oldest first (no paging) | |\n| `POST /projects/{projectId}/restore/{version}` | | `version` (the new version) | `INVALID_VERSION` |\n| `PUT /projects/{projectId}/settings` | `hideBadge` or `workspaceId` | Saved values, `republishNeeded` | `PLAN_REQUIRED`, `OWNER_ONLY` |\n| `DELETE /projects/{projectId}` | | `ok`, `database` | `OWNER_ONLY` |\n| `POST /projects/{projectId}/publish` | | `url`, `slug` | `PUBLISH_LIMIT`, `BUILD_FAILED`, `NO_WEB_ENTRY`, `INSECURE`, `DOES_NOT_RENDER`, `RUNTIME_ERROR` |\n| `GET` / `PUT /projects/{projectId}/env` | `PUT`: `vars` (name → value, or `null` to delete) | `GET`: `vars[]` (`key`, `required`, `hint`, `set`, masked `preview`; full values are never returned). `PUT`: `keys` | `INVALID_KEY`, `TOO_MANY_VARS` |"
+  "body": "| Method and path | Body or query | Returns | Notable errors |\n| --- | --- | --- | --- |\n| `GET /projects` | | `projects[]` with your `role` | |\n| `POST /projects` | `name`, optional `description`, `workspaceId` | `201` `project` | `PROJECT_LIMIT` |\n| `GET /projects/{projectId}` | | `project`, `files` (path → content) | `PROJECT_NOT_FOUND` |\n| `PUT /projects/{projectId}/files` | `files` (path → content), optional `baseVersion` | `version` | `VERSION_CONFLICT`, `INVALID_PATH`, `FILE_TOO_LARGE`, `TOO_MANY_FILES`, `PROJECT_TOO_LARGE` |\n| `GET /projects/{projectId}/generations` | | `generations[]`: the 30 most recent AI tasks, oldest first (no paging) | |\n| `POST /projects/{projectId}/restore/{version}` | | `version` (the new version) | `INVALID_VERSION` |\n| `PUT /projects/{projectId}/settings` | `hideBadge`, `rules` or `workspaceId` (owner only) | Saved values, `republishNeeded` | `PLAN_REQUIRED`, `ROLE_FORBIDDEN` |\n| `DELETE /projects/{projectId}` | | `ok`, `database` | `OWNER_ONLY` |\n| `POST /projects/{projectId}/publish` | | `url`, `slug` | `PUBLISH_LIMIT`, `BUILD_FAILED`, `NO_WEB_ENTRY`, `INSECURE`, `DOES_NOT_RENDER`, `RUNTIME_ERROR` |\n| `GET` / `PUT /projects/{projectId}/env` | `PUT`: `vars` (name → value, or `null` to delete) | `GET`: `vars[]` (`key`, `required`, `hint`, `set`, masked `preview`; full values are never returned). `PUT`: `keys` | `INVALID_KEY`, `TOO_MANY_VARS` |"
  },
  {
   "id": "docs:developers/http-api#console-runs",
@@ -2414,7 +2441,7 @@
    "http",
    "reference"
   ],
-  "body": "| Method and path | Body | Returns | Notable errors |\n| --- | --- | --- | --- |\n| `GET /workspaces` | | `workspaces[]` | |\n| `POST /workspaces` | `name` (1–60) | `201` `workspace` | `PLAN_REQUIRED`, `WORKSPACE_LIMIT` |\n| `PUT` / `DELETE /workspaces/{workspaceId}` | `PUT`: `name` | `ok` | `WORKSPACE_NOT_FOUND` |\n| `GET /workspaces/{workspaceId}/members` | | Members and pending invitations | |\n| `POST /workspaces/{workspaceId}/invites` | `email` | `201` `inviteId`, `expiresAt`, `emailed`, `link` if not emailed | `PLAN_REQUIRED`, `SELF_INVITE`, `ALREADY_MEMBER`, `MEMBER_LIMIT` |\n| `DELETE /workspaces/{workspaceId}/invites/{inviteId}` | | `ok` | |\n| `DELETE /workspaces/{workspaceId}/members/{memberSub}` | | `ok` | `OWNER` |\n| `POST /invites/preview` | `token` | The workspace and inviter | `INVITE_NOT_FOUND` |\n| `POST /invites/accept` | `token` | `workspace` | `INVITE_EMAIL_MISMATCH`, `OWN_WORKSPACE`, `INVITE_UNAVAILABLE` |"
+  "body": "| Method and path | Body | Returns | Notable errors |\n| --- | --- | --- | --- |\n| `GET /workspaces` | | `workspaces[]` | |\n| `POST /workspaces` | `name` (1–60) | `201` `workspace` | `PLAN_REQUIRED`, `WORKSPACE_LIMIT` |\n| `PUT /workspaces/{workspaceId}` | `name` to rename, or `member` + `role` (`admin`, `developer`, `viewer`) to change someone's role | `ok` (and `role`) | `WORKSPACE_NOT_FOUND`, `ROLE_FORBIDDEN`, `OWN_ROLE`, `MEMBER_LIMIT` |\n| `DELETE /workspaces/{workspaceId}` | | `ok` | `WORKSPACE_NOT_FOUND` |\n| `GET /workspaces/{workspaceId}/members` | | Your `role`, `members[]` with roles, pending invitations (Owner and Admin only), `limits.seats`, `limits.viewers` | |\n| `POST /workspaces/{workspaceId}/invites` | `email`, optional `role`: `admin`, `developer` (default) or `viewer` | `201` `inviteId`, `role`, `expiresAt`, `emailed`, `link` if not emailed | `PLAN_REQUIRED`, `SELF_INVITE`, `ALREADY_MEMBER`, `MEMBER_LIMIT`, `VIEWER_LIMIT`, `ROLE_FORBIDDEN` |\n| `DELETE /workspaces/{workspaceId}/invites/{inviteId}` | | `ok` | |\n| `DELETE /workspaces/{workspaceId}/members/{memberSub}` | | `ok` | `OWNER` |\n| `POST /invites/preview` | `token` | The workspace, inviter and `role` | `INVITE_NOT_FOUND` |\n| `POST /invites/accept` | `token` | `workspace` | `INVITE_EMAIL_MISMATCH`, `OWN_WORKSPACE`, `INVITE_UNAVAILABLE` |"
  },
  {
   "id": "docs:developers/http-api#integrations-deploys-and-import",
@@ -2546,7 +2573,7 @@
    "error",
    "codes"
   ],
-  "body": "| Code | Meaning |\n| --- | --- |\n| `ACCOUNT_CLOSED` | The account is closed. Support can restore it within 14 days. |\n| `ACCOUNT_BLOCKED` | The account is paused or banned. Contact support. |\n| `PLAN_REQUIRED` | Your plan doesn't include this; `details.requiredPlan` says which does. |\n| `AGENT_NOT_IN_PLAN` | Your plan doesn't include the agent (no plan is like this by default). |\n| `PLAN_REQUIRED` | The feature needs a paid plan (for example your own API keys). |\n| `BYOK_NOT_SET` / `BYOK_DISABLED` | You chose your own API key, but it isn't added or is turned off. Add or turn it on in Settings → API integration, or choose Auto. |\n| `NO_CREDIT` / `INVALID_KEY` | Your own API key is out of credit or was rejected by the provider. Fix it with the provider, or switch to Codaq's models. |\n| `PAYG_NOT_AVAILABLE` | Pay as you go is available once you've had a paid plan. Choose a plan first. |\n| `MODEL_NOT_IN_PLAN` | The model you chose isn't on your plan. Choose a mode or upgrade. |\n| `MODE_NOT_IN_PLAN` | The AI mode you chose isn't on your plan (for example Codaq Max needs Scale). Choose another mode or upgrade. |\n| `WORKSPACE_LIMIT`, `MEMBER_LIMIT`, `PROJECT_LIMIT`, `PUBLISH_LIMIT`, `RUN_LIMIT` | A plan limit is reached. |\n| `OWNER_ONLY` | Only the project's owner can do this. |\n| `INVITE_EMAIL_MISMATCH`, `INVITE_UNAVAILABLE` | The invitation is for another email, or the owner's plan no longer allows members. |\n| `SIGNUP_BLOCKED` | Sign-ups from your network are blocked for a while. |"
+  "body": "| Code | Meaning |\n| --- | --- |\n| `ACCOUNT_CLOSED` | The account is closed. Support can restore it within 14 days. |\n| `ACCOUNT_BLOCKED` | The account is paused or banned. Contact support. |\n| `PLAN_REQUIRED` | Your plan doesn't include this; `details.requiredPlan` says which does. |\n| `AGENT_NOT_IN_PLAN` | Your plan doesn't include the agent (no plan is like this by default). |\n| `PLAN_REQUIRED` | The feature needs a paid plan (for example your own API keys). |\n| `BYOK_NOT_SET` / `BYOK_DISABLED` | You chose your own API key, but it isn't added or is turned off. Add or turn it on in Settings → API integration, or choose Auto. |\n| `NO_CREDIT` / `INVALID_KEY` | Your own API key is out of credit or was rejected by the provider. Fix it with the provider, or switch to Codaq's models. |\n| `PAYG_NOT_AVAILABLE` | Pay as you go is available once you've had a paid plan. Choose a plan first. |\n| `MODEL_NOT_IN_PLAN` | The model you chose isn't on your plan. Choose a mode or upgrade. |\n| `MODE_NOT_IN_PLAN` | The AI mode you chose isn't on your plan (for example Codaq Max needs Scale). Choose another mode or upgrade. |\n| `WORKSPACE_LIMIT`, `MEMBER_LIMIT` (admins and developers), `PROJECT_LIMIT`, `PUBLISH_LIMIT`, `RUN_LIMIT` | A plan limit is reached. |\n| `ROLE_FORBIDDEN` | Your workspace role doesn't allow this (for example a Viewer editing, or a Developer publishing). `details.role` and `details.permission` say which. |\n| `VIEWER_LIMIT` | The workspace already has 50 viewers. |\n| `INVITE_EMAIL_MISMATCH`, `INVITE_UNAVAILABLE` | The invitation is for another email, or the owner's plan no longer allows members. |\n| `SIGNUP_BLOCKED` | Sign-ups from your network are blocked for a while. |"
  },
  {
   "id": "docs:developers/error-codes#404-not-found",
