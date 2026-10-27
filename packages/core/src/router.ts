@@ -303,6 +303,9 @@ export function decideRoute(input: {
   // Work in the user's own cloud or database with a saved key ("list my Railway projects", "create the
   // tables in my database") needs the agent's workspace; chat can only describe it.
   if ((finalIntent === "question" || finalIntent === "conversation") && isExternalAction(input.prompt)) finalIntent = input.fileCount > 0 ? "change" : "build";
+  // Making or editing an image or a design (poster, social post, background removal…) needs the
+  // agent's design tools; chat can only describe it.
+  if ((finalIntent === "question" || finalIntent === "conversation" || finalIntent === "clarify") && isMediaRequest(input.prompt)) finalIntent = input.fileCount > 0 ? "change" : "build";
   // Changing, debugging, testing or deploying a project with no files is really a build.
   if ((finalIntent === "change" || finalIntent === "debug" || finalIntent === "test") && input.fileCount === 0) finalIntent = "build";
   if (finalIntent === "deploy" && input.fileCount === 0) finalIntent = "clarify";
@@ -350,6 +353,19 @@ export function decideRoute(input: {
         (plansModes.length ? modeModelFor(AUTO_CAP, plan, mode, effComplexity, approved, input.planModels) : null) ||
         autoModelFor(plan, mode, effComplexity, approved, input.planModels);
   return { intent: finalIntent, mode, complexity: effComplexity, model, codaqMode, reason: classified ? "classifier" : "heuristic" };
+}
+
+const MEDIA_REQUEST =
+  /\b(generate|create|make|design|draw|produce|edit|remove|cut ?out|upscale|enlarge|sharpen|swap|replace)\b.{0,80}\b(images?|photos?|pictures?|illustrations?|posters?|flyers?|banners?|thumbnails?|graphics?|social (media )?posts?|instagram|stor(y|ies)|ads?|adverts?|business cards?|invitations?|backgrounds?|cut-?outs?)\b/i;
+
+/** "Design a flyer for my shop", "remove the background from this photo": make it, don't explain it. */
+export function isMediaRequest(prompt: string): boolean {
+  const p = prompt.trim();
+  if (QUESTION_START.test(p) || PLATFORM_QUESTION.test(p)) return false;
+  // "Can you make posters?" asks what Codaq does; "Can you make a poster for my shop?" asks for one.
+  if (/\?\s*$/.test(p) && !/\b(me|us|my|our|a|an|the|this|for)\b/i.test(p)) return false;
+  if (CAPABILITY_QUESTION.test(p) && !/\b(make|create|design|generate|draw)\s+(me|us|my|our|a|an|the|this)\b/i.test(p)) return false;
+  return MEDIA_REQUEST.test(p);
 }
 
 /** "Can you run a newspaper design for me", "I need a site for my salon": a request, not a question. */
