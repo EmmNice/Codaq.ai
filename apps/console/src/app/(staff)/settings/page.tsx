@@ -378,6 +378,28 @@ export default function SettingsPage() {
                       Real cost per second of video: $0.75 at 540p, $1.50 at 720p. A 5-second 540p clip is ${(3.75 * draft.videoClips.markupX).toFixed(2)} to the customer at this price. Its own line on their balance; Ask-first tasks ask before each clip. Clips are 5 s at 540p unless the customer asks for longer or HD.
                     </span>
                   </fieldset>
+                  <fieldset className="space-y-2 rounded-lg border border-line-soft p-3">
+                    <legend className="px-1 text-xs font-medium text-slate-2">Outreach (emails staff send from Outreach)</legend>
+                    <label className="block">
+                      <span className="text-xs text-slate-2">Company name in the footer</span>
+                      <input value={draft.outreach.companyName} onChange={(e) => setDraft({ ...draft, outreach: { ...draft.outreach, companyName: e.target.value } })} className={cn(inputClass, "mt-1.5")} />
+                    </label>
+                    <label className="block">
+                      <span className="text-xs text-slate-2">Postal address in the footer (required before anyone can send)</span>
+                      <textarea value={draft.outreach.postalAddress} onChange={(e) => setDraft({ ...draft, outreach: { ...draft.outreach, postalAddress: e.target.value } })} className={cn(inputClass, "mt-1.5 min-h-16")} />
+                    </label>
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="block">
+                        <span className="text-xs text-slate-2">Most recipients per campaign</span>
+                        <input type="number" min={1} max={50000} value={draft.outreach.maxRecipientsPerCampaign} onChange={(e) => setDraft({ ...draft, outreach: { ...draft.outreach, maxRecipientsPerCampaign: Number(e.target.value) } })} className={cn(inputClass, "mt-1.5 font-mono")} />
+                      </label>
+                      <label className="block">
+                        <span className="text-xs text-slate-2">Most emails per sender per day</span>
+                        <input type="number" min={1} max={50000} value={draft.outreach.maxPerSenderPerDay} onChange={(e) => setDraft({ ...draft, outreach: { ...draft.outreach, maxPerSenderPerDay: Number(e.target.value) } })} className={cn(inputClass, "mt-1.5 font-mono")} />
+                      </label>
+                    </div>
+                    <span className="block text-[11px] text-slate">Every outreach email ends with an unsubscribe link and this name and address. Customers who unsubscribe or turn off product emails are never included.</span>
+                  </fieldset>
                   <label className="block max-w-xs">
                     <span className="text-xs font-medium text-slate-2">Long tasks: parts per task</span>
                     <input type="number" min={1} max={6} step={1} value={draft.longTaskParts} onChange={(e) => setDraft({ ...draft, longTaskParts: Number(e.target.value) })} className={cn(inputClass, "mt-1.5 font-mono")} />

@@ -15,6 +15,7 @@ import { referralReviewQueue, staffReferralAction, staffReferralsFor } from "../
 import { z } from "zod";
 import { handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
 import { Reason, staffAudit } from "./common.js";
+import { CampaignBody, PreviewBody, StaffOutreachBody, TemplateBody, TemplateDeleteBody, TestBody, campaignDetail, cancelCampaign, deleteTemplate, outreachHome, outreachStaff, previewOutreach, retryCampaign, saveTemplate, setStaffOutreach, startCampaign, testOutreach } from "./outreach.js";
 import { RunRegressionBody, StopRegressionBody, startRegression, stopRegression } from "./regression.js";
 import { aiOperations, evalRuns, generationDetail, listGenerations, listRuns, overview, recentLogs, runLogs, stopRun } from "./operations.js";
 import {
@@ -106,6 +107,17 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
   "GET /v1/ai/usage": [["ai:read", "billing:read"], ({ q }) => aiUsage(Number(q.days ?? 30))],
   "GET /v1/evals": ["ai:read", () => evalRuns()],
   "POST /v1/evals/run": [["settings:write", "plans:write"], ({ staff, event }) => startRegression(staff, parseBody(event, RunRegressionBody))],
+  "GET /v1/outreach": [["outreach:send", "staff:manage"], ({ staff }) => outreachHome(staff)],
+  "POST /v1/outreach/templates": ["outreach:send", ({ staff, event }) => saveTemplate(staff, parseBody(event, TemplateBody))],
+  "POST /v1/outreach/templates/delete": ["outreach:send", ({ staff, event }) => deleteTemplate(staff, parseBody(event, TemplateDeleteBody))],
+  "POST /v1/outreach/preview": ["outreach:send", ({ staff, event }) => previewOutreach(staff, parseBody(event, PreviewBody))],
+  "POST /v1/outreach/test": ["outreach:send", ({ staff, event }) => testOutreach(staff, parseBody(event, TestBody))],
+  "POST /v1/outreach/campaigns": ["outreach:send", ({ staff, event }) => startCampaign(staff, parseBody(event, CampaignBody))],
+  "GET /v1/outreach/campaigns/{id}": ["outreach:send", ({ q, p }) => campaignDetail(p.id!, q.status)],
+  "POST /v1/outreach/campaigns/{id}/retry": ["outreach:send", ({ staff, event, p }) => retryCampaign(staff, p.id!, parseBody(event, ReasonBody).reason)],
+  "POST /v1/outreach/campaigns/{id}/cancel": ["outreach:send", ({ staff, event, p }) => cancelCampaign(staff, p.id!, parseBody(event, ReasonBody).reason)],
+  "GET /v1/outreach/staff": ["staff:manage", () => outreachStaff()],
+  "POST /v1/outreach/staff/{sub}": ["staff:manage", ({ staff, event, p }) => setStaffOutreach(staff, p.sub!, parseBody(event, StaffOutreachBody))],
   "POST /v1/evals/stop": [["settings:write", "plans:write"], ({ staff, event }) => stopRegression(staff, parseBody(event, StopRegressionBody))],
   "GET /v1/generations": ["ai:read", ({ q }) => listGenerations(q.day, q.cursor)],
   "GET /v1/generations/detail": ["ai:read", ({ q }) => generationDetail(q.key ?? "")],
@@ -257,6 +269,8 @@ export const main = handler(async (event: AuthedEvent) => {
   // Accountability: nobody acts in the console without a full name on their profile.
   const profile = await getStaffProfile(staff.sub);
   staff.name = profile?.fullName || undefined;
+  // Per-person grants on top of the roles (e.g. a support lead allowed to send outreach).
+  if (profile?.outreachGrant) staff.perms.add("outreach:send");
   setAuditStaff(staff);
   if (!staff.name && !BEFORE_PROFILE.has(resolved.key)) throw new HttpError(403, "PROFILE_INCOMPLETE", "Add your full name to your profile before using the console.");
   const [permission, run] = ROUTES[resolved.key];

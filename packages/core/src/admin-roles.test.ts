@@ -11,8 +11,8 @@ import {
 } from "./admin-roles.js";
 
 describe("admin RBAC: role → permission matrix", () => {
-  it("offers six roles in the console; super admin is never assignable there", () => {
-    expect(ASSIGNABLE_ROLES).toHaveLength(6);
+  it("offers seven roles in the console; super admin is never assignable there", () => {
+    expect(ASSIGNABLE_ROLES).toHaveLength(7);
     expect(ASSIGNABLE_ROLES).not.toContain("SUPER_ADMIN");
     expect(Object.keys(ROLE_PERMISSIONS)).toEqual(expect.arrayContaining([...ASSIGNABLE_ROLES, "SUPER_ADMIN", "VIEWER", "SUPPORT", "ADMIN"]));
   });

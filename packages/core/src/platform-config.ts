@@ -86,6 +86,8 @@ export interface PlatformConfig {
    * (1 = never continues). Each part reserves and is charged like a task. Capability "longTasks".
    */
   longTaskParts: number;
+  /** Outreach emails from the Console: legal footer and sending limits. */
+  outreach: OutreachPolicy;
   /** Long tasks: no further part starts once the task's parts together have been charged this much. */
   longTaskMaxUsd: number;
   updatedAt?: string;
@@ -112,10 +114,32 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   diagnosticsMarkupX: 3,
   videoClips: { enabled: true, maxPerTask: 2, allowHd: true, paidPlansOnly: true, markupX: 3 },
   longTaskParts: 2,
+  outreach: { companyName: "ENICE Technology Limited", postalAddress: "", maxRecipientsPerCampaign: 2000, maxPerSenderPerDay: 500 },
   longTaskMaxUsd: 15,
   regression: { afterDeploy: "quick", scheduled: "full", everyHours: 168, maxUsdPerRun: 15, retryFailures: true },
   spendingCaps: { enabled: true, presetsUsd: [50, 60, 100], minUsd: 5, maxUsd: 5000, allowCustom: true, defaultWarnPct: [50, 80, 100], maxWarnings: 5 },
 };
+
+export interface OutreachPolicy {
+  /** Legal sender name in the footer. */
+  companyName: string;
+  /** Physical address in the footer. Sending is refused until it's set. */
+  postalAddress: string;
+  maxRecipientsPerCampaign: number;
+  /** Emails one staff member may send in 24 hours, across campaigns. */
+  maxPerSenderPerDay: number;
+}
+
+function normalizeOutreach(v: Partial<OutreachPolicy> | undefined): OutreachPolicy {
+  const d = DEFAULT_PLATFORM_CONFIG.outreach;
+  const int = (x: unknown, lo: number, hi: number, dflt: number) => (typeof x === "number" && Number.isFinite(x) ? Math.min(hi, Math.max(lo, Math.round(x))) : dflt);
+  return {
+    companyName: typeof v?.companyName === "string" && v.companyName.trim() ? v.companyName.trim().slice(0, 120) : d.companyName,
+    postalAddress: typeof v?.postalAddress === "string" ? v.postalAddress.trim().slice(0, 300) : d.postalAddress,
+    maxRecipientsPerCampaign: int(v?.maxRecipientsPerCampaign, 1, 50_000, d.maxRecipientsPerCampaign),
+    maxPerSenderPerDay: int(v?.maxPerSenderPerDay, 1, 50_000, d.maxPerSenderPerDay),
+  };
+}
 
 export const REGRESSION_SUITES = ["off", "quick", "full"] as const;
 export type RegressionSuite = (typeof REGRESSION_SUITES)[number];
@@ -203,6 +227,7 @@ export function normalizeConfig(stored: Partial<PlatformConfig> | null | undefin
     videoClips: normalizeVideoClips(s.videoClips),
     regression: normalizeRegression(s.regression),
     longTaskMaxUsd: typeof s.longTaskMaxUsd === "number" && Number.isFinite(s.longTaskMaxUsd) ? Math.min(500, Math.max(1, s.longTaskMaxUsd)) : DEFAULT_PLATFORM_CONFIG.longTaskMaxUsd,
+    outreach: normalizeOutreach(s.outreach),
     longTaskParts: typeof s.longTaskParts === "number" && Number.isInteger(s.longTaskParts) ? Math.min(6, Math.max(1, s.longTaskParts)) : DEFAULT_PLATFORM_CONFIG.longTaskParts,
   };
 }
