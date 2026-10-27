@@ -38,5 +38,7 @@ export * from "./referrals.js";
 export * from "./secret-mask.js";
 export * from "./autofix.js";
 export * from "./diff.js";
+export * from "./workspace-roles.js";
 export * from "./library-notes.js";
 export * from "./service-keys.js";
+export * from "./media-prices.js";

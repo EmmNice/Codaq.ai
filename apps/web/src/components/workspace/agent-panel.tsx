@@ -10,7 +10,7 @@ import { useByokKeys } from "@/lib/byok";
 import { useSession } from "@/components/app/session";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { ClipboardList, Copy, Hammer, GitPullRequest,
+import { ClipboardList, Copy, Download, Hammer, GitPullRequest,
   MessageCircleQuestion,
   Zap,
   ArrowUp,
@@ -100,6 +100,7 @@ export function AgentPanel({
   stream,
   notice,
   disabled,
+  disabledReason,
   onSend,
   onStop,
   onRestore,
@@ -124,6 +125,8 @@ export function AgentPanel({
   stream: StreamState | null;
   notice: Notice | null;
   disabled: boolean;
+  /** Shown in the message box when it's disabled for a reason the person should know (e.g. Viewer). */
+  disabledReason?: string;
   onSend: (prompt: string, model: ModelChoice, attachments?: string[]) => void;
   /** New, empty project: offer to work on a GitHub/GitLab repository instead. */
   onPickRepo?: () => void;
@@ -393,7 +396,7 @@ export function AgentPanel({
                 submit();
               }
             }}
-            placeholder={busy ? (question ? "Type your answer…" : "Message Codaq while it works…") : planMode ? "What should we plan?" : !canBuild ? "Ask Codaq a question…" : generations.length ? "Ask for a change…" : "Describe your app…"}
+            placeholder={disabled && disabledReason ? disabledReason : busy ? (question ? "Type your answer…" : "Message Codaq while it works…") : planMode ? "What should we plan?" : !canBuild ? "Ask Codaq a question…" : generations.length ? "Ask for a change…" : "Describe your app…"}
             className="block w-full resize-none bg-transparent px-1.5 py-1 text-base text-white sm:text-[15px] outline-none placeholder:text-slate focus-visible:outline-none"
           />
           <div className="mt-1.5 flex items-center justify-between">
@@ -750,6 +753,7 @@ function AgentReply({
 
         {checks && <BuildCheckBadge checks={checks} />}
         {checks?.featureTest && checks.featureTest.results.length > 0 && <FeatureTestBadge results={checks.featureTest.results} />}
+        {checks?.designs && checks.designs.length > 0 && <DesignsCard designs={checks.designs} />}
         {security && <SecurityBadge report={security} onFix={onSecurityFix} />}
       </div>
         {footer && <div className="flex items-center gap-3 px-1 text-[11px] text-slate">{footer}</div>}
@@ -759,6 +763,48 @@ function AgentReply({
 }
 
 /** What the tester found when it used the app like a visitor. */
+/** The graphics a task designed: preview, open full size, download as PNG. */
+function DesignsCard({ designs }: { designs: NonNullable<BuildChecks["designs"]> }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const download = async (d: (typeof designs)[number]) => {
+    setBusy(d.url);
+    try {
+      // The assets CDN allows CORS, so the file saves with a proper name instead of opening a tab.
+      const blob = await (await fetch(d.url)).blob();
+      const href = URL.createObjectURL(blob);
+      const a = Object.assign(document.createElement("a"), { href, download: `${d.name.replace(/[^\w-]+/g, "-").toLowerCase() || "design"}.png` });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(href), 2000);
+    } catch {
+      window.open(d.url, "_blank", "noopener");
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div className="space-y-2" aria-label="Designs">
+      <p className="text-xs font-medium text-slate-2">{designs.length === 1 ? "Your design" : `Your designs (${designs.length})`}</p>
+      <div className={cn("grid gap-3", designs.length > 1 && "sm:grid-cols-2")}>
+        {designs.map((d) => (
+          <figure key={d.url} className="overflow-hidden rounded-xl border border-line-soft bg-obsidian">
+            <a href={d.url} target="_blank" rel="noreferrer" title="Open full size" className="block bg-[repeating-conic-gradient(#ffffff0d_0_25%,transparent_0_50%)] bg-[length:16px_16px]">
+              {/* eslint-disable-next-line @next/next/no-img-element -- generated asset on Codaq's CDN */}
+              <img src={d.url} alt={d.name} width={d.width} height={d.height} loading="lazy" className="mx-auto max-h-80 w-auto object-contain" />
+            </a>
+            <figcaption className="flex items-center gap-2 border-t border-line-soft px-3 py-2">
+              <span className="min-w-0 flex-1 truncate text-xs text-white">{d.name}</span>
+              <span className="shrink-0 text-[11px] text-slate">{d.width}×{d.height}</span>
+              <button type="button" onClick={() => void download(d)} disabled={busy === d.url} className="btn-outline px-2.5 py-1 text-xs">
+                {busy === d.url ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />} PNG
+              </button>
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function FeatureTestBadge({ results }: { results: { feature: string; works: boolean }[] }) {
   const [open, setOpen] = useState(false);
   const ok = results.filter((r) => r.works).length;

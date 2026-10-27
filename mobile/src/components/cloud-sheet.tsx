@@ -26,6 +26,7 @@ export function CloudSheet({
   projectId,
   published,
   owner,
+  canKeys = true,
   rules,
   open,
   onClose,
@@ -39,6 +40,8 @@ export function CloudSheet({
   projectId: string;
   published: boolean;
   owner: boolean;
+  /** Owner or admin: may see and change secret keys. */
+  canKeys?: boolean;
   rules?: string;
   open: boolean;
   onClose: () => void;
@@ -83,7 +86,7 @@ export function CloudSheet({
           {tab === "publish" ? (
             <PublishTab projectId={projectId} owner={owner} url={publishedUrl} publishing={Boolean(publishing)} onPublish={onPublish} onUnpublished={onUnpublished} />
           ) : tab === "keys" ? (
-            <Keys projectId={projectId} />
+            canKeys ? <Keys projectId={projectId} /> : <Text tone="slate" style={{ fontSize: 14 }}>Only the workspace owner or an admin can see or change secret keys.</Text>
           ) : tab === "monitoring" ? (
             <Monitoring projectId={projectId} published={published} />
           ) : tab === "domains" ? (
@@ -331,7 +334,7 @@ function Domains({ projectId, published, owner }: { projectId: string; published
           <Button title="Connect domain" busy={busy} disabled={!input.trim() || !info?.available} onPress={() => void act({ action: "connect", domain: input.trim() })} />
         </View>
       ) : (
-        <Text tone="slate" style={{ fontSize: 14 }}>Only the project owner can connect a domain.</Text>
+        <Text tone="slate" style={{ fontSize: 14 }}>Only the owner or an admin can connect a domain.</Text>
       )}
     </View>
   );
@@ -452,7 +455,7 @@ function RulesTab({ projectId, owner, initial, onSaved }: { projectId: string; o
         placeholderTextColor={t.slate}
         style={{ minHeight: 180, borderWidth: 1, borderColor: t.line, borderRadius: radius.xl, paddingHorizontal: 12, paddingVertical: 10, color: t.white, backgroundColor: t.obsidian, fontSize: 14, lineHeight: 20 }}
       />
-      <Text tone="slate" style={{ fontSize: 11 }}>{owner ? `${rules.length}/4000 · never put passwords or keys here` : "Only the owner can change the rules."}</Text>
+      <Text tone="slate" style={{ fontSize: 11 }}>{owner ? `${rules.length}/4000 · never put passwords or keys here` : "Only the owner or an admin can change the rules."}</Text>
       {error ? <Text tone="danger" style={{ fontSize: 13 }}>{error}</Text> : null}
       {owner ? (
         <Button

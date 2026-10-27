@@ -14,6 +14,7 @@
 import { DeleteCommand, GetCommand, QueryCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { keys } from "@codaq/core";
 import { z } from "zod";
+import { projectWith } from "../lib/workspaces.js";
 import { audit } from "../lib/audit.js";
 import { recordActivity } from "../lib/activity.js";
 import { decryptSecret, encryptSecret, maskSecret } from "../lib/crypto.js";
@@ -117,8 +118,8 @@ export const main = handler(async (event: AuthedEvent) => {
 
     case "GET /projects/{projectId}/env": {
       const projectId = params.projectId!;
-      await getProject(me.sub, projectId);
-      const [files, stored] = await Promise.all([getFiles(me.sub, projectId), loadProjectEnv(me.sub, projectId)]);
+      const { ownerSub: owner } = await projectWith(me.sub, projectId, "secrets");
+      const [files, stored] = await Promise.all([getFiles(owner, projectId), loadProjectEnv(owner, projectId)]);
       const required = requiredEnvVars(files);
       const keysSet = new Set([...required.map((r) => r.key), ...Object.keys(stored)]);
       return json(200, {
@@ -135,9 +136,9 @@ export const main = handler(async (event: AuthedEvent) => {
 
     case "PUT /projects/{projectId}/env": {
       const projectId = params.projectId!;
-      await getProject(me.sub, projectId);
+      const { ownerSub: owner } = await projectWith(me.sub, projectId, "secrets");
       const { vars } = parseBody(event, EnvBody);
-      const current = await loadProjectEnv(me.sub, projectId);
+      const current = await loadProjectEnv(owner, projectId);
       for (const [key, value] of Object.entries(vars)) {
         if (!isValidEnvKey(key)) throw new HttpError(400, "INVALID_KEY", `"${key}" is not a valid variable name (use UPPER_SNAKE_CASE).`);
         // CODAQ_* are Codaq's own (the managed database connection): changing them would cut the app off.
@@ -146,24 +147,27 @@ export const main = handler(async (event: AuthedEvent) => {
         else current[key] = value;
       }
       if (Object.keys(current).length > MAX_VARS) throw new HttpError(400, "TOO_MANY_VARS");
-      await saveProjectEnv(me.sub, projectId, current);
+      await saveProjectEnv(owner, projectId, current);
+      if (owner !== me.sub) await audit({ actor: me.sub, action: "PROJECT_ENV_SET", target: projectId, details: { keys: Object.keys(vars), owner } });
       return json(200, { keys: Object.keys(current) });
     }
 
     case "POST /projects/{projectId}/deploy/{provider}": {
       const projectId = params.projectId!;
       if ((await hit("DEPLOY", me.sub, HOUR)) > 20) throw new HttpError(429, "RATE_LIMITED", "Too many deploys. Try again later.");
-      const profile = await getProfile(me.sub);
+      // The owner or a workspace admin. It deploys to the OWNER's connected host account.
+      const { ownerSub: owner } = await projectWith(me.sub, projectId, "publish");
+      const profile = await getProfile(owner);
       if (!profile || profile.status !== "ACTIVE") throw new HttpError(403, "ACCOUNT_BLOCKED");
       await requireFeature("deploy");
-      const project = await getProject(me.sub, projectId);
+      const project = await getProject(owner, projectId);
       const p = PROVIDERS[provider as ProviderId];
 
-      const integration = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: integrationKey(me.sub, p.id) }))).Item;
-      if (!integration) throw new HttpError(400, "NOT_CONNECTED", `Connect your ${p.label} account first.`);
-      const token = await decryptSecret(String(integration.token), { sub: me.sub, provider: p.id });
+      const integration = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: integrationKey(owner, p.id) }))).Item;
+      if (!integration) throw new HttpError(400, "NOT_CONNECTED", owner === me.sub ? `Connect your ${p.label} account first.` : `The workspace owner needs to connect their ${p.label} account first.`);
+      const token = await decryptSecret(String(integration.token), { sub: owner, provider: p.id });
 
-      const [rawFiles, vars] = await Promise.all([getFiles(me.sub, projectId), loadProjectEnv(me.sub, projectId)]);
+      const [rawFiles, vars] = await Promise.all([getFiles(owner, projectId), loadProjectEnv(owner, projectId)]);
       await assertNoMaliciousCode(me.sub, projectId, rawFiles, "deploy");
       // The badge goes with the app wherever it is hosted (also into source builds on Vercel).
       const badgeOn = showsBadge(profile.plan, project as { hideBadge?: boolean });
@@ -179,7 +183,7 @@ export const main = handler(async (event: AuthedEvent) => {
       const missing = requiredEnvVars(files).filter((r) => r.source === ".env.example" && !(r.key in vars)).map((r) => r.key);
       if (missing.length) throw new HttpError(400, "MISSING_ENV", `Set these variables before deploying: ${missing.join(", ")}`);
       // Security gate on the files being shipped (servers included): Critical/High findings block.
-      await assertDeployable(me.sub, projectId, project.version, rawFiles);
+      await assertDeployable(owner, projectId, project.version, rawFiles);
 
       const deployments = ((project as unknown as { deployments?: Record<string, { providerProjectId: string }> }).deployments ?? {}) as Record<string, { providerProjectId: string }>;
       const result = await p
@@ -193,15 +197,15 @@ export const main = handler(async (event: AuthedEvent) => {
           teamId: integration.teamId ? String(integration.teamId) : undefined,
         })
         .catch(async (e: unknown) => {
-          await recordDeploy(me.sub, projectId, project.name, p.id, { status: "FAILED", error: String((e as Error).message ?? e).slice(0, 500) });
+          await recordDeploy(owner, projectId, project.name, p.id, { status: "FAILED", error: String((e as Error).message ?? e).slice(0, 500) });
           return toHttp(e);
         });
-      await recordDeploy(me.sub, projectId, project.name, p.id, { status: "SUCCEEDED", url: result.url, mode: result.mode });
+      await recordDeploy(owner, projectId, project.name, p.id, { status: "SUCCEEDED", url: result.url, mode: result.mode });
 
       await ddb.send(
         new UpdateCommand({
           TableName: env.tableName,
-          Key: keys.project(me.sub, projectId),
+          Key: keys.project(owner, projectId),
           UpdateExpression: "SET deployments = if_not_exists(deployments, :empty)",
           ExpressionAttributeValues: { ":empty": {} },
         }),
@@ -209,13 +213,13 @@ export const main = handler(async (event: AuthedEvent) => {
       await ddb.send(
         new UpdateCommand({
           TableName: env.tableName,
-          Key: keys.project(me.sub, projectId),
+          Key: keys.project(owner, projectId),
           UpdateExpression: "SET deployments.#p = :d",
           ExpressionAttributeNames: { "#p": p.id },
           ExpressionAttributeValues: { ":d": { ...result, deployedAt: nowIso() } },
         }),
       );
-      await audit({ actor: me.sub, action: "EXTERNAL_DEPLOY", target: projectId, details: { provider: p.id, url: result.url, mode: result.mode } });
+      await audit({ actor: me.sub, action: "EXTERNAL_DEPLOY", target: projectId, details: { provider: p.id, url: result.url, mode: result.mode, ...(owner !== me.sub ? { owner } : {}) } });
       await recordActivity({ sub: me.sub, kind: "deployed", projectId, projectName: project.name, detail: p.id });
       return json(200, result);
     }

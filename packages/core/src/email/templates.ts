@@ -366,8 +366,15 @@ export function accountRestored(data: Record<string, never> = {}, links?: EmailL
   });
 }
 
-export function workspaceInvite(data: { ownerName: string; workspaceName: string; url: string; expiresIso: string }, links?: EmailLinks): EmailContent {
+const INVITE_ROLE_TEXT: Record<string, string> = {
+  admin: "as an <strong>Admin</strong>: you'll manage the team, publishing, deploys, domains, secret keys and settings, and build with the agent.",
+  developer: "as a <strong>Developer</strong>: you'll be able to open and edit its projects, build with the agent, run them and push to GitHub.",
+  viewer: "as a <strong>Viewer</strong>: you'll be able to open its projects, the preview and the history.",
+};
+
+export function workspaceInvite(data: { ownerName: string; workspaceName: string; url: string; expiresIso: string; role?: string }, links?: EmailLinks): EmailContent {
   const days = Math.max(1, Math.round((Date.parse(data.expiresIso) - Date.now()) / 86_400_000));
+  const what = INVITE_ROLE_TEXT[data.role ?? "developer"] ?? INVITE_ROLE_TEXT.developer!;
   return render({
     subject: `${data.ownerName} invited you to ${data.workspaceName} on Codaq`,
     preheader: `Join the ${data.workspaceName} workspace.`,
@@ -375,7 +382,7 @@ export function workspaceInvite(data: { ownerName: string; workspaceName: string
     links,
     reason: "You received this because someone invited this email to a Codaq workspace.",
     blocks: [
-      { p: `<strong>${escapeHtml(data.ownerName)}</strong> invited you to collaborate in the <strong>${escapeHtml(data.workspaceName)}</strong> workspace. You'll be able to open and edit its projects and build with the agent.` },
+      { p: `<strong>${escapeHtml(data.ownerName)}</strong> invited you to the <strong>${escapeHtml(data.workspaceName)}</strong> workspace ${what}` },
       { button: { href: data.url, label: "Accept invitation" } },
       { muted: `The invitation works for ${days} days and only for an account with this email. If you don't know this person, ignore this email.` },
     ],

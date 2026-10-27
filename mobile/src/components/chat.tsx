@@ -2,10 +2,11 @@ import { formatCredits, formatElapsed, MODELS, MODES } from "@codaq/core";
 import * as Clipboard from "expo-clipboard";
 import { timeAgo } from "@/lib/time";
 import { PlanPill, PlusMenu } from "./plus-menu";
-import { ArrowUp, Check, ChevronDown, ClipboardList, Hammer, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, ShieldAlert, ShieldCheck, Sparkles, Copy } from "lucide-react-native";
+import { ArrowUp, Check, ChevronDown, ClipboardList, Hammer, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, Share2, ShieldAlert, ShieldCheck, Sparkles, Copy } from "lucide-react-native";
 import { AttachmentChips, useAttachments } from "@/components/attachments";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Pressable, ScrollView, TextInput, View, type ScrollViewInstance } from "react-native";
+import { ActivityIndicator, Image, KeyboardAvoidingView, Linking, Modal, Pressable, ScrollView, Share, TextInput, View, type ScrollViewInstance } from "react-native";
+import * as WebBrowser from "expo-web-browser";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { projectsApi, type BuildChecks, type Generation, type SecurityReport } from "@/lib/api";
 import { config } from "@/lib/config";
@@ -191,6 +192,31 @@ function Steps({ lines, live }: { lines: string[]; clean: boolean; live?: boolea
   );
 }
 
+/** The graphics a task designed: tap to open full size (save it from there), or share it. */
+function DesignsCard({ designs }: { designs: NonNullable<BuildChecks["designs"]> }) {
+  const t = useTheme();
+  return (
+    <View accessibilityLabel="Designs" style={{ gap: 8 }}>
+      <Text tone="slate2" style={{ fontSize: 12 }}>{designs.length === 1 ? "Your design" : `Your designs (${designs.length})`}</Text>
+      {designs.map((d) => (
+        <View key={d.url} style={{ overflow: "hidden", borderRadius: radius.xl, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.obsidian }}>
+          <Pressable accessibilityRole="imagebutton" accessibilityLabel={`Open ${d.name} full size`} onPress={() => void WebBrowser.openBrowserAsync(d.url)}>
+            <Image source={{ uri: d.url }} accessibilityIgnoresInvertColors style={{ width: "100%", aspectRatio: d.width / d.height, maxHeight: 360 }} resizeMode="contain" />
+          </Pressable>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, borderTopWidth: 1, borderTopColor: t.lineSoft, paddingHorizontal: 12, paddingVertical: 8 }}>
+            <Text tone="white" numberOfLines={1} style={{ flex: 1, fontSize: 12 }}>{d.name}</Text>
+            <Text tone="slate" style={{ fontSize: 11 }}>{d.width}×{d.height}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Share ${d.name}`} hitSlop={8} onPress={() => void Share.share({ message: d.url, url: d.url })} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              <Share2 size={14} color={t.slate2} />
+              <Text tone="slate2" style={{ fontSize: 12 }}>Share</Text>
+            </Pressable>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 function FeatureTestBadge({ results }: { results: { feature: string; works: boolean }[] }) {
   const t = useTheme();
   const [open, setOpen] = useState(false);
@@ -322,6 +348,7 @@ function AgentReply({
           {message ? <View testID="chat-reply" collapsable={false}><Markdown text={message} /></View> : null}
           {checks ? <BuildCheckBadge checks={checks} /> : null}
           {checks?.featureTest?.results.length ? <FeatureTestBadge results={checks.featureTest.results} /> : null}
+          {checks?.designs?.length ? <DesignsCard designs={checks.designs} /> : null}
           {security ? <SecurityBadge report={security} /> : null}
         </View>
         {footer ? <View style={{ paddingHorizontal: 4 }}>{footer}</View> : null}
@@ -460,6 +487,7 @@ export function Chat({
   secret,
   canBuild,
   disabled,
+  disabledReason,
   model,
   onModelChange,
   paid,
@@ -486,6 +514,8 @@ export function Chat({
   secret: PendingSecret | null;
   canBuild: boolean;
   disabled: boolean;
+  /** Shown in the message box when it's disabled for a reason the person should know (e.g. Viewer). */
+  disabledReason?: string;
   model: string;
   onModelChange: (m: string) => void;
   /** Paid plans get Plan mode (Ask first / Autonomous lives in Settings). */
@@ -713,7 +743,7 @@ export function Chat({
             editable={!disabled}
             multiline
             maxLength={8000}
-            placeholder={busy ? (question ? "Type your answer…" : "Message Codaq while it works…") : !canBuild ? "Ask Codaq a question…" : generations.length ? "Ask for a change…" : "Describe your app…"}
+            placeholder={disabled && disabledReason ? disabledReason : busy ? (question ? "Type your answer…" : "Message Codaq while it works…") : !canBuild ? "Ask Codaq a question…" : generations.length ? "Ask for a change…" : "Describe your app…"}
             placeholderTextColor={t.slate}
             selectionColor={t.pink}
             accessibilityLabel="Message Codaq"

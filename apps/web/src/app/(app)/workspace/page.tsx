@@ -32,7 +32,7 @@ import { previewDocument } from "@/lib/preview/html";
 import { CodaqSocket, type ServerMessage } from "@/lib/ws-client";
 import { confirmDialog } from "@/components/app/confirm";
 import { TaskDetails } from "@/components/workspace/task-details";
-import { maskChatSecrets, onlySecrets, SECRET_REMOVED_MESSAGE } from "@codaq/core";
+import { can, maskChatSecrets, onlySecrets, ROLE_DESCRIPTIONS, ROLE_LABELS, SECRET_REMOVED_MESSAGE } from "@codaq/core";
 
 type FileMap = Record<string, string>;
 type Tab = "preview" | "code" | "console";
@@ -689,6 +689,10 @@ function Workspace() {
     "Unsaved changes"
   );
 
+  // Your role on a shared project decides what the toolbar offers; the server enforces it too.
+  const role = project.role ?? "owner";
+  const canEdit = can(role, "edit");
+  const canPublish = can(role, "publish");
   const TABS: { id: Tab; label: string; icon: typeof Eye }[] = [
     { id: "preview", label: "Preview", icon: Eye },
     { id: "code", label: "Code", icon: Code2 },
@@ -723,17 +727,18 @@ function Workspace() {
           <button type="button" onClick={download} disabled={paths.length === 0} className="btn-ghost p-2" title="Download as ZIP" aria-label="Download as ZIP">
             <Download className="size-4" />
           </button>
-          <button type="button" onClick={() => setCheckOpen(true)} disabled={paths.length === 0} className="btn-ghost px-3 py-2 text-sm" title="Check my project for errors and security problems" aria-label="Check project">
+          <button type="button" onClick={() => setCheckOpen(true)} disabled={paths.length === 0 || !canEdit} className="btn-ghost px-3 py-2 text-sm" title="Check my project for errors and security problems" aria-label="Check project">
             <Stethoscope className="size-4" /> <span className="hidden xl:inline">Check</span>
           </button>
           <Link href={`/support?new=build&project=${encodeURIComponent(projectId ?? "")}`} className="btn-ghost px-3 py-2 text-sm" aria-label="Report a problem" title="Report a problem with this project">
             <Bug className="size-4" /> <span className="hidden xl:inline">Report</span>
           </Link>
-          {project.role === "editor" ? (
-            <span className="rounded-full bg-white/[0.06] px-2.5 py-1 text-xs text-slate-2" title="Shared with you: the owner publishes and deploys">Shared</span>
-          ) : (
-          <>
-          {project.importedFrom?.repo && (
+          {!canPublish && (
+            <span className="rounded-full bg-white/[0.06] px-2.5 py-1 text-xs text-slate-2" title={`Shared with you as ${ROLE_LABELS[role]}: ${ROLE_DESCRIPTIONS[role]}`}>
+              {ROLE_LABELS[role]}
+            </span>
+          )}
+          {canEdit && project.importedFrom?.repo && (
             <button
               type="button"
               disabled={pushing || Boolean(stream)}
@@ -757,6 +762,8 @@ function Workspace() {
               {pushing ? <Loader2 className="size-4 animate-spin" /> : <UploadCloud className="size-4" />} <span className="hidden lg:inline">Push</span>
             </button>
           )}
+          {canPublish && (
+          <>
           <button type="button" onClick={() => setCloudOpen(true)} className="btn-ghost px-3 py-2 text-sm" aria-label="Tools">
             <Wrench className="size-4" /> <span className="hidden sm:inline">Tools</span>
           </button>
@@ -803,7 +810,8 @@ function Workspace() {
             generations={generations}
             stream={stream}
             notice={notice}
-            disabled={me.status !== "ACTIVE"}
+            disabled={me.status !== "ACTIVE" || !canEdit}
+            disabledReason={canEdit ? undefined : "Viewers can't use the AI on this project."}
             onSend={(p, m, a) => void send(p, m, undefined, false, false, paid && planMode, a)}
             planMode={planMode}
             onDetails={setDetails}
@@ -820,7 +828,7 @@ function Workspace() {
               void send(`Build this plan.\n\n${plan}`, modelRef.current);
             }}
             starting={starting}
-            onPickRepo={project.role !== "editor" && paths.length === 0 && !project.importedFrom?.repo ? () => setRepoPicker(true) : undefined}
+            onPickRepo={role === "owner" && paths.length === 0 && !project.importedFrom?.repo ? () => setRepoPicker(true) : undefined}
             onStop={() => {
               const id = streamRef.current?.generationId;
               if (id) void socket.current?.send({ action: "stop", generationId: id });
@@ -918,7 +926,7 @@ function Workspace() {
                   </div>
                   <div className="min-h-0 flex-1">
                     {activeFile ? (
-                      <CodeEditor path={activeFile} value={files[activeFile] ?? ""} onChange={onEdit} readOnly={Boolean(stream)} />
+                      <CodeEditor path={activeFile} value={files[activeFile] ?? ""} onChange={onEdit} readOnly={Boolean(stream) || !canEdit} />
                     ) : (
                       <div className="flex h-full items-center justify-center text-sm text-slate">Select a file to view its code.</div>
                     )}

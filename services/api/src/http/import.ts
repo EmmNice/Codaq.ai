@@ -28,6 +28,7 @@ import { gitCredential } from "../lib/git-auth.js";
 import { pushProjectToRepo } from "../lib/repo-link.js";
 import { listAllowedRepos } from "../git/push.js";
 import { getFiles, getProject } from "../lib/projects.js";
+import { projectWith } from "../lib/workspaces.js";
 import { oauthApp } from "../lib/git-auth.js";
 import { downloadArchive, gitlabFilesViaApi, GIT_HOST_LABEL, GitHostError, isGitHost, listRepos, repoInfo, type GitHost } from "../git/hosts.js";
 
@@ -172,8 +173,9 @@ export const main = handler(async (event: AuthedEvent) => {
       const body = parseBody(event, PushBody);
       if ((await hit("GITPUSH", me.sub, HOUR)) > 30) throw new HttpError(429, "RATE_LIMITED", "Too many pushes. Try again in an hour.");
       const projectId = event.pathParameters!.projectId!;
-      await getProject(me.sub, projectId); // owner only
-      const r = await pushProjectToRepo({ ownerSub: me.sub, projectId, title: body.title, description: body.description });
+      // Owner, admin or developer; it pushes through the OWNER's connected repository.
+      const { ownerSub } = await projectWith(me.sub, projectId, "edit");
+      const r = await pushProjectToRepo({ ownerSub, projectId, title: body.title, description: body.description });
       await recordActivity({ sub: me.sub, kind: "pushed", projectId, detail: r.repo, count: r.changed + r.removed });
       await audit({ actor: me.sub, action: "REPO_PUSH", target: projectId, details: { host: r.host, repo: r.repo, branch: r.branch, changed: r.changed, removed: r.removed, pr: r.pullRequestNumber } });
       return json(200, r);

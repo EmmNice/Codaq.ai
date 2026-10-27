@@ -11,6 +11,7 @@ import { ddb, newId, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { getProfile } from "../lib/ledger.js";
 import { projectAccess } from "../lib/workspaces.js";
+import { can } from "@codaq/core";
 import { DAY, HOUR, hit, MINUTE, slidingHit } from "../lib/rate.js";
 import { getSecurityReport } from "../lib/security-reports.js";
 import { send, sendTo } from "../lib/ws.js";
@@ -120,6 +121,12 @@ async function saveSecret(connectionId: string, sub: string, msg: z.infer<typeof
   }
   let status: SecretOutcome = "skipped";
   if (value !== null) {
+    // A key goes into the owner's project: only the owner or a workspace admin may set one.
+    const role = await projectAccess(sub, req.projectId).then((a) => a.role).catch(() => null);
+    if (!role || !can(role, "secrets")) {
+      await send(connectionId, { type: "notice", generationId, requestId, message: "Only the workspace owner or an admin can save secret keys. Ask them to add it in Settings, or skip it." });
+      return;
+    }
     try {
       await setProjectVar(req.ownerSub, req.projectId, req.name, value);
       status = "saved";
@@ -310,6 +317,10 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
   } catch {
     await countDenial(sub, `/projects/${req.projectId}`).catch(() => undefined);
     await send(connectionId, { type: "error", code: "PROJECT_NOT_FOUND", message: "Project not found." });
+    return ok;
+  }
+  if (!can(access.role, "edit")) {
+    await send(connectionId, { type: "error", code: "ROLE_FORBIDDEN", message: "Viewers can't use the AI on this project. Ask the owner or an admin for the Developer role." });
     return ok;
   }
 

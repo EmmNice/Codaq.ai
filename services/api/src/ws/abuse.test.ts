@@ -18,7 +18,7 @@ vi.mock("../lib/ws.js", () => ({ send: async (_c: string, msg: Record<string, un
 vi.mock("../lib/rate.js", () => ({ MINUTE: 60_000, HOUR: 3_600_000, hit: async () => 1, slidingHit: async () => m.perMinute }));
 vi.mock("../lib/audit.js", () => ({ audit: async () => undefined, fraudAlert: async () => undefined }));
 vi.mock("../lib/ledger.js", () => ({ getProfile: async () => m.profile }));
-vi.mock("../lib/workspaces.js", () => ({ projectAccess: async () => ({ ownerSub: "user-1" }) }));
+vi.mock("../lib/workspaces.js", () => ({ projectAccess: async () => ({ role: "owner", ownerSub: "user-1" }) }));
 vi.mock("../lib/platform-config.js", () => ({ platformConfig: async () => ({ features: { generation: true } }), isModelEnabled: async () => true }));
 vi.mock("../lib/security.js", () => ({ securityPolicy: async () => DEFAULT_SECURITY_POLICY, signal: async (s: Record<string, unknown>) => (m.signals.push(s), null) }));
 vi.mock("@aws-sdk/client-lambda", () => ({ LambdaClient: class { send = async () => void m.invoked++; }, InvokeCommand: class { constructor(public input: unknown) {} } }));
