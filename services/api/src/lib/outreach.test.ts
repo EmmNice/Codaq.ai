@@ -144,6 +144,29 @@ describe("outreach sending", () => {
   });
 });
 
+describe("link address", () => {
+  it("uses getcodaq.com once it serves the site, and the current address until then", async () => {
+    const { outreachSiteUrl, resetSiteCache } = await import("./outreach.js");
+    process.env.OUTREACH_SITE_URL = "https://now.example.net";
+    const real = globalThis.fetch;
+    try {
+      globalThis.fetch = (async () => { throw new Error("no such host"); }) as typeof fetch;
+      resetSiteCache();
+      expect(await outreachSiteUrl()).toBe("https://now.example.net");
+      globalThis.fetch = (async () => new Response(JSON.stringify({ httpApiUrl: "https://api" }), { status: 200 })) as typeof fetch;
+      resetSiteCache();
+      expect(await outreachSiteUrl()).toBe("https://codaq.example");
+      globalThis.fetch = (async () => new Response("<html>parked</html>", { status: 200 })) as typeof fetch;
+      resetSiteCache();
+      expect(await outreachSiteUrl()).toBe("https://now.example.net");
+    } finally {
+      globalThis.fetch = real;
+      delete process.env.OUTREACH_SITE_URL;
+      resetSiteCache();
+    }
+  });
+});
+
 describe("campaign updates", () => {
   it("a status-only update is a valid request (the expand step does this first)", async () => {
     const { setCampaign } = await import("./outreach.js");

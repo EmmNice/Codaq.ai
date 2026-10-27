@@ -69,8 +69,29 @@ const campaignKey = (id: string) => ({ PK: `OUTREACH#${id}`, SK: "META" });
 const recipientKey = (id: string, sub: string) => ({ PK: `OUTREACH#${id}`, SK: `R#${sub}` });
 const emailHash = (email: string) => createHash("sha256").update(email.trim().toLowerCase()).digest("hex").slice(0, 32);
 const unsubKey = (email: string) => ({ PK: `OUTREACH_UNSUB#${emailHash(email)}`, SK: "UNSUB" });
-/** Where outreach links point: the address the Codaq site is served on today (getcodaq.com isn't live yet). */
-export const outreachSiteUrl = () => (process.env.OUTREACH_SITE_URL || env.publicSiteUrl).replace(/\/$/, "");
+/**
+ * Where outreach links point. getcodaq.com (the stage's public address) whenever it actually serves
+ * the Codaq site, checked every 10 minutes, so links switch over by themselves the day the domain
+ * goes live; until then, the address the site is served on now (OUTREACH_SITE_URL).
+ */
+let siteCache: { at: number; url: string } | null = null;
+export async function outreachSiteUrl(): Promise<string> {
+  const primary = env.publicSiteUrl.replace(/\/$/, "");
+  const fallback = (process.env.OUTREACH_SITE_URL || primary).replace(/\/$/, "");
+  if (primary === fallback) return primary;
+  if (siteCache && Date.now() - siteCache.at < 600_000) return siteCache.url;
+  let live = false;
+  try {
+    const r = await fetch(`${primary}/config.json`, { signal: AbortSignal.timeout(3000), cache: "no-store" });
+    live = r.ok && typeof ((await r.json()) as { httpApiUrl?: unknown }).httpApiUrl === "string";
+  } catch {
+    live = false;
+  }
+  siteCache = { at: Date.now(), url: live ? primary : fallback };
+  return siteCache.url;
+}
+/** For tests. */
+export const resetSiteCache = () => void (siteCache = null);
 export const outreachQueueUrl = () => `https://sqs.${process.env.AWS_REGION ?? "us-east-1"}.amazonaws.com/${env.required("OUTREACH_ACCOUNT_ID")}/${env.required("OUTREACH_QUEUE_NAME")}`;
 
 // ── Sender identity ───────────────────────────────────────────────────────────────
@@ -176,7 +197,7 @@ export async function previewAudience(segment: OutreachSegment, maxScan = 5000) 
 
 // ── Rendering ──────────────────────────────────────────────────────────────────────
 
-export function valuesFor(p: ProfileRow, sender: OutreachSender): Partial<Record<OutreachVariable, string>> {
+export function valuesFor(p: ProfileRow, sender: OutreachSender, siteUrl: string): Partial<Record<OutreachVariable, string>> {
   return {
     first_name: firstNameOf(p.name ?? ""),
     full_name: p.name ?? "",
@@ -185,14 +206,14 @@ export function valuesFor(p: ProfileRow, sender: OutreachSender): Partial<Record
     plan_name: PLANS[(p.plan as PlanId) ?? "FREE"]?.name ?? "",
     sender_name: sender.name,
     sender_first_name: firstNameOf(sender.name),
-    app_url: outreachSiteUrl(),
+    app_url: siteUrl,
   };
 }
 
 export async function renderFor(c: Pick<Campaign, "id" | "subject" | "body" | "sender">, p: ProfileRow) {
-  const policy = (await platformConfig()).outreach;
-  const url = `${outreachSiteUrl()}/unsubscribe?t=${encodeURIComponent(await unsubscribeToken(p.sub, c.id))}`;
-  return { ...renderOutreach({ subject: c.subject, body: c.body }, valuesFor(p, c.sender), policy, url), unsubscribeUrl: url };
+  const [policy, site] = await Promise.all([platformConfig().then((x) => x.outreach), outreachSiteUrl()]);
+  const url = `${site}/unsubscribe?t=${encodeURIComponent(await unsubscribeToken(p.sub, c.id))}`;
+  return { ...renderOutreach({ subject: c.subject, body: c.body }, valuesFor(p, c.sender, site), policy, url), unsubscribeUrl: url };
 }
 
 // ── Campaign records ───────────────────────────────────────────────────────────────
