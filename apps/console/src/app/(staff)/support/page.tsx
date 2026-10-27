@@ -8,7 +8,8 @@ import { Alert, cn } from "@codaq/ui";
 import { Shell } from "@/components/shell";
 import { useStaff } from "@/components/staff-session";
 import { Card, ErrorNote, inputClass, Loading, Pill, Table, Tabs, Td, useLoad, when } from "@/components/ui";
-import { adminApi, can, type Ticket, type TicketMessage } from "@/lib/admin-api";
+import { DEPARTMENT_LABELS, DEPARTMENTS, type Department } from "@codaq/core";
+import { adminApi, can, type Assignee, type TicketDetail } from "@/lib/admin-api";
 
 const TABS = [
   { id: "live", label: "Live chats" },
@@ -38,10 +39,14 @@ function SupportInbox() {
   const allowed = can.readSupport(staff.role);
   const [tab, setTab] = useState<Tab>("open");
   const [selected, setSelected] = useState<string | null>(fromUrl);
+  // Queue: everyone's, one department's, or only tickets assigned to me. Starts on my department.
+  const myDeps = staff.departments ?? [];
+  const [queue, setQueue] = useState<string>(myDeps.length === 1 ? myDeps[0]! : "all");
+  const filter = { ...(queue === "mine" ? { mine: "1" as const } : queue !== "all" ? { department: queue } : {}) };
   // Live chats refresh every few seconds so a new conversation shows up while you watch.
   const { data, error, loading, refresh } = useLoad(
-    () => (allowed ? adminApi.tickets(tab === "all" ? {} : tab === "live" ? { channel: "live" } : { status: tab }) : Promise.resolve(null)),
-    [allowed, tab],
+    () => (allowed ? adminApi.tickets(tab === "all" ? filter : tab === "live" ? { ...filter, channel: "live" } : { ...filter, status: tab }) : Promise.resolve(null)),
+    [allowed, tab, queue],
     tab === "live" ? 4000 : undefined,
   );
 
@@ -70,20 +75,30 @@ function SupportInbox() {
         />
       ) : (
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <Tabs value={tab} options={TABS as unknown as { id: Tab; label: string }[]} onChange={setTab} />
-            <button type="button" className="text-xs text-accent-300 hover:underline" onClick={() => void refresh()}>Refresh</button>
+            <div className="flex items-center gap-3">
+              <select aria-label="Queue" value={queue} onChange={(e) => setQueue(e.target.value)} className={cn(inputClass, "w-auto py-1.5 text-xs")}>
+                <option value="all">All departments</option>
+                <option value="mine">Assigned to me</option>
+                {DEPARTMENTS.map((d) => (
+                  <option key={d} value={d}>{DEPARTMENT_LABELS[d]}{myDeps.includes(d) ? " (yours)" : ""}</option>
+                ))}
+              </select>
+              <button type="button" className="text-xs text-accent-300 hover:underline" onClick={() => void refresh()}>Refresh</button>
+            </div>
           </div>
           <Loading show={!data && loading}>
             {data && (
               <Card title={`${TABS.find((t) => t.id === tab)?.label} (${data.tickets.length})`}>
-                <Table head={["Ref", "Subject", "Customer", "Category", "Priority", "Status", "Updated"]} empty={data.tickets.length === 0 && "Nothing here."} minWidth={900}>
+                <Table head={["Ref", "Subject", "Customer", "Department", "Assignee", "Priority", "Status", "Updated"]} empty={data.tickets.length === 0 && "Nothing here."} minWidth={1040}>
                   {data.tickets.map((t) => (
                     <tr key={t.id} className="cursor-pointer hover:bg-white/[0.03]" onClick={() => setSelected(t.id)}>
                       <Td className="font-mono text-xs">#{t.ref}</Td>
                       <Td className="max-w-[280px] truncate text-white">{t.channel === "live" && <span className="mr-2 rounded bg-success/20 px-1.5 py-0.5 text-[10px] font-semibold text-success">LIVE</span>}{t.subject}{t.lastAuthor === "customer" && t.status === "open" && <span className="ml-2 inline-block size-1.5 rounded-full bg-accent align-middle" title="Customer is waiting" />}</Td>
                       <Td className="text-xs">{t.email}</Td>
-                      <Td className="text-xs">{t.category}</Td>
+                      <Td className="text-xs">{t.department ? DEPARTMENT_LABELS[t.department] : t.category}</Td>
+                      <Td className="text-xs text-slate-2">{t.assigneeName ?? t.assignee ?? <span className="text-slate">Unassigned</span>}</Td>
                       <Td className={cn("text-xs font-medium capitalize", PRIORITY_TONE[t.priority])}>{t.priority}</Td>
                       <Td><Pill value={t.status.replace("_", " ")} /></Td>
                       <Td className="text-xs text-slate">{when(t.updatedAt)}</Td>
@@ -102,7 +117,8 @@ function SupportInbox() {
 function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: boolean; canCase: boolean; onBack: () => void }) {
   const router = useRouter();
   const [opening, setOpening] = useState(false);
-  const [data, setData] = useState<{ ticket: Ticket; messages: TicketMessage[] } | null>(null);
+  const [data, setData] = useState<TicketDetail | null>(null);
+  const [handover, setHandover] = useState(false);
   const [reply, setReply] = useState("");
   const [internal, setInternal] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -119,7 +135,7 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
     return () => clearInterval(timer);
   }, [id, live]);
 
-  const act = async (fn: () => Promise<{ ticket: Ticket; messages: TicketMessage[] }>) => {
+  const act = async (fn: () => Promise<TicketDetail>) => {
     setBusy(true);
     setError(null);
     try {
@@ -202,8 +218,9 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
           <dl className="space-y-2.5 p-4 text-xs">
             <div className="flex justify-between gap-2"><dt className="text-slate">Customer</dt><dd className="truncate text-white"><Link href={`/users/view?sub=${encodeURIComponent(t.sub)}`} className="hover:underline">{t.email}</Link></dd></div>
             <div className="flex justify-between gap-2"><dt className="text-slate">Category</dt><dd className="text-white">{t.category}</dd></div>
+            <div className="flex justify-between gap-2"><dt className="text-slate">Department</dt><dd className="text-white">{t.department ? DEPARTMENT_LABELS[t.department] : "—"}</dd></div>
             <div className="flex justify-between gap-2"><dt className="text-slate">Status</dt><dd><Pill value={t.status.replace("_", " ")} /></dd></div>
-            <div className="flex justify-between gap-2"><dt className="text-slate">Assignee</dt><dd className="truncate text-white">{t.assignee ?? "Unassigned"}</dd></div>
+            <div className="flex justify-between gap-2"><dt className="text-slate">Assignee</dt><dd className="truncate text-white">{t.assigneeName ?? t.assignee ?? "Unassigned"}</dd></div>
             {t.projectId && <div className="flex justify-between gap-2"><dt className="text-slate">Project</dt><dd className="truncate font-mono text-white">{t.projectId.slice(0, 10)}…</dd></div>}
             <div className="flex justify-between gap-2"><dt className="text-slate">Opened</dt><dd className="text-white">{when(t.createdAt)}</dd></div>
           </dl>
@@ -221,6 +238,7 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
                 ) : (
                   <button type="button" disabled={busy} onClick={() => act(() => adminApi.updateTicket(id, { assignToMe: true }))} className="btn-ghost px-2 py-1 text-xs">Assign to me</button>
                 )}
+                <button type="button" disabled={busy} onClick={() => setHandover((v) => !v)} className="rounded-md border border-accent/40 px-2 py-1 text-xs text-accent-300 hover:bg-accent/10">Hand over…</button>
                 {t.status !== "resolved" && t.status !== "closed" && (
                   <button type="button" disabled={busy} onClick={() => act(() => adminApi.updateTicket(id, { status: "resolved" }))} className="rounded-md border border-success/40 px-2 py-1 text-xs text-success hover:bg-success/10">Mark resolved</button>
                 )}
@@ -230,10 +248,87 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
                   <button type="button" disabled={busy} onClick={() => act(() => adminApi.updateTicket(id, { status: "closed" }))} className="btn-ghost px-2 py-1 text-xs">Close</button>
                 )}
               </div>
+              {handover && (
+                <Handover
+                  current={t.department}
+                  busy={busy}
+                  onCancel={() => setHandover(false)}
+                  onSubmit={(b) =>
+                    act(async () => {
+                      const r = await adminApi.transferTicket(id, b);
+                      setHandover(false);
+                      return r;
+                    })
+                  }
+                />
+              )}
             </div>
           )}
+          <History events={data.events ?? []} />
         </Card>
       </div>
+    </div>
+  );
+}
+
+/** Hand the ticket to another department, or to a person in it, with a note on what's been done. */
+function Handover({ current, busy, onCancel, onSubmit }: { current?: Department; busy: boolean; onCancel: () => void; onSubmit: (b: { department: Department; assigneeSub?: string; note: string }) => void }) {
+  const [people, setPeople] = useState<Assignee[] | null>(null);
+  const [department, setDepartment] = useState<Department>(current && current !== "support" ? current : "technical");
+  const [assigneeSub, setAssigneeSub] = useState("");
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    adminApi.assignees().then((r) => setPeople(r.assignees)).catch(() => setPeople([]));
+  }, []);
+  const inDept = (people ?? []).filter((p) => !p.departments.length || p.departments.includes(department));
+  return (
+    <div className="space-y-2.5 rounded-lg border border-line-soft bg-obsidian/60 p-3">
+      <p className="text-xs font-medium text-white">Hand over this ticket</p>
+      <label className="block">
+        <span className="text-[11px] text-slate">To department</span>
+        <select value={department} onChange={(e) => (setDepartment(e.target.value as Department), setAssigneeSub(""))} className={cn(inputClass, "mt-1 py-1.5 text-xs")}>
+          {DEPARTMENTS.map((d) => <option key={d} value={d}>{DEPARTMENT_LABELS[d]}</option>)}
+        </select>
+      </label>
+      <label className="block">
+        <span className="text-[11px] text-slate">To a person (optional)</span>
+        <select value={assigneeSub} onChange={(e) => setAssigneeSub(e.target.value)} className={cn(inputClass, "mt-1 py-1.5 text-xs")}>
+          <option value="">{people ? `The ${DEPARTMENT_LABELS[department]} queue` : "Loading…"}</option>
+          {inDept.map((p) => <option key={p.sub} value={p.sub}>{p.name}{p.title ? ` · ${p.title}` : ""}</option>)}
+        </select>
+      </label>
+      <label className="block">
+        <span className="text-[11px] text-slate">Hand-over note (what&apos;s happened, what they need to do)</span>
+        <textarea value={note} rows={3} maxLength={2000} onChange={(e) => setNote(e.target.value)} className={cn(inputClass, "mt-1 resize-y text-xs")} />
+      </label>
+      <div className="flex gap-2">
+        <button type="button" disabled={busy || note.trim().length < 3} onClick={() => onSubmit({ department, assigneeSub: assigneeSub || undefined, note: note.trim() })} className="btn-primary px-3 py-1.5 text-xs disabled:opacity-50">
+          Hand over
+        </button>
+        <button type="button" onClick={onCancel} className="btn-ghost px-2 py-1.5 text-xs">Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+const EVENT_TEXT: Record<string, string> = { assigned: "took it", unassigned: "unassigned it", transferred: "handed it over", status: "changed the status", priority: "changed the priority" };
+
+/** Who did what on this ticket, newest last. */
+function History({ events }: { events: NonNullable<TicketDetail["events"]> }) {
+  if (!events.length) return null;
+  return (
+    <div className="border-t border-line-soft p-4">
+      <p className="text-[11px] font-medium text-slate-2">History</p>
+      <ol className="mt-2 space-y-2.5">
+        {events.map((e) => (
+          <li key={e.id} className="text-[11px] text-slate">
+            <span className="text-white">{e.byName}</span> {EVENT_TEXT[e.kind] ?? e.kind}
+            {e.from || e.to ? <span>: {e.from ?? "—"} → {e.to ?? "—"}</span> : null}
+            <span className="block text-slate">{when(e.createdAt)}</span>
+            {e.note && <span className="mt-1 block rounded bg-white/[0.04] p-2 whitespace-pre-wrap text-slate-2">{e.note}</span>}
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }

@@ -3,11 +3,13 @@
  * support:write. Staff replies email the customer (branded, Reply-To support@) when SES is enabled.
  * Internal notes are staff-only and never shown or emailed to the customer. Every write is audited.
  */
-import { canSetStatus, TICKET_PRIORITIES, TICKET_STATUSES, type TicketPriority, type TicketStatus } from "@codaq/core";
+import { canSetStatus, DEPARTMENT_LABELS, DEPARTMENTS, TICKET_PRIORITIES, TICKET_STATUSES, type Department, type TicketPriority, type TicketStatus } from "@codaq/core";
 import { z } from "zod";
 import { emailLinks, sendEmail } from "../lib/email.js";
 import { HttpError } from "../lib/http.js";
-import { addMessage, getTicket, listInbox, setTicketFields } from "../lib/support.js";
+import { addMessage, addTicketEvent, getTicket, listInbox, setTicketFields, ticketEvents } from "../lib/support.js";
+import { notifyStaff } from "../lib/notify.js";
+import { staffDirectory } from "./staff-profile.js";
 import { renderLayout, escapeHtml, paragraph, muted, button } from "@codaq/core";
 import { staffAudit } from "./common.js";
 import type { Staff } from "./rbac.js";
@@ -22,17 +24,82 @@ export const TicketUpdateBody = z
   })
   .refine((b) => b.status || b.priority || b.assignToMe || b.unassign, "Nothing to change");
 
-export async function inbox(status: string | undefined, cursor?: string, channel?: string) {
-  return listInbox(status, cursor, channel);
+export const TransferBody = z.object({
+  department: z.enum(DEPARTMENTS as unknown as [Department, ...Department[]]),
+  /** A person in that department; leave out to put it in the department's queue. */
+  assigneeSub: z.string().min(1).max(128).optional(),
+  note: z.string().trim().min(3, "Say why you're handing it over and what's been done.").max(2000),
+});
+
+export async function inbox(status: string | undefined, cursor?: string, channel?: string, department?: string, mine?: string, staff?: Staff) {
+  return listInbox(status, cursor, channel, { department, assigneeSub: mine === "1" && staff ? staff.sub : undefined });
 }
 
 export async function ticketDetail(id: string) {
-  const t = await getTicket(id);
-  return { ticket: t.header, messages: t.messages };
+  const [t, events] = await Promise.all([getTicket(id), ticketEvents(id)]);
+  return { ticket: t.header, messages: t.messages, events };
+}
+
+/** People who can take a ticket: everyone with a completed profile, with their departments. */
+export async function assignees() {
+  const all = await staffDirectory();
+  return { assignees: all.filter((p) => p.fullName).map((p) => ({ sub: p.sub, name: p.fullName, email: p.email, title: p.title, departments: p.departments })), departments: DEPARTMENTS };
+}
+
+const who = (staff: Staff) => ({ byName: staff.name ?? staff.email, byEmail: staff.email });
+
+/** Hand a ticket to another department, or to a specific person, with a note on what's been done. */
+export async function transferTicket(staff: Staff, id: string, body: z.infer<typeof TransferBody>) {
+  const { header } = await getTicket(id);
+  let person: { sub: string; name: string; email: string } | null = null;
+  if (body.assigneeSub) {
+    const p = (await staffDirectory()).find((x) => x.sub === body.assigneeSub && x.fullName);
+    if (!p) throw new HttpError(404, "STAFF_NOT_FOUND", "That person isn't an active staff member with a profile.");
+    if (p.departments.length && !p.departments.includes(body.department)) {
+      throw new HttpError(400, "NOT_IN_DEPARTMENT", `${p.fullName} isn't in ${DEPARTMENT_LABELS[body.department]}. Pick someone in that department, or hand it to the department's queue.`);
+    }
+    person = { sub: p.sub, name: p.fullName, email: p.email };
+  }
+  await setTicketFields(id, {
+    department: body.department,
+    assignee: person?.email ?? null,
+    assigneeName: person?.name ?? null,
+    assigneeSub: person?.sub ?? null,
+    // A handed-over ticket needs action from the new owner.
+    status: header.status === "resolved" || header.status === "closed" ? undefined : "open",
+  });
+  const fromLabel = `${DEPARTMENT_LABELS[header.department]}${header.assigneeName ? ` (${header.assigneeName})` : ""}`;
+  const toLabel = `${DEPARTMENT_LABELS[body.department]}${person ? ` (${person.name})` : ""}`;
+  await addTicketEvent(id, { kind: "transferred", ...who(staff), from: fromLabel, to: toLabel, note: body.note });
+  // Also in the thread as an internal note, so whoever opens it sees the handover first.
+  await addMessage({ id, author: "staff", authorName: staff.name ?? "Codaq Support", body: `Handed over to ${toLabel}.\n\n${body.note}`, internal: true });
+  await staffAudit(staff, "SUPPORT_TRANSFER", id, { ref: header.ref, from: fromLabel, to: toLabel, note: body.note });
+  if (person) {
+    const links = emailLinks();
+    await sendEmail({
+      to: person.email,
+      category: "support",
+      content: {
+        subject: `Ticket #${header.ref} handed to you: ${header.subject}`,
+        html: renderLayout({
+          preheader: `${staff.name ?? staff.email} handed you a support ticket.`,
+          heading: `Ticket #${header.ref} is yours`,
+          links,
+          contentHtml: [paragraph(`${escapeHtml(staff.name ?? staff.email)} handed you <strong>${escapeHtml(header.subject)}</strong>.`), paragraph(escapeHtml(body.note).replace(/\n/g, "<br/>")), muted("Open it in the Codaq console's Support inbox.")].join("\n"),
+        }),
+        text: `${staff.name ?? staff.email} handed you ticket #${header.ref}: ${header.subject}\n\n${body.note}\n\nOpen it in the Codaq console's Support inbox.`,
+      },
+    }).catch(() => undefined);
+  }
+  await notifyStaff(`Codaq support: #${header.ref} handed to ${toLabel}`, `${staff.name ?? staff.email} handed over "${header.subject}" from ${fromLabel} to ${toLabel}.\n\n${body.note}`).catch(() => undefined);
+  return ticketDetail(id);
 }
 
 export async function staffReply(staff: Staff, id: string, body: z.infer<typeof StaffReplyBody>) {
-  const header = await addMessage({ id, author: "staff", authorName: "Codaq Support", body: body.body, internal: body.internal });
+  // Customers see "Ada from Codaq Support"; internal notes carry the full name.
+  const first = (staff.name ?? "").split(" ")[0];
+  const authorName = body.internal ? (staff.name ?? "Codaq Support") : first ? `${first} from Codaq Support` : "Codaq Support";
+  const header = await addMessage({ id, author: "staff", authorName, body: body.body, internal: body.internal });
   await staffAudit(staff, body.internal ? "SUPPORT_NOTE" : "SUPPORT_REPLY", id, { ref: header.ref, chars: body.body.length });
   // Live chats are answered on screen in real time; other requests also get an email.
   if (!body.internal && header.channel !== "live") {
@@ -64,8 +131,12 @@ export async function updateTicket(staff: Staff, id: string, body: z.infer<typeo
   await setTicketFields(id, {
     status: body.status,
     priority: body.priority,
-    assignee: body.assignToMe ? staff.email : body.unassign ? null : undefined,
+    ...(body.assignToMe ? { assignee: staff.email, assigneeName: staff.name ?? null, assigneeSub: staff.sub } : body.unassign ? { assignee: null } : {}),
   });
+  if (body.assignToMe) await addTicketEvent(id, { kind: "assigned", ...who(staff), from: header.assigneeName ?? header.assignee ?? "nobody", to: staff.name ?? staff.email });
+  if (body.unassign) await addTicketEvent(id, { kind: "unassigned", ...who(staff), from: header.assigneeName ?? header.assignee ?? "nobody" });
+  if (body.status && body.status !== header.status) await addTicketEvent(id, { kind: "status", ...who(staff), from: header.status, to: body.status });
+  if (body.priority && body.priority !== header.priority) await addTicketEvent(id, { kind: "priority", ...who(staff), from: header.priority, to: body.priority });
   await staffAudit(staff, "SUPPORT_UPDATE", id, { ref: header.ref, from: { status: header.status, priority: header.priority, assignee: header.assignee ?? null }, change: body });
   return ticketDetail(id);
 }

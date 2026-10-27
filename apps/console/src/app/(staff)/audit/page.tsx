@@ -21,7 +21,9 @@ function Row({ e }: { e: AuditEntry }) {
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-left hover:bg-white/[0.02]">
         <span className="w-36 shrink-0 font-mono text-[11px] text-slate">{e.createdAt.replace("T", " ").slice(0, 19)}</span>
         <span className={cn("min-w-0 flex-1 text-sm", staff ? "text-white" : "text-slate-2")}>{label(e.action)}</span>
-        <span className="max-w-[14rem] truncate font-mono text-[11px] text-slate">{String(e.details?.staffEmail ?? e.actor)}</span>
+        <span className="max-w-[14rem] truncate text-[11px] text-slate" title={String(e.details?.staffEmail ?? e.actor)}>
+          {typeof e.details?.staffName === "string" && e.details.staffName ? <span className="text-white">{e.details.staffName}</span> : <span className="font-mono">{String(e.details?.staffEmail ?? e.actor)}</span>}
+        </span>
         <span className="max-w-[12rem] truncate font-mono text-[11px] text-slate">{e.target ?? ""}</span>
         <ChevronDown className={cn("size-3.5 text-slate transition", open && "rotate-180")} />
       </button>

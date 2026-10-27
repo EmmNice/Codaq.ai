@@ -7,9 +7,12 @@
  *     GSI1PK USER#<sub>  GSI1SK TICKET#<updatedAt>     → a customer's own tickets
  *     GSI2PK TICKETS     GSI2SK <updatedAt>#<id>       → staff inbox, newest activity first
  *   TICKET#<id> / MSG#<iso>#<msgId>      one message (customer or staff), oldest first
+ *   TICKET#<id> / EVENT#<iso>#<id>       staff history: assigned, handed over (with note), status…
+ * Every ticket belongs to a department (from its category at first) and may have an assignee.
  */
 import { GetCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { keys, statusAfterMessage, SUPPORT_LIMITS, ticketRef, type TicketCategory, type TicketPriority, type TicketStatus } from "@codaq/core";
+import { departmentForCategory, isDepartment, keys, statusAfterMessage, SUPPORT_LIMITS, ticketRef, type Department, type TicketCategory, type TicketPriority, type TicketStatus } from "@codaq/core";
+import { PutCommand } from "@aws-sdk/lib-dynamodb";
 import { ddb, newId, nowIso, ttlIn } from "./db.js";
 import { env } from "./env.js";
 import { HttpError } from "./http.js";
@@ -28,7 +31,12 @@ export interface TicketHeader {
   projectId?: string;
   messageCount: number;
   lastAuthor: "customer" | "staff";
+  /** Assignee's email (kept for older tickets) plus their name and staff id. */
   assignee?: string;
+  assigneeName?: string;
+  assigneeSub?: string;
+  /** The team responsible for the ticket now. */
+  department: Department;
   /** "live": a live chat (paid plans), answered in real time from the console's Live tab. */
   channel?: "live";
   createdAt: string;
@@ -59,6 +67,9 @@ function headerView(i: Record<string, any>): TicketHeader {
     messageCount: i.messageCount ?? 0,
     lastAuthor: i.lastAuthor,
     assignee: i.assignee ?? undefined,
+    assigneeName: i.assigneeName || undefined,
+    assigneeSub: i.assigneeSub || undefined,
+    department: isDepartment(i.department) ? i.department : departmentForCategory(String(i.category)),
     channel: i.channel === "live" ? "live" : undefined,
     createdAt: i.createdAt,
     updatedAt: i.updatedAt,
@@ -90,6 +101,7 @@ export async function createTicket(input: {
     category: input.category,
     priority: input.priority,
     status: "open" as TicketStatus,
+    department: departmentForCategory(input.category),
     projectId: input.projectId ?? null,
     ...(input.channel ? { channel: input.channel } : {}),
     messageCount: 1,
@@ -128,6 +140,29 @@ export async function createTicket(input: {
     }),
   );
   return headerView(header);
+}
+
+export interface TicketEvent {
+  id: string;
+  kind: "assigned" | "unassigned" | "transferred" | "status" | "priority";
+  byName: string;
+  byEmail: string;
+  note?: string;
+  from?: string;
+  to?: string;
+  createdAt: string;
+}
+
+/** One line in the ticket's staff history (who did what, and why). */
+export async function addTicketEvent(id: string, e: Omit<TicketEvent, "id" | "createdAt">) {
+  const iso = nowIso();
+  const eid = newId();
+  await ddb.send(new PutCommand({ TableName: env.tableName, Item: { PK: `TICKET#${id}`, SK: `EVENT#${iso}#${eid}`, type: "TICKET_EVENT", id: eid, ...e, createdAt: iso, ttl: ttlIn(TTL_DAYS * 86_400) } }));
+}
+
+export async function ticketEvents(id: string): Promise<TicketEvent[]> {
+  const r = await ddb.send(new QueryCommand({ TableName: env.tableName, KeyConditionExpression: "PK = :pk AND begins_with(SK, :e)", ExpressionAttributeValues: { ":pk": `TICKET#${id}`, ":e": "EVENT#" } }));
+  return (r.Items ?? []).map((i) => ({ id: i.id, kind: i.kind, byName: i.byName, byEmail: i.byEmail, note: i.note, from: i.from, to: i.to, createdAt: i.createdAt }));
 }
 
 export async function getTicket(id: string): Promise<{ header: TicketHeader; messages: (TicketMessage & { context?: string })[] }> {
@@ -221,7 +256,10 @@ export async function addMessage(input: {
   return (await getTicket(input.id)).header;
 }
 
-export async function setTicketFields(id: string, fields: { status?: TicketStatus; priority?: TicketPriority; assignee?: string | null }): Promise<TicketHeader> {
+export async function setTicketFields(
+  id: string,
+  fields: { status?: TicketStatus; priority?: TicketPriority; assignee?: string | null; assigneeName?: string | null; assigneeSub?: string | null; department?: Department },
+): Promise<TicketHeader> {
   const sets: string[] = ["updatedAt = :now"];
   const names: Record<string, string> = {};
   const values: Record<string, unknown> = { ":now": nowIso() };
@@ -235,8 +273,14 @@ export async function setTicketFields(id: string, fields: { status?: TicketStatu
     values[":p"] = fields.priority;
   }
   if (fields.assignee !== undefined) {
-    sets.push("assignee = :as");
+    sets.push("assignee = :as", "assigneeName = :an", "assigneeSub = :asub");
     values[":as"] = fields.assignee;
+    values[":an"] = fields.assigneeName ?? null;
+    values[":asub"] = fields.assigneeSub ?? null;
+  }
+  if (fields.department) {
+    sets.push("department = :dep");
+    values[":dep"] = fields.department;
   }
   await ddb.send(
     new UpdateCommand({
@@ -265,10 +309,22 @@ export async function listCustomerTickets(sub: string): Promise<TicketHeader[]> 
   return (res.Items ?? []).map(headerView);
 }
 
-export async function listInbox(status: string | undefined, cursor?: string, channel?: string) {
+export async function listInbox(status: string | undefined, cursor?: string, channel?: string, opts: { department?: string; assigneeSub?: string } = {}) {
   const valid = status && ["open", "pending_customer", "resolved", "closed"].includes(status);
   const live = channel === "live";
-  const filters = [valid ? "#s = :st" : "", live ? "#c = :live" : ""].filter(Boolean);
+  const dep = isDepartment(opts.department) ? opts.department : undefined;
+  // Older tickets have no department yet: they count as the department their category maps to.
+  const legacyCats = dep ? ["bug", "build", "billing", "account", "feature", "other"].filter((c) => departmentForCategory(c) === dep) : [];
+  const filters = [
+    valid ? "#s = :st" : "",
+    live ? "#c = :live" : "",
+    dep ? `(department = :dep${legacyCats.length ? ` OR (attribute_not_exists(department) AND category IN (${legacyCats.map((_, i) => `:lc${i}`).join(", ")}))` : ""})` : "",
+    opts.assigneeSub ? "assigneeSub = :me" : "",
+  ].filter(Boolean);
+  const extra: Record<string, unknown> = {
+    ...(dep ? { ":dep": dep, ...Object.fromEntries(legacyCats.map((c, i) => [`:lc${i}`, c])) } : {}),
+    ...(opts.assigneeSub ? { ":me": opts.assigneeSub } : {}),
+  };
   const res = await ddb.send(
     new QueryCommand({
       TableName: env.tableName,
@@ -276,7 +332,7 @@ export async function listInbox(status: string | undefined, cursor?: string, cha
       KeyConditionExpression: "GSI2PK = :pk",
       FilterExpression: filters.length ? filters.join(" AND ") : undefined,
       ExpressionAttributeNames: filters.length ? { ...(valid ? { "#s": "status" } : {}), ...(live ? { "#c": "channel" } : {}) } : undefined,
-      ExpressionAttributeValues: { ":pk": "TICKETS", ...(valid ? { ":st": status } : {}), ...(live ? { ":live": "live" } : {}) },
+      ExpressionAttributeValues: { ":pk": "TICKETS", ...(valid ? { ":st": status } : {}), ...(live ? { ":live": "live" } : {}), ...extra },
       ScanIndexForward: false,
       Limit: 100,
       ExclusiveStartKey: cursor ? JSON.parse(Buffer.from(cursor, "base64url").toString()) : undefined,

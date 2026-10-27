@@ -14,6 +14,8 @@ interface StaffContext {
   staff: Staff;
   stage: string;
   logout: () => Promise<void>;
+  /** After the staff member edits their profile. */
+  setStaff: (s: Staff) => void;
 }
 
 const Ctx = createContext<StaffContext | null>(null);
@@ -45,7 +47,7 @@ export function StaffSession({ children }: { children: React.ReactNode }) {
       }
       try {
         const [{ staff }, config] = await Promise.all([adminApi.me(), getConfig()]);
-        setValue({ staff, stage: config.stage, logout });
+        setValue({ staff, stage: config.stage, logout, setStaff: (next) => setValue((v) => (v ? { ...v, staff: next } : v)) });
       } catch (e) {
         setError((e as Error).message);
       }
@@ -84,5 +86,63 @@ export function StaffSession({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
+  // Accountability: nobody uses the console until their profile has a full name.
+  if (!value.staff.profileComplete) {
+    return (
+      <Ctx.Provider value={value}>
+        <CompleteProfile />
+      </Ctx.Provider>
+    );
+  }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+/** First sign-in: the staff member's full name (and job title) before anything else. */
+function CompleteProfile() {
+  const { staff, setStaff, logout } = useStaff();
+  const [fullName, setFullName] = useState("");
+  const [title, setTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const { profile } = await adminApi.updateProfile({ fullName: fullName.trim(), title: title.trim() || undefined });
+      setStaff({ ...staff, name: profile.fullName, title: profile.title, departments: profile.departments, profileComplete: true });
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex min-h-dvh items-center justify-center p-6">
+      <form onSubmit={save} className="w-full max-w-md space-y-4 rounded-2xl border border-line-soft bg-charcoal p-6">
+        <div>
+          <h1 className="text-xl font-semibold text-white">Complete your staff profile</h1>
+          <p className="mt-1 text-sm text-slate">Your full name is shown on everything you do in the console: the audit log, ticket history and hand-overs. You need it before you can continue.</p>
+        </div>
+        <p className="text-xs text-slate">Signed in as {staff.email}</p>
+        <label className="block">
+          <span className="text-xs font-medium text-slate-2">Full name (first and last)</span>
+          <input autoFocus required value={fullName} maxLength={80} onChange={(e) => setFullName(e.target.value)} autoComplete="name" className="mt-1.5 w-full rounded-lg border border-line bg-obsidian px-3 py-2 text-base text-white outline-none focus:border-accent/70 sm:text-sm" />
+        </label>
+        <label className="block">
+          <span className="text-xs font-medium text-slate-2">Job title (optional)</span>
+          <input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Support lead" className="mt-1.5 w-full rounded-lg border border-line bg-obsidian px-3 py-2 text-base text-white outline-none focus:border-accent/70 sm:text-sm" />
+        </label>
+        {error && <p className="text-sm text-danger">{error}</p>}
+        <div className="flex items-center gap-3">
+          <button type="submit" disabled={busy || fullName.trim().split(/\s+/).length < 2} className="btn-primary flex-1 py-2.5">
+            {busy ? "Saving…" : "Save and continue"}
+          </button>
+          <button type="button" onClick={() => void logout()} className="btn-ghost px-3 py-2.5 text-sm">
+            Sign out
+          </button>
+        </div>
+      </form>
+    </div>
+  );
 }
