@@ -11,8 +11,8 @@
  * (a quick edit gets a fast model, a build a stronger one), but never at Max level. Modes are a
  * manual choice for how hard Codaq should work.
  *
- * Plans: Free has Auto only (its fixed setup). Plus and Pay as you go add Fast and Pro. Scale and
- * Team get all three.
+ * Plans: one mode per plan, each plan keeping the modes below it. Free has Auto only (its fixed
+ * setup). Plus and Pay as you go add Fast, Scale adds Pro, Team adds Max.
  */
 import type { ModelId } from "./models.js";
 import type { PlanId } from "./plans.js";
@@ -95,9 +95,9 @@ export const AUTO_CAP: CodaqMode = "pro";
 /** Which modes each plan may use. Enforced on the server. */
 export const PLAN_MODES: Record<PlanId, CodaqMode[]> = {
   FREE: [],
-  PAYG: ["fast", "pro"],
-  PRO: ["fast", "pro"],
-  SCALE: ["fast", "pro", "max"],
+  PAYG: ["fast"],
+  PRO: ["fast"],
+  SCALE: ["fast", "pro"],
   TEAM: ["fast", "pro", "max"],
 };
 

@@ -67,7 +67,7 @@ export const PLANS: Record<PlanId, Plan> = {
       "$20.00 AI credits every month",
       "The Codaq agent builds and fixes your apps",
       "Remove the \"Made with Codaq\" badge",
-      "Codaq Fast and Codaq Pro modes",
+      "Codaq Fast mode",
       "Up to 5 extra workspaces",
       "2 tasks running at once",
     ],
@@ -82,7 +82,7 @@ export const PLANS: Record<PlanId, Plan> = {
     tagline: "For heavy builders and growing products.",
     features: [
       "$80.00 AI credits every month",
-      "All 3 modes, including Codaq Max",
+      "Codaq Fast and Codaq Pro modes",
       "Invite up to 5 collaborators per workspace",
       "Boost agent: 4 tasks at once, bigger builds",
       "Up to 20 extra workspaces",
@@ -99,6 +99,7 @@ export const PLANS: Record<PlanId, Plan> = {
     features: [
       "$250.00 AI credits every month",
       "Everything in Scale",
+      "All 3 modes, including Codaq Max with Claude Opus",
       "Up to 25 collaborators per workspace",
       "6 tasks running at once",
       "Up to 100 extra workspaces",
