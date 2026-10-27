@@ -1135,7 +1135,9 @@ export async function runToolAgent(
   if (!next && result.stopped === "time" && !userStopped) {
     notes.unshift(`This task ran out of time before it was finished${job.continuation ? ` (it used all ${maxParts} parts)` : ""}. What it did is saved${version !== undefined ? ` as version ${version}` : ""}; ask Codaq to continue and it will pick up from there.`);
   }
-  const lead = summaryText(result.finalText) || (userStopped ? "Stopped." : result.stopped === "time" ? "" : "Done.");
+  // Out of time without a <summary>, the last text is a half-finished step ("Now wire…"): leave it out.
+  const unfinished = result.stopped === "time" && !/<summary>/.test(result.finalText);
+  const lead = unfinished ? "" : summaryText(result.finalText) || (userStopped ? "Stopped." : result.stopped === "time" ? "" : "Done.");
   const message = [lead, ...notes].filter(Boolean).join("\n\n");
   const web = hasWebEntry(ctx.files);
   const checks = {
