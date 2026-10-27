@@ -131,40 +131,38 @@ export function validTopUpUsd(amount: number): boolean {
 }
 
 /**
- * Bought credit that survives a renewal or the end of a plan. Plan credit is spent first, so
- * whatever is left on the balance, up to what was bought and not yet used, is bought credit.
+ * Bought credit that survives a renewal or the end of a plan: the bought credit that sits in the
+ * balance. `purchasedMicro` is bought credit not yet spent, including what running tasks hold
+ * (`heldPurchasedMicro`); plan credit is spent first, so whatever is left on the balance, up to the
+ * bought credit not on hold, is bought credit.
  */
-export function purchasedCreditKept(purchasedMicro: number | undefined, balanceMicro: number): number {
-  return Math.max(0, Math.min(purchasedMicro ?? 0, balanceMicro));
+export function purchasedCreditKept(purchasedMicro: number | undefined, balanceMicro: number, heldPurchasedMicro = 0): number {
+  return Math.max(0, Math.min((purchasedMicro ?? 0) - Math.max(0, heldPurchasedMicro), balanceMicro));
 }
 
 /**
- * How much of a hold of `amountMicro` taken from `balanceMicro` is bought credit. Plan credit is
- * spent first, so only what's beyond the plan credit left comes from bought credit.
+ * How much of a hold (or charge) of `amountMicro` taken from the balance is bought credit. Plan
+ * credit is spent first, so only what's beyond the plan credit in the balance is bought credit.
  */
-export function purchasedShareOf(amountMicro: number, balanceMicro: number, purchasedMicro: number | undefined): number {
-  const kept = purchasedCreditKept(purchasedMicro, balanceMicro);
+export function purchasedShareOf(amountMicro: number, balanceMicro: number, purchasedMicro: number | undefined, heldPurchasedMicro = 0): number {
+  const kept = purchasedCreditKept(purchasedMicro, balanceMicro, heldPurchasedMicro);
   const planLeft = Math.max(0, balanceMicro - kept);
   return Math.max(0, Math.min(kept, amountMicro - planLeft));
 }
 
 /**
- * A hold (or usage charge) that settles after the plan renewed or ended: the old period's plan
- * credit is gone, so only the unused bought share goes back (and stays bought credit). The charge
- * uses the hold's plan share first, like any spend. A charge over the hold takes the extra from the
- * balance as usual (returned as a negative delta).
+ * Settling a hold of `heldMicro` (of which `shareMicro` is bought credit) at `chargeMicro`. The
+ * charge uses the hold's plan credit first. The bought credit used is no longer bought credit, and
+ * the hold's bought share is released. In the same plan period the unused hold returns in full; a
+ * hold from an earlier period (the plan renewed or ended while it ran) returns only its unused
+ * bought share, since that period's plan credit is gone. A charge over the hold takes the extra
+ * from the balance (a negative balance delta).
  */
-export function staleSettlement(heldMicro: number, purchasedShareMicro: number, chargeMicro: number): { balanceDelta: number; purchasedDelta: number } {
-  const bought = Math.max(0, Math.min(purchasedShareMicro, heldMicro));
-  const planPart = heldMicro - bought;
-  const boughtUsed = Math.min(bought, Math.max(0, chargeMicro - planPart));
-  const refund = bought - boughtUsed;
+export function settlementOf(heldMicro: number, shareMicro: number, chargeMicro: number, stale: boolean): { balanceDelta: number; purchasedDelta: number; heldDelta: number; expiredMicro: number } {
+  const share = Math.max(0, Math.min(shareMicro, heldMicro));
+  const boughtUsed = Math.min(share, Math.max(0, chargeMicro - (heldMicro - share)));
   const overrun = Math.max(0, chargeMicro - heldMicro);
-  return { balanceDelta: refund - overrun, purchasedDelta: refund };
-}
-
-/** Yearly billing: 12 months at 10% off, charged once a year. */
-export const YEARLY_DISCOUNT = 0.1;
-export function yearlyPriceMicro(monthlyMicro: number): number {
-  return Math.round(monthlyMicro * 12 * (1 - YEARLY_DISCOUNT));
+  const balanceDelta = stale ? share - boughtUsed - overrun : heldMicro - chargeMicro;
+  const expiredMicro = stale ? Math.max(0, heldMicro - chargeMicro) - (share - boughtUsed) : 0;
+  return { balanceDelta, purchasedDelta: -boughtUsed, heldDelta: -share, expiredMicro: Math.max(0, expiredMicro) };
 }
