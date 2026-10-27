@@ -86,6 +86,8 @@ try {
   const pv = await admin("GROWTH_ADMIN", GROWTH, "POST", "/v1/outreach/preview", { ...content, segment });
   const sample = pv.body.samples?.[0];
   check("the preview finds exactly the chosen customer", pv.status === 200 && pv.body.audience?.count === 1 && pv0.body.audience?.count === 1, pv.body.audience);
+  const site0 = String(h.out.SiteUrl ?? "").replace(/\/$/, "");
+  check("the unsubscribe link points at the live site", Boolean(sample) && sample.text.includes(`${site0}/unsubscribe?t=`), sample?.text?.match(/https:\/\/\S+unsubscribe/)?.[0]);
   check("the preview shows the email as it will be sent (values, footer)", Boolean(sample) && sample.text.includes(String(me.customerId)) && /Unsubscribe from these emails: \S+\/unsubscribe\?t=/.test(sample.text) && sample.text.includes("1 Test Road, Lagos"), sample?.text?.slice(-260));
   const test = await admin("GROWTH_ADMIN", GROWTH, "POST", "/v1/outreach/test", content);
   check("a test goes to the sender's own reply-to inbox", test.status === 200 && test.body.sentTo === "success@simulator.amazonses.com" && test.body.messageId, test.body);
@@ -129,9 +131,9 @@ try {
   check("an unsubscribed customer is left out of the next campaign", after.body.audience?.count === 0 && after.body.audience.excluded?.["opted out"] === 1, after.body.audience);
   const c2 = (await admin("GROWTH_ADMIN", GROWTH, "GET", `/v1/outreach/campaigns/${cid}`)).body.campaign;
   check("the campaign counts the unsubscribe", c2?.unsubscribed === 1, c2?.unsubscribed);
-  const entries = [...((await admin("SUPER_ADMIN", SUPER, "GET", `/v1/audit?actor=${encodeURIComponent(`${GROWTH}@codaq.test`)}`)).body.entries ?? []), ...((await admin("SUPER_ADMIN", SUPER, "GET", `/v1/audit?actor=${encodeURIComponent(`${SUPER}@codaq.test`)}`)).body.entries ?? [])];
+  const entries = [...((await admin("SUPER_ADMIN", SUPER, "GET", `/v1/audit?actor=${encodeURIComponent(`staff:${GROWTH}`)}`)).body.entries ?? []), ...((await admin("SUPER_ADMIN", SUPER, "GET", `/v1/audit?actor=${encodeURIComponent(`staff:${SUPER}`)}`)).body.entries ?? [])];
   const actions = new Set(entries.map((e: { action: string }) => e.action));
-  check("sends, tests, templates and access changes are in the audit log", ["OUTREACH_CAMPAIGN_STARTED", "OUTREACH_TEST_SENT", "OUTREACH_TEMPLATE_SAVED", "OUTREACH_ACCESS_CHANGED"].every((a) => actions.has(a)), [...actions].filter((a) => String(a).startsWith("OUTREACH")));
+  check("sends, tests, templates and access changes are in the audit log", ["STAFF_OUTREACH_CAMPAIGN_STARTED", "STAFF_OUTREACH_TEST_SENT", "STAFF_OUTREACH_TEMPLATE_SAVED", "STAFF_OUTREACH_ACCESS_CHANGED"].every((a) => actions.has(a)), [...actions].filter((a) => String(a).includes("OUTREACH")));
 } finally {
   if (cfgBefore) await ddb.send(new PutCommand({ TableName: T, Item: cfgBefore }));
   else await ddb.send(new UpdateCommand({ TableName: T, Key: cfgKey, UpdateExpression: "REMOVE outreach" })).catch(() => undefined);

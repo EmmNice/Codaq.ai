@@ -20,6 +20,7 @@ import {
   previewAudience,
   renderFor,
   retryFailed,
+  outreachSiteUrl,
   senderVerified,
   setCampaign,
   valuesFor,
@@ -138,7 +139,7 @@ export async function testOutreach(staff: Staff, b: z.infer<typeof TestBody>) {
   const policy = await footerReady();
   if ((await hit("OUTREACH_TEST", staff.sub, DAY)) > 30) throw new HttpError(429, "RATE_LIMITED", "That's a lot of test emails today. Try again tomorrow.");
   const me = { sub: staff.sub, email: sender.replyTo, name: staff.name ?? sender.name, customerId: "cdq_example123", plan: "PRO" };
-  const mail = renderOutreach(b, valuesFor(me, sender), policy, `${env.publicSiteUrl}/unsubscribe?t=test`);
+  const mail = renderOutreach(b, valuesFor(me, sender), policy, `${outreachSiteUrl()}/unsubscribe?t=test`);
   const r = await ses.send(
     new SendEmailCommand({
       FromEmailAddress: `"${sender.name.replace(/["\\\r\n]/g, "")}" <${sender.email}>`,

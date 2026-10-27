@@ -12,6 +12,8 @@ export interface OutreachProps {
   emailEnv: Record<string, string>;
   /** Origins allowed to call the unsubscribe endpoint (the Codaq site). */
   siteOrigins: string[];
+  /** The address the Codaq site is served on (links in outreach emails). */
+  siteUrl: string;
 }
 
 /** Queue name (the admin API builds the URL from it, so the parent stack needs no reference). */
@@ -37,7 +39,7 @@ export class Outreach extends NestedStack {
       deadLetterQueue: { queue: dlq, maxReceiveCount: 4 },
     });
 
-    const env = { ...props.emailEnv, APP_SECRET_ARN: props.appSecret.secretArn, OUTREACH_ACCOUNT_ID: Aws.ACCOUNT_ID, OUTREACH_QUEUE_NAME: queue.queueName };
+    const env = { ...props.emailEnv, APP_SECRET_ARN: props.appSecret.secretArn, OUTREACH_ACCOUNT_ID: Aws.ACCOUNT_ID, OUTREACH_QUEUE_NAME: queue.queueName, OUTREACH_SITE_URL: props.siteUrl };
     // Public one-click unsubscribe (mail apps POST here; the Codaq site's /unsubscribe page too).
     const unsub = new ServiceFunction(this, "OutreachUnsub", { config, table: props.table, entry: "jobs/outreach.ts", handler: "main", timeout: Duration.seconds(10), environment: env });
     props.appSecret.grantRead(unsub);
@@ -71,7 +73,8 @@ export class Outreach extends NestedStack {
   }
 
   /** What the admin API needs to queue campaigns and check/test senders. */
-  grantAdmin(fn: iam.IGrantable & { addEnvironment(k: string, v: string): unknown }, config: StageConfig) {
+  grantAdmin(fn: iam.IGrantable & { addEnvironment(k: string, v: string): unknown }, config: StageConfig, siteUrl: string) {
+    fn.addEnvironment("OUTREACH_SITE_URL", siteUrl);
     fn.addEnvironment("OUTREACH_ACCOUNT_ID", Aws.ACCOUNT_ID);
     fn.addEnvironment("OUTREACH_QUEUE_NAME", outreachQueueName(config));
     const p = fn.grantPrincipal;
