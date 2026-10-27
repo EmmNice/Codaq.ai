@@ -15,6 +15,13 @@ describe("long-task hand-off", () => {
     expect(t).toMatch(/summary> of the whole task/);
     expect(t).not.toContain("<summary>Built");
   });
+  it("maps the files so the next part doesn't re-read everything", () => {
+    const t = handoffText({ ...base, files: { "src/App.jsx": 'import x from "y";\nexport default function App() { return <Routes><Route path="/drivers" element={<D/>} /></Routes>; }', "src/pages/Shipments.jsx": "export function Shipments() {}\n", "package-lock.json": "{}" } });
+    expect(t).toContain("src/App.jsx (2 lines; exports App; routes /drivers)");
+    expect(t).toContain("src/pages/Shipments.jsx (2 lines; exports Shipments)");
+    expect(t).not.toContain("package-lock.json (");
+    expect(t).toMatch(/don't re-read files/);
+  });
   it("the last part is told to wrap up and say what's left", () => {
     expect(handoffText({ ...base, part: 2 })).toMatch(/last part/);
   });
