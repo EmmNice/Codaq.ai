@@ -634,7 +634,11 @@ export async function runToolAgent(
   // Codaq Fast skips the screenshot review (speed and cost); Pro and Max keep it.
   const modeSpec = config.codaqMode ? MODES[config.codaqMode] : null;
   // BYOK tasks use no Codaq AI at all, so no Codaq-model design review either.
-  const wantsDesignReview = !freeTask && !byok && (modeSpec ? modeSpec.designReview : true) && planOk(REVIEW_MODEL) && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
+  // A fix/debug request is about problems the app already has, so existing failures stay in scope.
+  const fixTask = route.intent === "debug" || Boolean(job.prompt.match(/\b(fix|bug|broken|error|not working|doesn'?t work)\b/i));
+  // A fix is judged on the error going away, not on looks: a design review there turns "fix the
+  // routes" into a redesign nobody asked for (eval dbg-routes, 2026-10-27).
+  const wantsDesignReview = !freeTask && !byok && !fixTask && !job.fix && (modeSpec ? modeSpec.designReview : true) && planOk(REVIEW_MODEL) && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
 
   // Amazon Inspector in the agent's own checks too, so the free fix rounds see everything that
   // would block publishing (it knows advisories OSV may rate lower). Once per dependency set.
@@ -642,8 +646,6 @@ export async function runToolAgent(
   // Every security gate run in this task (the last one describes the final files).
   const gateRuns: GateReport[] = [];
   // Independent verification: build + real browser for web apps, security scan always.
-  // A fix/debug request is about problems the app already has, so existing failures stay in scope.
-  const fixTask = route.intent === "debug" || Boolean(job.prompt.match(/\b(fix|bug|broken|error|not working|doesn'?t work)\b/i));
   /** Browser and layout problems as repair instructions (same text for the start and the result). */
   const uiFailures = (b: BrowserReport, mobile: BrowserReport | null): string[] => {
     const out: string[] = [];
