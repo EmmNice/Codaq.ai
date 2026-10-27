@@ -91,13 +91,16 @@ export async function listUsers(q: string | undefined, status: string | undefine
         ExpressionAttributeValues: { ":pk": `EMAIL#${canonicalEmail(q)}` },
       }),
     );
-    const users = await Promise.all((res.Items ?? []).map((i) => getProfile(String(i.sub))));
-    return { users: users.filter(Boolean).map((u) => toUserSummary(u as unknown as Record<string, unknown>)), cursor: null };
+    const users = (await Promise.all((res.Items ?? []).map((i) => getProfile(String(i.sub))))).filter(Boolean);
+    // Not a full address ("@gmail.com", "ada@"): look for it inside emails instead.
+    if (!users.length) return searchUsers(q, status, plan, cursor);
+    return { users: users.map((u) => toUserSummary(u as unknown as Record<string, unknown>)), cursor: null };
   }
-  if (q) {
+  if (q && (isCustomerId(q) || /^[0-9a-f-]{36}$/i.test(q))) {
     const u = await findCustomer(q);
     return { users: u ? [toUserSummary(u as unknown as Record<string, unknown>)] : [], cursor: null };
   }
+  if (q) return searchUsers(q, status, plan, cursor);
   const filters: string[] = [];
   const names: Record<string, string> = {};
   const values: Record<string, unknown> = { ":pk": "USERS" };
@@ -301,4 +304,29 @@ async function setStatus(profile: UserProfile, status: AccountStatus) {
     await cognito.send(new AdminDisableUserCommand(target));
     await cognito.send(new AdminUserGlobalSignOutCommand(target));
   }
+}
+
+/**
+ * Part of a name, username or email ("ada", "gmail"): pages through the customer list (newest
+ * first) and keeps matches, up to 25 per call. Case-insensitive for everyone; checks at most
+ * ~2,000 accounts per call and returns a cursor to keep looking.
+ */
+async function searchUsers(q: string, status: string | undefined, plan: string | undefined, cursor?: string) {
+  const needle = q.toLowerCase();
+  const out: ReturnType<typeof toUserSummary>[] = [];
+  let start = decodeCursor(cursor);
+  for (let page = 0; page < 10 && out.length < 25; page++) {
+    const res = await ddb.send(
+      new QueryCommand({ TableName: env.tableName, IndexName: "GSI2", KeyConditionExpression: "GSI2PK = :pk", ExpressionAttributeValues: { ":pk": "USERS" }, ScanIndexForward: false, Limit: 200, ExclusiveStartKey: start }),
+    );
+    for (const i of res.Items ?? []) {
+      if (status && i.status !== status) continue;
+      if (plan && i.plan !== plan) continue;
+      const hay = [i.email, i.name, i.username, i.firstName, i.lastName].filter(Boolean).join(" ").toLowerCase();
+      if (hay.includes(needle)) out.push(toUserSummary(i));
+    }
+    start = res.LastEvaluatedKey;
+    if (!start) break;
+  }
+  return { users: out, cursor: encodeCursor(start) };
 }
