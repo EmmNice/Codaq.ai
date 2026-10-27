@@ -3,7 +3,6 @@ import Link from "next/link";
 import { Award, CalendarCheck, Gift, Megaphone, Star } from "lucide-react";
 import { FeatureSection, type FeatureItem } from "@/components/marketing/feature-grid";
 import { MarketingPage } from "@/components/marketing/page-shell";
-import { AmbassadorApply } from "./ambassador-apply";
 
 export const metadata: Metadata = {
   title: "Codaq Ambassadors",
@@ -34,7 +33,7 @@ export default function AmbassadorsPage() {
   return (
     <MarketingPage eyebrow="Ambassador program" title="Become a Codaq Ambassador" intro="Ambassadors are the heart of the Codaq community. They help new builders, share what they make and bring Codaq to their schools, companies and cities." cta={false}>
       <div className="mx-auto mt-10 flex max-w-4xl flex-wrap justify-center gap-3 px-5">
-        <a href="#apply" className="btn-primary px-6 py-3 text-base">How to apply</a>
+        <Link href="/ambassadors/apply" className="btn-primary px-6 py-3 text-base">Apply now</Link>
         <Link href="/community" className="btn-outline px-6 py-3 text-base">About the community</Link>
       </div>
 
@@ -71,14 +70,14 @@ export default function AmbassadorsPage() {
 
       <FeatureSection id="do" eyebrow="What Ambassadors do" title="Build, share and help" intro="No fixed hours, no sales targets. Do what you enjoy, as much as you can." items={DO} />
 
-      <section id="apply" className="scroll-mt-24 border-t border-line-soft py-20">
-        <div className="mx-auto max-w-2xl px-5">
-          <div data-reveal className="mb-8 text-center">
-            <Award className="mx-auto size-8 text-pink" strokeWidth={1.75} />
-            <h2 className="mt-3 text-3xl font-medium tracking-tight text-white">Apply to become an Ambassador</h2>
-            <p className="mt-3 text-slate">It takes about five minutes. We read every application.</p>
-          </div>
-          <AmbassadorApply />
+      <section className="border-t border-line-soft py-20 text-center">
+        <div data-reveal className="mx-auto max-w-2xl px-5">
+          <Award className="mx-auto size-8 text-pink" strokeWidth={1.75} />
+          <h2 className="mt-3 text-3xl font-medium tracking-tight text-white">Ready to join us?</h2>
+          <p className="mt-3 text-slate">The application takes about five minutes. Sign in with your Codaq account and we&apos;ll fill in your details.</p>
+          <Link href="/ambassadors/apply" className="btn-primary mt-8 inline-flex px-6 py-3 text-base">
+            Apply now
+          </Link>
         </div>
       </section>
     </MarketingPage>

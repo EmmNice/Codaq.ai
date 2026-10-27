@@ -82,12 +82,18 @@ const isActive = (pathname: string, href: string) => pathname === href || pathna
 function MoreNav({ pathname }: { pathname: string }) {
   const inside = MORE.some((n) => isActive(pathname, n.href));
   const [open, setOpen] = useState(inside);
+  // Open the list when you arrive on one of its pages, but let More always close it.
+  const [seen, setSeen] = useState(pathname);
+  if (seen !== pathname) {
+    setSeen(pathname);
+    if (inside) setOpen(true);
+  }
   return (
     <>
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open || inside} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-2 transition hover:bg-white/5 hover:text-white">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-2 transition hover:bg-white/5 hover:text-white">
         <MoreHorizontal className="size-4" /> More
       </button>
-      {(open || inside) && (
+      {open && (
         <div className="space-y-0.5 pl-3">
           {MORE.map((n) => (
             <NavItem key={n.href} {...n} active={isActive(pathname, n.href)} />

@@ -20,7 +20,10 @@ try {
     check(`${label}: Community links to the Ambassadors page (not the form)`, (await p.locator('a[href="/ambassadors"]').count()) >= 1 && (await p.locator("#apply").count()) === 0);
     await p.goto(`${site}/ambassadors`);
     await p.getByRole("heading", { name: "Become a Codaq Ambassador" }).first().waitFor({ timeout: 30_000 });
-    check(`${label}: the form is hidden until you choose to apply`, (await p.locator("#apply form").count()) === 0 && (await p.locator("#apply input[readonly]").count()) === 0);
+    check(`${label}: the program page has no form, only Apply now`, (await p.locator("form").count()) === 0 && (await p.getByRole("link", { name: "Apply now" }).count()) >= 1);
+    await p.getByRole("link", { name: "Apply now" }).first().click();
+    await p.waitForURL(/\/ambassadors\/apply/, { timeout: 20_000 });
+    check(`${label}: the apply page shows no form while signed out`, (await p.locator("#apply form").count()) === 0);
     await p.locator("#apply").getByRole("button", { name: "Apply now" }).click();
     await p.waitForURL(/\/login\?members=1/, { timeout: 20_000 });
     check(`${label}: Apply sends you to sign in, with no sign-up link`, (await p.getByRole("link", { name: "Create an account" }).count()) === 0);
@@ -29,12 +32,12 @@ try {
     await p.getByLabel("Email").fill(creds.email);
     await p.getByLabel("Password", { exact: true }).fill(creds.password);
     await p.getByRole("button", { name: "Log in" }).click();
-    await p.waitForURL(/\/ambassadors/, { timeout: 30_000 });
+    await p.waitForURL(/\/ambassadors\/apply/, { timeout: 30_000 });
     const email = p.locator("#apply input[readonly]").first();
     await email.waitFor({ timeout: 20_000 });
     await p.waitForFunction(() => (document.querySelector("#apply input[readonly]") as HTMLInputElement | null)?.value.includes("@"), undefined, { timeout: 20_000 }).catch(() => undefined);
     await p.screenshot({ path: `/projects/sandbox/home/community-form-${label}.png`, fullPage: false });
-    check(`${label}: after login, back on Ambassadors with the form open and the email filled in`, (await email.inputValue()) === creds.email, await email.inputValue());
+    check(`${label}: after login, back on the apply page with the form open and the email filled in`, (await email.inputValue()) === creds.email, await email.inputValue());
     await p.goto(`${site}/support`);
     await p.getByText("Live chat", { exact: true }).waitFor({ timeout: 20_000 });
     check(`${label}: paid plan sees the live chat on Support`, (await p.getByPlaceholder("Message the Codaq team…").count()) === 1);

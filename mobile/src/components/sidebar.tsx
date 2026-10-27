@@ -214,7 +214,14 @@ function SidebarBody({ onClose, onNew, persistent }: { onClose: () => void; onNe
   const [query, setQuery] = useState<string | null>(null);
   const [pinned, setPinned] = useState<string[]>([]);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const inMore = ["/deployments", "/workspaces", "/support"].includes(pathname);
+  const [moreOpen, setMoreOpen] = useState(inMore);
+  // Open the list when you arrive on one of its pages, but let More always close it.
+  const [seenPath, setSeenPath] = useState(pathname);
+  if (seenPath !== pathname) {
+    setSeenPath(pathname);
+    if (inMore) setMoreOpen(true);
+  }
 
   useEffect(() => {
     void AsyncStorage.getItem(PIN_KEY).then((v) => {
@@ -301,7 +308,7 @@ function SidebarBody({ onClose, onNew, persistent }: { onClose: () => void; onNe
           <NavItem label="Library" icon={Library} active={pathname === "/projects"} onPress={() => go("/projects")} />
           <NavItem label="Integrations" icon={Layers} active={pathname === "/integrations"} onPress={() => go("/integrations")} />
           <NavItem label="More" icon={MoreHorizontal} onPress={() => setMoreOpen((v) => !v)} />
-          {moreOpen || ["/deployments", "/workspaces", "/support"].includes(pathname) ? (
+          {moreOpen ? (
             <View style={{ paddingLeft: 12, gap: 2 }}>
               <NavItem label="Deployments" icon={Rocket} active={pathname === "/deployments"} onPress={() => go("/deployments")} />
               <NavItem label="Workspaces" icon={Users} active={pathname === "/workspaces"} onPress={() => go("/workspaces")} />

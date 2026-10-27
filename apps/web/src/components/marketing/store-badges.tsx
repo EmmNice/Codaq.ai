@@ -39,7 +39,7 @@ export function StoreBadges() {
   return (
     <div>
       <p className="text-sm font-semibold text-white">Codaq on your phone</p>
-      <p className="mt-1 text-sm text-slate">Coming soon to iPhone and Android.</p>
+      <p className="mt-1 text-sm text-slate">Coming soon to mobile.</p>
       <div className="mt-4 flex flex-wrap gap-3">
         <Badge logo={<AppleLogo />} small="Download on the" big="App Store" />
         <Badge logo={<PlayLogo />} small="GET IT ON" big="Google Play" />
