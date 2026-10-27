@@ -146,6 +146,7 @@ export class CodaqStack extends Stack {
       userSecretsKey: data.userSecretsKey,
       httpApi: platform.http,
       authorizer: platform.authorizer,
+      routes: platform.routes,
     });
 
     const alerts = new sns.Topic(this, "Alerts", { topicName: resourceName(config, "alerts") });

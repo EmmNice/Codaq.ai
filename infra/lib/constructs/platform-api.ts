@@ -22,6 +22,7 @@ import type { StageConfig } from "../../config/stages.js";
 import * as path from "node:path";
 import { resourceName, ServiceFunction } from "../shared.js";
 import { GeneratedAssets } from "./generated-assets.js";
+import { ApiRoutes } from "./api-routes.js";
 
 /** Image models (capability "imageGeneration"); keep in sync with services/api/src/lib/image-gen.ts. */
 const IMAGE_MODEL_REGION = "us-west-2";
@@ -88,6 +89,8 @@ export class PlatformApi extends Construct {
   readonly securityFunctions: ServiceFunction[];
   readonly http: apigw.HttpApi;
   readonly authorizer: authorizers.HttpUserPoolAuthorizer;
+  /** The HTTP API's routes, integrations and invoke permissions (a nested stack). */
+  readonly routes: ApiRoutes;
 
   constructor(scope: Construct, id: string, props: PlatformApiProps) {
     super(scope, id);
@@ -108,11 +111,10 @@ export class PlatformApi extends Construct {
     });
     (http.defaultStage!.node.defaultChild as apigw.CfnStage).defaultRouteSettings = { throttlingRateLimit: 2000, throttlingBurstLimit: 4000 }; // per route, all users together (account limit 10,000/s); per-user limits are in the handlers
     const jwt = new authorizers.HttpUserPoolAuthorizer("Jwt", props.userPool, { userPoolClients: [props.webClient] });
-    // One invoke permission per function for this API (not one per route): keeps the stack well under
-    // CloudFormation's 500-resource limit. Still limited to this API.
-    const API_SCOPED = { scopePermissionToRoute: false };
-    const route = (path: string, method: apigw.HttpMethod, integration: apigw.HttpRouteIntegration, isPublic = false) =>
-      http.addRoutes({ path, methods: [method], integration, authorizer: isPublic ? undefined : jwt });
+    // Routes, integrations and invoke permissions (one per function, limited to this API) live in
+    // their own nested stack: the parent is near CloudFormation's 500-resource limit.
+    const routes = (this.routes = new ApiRoutes(this, "ApiRoutes", { httpApi: http, authorizer: jwt }));
+    const route = (path: string, method: apigw.HttpMethod, integration: apigw.HttpRouteIntegration, isPublic = false) => routes.route(path, method, integration, isPublic);
 
     // Sign-up (public; FraudShield runs here before Cognito is called)
     const signup = fn("Signup", "http/signup.ts", "main")
@@ -120,13 +122,13 @@ export class PlatformApi extends Construct {
     props.appSecret.grantRead(signup);
     if (props.wafPolicy) signup.addToRolePolicy(props.wafPolicy);
     signup.addToRolePolicy(new iam.PolicyStatement({ actions: ["cognito-idp:AdminGetUser"], resources: [props.userPool.userPoolArn] }));
-    route("/auth/signup", apigw.HttpMethod.POST, new integrations.HttpLambdaIntegration("SignupInt", signup), true);
+    route("/auth/signup", apigw.HttpMethod.POST, routes.lambda("SignupInt", signup), true);
 
     // Account & projects
     // 29 s: voice transcription waits for Amazon Transcribe within one request.
     const app = fn("App", "http/app.ts", "main", { timeout: Duration.seconds(29) }).addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName });
     props.projectsBucket.grantReadWrite(app);
-    const appInt = new integrations.HttpLambdaIntegration("AppInt", app, API_SCOPED);
+    const appInt = routes.lambda("AppInt", app);
     // Public client config (plans, limits, providers, feature switches, minimum mobile version).
     route("/app-config", apigw.HttpMethod.GET, appInt, true);
     route("/me", apigw.HttpMethod.GET, appInt);
@@ -191,7 +193,7 @@ export class PlatformApi extends Construct {
 
     // Customer support (bug reports, questions) → staff console Support inbox.
     const support = fn("Support", "http/support.ts", "main");
-    const supportInt = new integrations.HttpLambdaIntegration("SupportInt", support, API_SCOPED);
+    const supportInt = routes.lambda("SupportInt", support);
     // Support tickets, live chat (/support/*) and Ambassador applications (/community/*): two
     // catch-all routes (the stack is at CloudFormation's 500-resource limit); the function matches
     // the exact path itself (http/support.ts SUPPORT_ROUTES).
@@ -206,7 +208,7 @@ export class PlatformApi extends Construct {
       .addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName, APPS_BUCKET_NAME: props.appsBucket.bucketName, APPS_BASE_URL: props.appsBaseUrl });
     props.appsBucket.grantPut(publish);
     props.projectsBucket.grantRead(publish);
-    const publishInt = new integrations.HttpLambdaIntegration("PublishInt", publish);
+    const publishInt = routes.lambda("PublishInt", publish);
     route("/projects/{projectId}/publish", apigw.HttpMethod.POST, publishInt);
     // Unpublish (owner): delete the live files and clear the CDN cache.
     route("/projects/{projectId}/publish", apigw.HttpMethod.DELETE, publishInt);
@@ -225,7 +227,7 @@ export class PlatformApi extends Construct {
     props.appSecret.grantRead(deploy);
     props.projectsBucket.grantRead(deploy);
     props.userSecretsKey.grantEncryptDecrypt(deploy);
-    const deployInt = new integrations.HttpLambdaIntegration("DeployInt", deploy, API_SCOPED);
+    const deployInt = routes.lambda("DeployInt", deploy);
     route("/integrations", apigw.HttpMethod.GET, deployInt);
     route("/integrations/{provider}", apigw.HttpMethod.PUT, deployInt);
     route("/integrations/{provider}", apigw.HttpMethod.DELETE, deployInt);
@@ -239,7 +241,7 @@ export class PlatformApi extends Construct {
     // KMS data key; only this function and the worker can decrypt them.
     const byokFn = fn("Byok", "http/byok.ts", "main", { timeout: Duration.seconds(29) }).addEnvironments({ SECRETS_KEY_ID: props.userSecretsKey.keyArn });
     props.userSecretsKey.grantEncryptDecrypt(byokFn);
-    const byokInt = new integrations.HttpLambdaIntegration("ByokInt", byokFn, API_SCOPED);
+    const byokInt = routes.lambda("ByokInt", byokFn);
     route("/byok", apigw.HttpMethod.GET, byokInt);
     route("/byok/{provider}", apigw.HttpMethod.PUT, byokInt);
     route("/byok/{provider}", apigw.HttpMethod.PATCH, byokInt);
@@ -253,7 +255,7 @@ export class PlatformApi extends Construct {
     // Encrypt too: refreshed sign-in tokens are stored again.
     props.userSecretsKey.grantEncryptDecrypt(importFn);
     props.appSecret.grantRead(importFn);
-    const importInt = new integrations.HttpLambdaIntegration("ImportInt", importFn);
+    const importInt = routes.lambda("ImportInt", importFn);
     route("/import/git", apigw.HttpMethod.POST, importInt);
     route("/import/git/{provider}/repos", apigw.HttpMethod.GET, importInt);
     route("/projects/{projectId}/repo/push", apigw.HttpMethod.POST, importInt);
@@ -266,7 +268,7 @@ export class PlatformApi extends Construct {
     const renewals = fn("Renewals", "jobs/renewals.ts", "main", { timeout: Duration.minutes(10) }).addEnvironments(billingEnv);
     for (const f of [billing, webhook, renewals]) props.appSecret.grantRead(f);
     new events.Rule(this, "RenewalsSchedule", { schedule: events.Schedule.rate(Duration.hours(1)), targets: [new targets.LambdaFunction(renewals, { retryAttempts: 0 })] });
-    const billingInt = new integrations.HttpLambdaIntegration("BillingInt", billing, API_SCOPED);
+    const billingInt = routes.lambda("BillingInt", billing);
     route("/billing", apigw.HttpMethod.GET, billingInt);
     route("/billing/quote", apigw.HttpMethod.GET, billingInt);
     route("/billing/topup", apigw.HttpMethod.POST, billingInt);
@@ -275,7 +277,7 @@ export class PlatformApi extends Construct {
     route("/billing/cancel", apigw.HttpMethod.POST, billingInt);
     route("/billing/resume", apigw.HttpMethod.POST, billingInt);
     route("/billing/card/remove", apigw.HttpMethod.POST, billingInt);
-    route("/billing/webhook", apigw.HttpMethod.POST, new integrations.HttpLambdaIntegration("WebhookInt", webhook), true);
+    route("/billing/webhook", apigw.HttpMethod.POST, routes.lambda("WebhookInt", webhook), true);
 
     // Support assistant: public chat (answers about the caller's account when signed in).
     const assistant = fn("Assistant", "http/assistant.ts", "main", { timeout: Duration.seconds(29) }).addEnvironments(cognitoEnv);
@@ -288,7 +290,7 @@ export class PlatformApi extends Construct {
         ],
       }),
     );
-    const assistantInt = new integrations.HttpLambdaIntegration("AssistantInt", assistant);
+    const assistantInt = routes.lambda("AssistantInt", assistant);
     route("/assistant/chat", apigw.HttpMethod.POST, assistantInt, true);
     route("/assistant/handoff", apigw.HttpMethod.POST, assistantInt, true);
     route("/contact", apigw.HttpMethod.POST, assistantInt, true);
@@ -377,7 +379,7 @@ export class PlatformApi extends Construct {
       const stageTag = { "aws:ResourceTag/codaq-stage": config.stage };
       const dbToken = fn("DbToken", "http/db-token.ts", "main");
       dbToken.addToRolePolicy(new iam.PolicyStatement({ actions: ["dsql:DbConnect"], resources: [clusters], conditions: { StringEquals: stageTag } }));
-      route("/db/token", apigw.HttpMethod.POST, new integrations.HttpLambdaIntegration("DbTokenInt", dbToken), true);
+      route("/db/token", apigw.HttpMethod.POST, routes.lambda("DbTokenInt", dbToken), true);
       worker.addEnvironments({ APPDB_BROKER_ROLE_ARN: dbToken.role!.roleArn, APPDB_TOKEN_URL: `${http.apiEndpoint}/db/token`, SECRETS_KEY_ID: props.userSecretsKey.keyArn });
       props.userSecretsKey.grantEncryptDecrypt(worker);
       worker.addToRolePolicy(
