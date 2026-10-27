@@ -93,6 +93,25 @@ describe("agent loop", () => {
     expect(r.stopped).toBeUndefined();
   });
 
+  it("narration before tool calls is never the final reply (\"Now let me create the Contact page:\")", async () => {
+    const ctx = context({ "a.txt": "x" });
+    const { converse } = scripted([{ text: "Now let me create the Contact page:", tools: [{ name: "list_files", input: {} }] }, { tools: [{ name: "list_files", input: {} }] }]);
+    const r = await runAgentLoop({ system: "s", history: [], userText: "go" }, deps({ converse, ctx, maxModelCalls: 2 }));
+    expect(r.finalText).not.toContain("Now let me");
+  });
+
+  it("emits tool calls with their id, input and result, and reasoning as thinking", async () => {
+    const ctx = context({ "a.txt": "hello" });
+    const events: { kind: string; id?: string; input?: unknown; result?: unknown }[] = [];
+    const { converse } = scripted([{ text: "<thinking>Check the file.</thinking>Reading it.", tools: [{ name: "read_file", input: { path: "a.txt" } }] }, { text: "<summary>Done.</summary>" }]);
+    await runAgentLoop({ system: "s", history: [], userText: "go" }, deps({ converse, ctx, onEvent: (e) => void events.push(e) }));
+    const start = events.find((e) => e.kind === "tool_start")!;
+    const end = events.find((e) => e.kind === "tool_end")!;
+    expect(start.id).toBe(end.id);
+    expect(start.input).toEqual({ path: "a.txt" });
+    expect(end.result).toMatchObject({ ok: true, content: expect.stringContaining("hello") });
+  });
+
   it("uses extended thinking on the planning turn only, without a temperature", async () => {
     const ctx = context({ "a.txt": "x" });
     const sent: { thinking: unknown; temperature: unknown }[] = [];

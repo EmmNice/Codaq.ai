@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
-import { maskChatSecrets, MIN_BALANCE_TO_GENERATE, onlySecrets, SECRET_REMOVED_MESSAGE, WORKER_TIMEOUT_SECONDS } from "@codaq/core";
+import { applyStep, isStopRequest, maskChatSecrets, MIN_BALANCE_TO_GENERATE, onlySecrets, SECRET_REMOVED_MESSAGE, WORKER_TIMEOUT_SECONDS } from "@codaq/core";
+import type { TimelineItem } from "@codaq/core";
 import type { FileMap } from "@codaq/core/preview";
 import { accountApi, projectsApi, type Generation, type Project } from "./api";
 import { userMessage } from "./errors";
@@ -35,6 +36,10 @@ export interface StreamState {
   created: string[];
   summarizing: boolean;
   costMicro: number;
+  /** The task timeline so far (narration, reasoning, tools). */
+  timeline?: TimelineItem[];
+  /** Stop was pressed; the task stops at its next step. */
+  stopping?: boolean;
 }
 
 /** `action`: "use Codaq's models" after the customer's own key was refused. */
@@ -106,6 +111,7 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
   /** The prompt of the task that just ended, so "Use Codaq's models and try again" can resend it. */
   const lastPrompt = useRef<string | null>(null);
   const autonomyRef = useRef(autonomy);
+  const stopRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     autonomyRef.current = autonomy;
   }, [autonomy]);
@@ -225,7 +231,7 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
         if (mode === "chat") setStream({ ...base, generationId: m.generationId, stage: "generating", mode, message: streamText.current });
         else {
           const parsed = liveParse(streamText.current);
-          setStream({ ...base, generationId: m.generationId, stage: "generating", mode, modelLabel: m.modelLabel ?? base.modelLabel, plan: parsed.plan, message: parsed.message, summarizing: parsed.summarizing });
+          setStream({ ...base, generationId: m.generationId, stage: "generating", mode, modelLabel: m.modelLabel ?? base.modelLabel, plan: parsed.plan, message: parsed.message, summarizing: parsed.summarizing, timeline: m.timeline && m.timeline.length >= (base.timeline?.length ?? 0) ? m.timeline : base.timeline });
         }
         for (const r of m.pending) {
           if (r.type === "permission_request") setPermission({ requestId: String(r.requestId), kind: String(r.kind), title: String(r.title), detail: String(r.detail) });
@@ -281,9 +287,17 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
           byokProblem.current = true;
           setNotice({ kind: "error", text: m.message, action: "use-codaq-models" });
           return;
+        case "step":
+          if (m.generationId === cur.generationId || !cur.generationId) setStream({ ...cur, generationId: m.generationId, stage: "generating", timeline: applyStep(cur.timeline ?? [], m.step) });
+          return;
+        case "stop_ack":
+          if (m.generationId === cur.generationId) setStream({ ...cur, stopping: true });
+          return;
         case "status": {
           const mode = m.mode ?? cur.mode;
           setStream({ ...cur, generationId: m.generationId, stage: m.stage, mode, modelLabel: m.modelLabel ?? cur.modelLabel });
+          // Stop pressed before the task had an id: send it now.
+          if (cur.stopping && !cur.generationId) void socket.current?.send({ action: "stop", generationId: m.generationId }).catch(() => undefined);
           if (mode === "agent") {
             const queued = steersRef.current.filter((s) => s.status === "queued");
             for (const s of queued) void socket.current?.send({ action: "steer", generationId: m.generationId, clientId: s.id, text: s.text });
@@ -354,7 +368,9 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
             return;
           }
           setBalance(m.balanceMicro);
-          const unapplied = m.stopped === "user" ? [] : steersRef.current.filter((s) => s.status !== "applied");
+          // Only messages that never reached the task: one it received ("sent") was read at its next
+          // step even when the acknowledgement didn't arrive (re-sending it started unwanted tasks).
+          const unapplied = m.stopped === "user" ? [] : steersRef.current.filter((s) => s.status === "queued" || s.status === "waiting");
           if (m.stopped === "balance") setNotice({ kind: "upgrade", text: "Generation paused: your balance ran out." });
           else if (m.stopped === "limit") setNotice({ kind: "info", text: "The response hit its length limit. Ask Codaq to continue to finish the remaining files." });
           // The saved turn replaces the live one: load first, so the message never disappears.
@@ -465,6 +481,11 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
     (text: string, opts: { queue?: boolean } = {}) => {
       const cur = streamRef.current;
       if (!cur) return;
+      // "stop" typed while it works means the Stop button, not a message to the agent.
+      if (isStopRequest(text) && !question) {
+        stopRef.current();
+        return;
+      }
       const id = newId();
       // Queue (Settings → AI & agent): held back and run as the next task when this one ends.
       if (opts.queue) {
@@ -475,13 +496,23 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
       if (canSend) void socket.current?.send({ action: "steer", generationId: cur.generationId!, clientId: id, text });
       setSteers([...steersRef.current, { id, text, status: canSend ? "sent" : "queued" }]);
     },
-    [setSteers],
+    [setSteers, question],
   );
 
   const stop = useCallback(() => {
-    const id = streamRef.current?.generationId;
-    if (id) void socket.current?.send({ action: "stop", generationId: id });
-  }, []);
+    const cur = streamRef.current;
+    if (!cur || cur.stopping) return;
+    // Shown at once; before the task has an id, the Stop goes out with its first status.
+    setStream({ ...cur, stopping: true });
+    if (cur.generationId)
+      void socket.current?.send({ action: "stop", generationId: cur.generationId }).catch(() => {
+        if (streamRef.current) setStream({ ...streamRef.current, stopping: false });
+        setNotice({ kind: "error", text: "Couldn't reach Codaq to stop the task. Check your connection and try again." });
+      });
+  }, [setStream]);
+  useEffect(() => {
+    stopRef.current = stop;
+  }, [stop]);
 
   const decide = useCallback((requestId: string, decision: "approved" | "denied") => {
     const id = streamRef.current?.generationId;

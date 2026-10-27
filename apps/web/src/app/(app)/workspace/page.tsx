@@ -33,6 +33,7 @@ import { CodaqSocket, type ServerMessage } from "@/lib/ws-client";
 import { confirmDialog } from "@/components/app/confirm";
 import { TaskDetails } from "@/components/workspace/task-details";
 import { can, maskChatSecrets, onlySecrets, ROLE_DESCRIPTIONS, ROLE_LABELS, SECRET_REMOVED_MESSAGE } from "@codaq/core";
+import { applyStep, isStopRequest } from "@codaq/core";
 
 type FileMap = Record<string, string>;
 type Tab = "preview" | "code" | "console";
@@ -68,6 +69,7 @@ const emptyStream = (prompt: string, generationId: string | null = null): Stream
   created: [],
   summarizing: false,
   costMicro: 0,
+  timeline: [],
 });
 
 function pickDefaultFile(paths: string[]) {
@@ -204,7 +206,7 @@ function Workspace() {
         updateStream({ ...base, generationId: m.generationId, stage: "generating", mode, modelLabel: m.modelLabel ?? base.modelLabel, message: streamText.current });
       } else {
         const parsed = liveParse(streamText.current);
-        updateStream({ ...base, generationId: m.generationId, stage: m.stage === "routing" ? "routing" : "generating", mode, modelLabel: m.modelLabel ?? base.modelLabel, plan: parsed.plan, message: parsed.message, summarizing: parsed.summarizing });
+        updateStream({ ...base, generationId: m.generationId, stage: m.stage === "routing" ? "routing" : "generating", mode, modelLabel: m.modelLabel ?? base.modelLabel, plan: parsed.plan, message: parsed.message, summarizing: parsed.summarizing, timeline: m.timeline && m.timeline.length >= (base.timeline?.length ?? 0) ? m.timeline : (base.timeline ?? []) });
       }
       for (const r of m.pending) {
         if (r.type === "permission_request") setPermission({ requestId: String(r.requestId), kind: String(r.kind), title: String(r.title), detail: String(r.detail), expiresAt: String(r.expiresAt) });
@@ -265,7 +267,17 @@ function Workspace() {
       if (m.type === "status") {
         const mode = m.mode ?? cur.mode;
         updateStream({ ...cur, generationId: m.generationId, stage: m.stage, mode, modelLabel: m.modelLabel ?? cur.modelLabel });
+        // Stop pressed before the task had an id: send it now.
+        if (cur.stopping && !cur.generationId) void socket.current?.send({ action: "stop", generationId: m.generationId }).catch(() => undefined);
         if (mode === "agent") flushSteers(m.generationId);
+        return;
+      }
+      if (m.type === "step") {
+        if (m.generationId === cur.generationId || !cur.generationId) updateStream({ ...cur, generationId: m.generationId, stage: "generating", timeline: applyStep(cur.timeline ?? [], m.step) });
+        return;
+      }
+      if (m.type === "stop_ack") {
+        if (m.generationId === cur.generationId) updateStream({ ...cur, stopping: true });
         return;
       }
       if (m.type === "steer_ack") {
@@ -372,7 +384,9 @@ function Workspace() {
         setQuestion(null);
         setSecret(null);
         // Messages the task didn't get to (it finished first, or it was a chat reply) become the next request.
-        const unapplied = m.stopped === "user" ? [] : steersRef.current.filter((x) => x.status !== "applied");
+        // Only messages that never reached the task: one it received ("sent") was read at its next step,
+        // even when the acknowledgement didn't arrive (re-sending it would start an unwanted task).
+        const unapplied = m.stopped === "user" ? [] : steersRef.current.filter((x) => x.status === "queued" || x.status === "waiting");
         if (m.stopped === "balance") {
           setNotice({ kind: "upgrade", text: "Generation paused: balance depleted. Upgrade your plan to resume." });
         } else if (m.stopped === "limit") {
@@ -844,8 +858,15 @@ function Workspace() {
             starting={starting}
             onPickRepo={role === "owner" && paths.length === 0 && !project.importedFrom?.repo ? () => setRepoPicker(true) : undefined}
             onStop={() => {
-              const id = streamRef.current?.generationId;
-              if (id) void socket.current?.send({ action: "stop", generationId: id });
+              const cur = streamRef.current;
+              if (!cur || cur.stopping) return;
+              // Shown at once; before the task has an id, the Stop goes out with its first status.
+              updateStream({ ...cur, stopping: true });
+              if (cur.generationId)
+                void socket.current?.send({ action: "stop", generationId: cur.generationId }).catch(() => {
+                  if (streamRef.current) updateStream({ ...streamRef.current, stopping: false });
+                  setNotice({ kind: "info", text: "Couldn't reach Codaq to stop the task. Check your connection and try again." });
+                });
             }}
             onRestore={(i) => void restore(i)}
             onSecurityFix={fixSecurity}
@@ -865,6 +886,14 @@ function Workspace() {
             onSteer={(text) => {
               const cur = streamRef.current;
               if (!cur) return;
+              // "stop" typed while it works means the Stop button, not a message to the agent.
+              if (isStopRequest(text) && !question) {
+                if (!cur.stopping) {
+                  updateStream({ ...cur, stopping: true });
+                  if (cur.generationId) void socket.current?.send({ action: "stop", generationId: cur.generationId }).catch(() => undefined);
+                }
+                return;
+              }
               const id = `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
               // Queue (Settings → AI & agent): held back and run as the next task when this one ends.
               // Answers to Codaq's question always go to the running task.

@@ -1,3 +1,4 @@
+import type { TimelineItem, TimelineStep } from "@codaq/core";
 import { ApiGatewayManagementApiClient, PostToConnectionCommand } from "@aws-sdk/client-apigatewaymanagementapi";
 import type { Finding, GateReportView } from "@codaq/core";
 import { env } from "./env.js";
@@ -12,6 +13,10 @@ function api() {
 export type ServerMessage =
   | { type: "status"; generationId: string; stage: "routing" | "generating"; model?: string; modelLabel?: string; mode?: "chat" | "agent" }
   | { type: "delta"; generationId: string; text: string; costMicro: number }
+  /** The task timeline (@codaq/core timeline): narration, reasoning, tool rows with details. */
+  | { type: "step"; generationId: string; step: TimelineStep }
+  /** A Stop was received; the task stops at its next step. */
+  | { type: "stop_ack"; generationId: string }
   | {
       type: "done";
       generationId: string;
@@ -67,6 +72,7 @@ export type ServerMessage =
       stage?: string;
       modelLabel?: string;
       transcript: string;
+      timeline?: TimelineItem[];
       pending: Record<string, unknown>[];
     }
   /** Answer to {action:"subscribe"}: nothing is running on the project. */
