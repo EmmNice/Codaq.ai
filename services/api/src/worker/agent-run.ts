@@ -100,6 +100,8 @@ import { createLogoKit, LOGO_MODEL, type LogoBrief } from "../agent/logo-kit.js"
 import { IMAGE_EDITS, IMAGE_MODEL, IMAGE_QUALITIES, MAX_IMAGES_PER_TASK, editImage, generateImage, imageChargeMicro, imageGenerationConfigured, readOwnAsset, storeAsset, type AspectRatio, type ImageEdit, type ImageQuality } from "../lib/image-gen.js";
 import { sharded } from "../lib/shards.js";
 import { selfCheckPrompt, stillFailingNote } from "../agent/self-check.js";
+import { compactTimeline, stepsFor } from "../agent/timeline-events.js";
+import { applyStep, type TimelineItem, type TimelineStep } from "@codaq/core";
 
 /** Cheaper models Auto steps down to if the routed model is unavailable. */
 /**
@@ -635,7 +637,19 @@ export async function runToolAgent(
     check_build: "Checking the build", check_in_browser: "Opening it in a browser", prepare_deployment: "Checking deployment readiness", git_status: "Reviewing changes",
     find_images: "Choosing images", generate_image: "Creating an image", edit_image: "Editing an image", create_graphic: "Designing your graphic", create_logo: "Designing your logo", rename_file: "Renaming", look_at_page: "Looking at the page", ask_user: "Asking you", request_permission: "Asking for permission", provision_database: "Setting up your database", request_secret: "Asking for a key", add_module: "Adding a tested module", use_template: "Starting from a tested template",
   };
+  // The customer's timeline (shared by web and mobile): sent live and saved with the task.
+  const timeline: TimelineItem[] = [];
+  let stepSeq = 0;
+  const nextStepId = () => `s${++stepSeq}`;
+  const pushSteps = async (steps: TimelineStep[]) => {
+    for (const step of steps) {
+      const folded = applyStep(timeline, step);
+      timeline.splice(0, timeline.length, ...folded);
+      await send(job.connectionId, { type: "step", generationId: job.generationId, step });
+    }
+  };
   const onEvent = async (e: LoopEvent) => {
+    await pushSteps(stepsFor(e, nextStepId)).catch((err) => console.warn("timeline step not sent", (err as Error).message));
     if (e.kind === "text" && e.text && !planStreamed) {
       const plan = e.text.match(/<plan>[\s\S]*?<\/plan>/)?.[0];
       if (plan) {
@@ -1244,6 +1258,8 @@ export async function runToolAgent(
         created,
         plan: result.plan,
         steps: activityLog.slice(0, 300),
+        // The task timeline (narration, reasoning, tools with details), as the customer saw it live.
+        timeline: compactTimeline(timeline),
         deletes: [...ctx.deleted],
         model: result.modelsUsed[0] ?? model.id,
         modelsUsed: result.modelsUsed,

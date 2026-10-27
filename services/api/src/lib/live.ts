@@ -16,6 +16,8 @@
 import { DeleteCommand, GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { ddb, nowIso, ttlIn } from "./db.js";
 import { env } from "./env.js";
+import { applyStep, type TimelineItem, type TimelineStep } from "@codaq/core";
+import { compactTimeline } from "../agent/timeline-events.js";
 
 /** Longer than any task can run (worker timeout 15 min + settle). */
 export const LIVE_MAX_MS = 20 * 60_000;
@@ -37,6 +39,8 @@ export interface LiveTask extends ActiveTask {
   sub: string;
   conns: string[];
   transcript: string;
+  /** The task timeline so far (details trimmed). */
+  timeline?: TimelineItem[];
   mode?: "chat" | "agent";
   stage?: string;
   modelLabel?: string;
@@ -102,6 +106,8 @@ interface Local {
   readAt: number;
   gone: Set<string>;
   transcript: string;
+  timeline: TimelineItem[];
+  timelineDirty?: boolean;
   dirty: Record<string, unknown>;
   timer: ReturnType<typeof setTimeout> | null;
   missing: boolean;
@@ -112,7 +118,7 @@ const REREAD_MS = 3_000;
 function state(generationId: string): Local {
   let s = local.get(generationId);
   if (!s) {
-    s = { conns: [], readAt: 0, gone: new Set(), transcript: "", dirty: {}, timer: null, missing: false };
+    s = { conns: [], readAt: 0, gone: new Set(), transcript: "", timeline: [], dirty: {}, timer: null, missing: false };
     local.set(generationId, s);
   }
   return s;
@@ -124,11 +130,12 @@ export async function targets(generationId: string, origin: string): Promise<str
   if (!s.missing && Date.now() - s.readAt > REREAD_MS) {
     s.readAt = Date.now();
     try {
-      const it = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: liveKey(generationId), ProjectionExpression: "conns, transcript" }))).Item;
+      const it = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: liveKey(generationId), ProjectionExpression: "conns, transcript, timeline" }))).Item;
       if (!it) s.missing = true; // tasks started before live records existed, tests
       else {
         s.conns = (it.conns as string[] | undefined) ?? [];
         if (!s.transcript && typeof it.transcript === "string") s.transcript = it.transcript;
+        if (!s.timeline.length && Array.isArray(it.timeline)) s.timeline = it.timeline as TimelineItem[];
       }
     } catch {
       /* keep the last known list */
@@ -152,7 +159,8 @@ async function flush(generationId: string): Promise<void> {
   if (s.timer) clearTimeout(s.timer);
   s.timer = null;
   if (s.missing) return;
-  const fields: Record<string, unknown> = { transcript: s.transcript, updatedAt: nowIso(), ...s.dirty };
+  const fields: Record<string, unknown> = { transcript: s.transcript, updatedAt: nowIso(), ...(s.timelineDirty ? { timeline: compactTimeline(s.timeline, 100_000) } : {}), ...s.dirty };
+  s.timelineDirty = false;
   s.dirty = {};
   const names: Record<string, string> = {};
   const values: Record<string, unknown> = {};
@@ -180,6 +188,12 @@ export async function record(msg: { type: string; generationId?: string; [k: str
       // Keep the start (the plan) and the latest activity.
       s.transcript = s.transcript.slice(0, 20_000) + "\n" + s.transcript.slice(-(MAX_TRANSCRIPT - 21_000));
     }
+    flushSoon(id);
+    return;
+  }
+  if (msg.type === "step" && msg.step) {
+    s.timeline = applyStep(s.timeline, msg.step as TimelineStep);
+    s.timelineDirty = true;
     flushSoon(id);
     return;
   }

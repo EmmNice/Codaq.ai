@@ -34,6 +34,8 @@ import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker"
 import { useModelChoice } from "@/lib/agent-prefs";
 import { securityView, type BuildChecks, type Generation, type SecurityReport } from "@/lib/api";
 import { Markdown } from "./markdown";
+import type { TimelineItem } from "@codaq/core";
+import { Timeline } from "./timeline";
 
 export interface StreamState {
   generationId: string | null;
@@ -50,6 +52,10 @@ export interface StreamState {
   created: string[];
   summarizing: boolean;
   costMicro: number;
+  /** The task timeline so far (narration, reasoning, tools). */
+  timeline: TimelineItem[];
+  /** Stop was pressed; the task stops at its next step. */
+  stopping?: boolean;
 }
 
 /** A message the user sent while a task was running. */
@@ -197,7 +203,7 @@ export function AgentPanel({
             <p className="text-lg font-medium text-white">{canBuild ? "What should we build?" : "Plan your app with Codaq"}</p>
             <p className="mt-1 text-sm text-slate">
               {canBuild
-                ? "Describe the app or the change you want. You'll see the plan, each file as it's written, and the app running on the right."
+                ? "Describe the app or the change you want. You'll see what Codaq is doing and why, each file it writes, and the app running on the right."
                 : "On the Free plan you can chat with Codaq: ask questions and plan your app. The Codaq agent, which writes and fixes the code, is on the paid plans."}
             </p>
             {!canBuild && (
@@ -238,6 +244,7 @@ export function AgentPanel({
               onSecurityFix={i === generations.length - 1 && !stream ? onSecurityFix : undefined}
               onOpenFile={onOpenFile}
               steps={paid ? g.steps : undefined}
+              timeline={paid ? g.timeline : undefined}
               footer={
                 <ReplyFooter
                   g={g}
@@ -263,8 +270,11 @@ export function AgentPanel({
             <AgentReply
               clean={clean}
               live
+              timeline={stream.timeline}
               status={
-                stream.stage === "connecting"
+                stream.stopping
+                  ? "Stopping…"
+                  : stream.stage === "connecting"
                   ? "Connecting…"
                   : stream.stage === "routing"
                     ? "Reading your request…"
@@ -602,16 +612,29 @@ function WorkingBar({ stream, onStop }: { stream: StreamState; onStop: () => voi
     return () => clearInterval(t);
   }, []);
   const lines = (stream.mode === "chat" ? "" : stream.message).split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("<"));
-  const current =
-    stream.stage === "connecting" ? "Starting" : stream.stage === "routing" ? "Reading your request" : stream.mode === "chat" ? "Writing a reply" : (lines[lines.length - 1] ?? "Working").replace(/^[+!?]\s*/, "").replace(/…$/, "");
+  const running = [...(stream.timeline ?? [])].reverse().find((x) => x.kind === "tool" && x.status === "running");
+  const lastTool = [...(stream.timeline ?? [])].reverse().find((x) => x.kind === "tool");
+  const current = stream.stopping
+    ? "Stopping"
+    : stream.stage === "connecting"
+      ? "Starting"
+      : stream.stage === "routing"
+        ? "Reading your request"
+        : stream.mode === "chat"
+          ? "Writing a reply"
+          : running?.kind === "tool"
+            ? running.label
+            : lastTool?.kind === "tool"
+              ? "Thinking"
+              : (lines[lines.length - 1] ?? "Working").replace(/^[+!?]\s*/, "").replace(/…$/, "");
   const secs = Math.max(0, Math.round((now - started) / 1000));
   return (
     <div className="mx-3 -mb-1 flex items-center gap-2 rounded-t-xl border border-b-0 border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-slate-2" aria-live="polite">
       <Loader2 className="size-3.5 shrink-0 animate-spin text-pink" />
       <span className="min-w-0 flex-1 truncate">{current}…</span>
       <span className="shrink-0 tabular-nums text-slate">{secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m ${secs % 60}s`}</span>
-      <button type="button" onClick={onStop} className="shrink-0 rounded-md border border-white/10 px-2 py-0.5 text-[11px] text-white hover:bg-white/10">
-        Stop
+      <button type="button" onClick={onStop} disabled={stream.stopping} className="shrink-0 rounded-md border border-white/10 px-2 py-0.5 text-[11px] text-white hover:bg-white/10 disabled:opacity-60">
+        {stream.stopping ? "Stopping…" : "Stop"}
       </button>
     </div>
   );
@@ -674,9 +697,12 @@ function AgentReply({
   onSecurityFix,
   steps,
   showTools,
+  timeline,
 }: {
   /** Saved steps of a finished task (paid plans see them as a Tools card). */
   steps?: string[];
+  /** The task timeline (narration, reasoning, tools); replaces the older steps card when present. */
+  timeline?: TimelineItem[];
   /** Paid plans: show the live Thought/Tools card. */
   showTools?: boolean;
   clean?: boolean;
@@ -695,8 +721,6 @@ function AgentReply({
   onOpenFile: (path: string) => void;
   onSecurityFix?: () => void;
 }) {
-  // Live: everything open. A finished task folds its details so the conversation stays readable.
-  const [showPlan, setShowPlan] = useState(Boolean(live));
   const activityLines = (activity ?? "").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("<"));
   return (
     <div className={cn("flex items-start", clean ? "flex-col gap-1.5" : "gap-2.5")}>
@@ -715,36 +739,16 @@ function AgentReply({
           </p>
         )}
 
-        {/* What the agent is doing, one line; open it for every step. Never code or raw output. */}
-        {live && showTools && <Steps lines={activityLines} live clean={clean} />}
-        {!live && steps && steps.length > 0 && <Steps lines={steps} clean={clean} />}
-
-        {plan.length > 0 && !live && (
-          <button type="button" onClick={() => setShowPlan((v) => !v)} aria-expanded={showPlan} className="flex items-center gap-1.5 text-xs text-slate hover:text-white">
-            <Check className="size-3.5 text-success" /> Plan: {plan.length} step{plan.length === 1 ? "" : "s"} done
-            <ChevronDown className={cn("size-3.5 transition", !showPlan && "-rotate-90")} />
-          </button>
-        )}
-        {plan.length > 0 && showPlan && (
-          <ol className="space-y-1.5">
-            {plan.map((step, i) => {
-              const done = i < doneSteps;
-              const current = live && i === doneSteps;
-              return (
-                <li key={i} className="flex items-start gap-2.5 text-sm">
-                  <span
-                    className={cn(
-                      "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border",
-                      done ? "border-success bg-success/15 text-success" : current ? "border-pink text-pink" : "border-line text-transparent",
-                    )}
-                  >
-                    {done ? <Check className="size-2.5" strokeWidth={3} /> : current ? <span className="size-1.5 animate-pulse rounded-full bg-pink" /> : null}
-                  </span>
-                  <span className={cn("line-clamp-2", done ? "text-slate-2" : current ? "text-white" : "text-slate")} title={step}>{step}</span>
-                </li>
-              );
-            })}
-          </ol>
+        {/* What the agent is doing: its narration, then "Thought + Tools" cards (open a tool to see
+            the code, diff or output). The agent's own plan is never shown. Older tasks without a
+            timeline keep their one-line steps card. */}
+        {timeline && timeline.length > 0 ? (
+          (live ? showTools : true) && <Timeline items={timeline} live={live} clean={clean} />
+        ) : (
+          <>
+            {live && showTools && <Steps lines={activityLines} live clean={clean} />}
+            {!live && steps && steps.length > 0 && <Steps lines={steps} clean={clean} />}
+          </>
         )}
 
         {/* No file names or code in the conversation: builders see what changed in words; files are in Details and Code. */}

@@ -1,12 +1,15 @@
 "use client";
 
 import type { BuildChecks, SecurityReport } from "./api";
+import type { TimelineItem, TimelineStep } from "@codaq/core";
 import { idToken } from "./auth";
 import { getConfig } from "./config";
 
 export type ServerMessage =
   | { type: "status"; generationId: string; stage: "routing" | "generating"; model?: string; modelLabel?: string; mode?: "chat" | "agent" }
   | { type: "delta"; generationId: string; text: string; costMicro: number }
+  | { type: "step"; generationId: string; step: TimelineStep }
+  | { type: "stop_ack"; generationId: string }
   | {
       type: "done";
       generationId: string;
@@ -43,6 +46,7 @@ export type ServerMessage =
       stage?: string;
       modelLabel?: string;
       transcript: string;
+      timeline?: TimelineItem[];
       pending: ({ type: "permission_request" | "question" | "secret_request" } & Record<string, unknown>)[];
     }
   /** Nothing is running on the project (answer to subscribe). */
