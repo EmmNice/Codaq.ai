@@ -1,5 +1,5 @@
 /**
- * Console → Outreach: compose, preview, test and send personal plain-text emails to customers.
+ * Console > Outreach: compose, preview, test and send personal plain-text emails to customers.
  * Every route needs `outreach:send` (Growth admins, super admins, or a per-person grant set by a
  * super admin), except managing who may send and as whom, which needs `staff:manage`.
  * Sending is refused until the sender's address is verified and the legal footer has an address.
@@ -68,14 +68,14 @@ function contentOrThrow(subject: string, body: string) {
 /** The caller's sender identity, re-checked with the mail service. Throws a plain reason if they can't send. */
 async function senderFor(staff: Staff): Promise<OutreachSender> {
   const s = (await getStaffProfile(staff.sub))?.outreachSender;
-  if (!s) throw new HttpError(409, "NO_SENDER", "You don't have a sender identity yet. A super admin sets it in Outreach → Senders.");
+  if (!s) throw new HttpError(409, "NO_SENDER", "You don't have a sender identity yet. A super admin sets it in Outreach > Senders.");
   if (!(await senderVerified(s.email))) throw new HttpError(409, "SENDER_NOT_VERIFIED", `${s.email} isn't verified for sending yet. Verify the address or its domain in the mail service first.`);
   return { name: s.name, email: s.email, replyTo: s.replyTo, verified: true };
 }
 
 async function footerReady() {
   const policy = (await platformConfig()).outreach;
-  if (!policy.postalAddress) throw new HttpError(409, "NO_POSTAL_ADDRESS", "Add the company's postal address in Platform settings → Outreach first. It goes in every email's footer, as the law requires.");
+  if (!policy.postalAddress) throw new HttpError(409, "NO_POSTAL_ADDRESS", "Add the company's postal address in Platform settings > Outreach first. It goes in every email's footer, as the law requires.");
   return policy;
 }
 
@@ -137,9 +137,9 @@ export async function previewOutreach(staff: Staff, b: z.infer<typeof PreviewBod
 /** What still stops this person from sending, in plain words (empty when they can send). */
 async function sendBlockers(sender: { email: string } | undefined, postalAddress: string): Promise<string[]> {
   const out: string[] = [];
-  if (!sender) out.push("You don't have a sender identity yet: a super admin sets it in Outreach → Senders & access.");
+  if (!sender) out.push("You don't have a sender identity yet: a super admin sets it in Outreach > Senders & access.");
   else if (!(await senderVerified(sender.email).catch(() => false))) out.push(`${sender.email} isn't verified for sending yet: its domain needs its email DNS records (DKIM) set up.`);
-  if (!postalAddress) out.push("The company's postal address is missing: add it in Platform settings → Outreach.");
+  if (!postalAddress) out.push("The company's postal address is missing: add it in Platform settings > Outreach.");
   return out;
 }
 

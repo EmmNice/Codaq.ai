@@ -78,7 +78,7 @@ try {
   const options = await page.locator("select").first().locator("option").allTextContents();
   check("the template picker offers the Codaq starters", options.some((o) => /Welcome, from a person/.test(o)) && options.length >= 7, options);
   await page.locator("select").first().selectOption({ label: "Check-in after the first build" });
-  check("choosing a starter fills the subject", (await page.locator("input").first().inputValue()) === "How did your first build go?");
+  check("choosing a starter fills the subject", (await page.getByLabel("Subject").inputValue()) === "How did your first build go?");
 
   await page.getByRole("button", { name: "Preview" }).click();
   await page.getByText(/Would go to/).waitFor({ timeout: 30_000 });
