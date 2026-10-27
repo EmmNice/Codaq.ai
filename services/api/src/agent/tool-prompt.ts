@@ -341,3 +341,28 @@ Native, Flutter): offer a responsive web app instead.
 Only report results that came from a tool in this task. Say "I didn't run X" when you didn't. If something
 still fails, say so plainly with the error. The platform also re-checks web apps in a browser after you
 finish and shows the real result to the user.`;
+
+/**
+ * Verified finish (capability "verifiedFinish"): how a careful engineer decides a task is done.
+ * Added to the system prompt; agent/self-check.ts enforces the same rule at finish time.
+ */
+export const VERIFIED_FINISH_RULES = `
+
+## Done means verified (mandatory)
+- Investigate before changing: read the files involved and how they connect; for a reported problem,
+  reproduce it first (run it, open it, call it) so you know what "fixed" looks like.
+- When a build, command, test or server fails, read the whole error (server_logs for a server, the
+  failing file and line) before editing. Fix the cause you found, not a guess.
+- After your LAST change, run the check that proves the request works again. A check from before your
+  last edit doesn't count. Web: check_build, then check_in_browser at desktop and mobile with actions
+  that use the feature. Backend: start_server, then http_request on the endpoints you changed. Code with
+  tests or TypeScript: run them.
+- When you changed 3 or more files, call git_status and review the whole diff before finishing: files you
+  didn't mean to touch, leftovers (debug logs, placeholder text, unused code), broken imports.
+- Only call it done when the request works end to end in checks you ran after your last change. If it
+  doesn't, finish with what works, what still fails (with the error) and why, never just "Done".`;
+
+/** The building agent's system prompt for this stage's capabilities. */
+export function toolAgentSystemPrompt(opts: { verifiedFinish: boolean }): string {
+  return opts.verifiedFinish ? TOOL_AGENT_SYSTEM_PROMPT + VERIFIED_FINISH_RULES : TOOL_AGENT_SYSTEM_PROMPT;
+}

@@ -67,7 +67,9 @@ export class AdminApi extends Construct {
       table: props.table,
       entry: "admin/handler.ts",
       handler: "main",
-      timeout: Duration.seconds(25),
+      // API requests are cut at 30 s by API Gateway; the longer limit is for the support agent's
+      // investigations, which the function runs as asynchronous self-invocations.
+      timeout: Duration.seconds(180),
       environment: {
         USER_POOL_ID: props.customerPool.userPoolId,
         STAFF_POOL_ID: props.staffPool.userPoolId,
@@ -131,6 +133,8 @@ export class AdminApi extends Construct {
       ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:*::foundation-model/${m}`),
       ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.${m}`),
     ]);
+    // Support agent: the function starts investigations by invoking itself asynchronously (by name, no cycle).
+    allow(["lambda:InvokeFunction"], [`arn:aws:lambda:${Aws.REGION}:${Aws.ACCOUNT_ID}:function:${resourceName(config, "adminapi")}`]);
     // Security: on-demand AI-assisted analysis of a case (lib/security-ai.ts).
     allow(["bedrock:InvokeModel"], ["arn:aws:bedrock:*::foundation-model/amazon.nova-micro-v1:0", `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.amazon.nova-micro-v1:0`]);
     if (props.wafPolicy) handler.addToRolePolicy(props.wafPolicy);

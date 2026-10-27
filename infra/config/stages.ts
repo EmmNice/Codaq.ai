@@ -85,10 +85,17 @@ export interface Capabilities {
   appDatabases: boolean;
   /** Tasks that run out of time continue in a fresh worker with a hand-off (up to the Console's part limit). */
   longTasks: boolean;
+  /** Staff console: "Investigate with AI" on support tickets (read-only account investigation + draft reply). */
+  supportAgent: boolean;
+  /**
+   * The building agent must check its own work after its last change (build/browser/tests) and
+   * review its diff before finishing; the customer is told plainly what still fails.
+   */
+  verifiedFinish: boolean;
 }
 
-const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false };
-const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true };
+const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false };
+const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true };
 
 export const STAGES: Record<StageConfig["stage"], StageConfig> = {
   dev: {
