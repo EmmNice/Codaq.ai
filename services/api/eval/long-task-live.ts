@@ -64,7 +64,7 @@ try {
   const pid = await h.createProject("long task");
   const msgs = await build(
     pid,
-    "Build a complete multi-page admin dashboard for a logistics company: a responsive sidebar layout, an overview page with KPI cards and three charts, a shipments table with sorting, filtering and pagination, a drivers page with profiles, a customers page, and a settings page. Use realistic sample data.",
+    process.env.LONG_PROMPT ?? "Build a complete multi-page admin dashboard for a logistics company: a responsive sidebar layout, an overview page with KPI cards and three charts, a shipments table with sorting, filtering and pagination, a drivers page with profiles, a customers page, and a settings page. Use realistic sample data.",
   );
   const minutes = ((Date.now() - started) / 60_000).toFixed(1);
   const dones = msgs.filter((m) => m.type === "done");
