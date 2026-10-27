@@ -136,7 +136,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     logRetentionDays: 30,
     emailDomain: "getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
-    capabilities: { ...OFF, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true }, // enabled one at a time after live checks
+    capabilities: { ...OFF, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true }, // enabled one at a time after live checks
     egressLockdown: true, // C1, verified on dev (eval/egress.ts)
     cognitoThreatProtection: "enforce", // adaptive sign-in risk + leaked-password checks (PLUS tier, covered by AWS Activate credits)
     securityDefaultMode: "monitor",
