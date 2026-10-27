@@ -131,12 +131,20 @@ export async function staffReply(staff: Staff, id: string, body: z.infer<typeof 
   // Customers see "Ada from Codaq Support"; internal notes carry the full name.
   const first = (staff.name ?? "").split(" ")[0];
   const authorName = body.internal ? (staff.name ?? "Codaq Support") : first ? `${first} from Codaq Support` : "Codaq Support";
-  const header = await addMessage({ id, author: "staff", authorName, body: body.body, internal: body.internal });
-  // Whoever answers first takes the ticket (the customer then sees who is helping them).
-  if (!body.internal && !header.assigneeSub && !header.assignee) {
-    await setTicketFields(id, { assignee: staff.email, assigneeName: staff.name ?? null, assigneeSub: staff.sub });
-    await addTicketEvent(id, { kind: "assigned", byName: staff.name ?? staff.email, byEmail: staff.email, from: "nobody", to: `${staff.name ?? staff.email} (first reply)` });
+  // Only the person who has taken the case talks to the customer (one owner per conversation).
+  // Internal notes stay open to colleagues, since the customer never sees them.
+  if (!body.internal) {
+    const { header: current } = await getTicket(id);
+    const mine = current.assigneeSub ? current.assigneeSub === staff.sub : Boolean(current.assignee) && current.assignee === staff.email;
+    if (!mine) {
+      throw new HttpError(
+        403,
+        "TAKE_CASE_FIRST",
+        current.assigneeName || current.assignee ? `${current.assigneeName ?? current.assignee} is handling this. Take it over first if you need to reply.` : "Take the case first, then reply to the customer.",
+      );
+    }
   }
+  const header = await addMessage({ id, author: "staff", authorName, body: body.body, internal: body.internal });
   await staffAudit(staff, body.internal ? "SUPPORT_NOTE" : "SUPPORT_REPLY", id, { ref: header.ref, chars: body.body.length });
   // Live chats are answered on screen in real time; other requests also get an email.
   if (!body.internal && header.channel !== "live") {
@@ -170,7 +178,10 @@ export async function updateTicket(staff: Staff, id: string, body: z.infer<typeo
     priority: body.priority,
     ...(body.assignToMe ? { assignee: staff.email, assigneeName: staff.name ?? null, assigneeSub: staff.sub } : body.unassign ? { assignee: null } : {}),
   });
-  if (body.assignToMe) await addTicketEvent(id, { kind: "assigned", ...who(staff), from: header.assigneeName ?? header.assignee ?? "nobody", to: staff.name ?? staff.email });
+  if (body.assignToMe) {
+    const from = header.assigneeName ?? header.assignee;
+    await addTicketEvent(id, { kind: "assigned", ...who(staff), from: from ?? "nobody", to: staff.name ?? staff.email, ...(from && header.assigneeSub !== staff.sub ? { note: `Taken over from ${from}.` } : {}) });
+  }
   if (body.unassign) await addTicketEvent(id, { kind: "unassigned", ...who(staff), from: header.assigneeName ?? header.assignee ?? "nobody" });
   if (body.status && body.status !== header.status) await addTicketEvent(id, { kind: "status", ...who(staff), from: header.status, to: body.status });
   if (body.priority && body.priority !== header.priority) await addTicketEvent(id, { kind: "priority", ...who(staff), from: header.priority, to: body.priority });
