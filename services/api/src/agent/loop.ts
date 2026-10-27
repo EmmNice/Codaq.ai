@@ -76,6 +76,12 @@ export interface LoopDeps {
   verify: (context?: { afterSecurityRound: boolean }) => Promise<Verification>;
   onEvent: (e: LoopEvent) => void | Promise<void>;
   /**
+   * Called once when the model first says it's finished, before the platform's checks. Returns a
+   * message when the agent hasn't checked its own work since its last change (or hasn't reviewed a
+   * large diff); the agent then gets one turn to do that. Null to accept the finish as is.
+   */
+  beforeFinish?: () => string | null;
+  /**
    * Messages the user sent while the task is running ("live steering"). Called before every
    * model turn and before the task is accepted as finished; each message is returned once.
    */
@@ -130,6 +136,8 @@ export interface LoopResult {
   stopped?: StopReason;
   stopDetail?: string;
   repairRounds: number;
+  /** Turns the agent was sent back to check its own work before finishing (0 or 1). */
+  selfCheckRounds?: number;
   /** Security-fix rounds run (free to the customer). */
   securityRounds: number;
   /** Model cost of those rounds: Codaq pays it; the customer is charged 0. */
@@ -265,6 +273,8 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
   let raw = 0;
   let toolCalls = 0;
   let repairRounds = 0;
+  let selfChecked = false;
+  let selfCheckRounds = 0;
   let securityRounds = 0;
   let securityStop: string | undefined;
   /** True while the model is working on a security-fix round (its calls are free). */
@@ -292,6 +302,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
     stopped,
     stopDetail,
     repairRounds,
+    selfCheckRounds,
     securityRounds,
     securityFix: { ...securityFix, ms: securityFix.ms + (freeMode ? Date.now() - freeStartedAt : 0), models: [...new Set(securityFix.models)] },
     securityStop,
@@ -502,6 +513,20 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       steered.push(...late.map((m) => m.id));
       await deps.onEvent({ kind: "steer", text: late.map((m) => m.id).join(",") });
       continue;
+    }
+
+    // The model says it's finished. First, once: has it verified its own last change? A finish
+    // without its own check is sent back for one turn (if there's room for it), so the summary the
+    // customer reads is based on checks it actually ran.
+    if (!selfChecked && !freeMode && deps.beforeFinish && maxModelCalls - turn > 3 && outputTokensForTime(hard - Date.now()) >= MIN_TURN_OUTPUT_TOKENS * 2) {
+      selfChecked = true;
+      const text = deps.beforeFinish();
+      if (text) {
+        selfCheckRounds++;
+        await deps.onEvent({ kind: "verify", text: "Checking its own work before finishing" });
+        messages.push({ role: "user", content: [{ text }] });
+        continue;
+      }
     }
 
     // The model says it's finished: check independently before accepting.

@@ -3,13 +3,13 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Briefcase, Loader2 } from "lucide-react";
+import { Briefcase, Loader2, Sparkles } from "lucide-react";
 import { Alert, cn } from "@codaq/ui";
 import { Shell } from "@/components/shell";
 import { useStaff } from "@/components/staff-session";
 import { Card, day, ErrorNote, inputClass, Loading, Pill, ReasonDialog, Table, Tabs, Td, usd, useLoad, when } from "@/components/ui";
 import { DEPARTMENT_LABELS, DEPARTMENTS, type Department } from "@codaq/core";
-import { adminApi, can, type Assignee, type TicketCustomer, type TicketDetail } from "@/lib/admin-api";
+import { adminApi, can, type Assignee, type Investigation, type TicketCustomer, type TicketDetail } from "@/lib/admin-api";
 
 const TABS = [
   { id: "live", label: "Live chats" },
@@ -137,6 +137,23 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
     return () => clearInterval(timer);
   }, [id, live]);
 
+  // While an AI investigation runs, follow its progress; the finished note appears in the thread.
+  const investigating = data?.investigation?.status === "running";
+  useEffect(() => {
+    if (!investigating) return;
+    const timer = setInterval(() => void adminApi.ticket(id).then(setData).catch(() => undefined), 3000);
+    return () => clearInterval(timer);
+  }, [id, investigating]);
+  const investigate = async () => {
+    setError(null);
+    try {
+      const r = await adminApi.investigateTicket(id);
+      setData((cur) => (cur ? { ...cur, investigation: r.investigation } : cur));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
   const act = async (fn: () => Promise<TicketDetail>) => {
     setBusy(true);
     setError(null);
@@ -252,6 +269,17 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
         </Card>
 
         <div className="space-y-4">
+        {data.supportAgent && data.customer && canWrite && (
+          <InvestigationCard
+            inv={data.investigation ?? null}
+            onStart={() => void investigate()}
+            canReply={takenByMe && !finished}
+            onUseDraft={(text) => {
+              setReply(text);
+              setInternal(false);
+            }}
+          />
+        )}
         {data.customer && <CustomerCard c={data.customer} />}
         <Card title="Details">
           <dl className="space-y-2.5 p-4 text-xs">
@@ -413,6 +441,77 @@ function CustomerCard({ c }: { c: TicketCustomer }) {
       <div className="border-t border-line-soft px-4 py-2.5">
         <Link href={`/users/view?sub=${encodeURIComponent(c.sub)}`} className="text-xs text-accent-300 hover:underline">Open full customer record →</Link>
       </div>
+    </Card>
+  );
+}
+
+/** The support agent: an AI look into the customer's account, with a reply staff can edit and send. */
+function InvestigationCard({ inv, onStart, canReply, onUseDraft }: { inv: Investigation | null; onStart: () => void; canReply: boolean; onUseDraft: (text: string) => void }) {
+  const running = inv?.status === "running";
+  const r = inv && inv.status === "done" ? inv.result : undefined;
+  return (
+    <Card
+      title="AI investigation"
+      actions={
+        <button type="button" className="btn-outline px-3 py-1 text-xs" disabled={running} onClick={onStart}>
+          {running ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+          {running ? "Investigating…" : inv ? "Investigate again" : "Investigate"}
+        </button>
+      }
+    >
+      {!inv && <p className="text-sm text-slate">Looks into the account (plan, credit, billing, projects, recent tasks, deploys, restrictions, earlier requests) and drafts a reply. Read-only: it changes nothing.</p>}
+      {running && (
+        <div className="space-y-1 text-sm text-slate">
+          <p>Started by {inv.byName}, {when(inv.startedAt)}.</p>
+          {inv.steps.map((s) => (
+            <p key={s}>✓ {s}</p>
+          ))}
+        </div>
+      )}
+      {inv?.status === "failed" && <Alert kind="error">{inv.error ?? "The investigation couldn't finish."}</Alert>}
+      {r && (
+        <div className="space-y-3 text-sm">
+          <p className="text-white">{r.summary}</p>
+          <div>
+            <p className="text-xs font-medium uppercase text-slate">
+              Likely cause <Pill value={`${r.confidence} confidence`} />
+            </p>
+            <p className="mt-1">{r.likelyCause}</p>
+          </div>
+          {r.evidence.length > 0 && (
+            <ul className="list-disc space-y-0.5 pl-4 text-slate">
+              {r.evidence.map((e) => (
+                <li key={e}>{e}</li>
+              ))}
+            </ul>
+          )}
+          {r.proposedActions.length > 0 && (
+            <div>
+              <p className="text-xs font-medium uppercase text-slate">Proposed (not done; you decide)</p>
+              <ul className="mt-1 space-y-1">
+                {r.proposedActions.map((a) => (
+                  <li key={a.action}>
+                    <span className="text-white">{a.action}</span> <span className="text-slate">: {a.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {r.needsEngineering && <Alert kind="info">Looks like a platform bug: hand this over to Technical.</Alert>}
+          {r.unverified.length > 0 && <p className="text-xs text-slate">Not verified: {r.unverified.join("; ")}</p>}
+          <div>
+            <p className="text-xs font-medium uppercase text-slate">Draft reply</p>
+            <p className="mt-1 whitespace-pre-wrap rounded border border-line-soft p-2">{r.draftReply}</p>
+            <button type="button" className="btn-primary mt-2 px-3 py-1 text-xs" disabled={!canReply} title={canReply ? undefined : "Take the case to reply"} onClick={() => onUseDraft(r.draftReply)}>
+              Use as reply
+            </button>
+            {!canReply && <p className="mt-1 text-xs text-slate">Take the case to send a reply.</p>}
+          </div>
+          <p className="text-xs text-slate">
+            By {inv?.byName}, {when(inv?.finishedAt ?? inv?.startedAt ?? "")}. Also saved as an internal note.
+          </p>
+        </div>
+      )}
     </Card>
   );
 }
