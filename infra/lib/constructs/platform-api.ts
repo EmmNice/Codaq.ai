@@ -25,7 +25,10 @@ import { GeneratedAssets } from "./generated-assets.js";
 
 /** Image models (capability "imageGeneration"); keep in sync with services/api/src/lib/image-gen.ts. */
 const IMAGE_MODEL_REGION = "us-west-2";
-const IMAGE_MODELS = ["stability.stable-image-core-v1:1"];
+// Keep in sync with services/api/src/lib/image-gen.ts (IMAGE_QUALITIES and IMAGE_EDITS).
+const IMAGE_MODELS = ["stability.stable-image-core-v1:1", "stability.sd3-5-large-v1:0", "stability.stable-image-ultra-v1:1"];
+/** Image Services (remove background, swap an object, upscale): US cross-region inference profiles. */
+const IMAGE_EDIT_MODELS = ["stability.stable-image-remove-background-v1:0", "stability.stable-image-search-replace-v1:0", "stability.stable-fast-upscale-v1:0"];
 
 /** Bedrock models the worker may invoke. Keep in sync with packages/core/src/models.ts. */
 export const BEDROCK_MODELS = [
@@ -394,7 +397,15 @@ export class PlatformApi extends Construct {
       assets.bucket.grantPut(worker);
       worker.addEnvironments({ ASSETS_BUCKET: assets.bucket.bucketName, ASSETS_BASE_URL: assets.baseUrl, IMAGE_REGION: IMAGE_MODEL_REGION });
       worker.addToRolePolicy(
-        new iam.PolicyStatement({ actions: ["bedrock:InvokeModel"], resources: IMAGE_MODELS.map((m) => `arn:aws:bedrock:${IMAGE_MODEL_REGION}::foundation-model/${m}`) }),
+        new iam.PolicyStatement({
+          actions: ["bedrock:InvokeModel"],
+          resources: [
+            ...IMAGE_MODELS.map((m) => `arn:aws:bedrock:${IMAGE_MODEL_REGION}::foundation-model/${m}`),
+            // A US inference profile may serve the request from any US region.
+            ...IMAGE_EDIT_MODELS.map((m) => `arn:aws:bedrock:${IMAGE_MODEL_REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.${m}`),
+            ...IMAGE_EDIT_MODELS.map((m) => `arn:aws:bedrock:us-*::foundation-model/${m}`),
+          ],
+        }),
       );
       this.assetsBaseUrl = assets.baseUrl;
       this.assets = assets;

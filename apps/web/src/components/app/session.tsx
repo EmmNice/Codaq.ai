@@ -166,7 +166,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       value={{
         me,
         allProjects: projects,
-        projects: projects.filter((p) => (workspaceId === "personal" ? !p.workspaceId && p.role !== "editor" : p.workspaceId === workspaceId)),
+        projects: projects.filter((p) => (workspaceId === "personal" ? !p.workspaceId && (p.role ?? "owner") === "owner" : p.workspaceId === workspaceId)),
         workspaces,
         workspaceId,
         workspace: workspaces.find((w) => w.workspaceId === workspaceId) ?? null,

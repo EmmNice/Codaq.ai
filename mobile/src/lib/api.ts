@@ -1,3 +1,4 @@
+import type { InvitableRole, WorkspaceRole } from "@codaq/core";
 import type { FileMap } from "@codaq/core/preview";
 import { powChallengeFromError, withPowChallenge } from "@codaq/core";
 import { idToken } from "./auth";
@@ -129,7 +130,8 @@ export interface Project {
   deployments?: Record<string, { url: string; dashboardUrl?: string; mode?: string; note?: string; deployedAt?: string }>;
   importedFrom?: { host: "github" | "gitlab"; repo: string; ref: string; url?: string; branch?: string; pullRequestUrl?: string; pullRequestNumber?: number; pushedAt?: string };
   workspaceId?: string;
-  role?: "owner" | "editor";
+  /** Your role: "owner" for your own projects, otherwise your role in its workspace. */
+  role?: WorkspaceRole;
   hideBadge?: boolean;
   /** Project rules: always-on instructions for the agent (set by the owner). */
   rules?: string;
@@ -138,15 +140,17 @@ export interface Project {
 export interface Workspace {
   workspaceId: string;
   name: string;
-  role: "owner" | "editor";
+  role: WorkspaceRole;
   ownerName?: string;
   createdAt: string;
 }
 
 export interface WorkspaceMembers {
-  workspace: { workspaceId: string; name: string; role: "owner" | "editor" };
-  members: { sub: string; email: string; role: "owner" | "editor"; joinedAt: string }[];
-  invites: { inviteId: string; email: string; expiresAt: string }[];
+  workspace: { workspaceId: string; name: string; role: WorkspaceRole };
+  members: { sub: string; email: string; role: WorkspaceRole; joinedAt: string }[];
+  invites: { inviteId: string; email: string; role: InvitableRole; expiresAt: string }[];
+  /** From the owner's plan: seats for admins and developers; viewers are free up to `viewers`. */
+  limits?: { seats: number; viewers: number };
 }
 
 const enc = encodeURIComponent;
@@ -158,7 +162,8 @@ export const workspacesApi = {
   rename: (id: string, name: string) => api(`/workspaces/${enc(id)}`, { method: "PUT", body: { name: name.slice(0, 60) } }),
   remove: (id: string) => api(`/workspaces/${enc(id)}`, { method: "DELETE" }),
   members: (id: string) => api<WorkspaceMembers>(`/workspaces/${enc(id)}/members`),
-  invite: (id: string, email: string) => api<{ inviteId: string; expiresAt: string; emailed: boolean; link?: string }>(`/workspaces/${enc(id)}/invites`, { body: { email } }),
+  invite: (id: string, email: string, role: InvitableRole = "developer") => api<{ inviteId: string; role: InvitableRole; expiresAt: string; emailed: boolean; link?: string }>(`/workspaces/${enc(id)}/invites`, { body: { email, role } }),
+  setRole: (id: string, member: string, role: InvitableRole) => api<{ ok: true; role: InvitableRole }>(`/workspaces/${enc(id)}`, { method: "PUT", body: { member, role } }),
   revokeInvite: (id: string, inviteId: string) => api(`/workspaces/${enc(id)}/invites/${enc(inviteId)}`, { method: "DELETE" }),
   removeMember: (id: string, sub: string) => api(`/workspaces/${enc(id)}/members/${enc(sub)}`, { method: "DELETE" }),
 };
@@ -167,6 +172,8 @@ export interface BuildChecks {
   build: { status: "passed" | "failed" | "not-applicable"; errors: string[]; warnings: number };
   /** A tester used the app like a visitor: which planned features really work. */
   featureTest?: { results: { feature: string; works: boolean }[] };
+  /** Graphics made with the design tool in this task (latest version of each), ready to download. */
+  designs?: { url: string; name: string; format: string; width: number; height: number }[];
 }
 
 export interface SecurityReport {

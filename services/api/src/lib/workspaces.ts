@@ -8,26 +8,27 @@
  *   - the project is in a workspace, and the workspace belongs to the project's owner,
  *   - the caller has a membership record in that workspace,
  *   - the owner's account is open and on a plan that includes collaborators.
- * Anything else is "not found". Editors can view, edit and run the agent (on their own credits);
- * publishing, deploying, secrets, settings, deleting and inviting stay with the owner.
+ * Anything else is "not found". What a member can then do depends on their role (owner, admin,
+ * developer, viewer: see @codaq/core workspace-roles). Everyone uses their own credits for AI work.
  *
  * Records (main table):
  *   WORKSPACE#<id> / META              { workspaceId, name, ownerSub }  GSI1 USER#<owner> / WORKSPACE#<id>
  *   WORKSPACE#<id> / MEMBER#<sub>      { sub, email, role }             GSI1 USER#<sub>   / WSMEMBER#<id>
- *   WORKSPACE#<id> / INVITE#<inviteId> { email, tokenHash, expiresAt }
+ *   WORKSPACE#<id> / INVITE#<inviteId> { email, role, tokenHash, expiresAt }
  *   WORKSPACE#<id> / PROJECT#<pid>     { ownerSub, projectId }          (collaborator listing)
- *   WSINVITE#<tokenHash> / INVITE      { workspaceId, inviteId, email, expiresAt }
+ *   WSINVITE#<tokenHash> / INVITE      { workspaceId, inviteId, email, role, expiresAt }
+ * Older records say role "editor": that's a developer.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { BatchGetCommand, DeleteCommand, GetCommand, PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { canonicalEmail, keys, limitsFor, type PlanId } from "@codaq/core";
+import { can, canAssign, canonicalEmail, keys, limitsFor, MAX_VIEWERS, normalizeRole, ROLE_LABELS, usesSeat, type InvitableRole, type PlanId, type WorkspacePermission, type WorkspaceRole } from "@codaq/core";
 import { ddb, newId, nowIso, ttlIn } from "./db.js";
 import { env } from "./env.js";
 import { HttpError } from "./http.js";
 import { getProfile } from "./ledger.js";
 import type { Project } from "./projects.js";
 
-export type WorkspaceRole = "owner" | "editor";
+export type { WorkspaceRole } from "@codaq/core";
 export const PERSONAL = "personal";
 const INVITE_DAYS = 7;
 
@@ -60,8 +61,9 @@ export async function ownedWorkspace(sub: string, id: string) {
   return w;
 }
 
-async function membership(id: string, sub: string) {
-  return (await ddb.send(new GetCommand({ TableName: env.tableName, Key: memberKey(id, sub), ConsistentRead: true }))).Item as { role: WorkspaceRole } | undefined;
+async function membership(id: string, sub: string): Promise<{ role: WorkspaceRole; email: string } | undefined> {
+  const m = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: memberKey(id, sub), ConsistentRead: true }))).Item;
+  return m ? { role: normalizeRole(m.role), email: String(m.email ?? "") } : undefined;
 }
 
 /** Collaborators are allowed only while the owner's account is open and on a plan with members. */
@@ -98,12 +100,38 @@ export async function projectAccess(callerSub: string, projectId: string): Promi
   const [ws, member] = await Promise.all([getWorkspace(wsId), membership(wsId, callerSub)]);
   if (!ws || ws.ownerSub !== ownerSub || !member) throw notFound;
   if (!(await ownerAllowsMembers(ownerSub))) throw notFound;
-  return { project, ownerSub, role: member.role === "owner" ? "owner" : "editor" };
+  // Only the real owner is "owner"; a member row can never claim it.
+  return { project, ownerSub, role: member.role === "owner" ? "developer" : member.role };
 }
 
-/** Owner-only actions (publish, deploy, secrets, settings, delete). */
-export function requireOwner(a: ProjectAccess) {
-  if (a.role !== "owner") throw new HttpError(403, "OWNER_ONLY", "Only the project's owner can do this.");
+const DENIED: Record<WorkspacePermission, string> = {
+  edit: "Viewers can't change this project. Ask the owner or an admin for the Developer role.",
+  publish: "Only the owner or an admin can publish, deploy or connect a domain.",
+  secrets: "Only the owner or an admin can see or change secret keys.",
+  settings: "Only the owner or an admin can change these settings.",
+  members: "Only the owner or an admin can manage people in this workspace.",
+  delete: "Only the owner can do this.",
+};
+
+export function requirePermission(role: WorkspaceRole, permission: WorkspacePermission) {
+  if (!can(role, permission)) throw new HttpError(403, "ROLE_FORBIDDEN", DENIED[permission], { role, permission });
+}
+
+/** projectAccess plus a permission check: 404 if they can't open it, 403 if their role can't do this. */
+export async function projectWith(callerSub: string, projectId: string, permission: WorkspacePermission): Promise<ProjectAccess> {
+  const a = await projectAccess(callerSub, projectId);
+  requirePermission(a.role, permission);
+  return a;
+}
+
+/** The caller's role in a workspace (404 if they aren't in it, or its owner no longer allows members). */
+async function workspaceRole(sub: string, id: string) {
+  const ws = await getWorkspace(id);
+  if (!ws) throw new HttpError(404, "WORKSPACE_NOT_FOUND");
+  if (ws.ownerSub === sub) return { ws, role: "owner" as WorkspaceRole };
+  const m = await membership(id, sub);
+  if (!m || !(await ownerAllowsMembers(ws.ownerSub))) throw new HttpError(404, "WORKSPACE_NOT_FOUND");
+  return { ws, role: m.role === "owner" ? ("developer" as WorkspaceRole) : m.role };
 }
 
 // ───────────────────────── Workspaces ─────────────────────────
@@ -116,9 +144,10 @@ export async function listWorkspaces(sub: string) {
     const id = String(m.GSI1SK).slice("WSMEMBER#".length);
     const ws = await getWorkspace(id);
     if (!ws) continue;
-    const role = ws.ownerSub === sub ? "owner" : "editor";
-    if (role === "editor" && !(await ownerAllowsMembers(ws.ownerSub))) continue;
-    const owner = role === "editor" ? await getProfile(ws.ownerSub) : null;
+    const own = ws.ownerSub === sub;
+    const role: WorkspaceRole = own ? "owner" : normalizeRole(m.role) === "owner" ? "developer" : normalizeRole(m.role);
+    if (!own && !(await ownerAllowsMembers(ws.ownerSub))) continue;
+    const owner = own ? null : await getProfile(ws.ownerSub);
     out.push({ workspaceId: id, name: ws.name, role, ownerName: owner ? owner.name || owner.email.split("@")[0] : undefined, createdAt: ws.createdAt });
   }
   return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -145,7 +174,7 @@ export async function createWorkspace(sub: string, name: string) {
 }
 
 export async function renameWorkspace(sub: string, id: string, name: string) {
-  await ownedWorkspace(sub, id);
+  requirePermission((await workspaceRole(sub, id)).role, "settings");
   await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: meta(id), UpdateExpression: "SET #n = :n", ExpressionAttributeNames: { "#n": "name" }, ExpressionAttributeValues: { ":n": name } }));
 }
 
@@ -178,9 +207,9 @@ export async function moveProject(sub: string, projectId: string, workspaceId: s
 }
 
 /** Projects shared with the caller through workspaces they're a collaborator in. */
-export async function sharedProjects(sub: string): Promise<(Project & { workspaceId: string; shared: true; role: "editor" })[]> {
-  const out: (Project & { workspaceId: string; shared: true; role: "editor" })[] = [];
-  for (const w of (await listWorkspaces(sub)).filter((x) => x.role === "editor")) {
+export async function sharedProjects(sub: string): Promise<(Project & { workspaceId: string; shared: true; role: WorkspaceRole })[]> {
+  const out: (Project & { workspaceId: string; shared: true; role: WorkspaceRole })[] = [];
+  for (const w of (await listWorkspaces(sub)).filter((x) => x.role !== "owner")) {
     const ws = await getWorkspace(w.workspaceId);
     if (!ws) continue;
     const ptrs = await queryAll({ TableName: env.tableName, KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)", ExpressionAttributeValues: { ":pk": `WORKSPACE#${w.workspaceId}`, ":p": "PROJECT#" } });
@@ -190,7 +219,7 @@ export async function sharedProjects(sub: string): Promise<(Project & { workspac
       for (const p of r.Responses?.[env.tableName] ?? []) {
         // Strict: only projects that still sit in THIS workspace and belong to its owner.
         if (p.deleted || p.workspaceId !== w.workspaceId || String(p.PK) !== `USER#${ws.ownerSub}`) continue;
-        out.push({ ...(p as Project), workspaceId: w.workspaceId, shared: true, role: "editor" });
+        out.push({ ...(p as Project), workspaceId: w.workspaceId, shared: true, role: w.role });
       }
     }
   }
@@ -200,31 +229,63 @@ export async function sharedProjects(sub: string): Promise<(Project & { workspac
 // ───────────────────────── Members & invitations ─────────────────────────
 
 export async function listMembers(sub: string, id: string) {
-  const ws = await getWorkspace(id);
-  const me = ws ? await membership(id, sub) : undefined;
-  if (!ws || !me) throw new HttpError(404, "WORKSPACE_NOT_FOUND");
+  const { ws, role } = await workspaceRole(sub, id);
   const items = await queryAll({ TableName: env.tableName, KeyConditionExpression: "PK = :pk", ExpressionAttributeValues: { ":pk": `WORKSPACE#${id}` } });
-  const members = items.filter((i) => String(i.SK).startsWith("MEMBER#")).map((m) => ({ sub: String(m.sub), email: String(m.email), role: m.role as WorkspaceRole, joinedAt: String(m.joinedAt) }));
-  const invites =
-    ws.ownerSub === sub
-      ? items.filter((i) => String(i.SK).startsWith("INVITE#") && String(i.expiresAt) > nowIso()).map((i) => ({ inviteId: String(i.SK).slice(7), email: String(i.email), expiresAt: String(i.expiresAt) }))
-      : [];
-  return { workspace: { workspaceId: id, name: ws.name, role: ws.ownerSub === sub ? "owner" : "editor" }, members, invites };
+  const members = items
+    .filter((i) => String(i.SK).startsWith("MEMBER#"))
+    .map((m) => ({ sub: String(m.sub), email: String(m.email), role: String(m.sub) === ws.ownerSub ? ("owner" as WorkspaceRole) : normalizeRole(m.role) === "owner" ? ("developer" as WorkspaceRole) : normalizeRole(m.role), joinedAt: String(m.joinedAt) }));
+  const invites = can(role, "members")
+    ? items.filter((i) => String(i.SK).startsWith("INVITE#") && String(i.expiresAt) > nowIso()).map((i) => ({ inviteId: String(i.SK).slice(7), email: String(i.email), role: inviteRole(i.role), expiresAt: String(i.expiresAt) }))
+    : [];
+  // Seats come from the OWNER's plan (admins and developers); viewers are free up to MAX_VIEWERS.
+  const ownerPlan = (await getProfile(ws.ownerSub))?.plan ?? "FREE";
+  const limits = { seats: limitsFor(ownerPlan as PlanId).membersPerWorkspace, viewers: MAX_VIEWERS };
+  return { workspace: { workspaceId: id, name: ws.name, role }, members, invites, ownerSub: ws.ownerSub, limits };
 }
 
-export async function inviteMember(sub: string, id: string, email: string): Promise<{ inviteId: string; token: string; expiresAt: string; workspaceName: string; ownerName: string }> {
-  const ws = await ownedWorkspace(sub, id);
-  const owner = await getProfile(sub);
+/** Invites from before roles were added carry no role: they were for editors, i.e. developers. */
+const inviteRole = (r: unknown): InvitableRole => {
+  const n = r === undefined ? "developer" : normalizeRole(r);
+  return n === "owner" ? "developer" : n;
+};
+
+/** Seats on the owner's plan: admins and developers (members plus pending invites). Viewers are free, up to MAX_VIEWERS. */
+async function assertRoom(ws: { ownerSub: string }, list: Awaited<ReturnType<typeof listMembers>>, role: InvitableRole, exceptEmail?: string) {
+  const owner = await getProfile(ws.ownerSub);
   const limit = limitsFor((owner?.plan ?? "FREE") as PlanId).membersPerWorkspace;
-  if (limit === 0) throw new HttpError(403, "PLAN_REQUIRED", "Inviting collaborators is available on the Scale plan and higher.", { requiredPlan: "SCALE" });
+  if (limit === 0) throw new HttpError(403, "PLAN_REQUIRED", "Inviting people is available on the Scale plan and higher.", { requiredPlan: "SCALE" });
+  const others = [...list.members.filter((m) => m.role !== "owner").map((m) => ({ email: m.email, role: m.role })), ...list.invites.map((i) => ({ email: i.email, role: i.role as WorkspaceRole }))].filter(
+    (x) => !exceptEmail || canonicalEmail(x.email) !== canonicalEmail(exceptEmail),
+  );
+  if (usesSeat(role)) {
+    if (others.filter((x) => usesSeat(x.role)).length >= limit) throw new HttpError(403, "MEMBER_LIMIT", `Your plan includes ${limit} admins and developers per workspace. Viewers are free.`);
+  } else if (others.filter((x) => x.role === "viewer").length >= MAX_VIEWERS) {
+    throw new HttpError(403, "VIEWER_LIMIT", `A workspace can have up to ${MAX_VIEWERS} viewers.`);
+  }
+  return owner;
+}
+
+export async function inviteMember(
+  sub: string,
+  id: string,
+  email: string,
+  role: InvitableRole = "developer",
+): Promise<{ inviteId: string; token: string; expiresAt: string; workspaceName: string; ownerName: string; inviterName: string; role: InvitableRole }> {
+  const { ws, role: actor } = await workspaceRole(sub, id);
+  requirePermission(actor, "members");
+  if (!canAssign(actor, role)) throw new HttpError(403, "ROLE_FORBIDDEN", "Only the owner can invite admins.");
   const lower = email.trim().toLowerCase();
-  if (owner && canonicalEmail(owner.email) === canonicalEmail(lower)) throw new HttpError(400, "SELF_INVITE", "That's your own email.");
-  const { members, invites } = await listMembers(sub, id);
+  const list = await listMembers(sub, id);
+  const { members, invites } = list;
+  const owner = await assertRoom(ws, list, role, lower);
+  const self = members.find((m) => m.sub === sub);
+  if ((self && canonicalEmail(self.email) === canonicalEmail(lower)) || (sub === ws.ownerSub && owner && canonicalEmail(owner.email) === canonicalEmail(lower))) {
+    throw new HttpError(400, "SELF_INVITE", "That's your own email.");
+  }
   if (members.some((m) => canonicalEmail(m.email) === canonicalEmail(lower))) throw new HttpError(409, "ALREADY_MEMBER", "This person is already in the workspace.");
-  const seats = members.filter((m) => m.role !== "owner").length + invites.filter((i) => canonicalEmail(i.email) !== canonicalEmail(lower)).length;
-  if (seats >= limit) throw new HttpError(403, "MEMBER_LIMIT", `Your plan includes ${limit} collaborators per workspace.`);
-  // A new invite to the same email replaces the old one.
+  // A new invite to the same email replaces the old one (an admin can't replace an admin invite).
   for (const old of invites.filter((i) => canonicalEmail(i.email) === canonicalEmail(lower))) await revokeInvite(sub, id, old.inviteId);
+  const inviter = sub === ws.ownerSub ? owner : await getProfile(sub);
 
   const token = randomBytes(24).toString("base64url");
   const tokenHash = hashToken(token);
@@ -233,18 +294,21 @@ export async function inviteMember(sub: string, id: string, email: string): Prom
   await ddb.send(
     new TransactWriteCommand({
       TransactItems: [
-        { Put: { TableName: env.tableName, Item: { PK: `WORKSPACE#${id}`, SK: `INVITE#${inviteId}`, type: "WORKSPACE_INVITE", email: lower, tokenHash, invitedBy: sub, createdAt: nowIso(), expiresAt, ttl: ttlIn(INVITE_DAYS * 86400) } } },
-        { Put: { TableName: env.tableName, Item: { PK: `WSINVITE#${tokenHash}`, SK: "INVITE", workspaceId: id, inviteId, email: lower, expiresAt, ttl: ttlIn(INVITE_DAYS * 86400) } } },
+        { Put: { TableName: env.tableName, Item: { PK: `WORKSPACE#${id}`, SK: `INVITE#${inviteId}`, type: "WORKSPACE_INVITE", email: lower, role, tokenHash, invitedBy: sub, createdAt: nowIso(), expiresAt, ttl: ttlIn(INVITE_DAYS * 86400) } } },
+        { Put: { TableName: env.tableName, Item: { PK: `WSINVITE#${tokenHash}`, SK: "INVITE", workspaceId: id, inviteId, email: lower, role, expiresAt, ttl: ttlIn(INVITE_DAYS * 86400) } } },
       ],
     }),
   );
-  return { inviteId, token, expiresAt, workspaceName: ws.name, ownerName: owner?.name || owner?.email.split("@")[0] || "A Codaq user" };
+  const name = (p: typeof owner) => p?.name || p?.email.split("@")[0] || "A Codaq user";
+  return { inviteId, token, expiresAt, workspaceName: ws.name, ownerName: name(owner), inviterName: name(inviter), role };
 }
 
 export async function revokeInvite(sub: string, id: string, inviteId: string) {
-  await ownedWorkspace(sub, id);
+  const { role: actor } = await workspaceRole(sub, id);
+  requirePermission(actor, "members");
   const inv = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `WORKSPACE#${id}`, SK: `INVITE#${inviteId}` } }))).Item;
   if (!inv) return;
+  if (!canAssign(actor, inviteRole(inv.role))) throw new HttpError(403, "ROLE_FORBIDDEN", "Only the owner can withdraw an admin invitation.");
   await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: { PK: `WSINVITE#${inv.tokenHash}`, SK: "INVITE" } }));
   await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: { PK: `WORKSPACE#${id}`, SK: `INVITE#${inviteId}` } }));
 }
@@ -260,7 +324,7 @@ async function inviteFor(token: string) {
 export async function previewInvite(token: string) {
   const { inv, ws } = await inviteFor(token);
   const owner = await getProfile(ws.ownerSub);
-  return { workspaceName: ws.name, ownerName: owner?.name || owner?.email.split("@")[0] || "", email: String(inv.email), expiresAt: String(inv.expiresAt) };
+  return { workspaceName: ws.name, ownerName: owner?.name || owner?.email.split("@")[0] || "", email: String(inv.email), role: inviteRole(inv.role), expiresAt: String(inv.expiresAt) };
 }
 
 /** Accepting needs the account registered to the invited email: an invite link alone isn't enough. */
@@ -276,22 +340,45 @@ export async function acceptInvite(sub: string, token: string) {
   await ddb.send(
     new TransactWriteCommand({
       TransactItems: [
-        { Put: { TableName: env.tableName, Item: { ...memberKey(ws.workspaceId, sub), type: "WORKSPACE_MEMBER", sub, email: me.email, role: "editor", joinedAt: nowIso(), GSI1PK: `USER#${sub}`, GSI1SK: `WSMEMBER#${ws.workspaceId}` } } },
+        { Put: { TableName: env.tableName, Item: { ...memberKey(ws.workspaceId, sub), type: "WORKSPACE_MEMBER", sub, email: me.email, role: inviteRole(inv.role), joinedAt: nowIso(), GSI1PK: `USER#${sub}`, GSI1SK: `WSMEMBER#${ws.workspaceId}` } } },
         { Delete: { TableName: env.tableName, Key: { PK: `WSINVITE#${inv.tokenHash ?? hashToken(token)}`, SK: "INVITE" } } },
         { Delete: { TableName: env.tableName, Key: { PK: `WORKSPACE#${ws.workspaceId}`, SK: `INVITE#${inv.inviteId}` } } },
       ],
     }),
   );
-  return { workspaceId: ws.workspaceId, name: ws.name };
+  return { workspaceId: ws.workspaceId, name: ws.name, role: inviteRole(inv.role) };
 }
 
-/** The owner removes a collaborator, or a collaborator leaves. The owner can't be removed. */
+/** The owner or an admin removes someone, or a member leaves. The owner can't be removed. */
 export async function removeMember(sub: string, id: string, memberSub: string) {
   const ws = await getWorkspace(id);
   if (!ws) throw new HttpError(404, "WORKSPACE_NOT_FOUND");
   if (memberSub === ws.ownerSub) throw new HttpError(400, "OWNER", "The owner can't leave their own workspace. Delete it instead.");
-  if (sub !== ws.ownerSub && sub !== memberSub) throw new HttpError(404, "WORKSPACE_NOT_FOUND");
+  if (sub !== memberSub) {
+    const { role: actor } = await workspaceRole(sub, id);
+    requirePermission(actor, "members");
+    const target = await membership(id, memberSub);
+    if (!target) return;
+    if (!canAssign(actor, target.role)) throw new HttpError(403, "ROLE_FORBIDDEN", "Only the owner can remove an admin.");
+  }
   await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: memberKey(id, memberSub) }));
+}
+
+/** Changes someone's role. Only the owner can make or unmake admins; admins manage developers and viewers. */
+export async function setMemberRole(sub: string, id: string, memberSub: string, role: InvitableRole) {
+  const { ws, role: actor } = await workspaceRole(sub, id);
+  requirePermission(actor, "members");
+  if (memberSub === ws.ownerSub) throw new HttpError(400, "OWNER", "The owner's role can't change.");
+  if (memberSub === sub) throw new HttpError(400, "OWN_ROLE", "You can't change your own role.");
+  const target = await membership(id, memberSub);
+  if (!target) throw new HttpError(404, "MEMBER_NOT_FOUND");
+  if (!canAssign(actor, target.role) || !canAssign(actor, role)) throw new HttpError(403, "ROLE_FORBIDDEN", "Only the owner can make someone an admin or change an admin's role.");
+  if (target.role === role) return { role };
+  if (usesSeat(role) !== usesSeat(target.role) || role === "viewer") await assertRoom(ws, await listMembers(sub, id), role, target.email);
+  await ddb.send(
+    new UpdateCommand({ TableName: env.tableName, Key: memberKey(id, memberSub), UpdateExpression: "SET #r = :r, roleChangedAt = :now, roleChangedBy = :by", ConditionExpression: "attribute_exists(PK)", ExpressionAttributeNames: { "#r": "role" }, ExpressionAttributeValues: { ":r": role, ":now": nowIso(), ":by": sub } }),
+  );
+  return { role, label: ROLE_LABELS[role] };
 }
 
 /** Account purge: the account's own workspaces, its memberships elsewhere, and their invites. */

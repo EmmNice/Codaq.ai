@@ -1,5 +1,6 @@
 "use client";
 
+import type { InvitableRole, WorkspaceRole } from "@codaq/core";
 import { idToken } from "./auth";
 import { getConfig } from "./config";
 
@@ -80,8 +81,8 @@ export interface Project {
   deployments?: Record<string, { url: string; dashboardUrl?: string; mode?: string; note?: string; deployedAt?: string }>;
   importedFrom?: { host: "github" | "gitlab"; repo: string; ref: string; url?: string; branch?: string; pullRequestUrl?: string; pullRequestNumber?: number; pushedAt?: string };
   workspaceId?: string;
-  /** "editor" when shared with you through a workspace. */
-  role?: "owner" | "editor";
+  /** Your role on it: "owner" for your own projects, otherwise your role in its workspace. */
+  role?: WorkspaceRole;
   hideBadge?: boolean;
 }
 
@@ -90,7 +91,7 @@ export type OnboardingStep = "welcome" | "profile" | "heard" | "role" | "plan" |
 export interface Workspace {
   workspaceId: string;
   name: string;
-  role: "owner" | "editor";
+  role: WorkspaceRole;
   ownerName?: string;
   createdAt: string;
 }
@@ -101,11 +102,12 @@ export const workspacesApi = {
   rename: (id: string, name: string) => api(`/workspaces/${id}`, { method: "PUT", body: { name } }),
   remove: (id: string) => api(`/workspaces/${id}`, { method: "DELETE" }),
   members: (id: string) =>
-    api<{ workspace: { workspaceId: string; name: string; role: "owner" | "editor" }; members: { sub: string; email: string; role: "owner" | "editor"; joinedAt: string }[]; invites: { inviteId: string; email: string; expiresAt: string }[] }>(`/workspaces/${id}/members`),
-  invite: (id: string, email: string) => api<{ inviteId: string; expiresAt: string; emailed: boolean; link?: string }>(`/workspaces/${id}/invites`, { body: { email } }),
+    api<{ workspace: { workspaceId: string; name: string; role: WorkspaceRole }; ownerSub: string; members: { sub: string; email: string; role: WorkspaceRole; joinedAt: string }[]; invites: { inviteId: string; email: string; role: InvitableRole; expiresAt: string }[]; limits?: { seats: number; viewers: number } }>(`/workspaces/${id}/members`),
+  invite: (id: string, email: string, role: InvitableRole = "developer") => api<{ inviteId: string; role: InvitableRole; expiresAt: string; emailed: boolean; link?: string }>(`/workspaces/${id}/invites`, { body: { email, role } }),
+  setRole: (id: string, member: string, role: InvitableRole) => api<{ ok: true; role: InvitableRole }>(`/workspaces/${id}`, { method: "PUT", body: { member, role } }),
   revokeInvite: (id: string, inviteId: string) => api(`/workspaces/${id}/invites/${inviteId}`, { method: "DELETE" }),
   removeMember: (id: string, sub: string) => api(`/workspaces/${id}/members/${sub}`, { method: "DELETE" }),
-  previewInvite: (token: string) => api<{ workspaceName: string; ownerName: string; email: string; expiresAt: string }>("/invites/preview", { body: { token } }),
+  previewInvite: (token: string) => api<{ workspaceName: string; ownerName: string; email: string; role?: InvitableRole; expiresAt: string }>("/invites/preview", { body: { token } }),
   acceptInvite: (token: string) => api<{ workspace: { workspaceId: string; name: string } }>("/invites/accept", { body: { token } }),
 };
 
@@ -154,6 +156,8 @@ export interface BuildChecks {
   skippedPaths?: string[];
   /** A tester used the app like a visitor: which planned features really work. */
   featureTest?: { results: { feature: string; works: boolean }[] };
+  /** Graphics made with the design tool in this task (latest version of each), ready to download. */
+  designs?: { url: string; name: string; format: string; width: number; height: number }[];
 }
 
 export type Severity = "critical" | "high" | "medium" | "low";

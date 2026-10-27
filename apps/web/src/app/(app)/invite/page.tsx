@@ -1,5 +1,6 @@
 "use client";
 
+import { ROLE_DESCRIPTIONS, ROLE_LABELS } from "@codaq/core";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Loader2, Users } from "lucide-react";
@@ -43,7 +44,8 @@ export default function InvitePage() {
         {info && (
           <>
             <h1 className="mt-4 text-xl font-semibold text-white">Join {info.workspaceName}</h1>
-            <p className="mt-2 text-sm text-slate">{info.ownerName} invited {info.email} to collaborate on Codaq.</p>
+            <p className="mt-2 text-sm text-slate">{info.ownerName} invited {info.email} to join as {info.role === "admin" ? "an" : "a"} <strong className="text-white">{ROLE_LABELS[info.role ?? "developer"]}</strong>.</p>
+            <p className="mt-1 text-xs text-slate">{ROLE_DESCRIPTIONS[info.role ?? "developer"]}</p>
             {info.email.toLowerCase() !== me.email.toLowerCase() ? (
               <p className="mt-4 rounded-xl bg-warning/10 p-3 text-sm text-warning">You&apos;re signed in as {me.email}. Sign in with {info.email} to accept this invitation.</p>
             ) : (

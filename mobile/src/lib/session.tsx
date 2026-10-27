@@ -203,7 +203,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     () => ({
       status,
       me,
-      projects: projects.filter((p) => (workspaceId === PERSONAL ? !p.workspaceId && p.role !== "editor" : p.workspaceId === workspaceId)),
+      projects: projects.filter((p) => (workspaceId === PERSONAL ? !p.workspaceId && (p.role ?? "owner") === "owner" : p.workspaceId === workspaceId)),
       allProjects: projects,
       workspaces,
       workspaceId,

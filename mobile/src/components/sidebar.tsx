@@ -151,7 +151,7 @@ function WorkspaceSwitcher({ onNavigate }: { onNavigate: (path: Parameters<typeo
               style={({ pressed }) => [row, { backgroundColor: pressed ? t.fill : "transparent" }]}
             >
               <Text tone="white" numberOfLines={1} style={{ flex: 1, fontSize: 14 }}>{w.name}</Text>
-              {w.role === "editor" ? <Users size={14} color={t.slate} accessibilityLabel="Shared with you" /> : null}
+              {w.role !== "owner" ? <Users size={14} color={t.slate} accessibilityLabel="Shared with you" /> : null}
               {w.workspaceId === workspaceId ? <Check size={16} color={t.pink} /> : null}
             </Pressable>
           ))}

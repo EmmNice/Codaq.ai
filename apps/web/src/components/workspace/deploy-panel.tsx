@@ -12,7 +12,8 @@ import { integrationsApi, PROVIDER_INFO, type Connected, type DeployResult, type
  * Deploy to the user's own cloud account. Lists the variables the app needs (from
  * .env.example and the code), lets the user fill them in, then deploys.
  */
-export function DeployPanel({ projectId, buildHtml, onSecurityFix }: { projectId: string; buildHtml: () => string; onSecurityFix?: () => void }) {
+/** `shared`: an admin deploying someone else's project. It goes to the OWNER's connected accounts. */
+export function DeployPanel({ projectId, buildHtml, onSecurityFix, shared }: { projectId: string; buildHtml: () => string; onSecurityFix?: () => void; shared?: boolean }) {
   const [connected, setConnected] = useState<(Connected & { provider: ProviderId })[] | null>(null);
   const [vars, setVars] = useState<EnvVarInfo[]>([]);
   const [edits, setEdits] = useState<Record<string, string>>({});
@@ -27,14 +28,17 @@ export function DeployPanel({ projectId, buildHtml, onSecurityFix }: { projectId
     try {
       const [c, e] = await Promise.all([integrationsApi.list(), integrationsApi.env(projectId)]);
       // Only hosting providers deploy; GitHub/GitLab connections are for importing.
-      const hosting = c.connected.filter((x): x is Connected & { provider: ProviderId } => x.provider in PROVIDER_INFO);
+      // An admin can't see the owner's connections: offer every host, the server checks the owner's.
+      const hosting = shared
+        ? (Object.keys(PROVIDER_INFO) as ProviderId[]).map((provider) => ({ provider }) as Connected & { provider: ProviderId })
+        : c.connected.filter((x): x is Connected & { provider: ProviderId } => x.provider in PROVIDER_INFO);
       setConnected(hosting);
       setVars(e.vars);
       setProvider((p) => p ?? hosting[0]?.provider ?? null);
     } catch (err) {
       setError((err as Error).message);
     }
-  }, [projectId]);
+  }, [projectId, shared]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -116,6 +120,7 @@ export function DeployPanel({ projectId, buildHtml, onSecurityFix }: { projectId
           ))}
         </div>
         {provider && <p className="mt-2 text-xs text-slate">{PROVIDER_INFO[provider].summary}</p>}
+        {shared && <p className="mt-2 text-xs text-slate">Deploys go to the workspace owner&apos;s connected account.</p>}
       </div>
 
       <div>

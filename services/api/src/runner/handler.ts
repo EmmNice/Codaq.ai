@@ -9,6 +9,7 @@
  * Each run is a single-use Fargate container (0.25 vCPU / 512 MB) with no AWS permissions,
  * in an isolated network that only the preview proxy can reach.
  */
+import { projectWith } from "../lib/workspaces.js";
 import { GetLogEventsCommand, CloudWatchLogsClient } from "@aws-sdk/client-cloudwatch-logs";
 import { ECSClient, RunTaskCommand } from "@aws-sdk/client-ecs";
 import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
@@ -64,7 +65,9 @@ export const main = handler(async (event: AuthedEvent) => {
   const me = await liveCaller(event);
   if ((await hit("RUNAPI", me.sub, MINUTE)) > 120) throw new HttpError(429, "RATE_LIMITED");
   const { projectId, runId } = event.pathParameters ?? {};
-  await getProject(me.sub, projectId!);
+  // Owner, admin or developer. The run is the caller's (their minutes and credits); the code and
+  // the project's keys are the owner's.
+  const { ownerSub } = await projectWith(me.sub, projectId!, "edit");
 
   switch (event.routeKey) {
     case "GET /projects/{projectId}/runs": {
@@ -82,7 +85,7 @@ export const main = handler(async (event: AuthedEvent) => {
     }
 
     case "POST /projects/{projectId}/runs":
-      return json(201, { run: view(await startRun(me.sub, projectId!)) });
+      return json(201, { run: view(await startRun(me.sub, projectId!, ownerSub)) });
 
     case "GET /projects/{projectId}/runs/{runId}": {
       let run = await getRun(me.sub, runId!);
@@ -130,7 +133,7 @@ async function minutesToday(sub: string) {
   return { used: await hit("RUNMIN", sub, DAY, 0), limit };
 }
 
-async function startRun(sub: string, projectId: string): Promise<RunRecord> {
+async function startRun(sub: string, projectId: string, ownerSub = sub): Promise<RunRecord> {
   const profile = await getProfile(sub);
   if (!profile || profile.status !== "ACTIVE") throw new HttpError(403, "ACCOUNT_BLOCKED", "Your account is paused.");
   await requireFeature("runner");
@@ -141,7 +144,7 @@ async function startRun(sub: string, projectId: string): Promise<RunRecord> {
     throw new HttpError(403, "RUN_LIMIT", `You've used today's ${limit} minutes of running time. ${profile.plan === "FREE" ? "Upgrade for more." : "It resets at 00:00 UTC."}`);
   }
 
-  const files = await getFiles(sub, projectId);
+  const files = await getFiles(ownerSub, projectId);
   const plan = detectRunPlan(files);
   if ("error" in plan) throw new HttpError(400, "NOTHING_TO_RUN", plan.error);
 
@@ -167,7 +170,7 @@ async function startRun(sub: string, projectId: string): Promise<RunRecord> {
     await s3.send(new PutObjectCommand({ Bucket: env.bucketName, Key: objectKey, Body: tarGz(files), ServerSideEncryption: "AES256" }));
     const filesUrl = await getSignedUrl(s3, new GetObjectCommand({ Bucket: env.bucketName, Key: objectKey }), { expiresIn: 600 });
 
-    const userEnv = await projectEnv(sub, projectId);
+    const userEnv = await projectEnv(ownerSub, projectId);
     const taskDefinition = env.runnerTaskDefinitions[plan.language];
     const started = await ecs.send(
       new RunTaskCommand({

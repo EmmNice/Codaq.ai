@@ -1,3 +1,4 @@
+import { can, ROLE_LABELS } from "@codaq/core";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { CloudSheet } from "@/components/cloud-sheet";
 import * as WebBrowser from "expo-web-browser";
@@ -199,6 +200,10 @@ export default function ProjectScreen() {
   const busy = Boolean(agent.stream);
   const hasFiles = Object.keys(agent.files).length > 0;
   const project = agent.project ?? starting!;
+  // Your role on a shared project decides what's offered; the server enforces it too.
+  const role = project.role ?? "owner";
+  const canEdit = can(role, "edit");
+  const canPublish = can(role, "publish");
   const fix = (problems: string[]) => {
     if (!wide) setPane("chat");
     void send("Fix these problems so the app runs. Find the root cause and don't change unrelated code.", { fixError: problems.slice(0, 8).join("\n") });
@@ -230,7 +235,7 @@ export default function ProjectScreen() {
           <Pressable accessibilityRole="button" accessibilityLabel="Codaq Cloud: keys, monitoring and domains" onPress={() => setCloudOpen(true)} style={{ padding: 8 }}>
             <Cloud size={18} color={t.slate2} />
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Check project for problems" onPress={() => setCheckOpen(true)} style={{ padding: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Check project for problems" disabled={!canEdit} onPress={() => setCheckOpen(true)} style={{ padding: 8, opacity: canEdit ? 1 : 0.4 }}>
             <Stethoscope size={18} color={t.slate2} />
           </Pressable>
           {project.publishedUrl ? (
@@ -238,9 +243,9 @@ export default function ProjectScreen() {
               <Globe size={16} color={t.success} />
             </Pressable>
           ) : null}
-          {project.role === "editor" ? (
-            <View style={{ borderRadius: radius.full, backgroundColor: t.fill, paddingHorizontal: 10, paddingVertical: 4 }}>
-              <Text style={{ fontSize: 12 }}>Shared</Text>
+          {!canPublish ? (
+            <View accessibilityLabel={`Shared with you as ${ROLE_LABELS[role]}`} style={{ borderRadius: radius.full, backgroundColor: t.fill, paddingHorizontal: 10, paddingVertical: 4 }}>
+              <Text style={{ fontSize: 12 }}>{ROLE_LABELS[role]}</Text>
             </View>
           ) : (
             <Pressable
@@ -273,7 +278,7 @@ export default function ProjectScreen() {
               </Pressable>
             ) : null}
             <View style={{ flex: 1 }} />
-            {project.role !== "editor" ? (
+            {canEdit ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Push to ${project.importedFrom.repo}`}
@@ -308,7 +313,8 @@ export default function ProjectScreen() {
             question={agent.question}
             secret={agent.secret}
             canBuild={me.limits?.agent !== false}
-            disabled={me.status !== "ACTIVE"}
+            disabled={me.status !== "ACTIVE" || !canEdit}
+            disabledReason={canEdit ? undefined : "Viewers can't use the AI on this project."}
             model={model}
             onModelChange={setModel}
             paid={paid}
@@ -328,7 +334,7 @@ export default function ProjectScreen() {
           }}
             onSecret={agent.answerSecret}
             pendingPrompt={params.prompt}
-            onPickRepo={project.role !== "editor" && !project.importedFrom?.repo && !params.prompt ? () => setRepoPicker(true) : undefined}
+            onPickRepo={role === "owner" && !project.importedFrom?.repo && !params.prompt ? () => setRepoPicker(true) : undefined}
             onOpenFile={(f) => {
               setOpenFile(f);
               setPane("code");
@@ -363,7 +369,8 @@ export default function ProjectScreen() {
       <CloudSheet
         projectId={project.projectId}
         published={Boolean(project.publishedUrl)}
-        owner={project.role !== "editor"}
+        owner={canPublish}
+        canKeys={can(role, "secrets")}
         rules={project.rules}
         open={cloudOpen}
         onClose={() => setCloudOpen(false)}
