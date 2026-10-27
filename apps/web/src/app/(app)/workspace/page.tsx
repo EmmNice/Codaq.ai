@@ -352,6 +352,20 @@ function Workspace() {
         });
         return;
       }
+      if (m.type === "done" && m.continues) {
+        // A long task carries on in a new part: follow it at once (its resume fills it in), and
+        // show this part's saved turn. Unread messages were handed to the next part by the server.
+        setBalance(m.balanceMicro);
+        setPermission(null);
+        setQuestion(null);
+        setSecret(null);
+        updateSteers([]);
+        streamText.current = "";
+        lastEvent.current = Date.now();
+        updateStream(emptyStream(cur.prompt, m.continues.generationId));
+        await load().catch(() => undefined);
+        return;
+      }
       if (m.type === "done") {
         setBalance(m.balanceMicro);
         setPermission(null);

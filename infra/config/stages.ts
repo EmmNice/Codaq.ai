@@ -81,10 +81,12 @@ export interface Capabilities {
   guardrails: boolean;
   /** provision_database tool: a real serverless Postgres (Aurora DSQL) per project. */
   appDatabases: boolean;
+  /** Tasks that run out of time continue in a fresh worker with a hand-off (up to the Console's part limit). */
+  longTasks: boolean;
 }
 
-const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false };
-const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true };
+const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false };
+const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true };
 
 export const STAGES: Record<StageConfig["stage"], StageConfig> = {
   dev: {

@@ -87,6 +87,9 @@ import { gateView, repairBrief, isBlocking, type GateFinding, type GateReport } 
 import { cachedInspector, securityGate } from "../security/gate.js";
 import { saveSecurityReport } from "../lib/security-reports.js";
 import { plainProblems } from "./plain-problems.js";
+import { handoffText, shouldContinue, type Continuation } from "./handoff.js";
+import { startLive, targets as liveTargets } from "../lib/live.js";
+import { sendTo } from "../lib/ws.js";
 import { applyAutofix, clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext } from "../agent/tools.js";
 import { appDatabaseEnv, countAppDatabases, DB_HELPER_JS, DSQL_RULES, provisionAppDatabase, sandboxDbVars } from "../lib/app-db.js";
 import { Workspace } from "../agent/sandbox.js";
@@ -132,6 +135,10 @@ export interface AgentJob {
   /** Attached images/videos, already read (lib/attachments.ts); their cost is in config.router. */
   attached?: { input: AttachmentInput; preamble: string };
   attachments?: Attachment[];
+  /** What the customer picked ("auto", a mode, a model): a long task's next part keeps it. */
+  requestedModel?: string;
+  /** Long tasks: this run continues a task that ran out of time (worker/handoff.ts). */
+  continuation?: Continuation;
 }
 
 const WEB_LANGS = /\.(jsx|tsx)$/;
@@ -842,6 +849,7 @@ export async function runToolAgent(
   const libNotes = libraryNotes(job.prompt, files);
   if (libNotes) userText = `${userText}\n\n${libNotes}`;
   if (job.attached?.preamble) userText = `${userText}\n\n${job.attached.preamble}`;
+  if (job.continuation) userText = `${userText}\n\n${job.continuation.handoff}`;
   if (readOnly) userText = `${userText}\n\n(Codaq: the user asked for no changes to the project, so its files are read-only in this task. Deliver what they asked without editing files.)`;
   if (freeTask) {
     await onEvent({ kind: "verify", text: "Scanning for security problems" });
@@ -1100,6 +1108,23 @@ export async function runToolAgent(
     const kinds = plainProblems(preexisting);
     notes.push(`Note: your app already had ${kinds.length === 1 ? `a problem before this request: ${kinds[0]}` : `some problems before this request: ${kinds.join(", ")}`}. This request didn't change ${kinds.length === 1 ? "it" : "them"}. Ask Codaq to fix ${kinds.length === 1 ? "it" : "them"}, or run Check project for details.`);
   }
+  // Long tasks (capability "longTasks"): a part that ran out of time with work under way carries on
+  // in a fresh worker from a hand-off, up to the Console's part limit, instead of stopping.
+  const part = job.continuation?.part ?? 1;
+  const maxParts = capability("longTasks") ? ((await platformConfig().catch(() => null))?.longTaskParts ?? 1) : 1;
+  let next: { generationId: string; part: number; maxParts: number; handoff: string } | null = null;
+  if (
+    shouldContinue({ enabled: maxParts > 1, stopped: result.stopped, part, maxParts, agent: route.mode === "agent", readOnly, securityOnly: freeTask, progress: changed.length + ctx.deleted.size > 0 || result.toolCalls > 2 })
+  ) {
+    const unread = [...pendingMessages.splice(0), ...(await pollSteer().catch(() => []))].map((m) => m.text);
+    next = {
+      generationId: newId(),
+      part: part + 1,
+      maxParts,
+      handoff: handoffText({ part, maxParts, plan: result.plan, finalText: result.finalText, changed, deleted: [...ctx.deleted], activity: activityLog, failures: result.verification?.failures ?? [], unread }),
+    };
+    notes.unshift(`This task needed more time. Everything so far is saved${version !== undefined ? ` (version ${version})` : ""}, and Codaq is carrying on with part ${next.part} of up to ${maxParts}.`);
+  }
   const message = [summaryText(result.finalText) || (userStopped ? "Stopped." : "Done."), ...notes].join("\n\n");
   const web = hasWebEntry(ctx.files);
   const checks = {
@@ -1181,6 +1206,7 @@ export async function runToolAgent(
         modelCalls: result.calls.length,
         workspaceSeconds: Math.round(workspaceSeconds),
         stopped: result.stopped,
+        ...(job.continuation || next ? { part, taskId: job.continuation?.taskId ?? job.generationId, ...(next ? { continuedAs: next.generationId } : {}) } : {}),
         version,
         security,
         checks,
@@ -1225,6 +1251,8 @@ export async function runToolAgent(
     ...(review.last ? { design_reviews: review.runs, design_review_passed: review.last.passed ? 1 : 0, design_review_score_x10: Math.round(review.last.overall * 10) } : {}),
   });
 
+  // Everyone following this part follows the next one (read before "done" closes this part's record).
+  const followers = next ? await liveTargets(job.generationId, job.connectionId).catch(() => [job.connectionId]) : [];
   await send(job.connectionId, {
     type: "done",
     generationId: job.generationId,
@@ -1236,7 +1264,9 @@ export async function runToolAgent(
     security: customerSecurity(security),
     checks,
     intent: route.intent,
+    ...(next ? { continues: { generationId: next.generationId, part: next.part, maxParts: next.maxParts } } : {}),
   });
+  if (next) await startNextPart(job, next, route, followers);
 
   // What happened, for the weekly recap; the in-app notification; and the "agent run complete" email
   // (only for real build work that took a while, so a quick question doesn't send an email).
@@ -1247,7 +1277,7 @@ export async function runToolAgent(
       const url = `/workspace?p=${job.projectId}`;
       // Build updates live in the editor (and the optional email below), not in the notification bell.
       const runSeconds = (Date.now() - startedAt) / 1000;
-      if (runSeconds >= 60 && profile?.email && mayEmail((profile as { notificationPrefs?: object }).notificationPrefs, "agentRun")) {
+      if (!next && runSeconds >= 60 && profile?.email && mayEmail((profile as { notificationPrefs?: object }).notificationPrefs, "agentRun")) {
         const links = emailLinks();
         await sendEmail({
           to: profile.email,
@@ -1323,3 +1353,23 @@ export function withRules(rules: string | undefined, text: string): string {
   return `[Project rules from the owner: follow them in everything you do here, unless the latest message says otherwise]\n${r.slice(0, 4000)}\n[End of project rules]\n\n${text}`;
 }
 
+
+/**
+ * Long tasks: queues the next part (a fresh worker with the full time limit) and moves every
+ * editor that followed this part onto it, so the user sees it carry on without doing anything.
+ */
+async function startNextPart(job: AgentJob, next: { generationId: string; part: number; maxParts: number; handoff: string }, route: RouteDecision, followers: string[]) {
+  const continuation: Continuation = { part: next.part, taskId: job.continuation?.taskId ?? job.generationId, route: `${route.intent} ${route.complexity}`, handoff: next.handoff };
+  const nextJob = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: next.generationId, projectId: job.projectId, prompt: job.prompt, model: job.requestedModel ?? "auto", autonomy: job.autonomy, continuation };
+  try {
+    await startLive({ generationId: next.generationId, projectId: job.projectId, sub: job.sub, prompt: job.prompt, connectionId: job.connectionId, alsoConnections: followers });
+    await lambda.send(new InvokeCommand({ FunctionName: env.required("AWS_LAMBDA_FUNCTION_NAME"), InvocationType: "Event", Payload: Buffer.from(JSON.stringify(nextJob)) }));
+  } catch (e) {
+    console.error("next part not started", { generationId: job.generationId, err: e });
+    for (const c of new Set([job.connectionId, ...followers])) await sendTo(c, { type: "notice", generationId: job.generationId, message: "Codaq couldn't start the next part on its own. Ask it to continue and it will pick up from the saved version." });
+    return;
+  }
+  console.log(JSON.stringify({ event: "LONG_TASK_NEXT_PART", taskId: continuation.taskId, from: job.generationId, to: next.generationId, part: next.part, maxParts: next.maxParts }));
+  const resume = { type: "resume" as const, generationId: next.generationId, projectId: job.projectId, prompt: job.prompt, startedAt: new Date().toISOString(), mode: "agent" as const, stage: "routing", transcript: "", pending: [] };
+  for (const c of new Set([job.connectionId, ...followers])) await sendTo(c, resume);
+}

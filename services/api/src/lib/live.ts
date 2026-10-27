@@ -45,7 +45,7 @@ export interface LiveTask extends ActiveTask {
   finished?: boolean;
 }
 
-export async function startLive(t: { generationId: string; projectId: string; sub: string; prompt: string; connectionId: string }): Promise<void> {
+export async function startLive(t: { generationId: string; projectId: string; sub: string; prompt: string; connectionId: string; /** Long-task parts: every editor following the previous part. */ alsoConnections?: string[] }): Promise<void> {
   const startedAt = nowIso();
   const ttl = ttlIn(LIVE_MAX_MS / 1000 + 600);
   await Promise.all([
@@ -53,7 +53,7 @@ export async function startLive(t: { generationId: string; projectId: string; su
     ddb.send(
       new PutCommand({
         TableName: env.tableName,
-        Item: { ...liveKey(t.generationId), projectId: t.projectId, sub: t.sub, generationId: t.generationId, prompt: t.prompt.slice(0, 4000), startedAt, conns: [t.connectionId], transcript: "", ttl },
+        Item: { ...liveKey(t.generationId), projectId: t.projectId, sub: t.sub, generationId: t.generationId, prompt: t.prompt.slice(0, 4000), startedAt, conns: [...new Set([t.connectionId, ...(t.alsoConnections ?? [])])].slice(-MAX_CONNECTIONS), transcript: "", ttl },
       }),
     ),
   ]);

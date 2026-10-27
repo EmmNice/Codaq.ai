@@ -432,6 +432,7 @@ export interface PlatformConfig {
   supportDailyCapUsd: number;
   diagnosticsMarkupX: number;
   videoClips: { enabled: boolean; maxPerTask: number; allowHd: boolean; paidPlansOnly: boolean; markupX: number };
+  longTaskParts: number;
   regression: { afterDeploy: "off" | "quick" | "full"; scheduled: "off" | "quick" | "full"; everyHours: number; maxUsdPerRun: number; retryFailures: boolean };
   spendingCaps: { enabled: boolean; presetsUsd: number[]; minUsd: number; maxUsd: number; allowCustom: boolean; defaultWarnPct: number[]; maxWarnings: number };
   updatedAt?: string;

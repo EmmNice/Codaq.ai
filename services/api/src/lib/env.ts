@@ -141,7 +141,7 @@ export const env = {
   },
 };
 
-export type Capability = "extendedThinking" | "imageGeneration" | "logoKit" | "guardrails" | "appDatabases";
+export type Capability = "extendedThinking" | "imageGeneration" | "logoKit" | "guardrails" | "appDatabases" | "longTasks";
 
 /** Capabilities enabled on this stage (infra/config/stages.ts). Off unless explicitly listed. */
 export function capability(name: Capability): boolean {
