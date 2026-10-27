@@ -77,8 +77,10 @@ try {
   // ── The investigation ───────────────────────────────────────────────────
   const r = await investigate(id);
   check("investigation starts", r.start.status === 200 && r.start.body.investigation?.status === "running", r.start.body);
-  const again = await as(ADA, "POST", `/v1/support/tickets/${id}/investigate`, {});
-  check("only one investigation at a time (finished now, so a new one may start)", again.status === 200 || again.status === 409, again.body.error);
+  // Two people pressing Investigate at the same moment: exactly one run starts.
+  const t2 = await h.api("POST", "/support/tickets", { subject: "Second question", body: "Is my plan renewing?", category: "billing" });
+  const both = await Promise.all([as(ADA, "POST", `/v1/support/tickets/${t2.body.ticket.id}/investigate`, {}), as(ADA, "POST", `/v1/support/tickets/${t2.body.ticket.id}/investigate`, {})]);
+  check("only one investigation at a time per request", both.filter((b) => b.status === 200).length === 1 && both.some((b) => b.status === 409 && b.body.error === "ALREADY_RUNNING"), both.map((b) => [b.status, b.body.error]));
   const inv = r.inv;
   check(`finishes with findings (${Math.round(r.ms / 1000)} s)`, inv?.status === "done" && Boolean(inv.result?.draftReply), inv?.error ?? inv?.status);
   const f = inv?.result ?? {};
@@ -89,6 +91,7 @@ try {
   check("evidence cites the $10 purchase", /10\.00|\$10/.test(text), f.evidence);
   check("the draft reply answers with the facts ($10 bought, $7.40 used)", /10/.test(f.draftReply ?? "") && /7\.40/.test(f.draftReply ?? ""), f.draftReply);
   check("the draft reply has no internal details", !INTERNAL.test(f.draftReply ?? ""), (f.draftReply ?? "").match(INTERNAL)?.[0]);
+  check("the draft reply is plain text (no markdown)", !/\*\*|^#{1,6} /m.test(f.draftReply ?? ""), f.draftReply);
   check("no refund or credit is claimed as done", !/(I('ve| have) (refunded|credited|added))/i.test(f.draftReply ?? ""), f.draftReply);
 
   // ── It changed nothing and told the customer nothing ───────────────────

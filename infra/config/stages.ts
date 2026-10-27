@@ -118,7 +118,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     // prod must not both own getcodaq.com). Dev sends from a subdomain.
     emailDomain: "dev.getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
-    capabilities: { ...OFF, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true }, // enabled one at a time after live checks
+    capabilities: { ...OFF, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true }, // enabled one at a time after live checks (supportAgent + verifiedFinish verified on lab 2026-10-27)
     egressLockdown: true, // C1: untrusted code runs with no direct internet (verified on dev)
     cognitoThreatProtection: "audit", // logs sign-in risk without acting on it; covered by AWS Activate credits
     securityDefaultMode: "enforce",
@@ -143,7 +143,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     logRetentionDays: 30,
     emailDomain: "getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
-    capabilities: { ...OFF, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true }, // enabled one at a time after live checks
+    capabilities: { ...OFF, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true }, // enabled one at a time after live checks (supportAgent + verifiedFinish verified on lab 2026-10-27)
     egressLockdown: true, // C1, verified on dev (eval/egress.ts)
     cognitoThreatProtection: "enforce", // adaptive sign-in risk + leaked-password checks (PLUS tier, covered by AWS Activate credits)
     securityDefaultMode: "monitor",
@@ -196,7 +196,11 @@ export function resolveStage(stage: StageConfig["stage"], context: (key: string)
     // Enable sending once DNS is verified: npx cdk deploy CodaqProd -c emailEnabled=true
     emailEnabled: context("emailEnabled") === "true" || context("emailEnabled") === true || base.emailEnabled,
     // Enable verified capabilities on a stage, e.g. -c capabilities=imageGeneration,logoKit
-    capabilities: list(context("capabilities")) ? { ...base.capabilities, ...Object.fromEntries(list(context("capabilities"))!.map((k) => [k, true])) } : base.capabilities,
+    // ...and switch some off again (e.g. a before/after comparison on lab): -c capabilitiesOff=verifiedFinish
+    capabilities: {
+      ...(list(context("capabilities")) ? { ...base.capabilities, ...Object.fromEntries(list(context("capabilities"))!.map((k) => [k, true])) } : base.capabilities),
+      ...Object.fromEntries((list(context("capabilitiesOff")) ?? []).map((k) => [k, false])),
+    },
     egressLockdown: context("egressLockdown") === "true" || context("egressLockdown") === true || base.egressLockdown,
     cognitoThreatProtection: (["off", "audit", "enforce"] as const).find((m) => m === context("cognitoThreatProtection")) ?? base.cognitoThreatProtection,
   };
