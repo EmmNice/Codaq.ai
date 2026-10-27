@@ -45,7 +45,7 @@ export function selfCheckPrompt(f: Facts): string | null {
       ? "Before you finish: you changed files after your last successful check, so nothing in your summary is verified yet."
       : "Before you finish: review the whole change once.",
     `Now ${steps.join("; then ")}.`,
-    "Fix what fails (root cause, smallest change) and rerun the same check. Then finish with your <summary>: say exactly which checks you ran and what they showed, and plainly list anything that still fails or that you couldn't check.",
+    "Fix what fails (root cause, smallest change) and rerun the same check. Then finish with your <summary> of the WHOLE task, not just this check: lead with what you built or changed for the request, then any fixes this check led to; say which checks you ran and what they showed, and plainly list anything that still fails or that you couldn't check.",
   ].join(" ");
 }
 
