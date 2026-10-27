@@ -1128,9 +1128,10 @@ export async function runToolAgent(
   const taskTotals = { parts: part, chargedMicro: prior.chargedMicro + settled.chargedMicro, rawMicro: prior.rawMicro + thisRaw, ms: prior.ms + (Date.now() - startedAt) };
   const withinBudget = taskTotals.chargedMicro < Math.round((longCfg?.longTaskMaxUsd ?? 15) * 1_000_000);
   let next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[] } | null = null;
-  if (
-    shouldContinue({ enabled: maxParts > 1, stopped: result.stopped, part, maxParts, agent: route.mode === "agent", readOnly, securityOnly: freeTask, progress: changed.length + ctx.deleted.size > 0, withinBudget })
-  ) {
+  const continueArgs = { enabled: maxParts > 1, stopped: result.stopped, part, maxParts, agent: route.mode === "agent", readOnly, securityOnly: freeTask, progress: changed.length + ctx.deleted.size > 0, withinBudget };
+  // Diagnosable: a part that stopped for time and didn't continue says which condition stopped it.
+  if (result.stopped === "time" && !shouldContinue(continueArgs)) console.log(JSON.stringify({ event: "LONG_TASK_NOT_CONTINUED", generationId: job.generationId, capability: capability("longTasks"), configParts: longCfg?.longTaskParts ?? null, ...continueArgs }));
+  if (shouldContinue(continueArgs)) {
     const unread = [...pendingMessages.splice(0), ...(await pollSteer().catch(() => []))].map((m) => m.text);
     next = {
       generationId: newId(),
