@@ -204,8 +204,8 @@ export async function addMessage(input: {
 }): Promise<TicketHeader> {
   const { header } = await getTicket(input.id);
   if (input.requireSub && header.sub !== input.requireSub) throw new HttpError(404, "TICKET_NOT_FOUND", "That support request doesn't exist.");
-  if (header.status === "closed" && input.author === "customer") {
-    throw new HttpError(409, "TICKET_CLOSED", "This request is closed. Reopen it or start a new one.");
+  if ((header.status === "closed" || header.status === "resolved") && input.author === "customer") {
+    throw new HttpError(409, "TICKET_CLOSED", `This request is ${header.status}. If you still need help, start a new request.`);
   }
   if (header.messageCount >= SUPPORT_LIMITS.maxMessages) throw new HttpError(409, "TICKET_FULL", "This request has too many messages. Please open a new one.");
 

@@ -17,7 +17,7 @@ import { notifyStaff } from "../lib/notify.js";
 import { staffDirectory } from "./staff-profile.js";
 import { renderLayout, escapeHtml, paragraph, muted, button } from "@codaq/core";
 import { staffAudit } from "./common.js";
-import type { Staff } from "./rbac.js";
+import { can, type Staff } from "./rbac.js";
 
 export const StaffReplyBody = z.object({ body: z.string().trim().min(1).max(8000), internal: z.boolean().default(false) });
 export const TicketUpdateBody = z
@@ -26,6 +26,8 @@ export const TicketUpdateBody = z
     priority: z.enum(TICKET_PRIORITIES as unknown as [TicketPriority, ...TicketPriority[]]).optional(),
     assignToMe: z.boolean().optional(),
     unassign: z.boolean().optional(),
+    /** A supervisor (staff:manage) reassigning a case someone else holds must say why. */
+    overrideReason: z.string().trim().min(5).max(500).optional(),
   })
   .refine((b) => b.status || b.priority || b.assignToMe || b.unassign, "Nothing to change");
 
@@ -83,6 +85,8 @@ const who = (staff: Staff) => ({ byName: staff.name ?? staff.email, byEmail: sta
 /** Hand a ticket to another department, or to a specific person, with a note on what's been done. */
 export async function transferTicket(staff: Staff, id: string, body: z.infer<typeof TransferBody>) {
   const { header } = await getTicket(id);
+  // Only the person handling it (or a supervisor) hands it over; the note is the reason.
+  assertCanTakeFrom(staff, header, body.note);
   let person: { sub: string; name: string; email: string } | null = null;
   if (body.assigneeSub) {
     const p = (await staffDirectory()).find((x) => x.sub === body.assigneeSub && x.fullName);
@@ -168,8 +172,24 @@ export async function staffReply(staff: Staff, id: string, body: z.infer<typeof 
   return ticketDetail(id);
 }
 
+/** Whether this staff member holds the case. */
+const holds = (staff: Staff, t: { assigneeSub?: string; assignee?: string }) => (t.assigneeSub ? t.assigneeSub === staff.sub : Boolean(t.assignee) && t.assignee === staff.email);
+
+/**
+ * A case someone else is handling stays theirs until they release or hand it over. Only a
+ * supervisor (staff management) can take it from them, with a reason, and it's recorded.
+ */
+function assertCanTakeFrom(staff: Staff, t: { assigneeSub?: string; assignee?: string; assigneeName?: string }, overrideReason?: string) {
+  if (!(t.assigneeSub || t.assignee) || holds(staff, t)) return null;
+  const who = t.assigneeName ?? t.assignee;
+  if (!can(staff, "staff:manage")) throw new HttpError(409, "CASE_HELD", `${who} is handling this case. Ask them to release it or hand it to you.`);
+  if (!overrideReason) throw new HttpError(400, "REASON_REQUIRED", `${who} is handling this case. Give a reason to reassign it as a supervisor.`);
+  return who;
+}
+
 export async function updateTicket(staff: Staff, id: string, body: z.infer<typeof TicketUpdateBody>) {
   const { header } = await getTicket(id);
+  const overriddenFrom = body.assignToMe || body.unassign ? assertCanTakeFrom(staff, header, body.overrideReason) : null;
   if (body.status && !canSetStatus("staff", header.status, body.status)) {
     throw new HttpError(409, "INVALID_STATUS", `Can't move a ${header.status} ticket to ${body.status}.`);
   }
@@ -180,9 +200,9 @@ export async function updateTicket(staff: Staff, id: string, body: z.infer<typeo
   });
   if (body.assignToMe) {
     const from = header.assigneeName ?? header.assignee;
-    await addTicketEvent(id, { kind: "assigned", ...who(staff), from: from ?? "nobody", to: staff.name ?? staff.email, ...(from && header.assigneeSub !== staff.sub ? { note: `Taken over from ${from}.` } : {}) });
+    await addTicketEvent(id, { kind: "assigned", ...who(staff), from: from ?? "nobody", to: staff.name ?? staff.email, ...(overriddenFrom ? { note: `Supervisor reassigned it from ${overriddenFrom}: ${body.overrideReason}` } : {}) });
   }
-  if (body.unassign) await addTicketEvent(id, { kind: "unassigned", ...who(staff), from: header.assigneeName ?? header.assignee ?? "nobody" });
+  if (body.unassign) await addTicketEvent(id, { kind: "unassigned", ...who(staff), from: header.assigneeName ?? header.assignee ?? "nobody", ...(overriddenFrom ? { note: `Supervisor released it: ${body.overrideReason}` } : {}) });
   if (body.status && body.status !== header.status) await addTicketEvent(id, { kind: "status", ...who(staff), from: header.status, to: body.status });
   if (body.priority && body.priority !== header.priority) await addTicketEvent(id, { kind: "priority", ...who(staff), from: header.priority, to: body.priority });
   await staffAudit(staff, "SUPPORT_UPDATE", id, { ref: header.ref, from: { status: header.status, priority: header.priority, assignee: header.assignee ?? null }, change: body });
