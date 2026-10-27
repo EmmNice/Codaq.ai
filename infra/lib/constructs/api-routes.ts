@@ -1,5 +1,5 @@
-import { CfnOutput, Lazy, NestedStack, Names, Stack, aws_apigatewayv2 as apigw, aws_apigatewayv2_integrations as integrations, aws_lambda as lambda, type aws_apigatewayv2_authorizers as authorizers } from "aws-cdk-lib";
-import type { Construct } from "constructs";
+import { Aspects, CfnOutput, Lazy, NestedStack, Names, Stack, aws_apigatewayv2 as apigw, aws_apigatewayv2_integrations as integrations, aws_lambda as lambda, type aws_apigatewayv2_authorizers as authorizers } from "aws-cdk-lib";
+import type { Construct, IConstruct } from "constructs";
 
 /**
  * The customer HTTP API's routes, integrations and invoke permissions, in their own nested stack.
@@ -33,6 +33,15 @@ export class ApiRoutes extends NestedStack {
     // The routes reference the authorizer; this makes its parameter exist in both phases, so the
     // refactor (step 2) doesn't have to add one (CloudFormation doesn't allow that).
     new CfnOutput(this, "AuthorizerId", { value: Lazy.string({ produce: () => props.authorizer.authorizerId }) });
+    // Every integration of this API gets a description (in both phases, so the refactor moves them
+    // unchanged; on CodaqDev it was set while diagnosing the refactor).
+    Aspects.of(Stack.of(scope)).add({
+      visit: (n: IConstruct) => {
+        if (n instanceof apigw.CfnIntegration && (n.node.path.includes("/Platform/Http/") || n.node.path.includes("/Platform/ApiRoutes/"))) {
+          n.description = `Codaq customer API: ${n.node.scope?.node.id ?? "integration"}`;
+        }
+      },
+    });
   }
 
   /** A Lambda integration for `fn`, with one invoke permission per function for this API. */
