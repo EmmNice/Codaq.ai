@@ -29,7 +29,7 @@ const SERVICES = [
 
 const CONTROLS = [
   { icon: ShieldCheck, title: "Isolated previews", body: "Code you generate never runs with access to your account." },
-  { icon: Users, title: "Team workspaces", body: "Invite collaborators to build on shared projects." },
+  { icon: Users, title: "Team workspaces", body: "Invite collaborators as Admin, Developer or Viewer." },
   { icon: Lock, title: "Two-factor sign-in", body: "Protect your account with an authenticator app." },
   { icon: ScrollText, title: "Security checks", body: "Generated code is scanned for leaked keys and common flaws." },
 ];

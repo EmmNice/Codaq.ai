@@ -36,6 +36,7 @@ export function AmbassadorApply() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [emailed, setEmailed] = useState(false);
   // The form only opens after "Apply now", and only for signed-in Codaq accounts.
   const [applying, setApplying] = useState(false);
   const router = useRouter();
@@ -63,7 +64,8 @@ export function AmbassadorApply() {
     const links = form.links.split(/[\s,]+/).map((l) => l.trim()).filter(Boolean).map((l) => (/^https?:\/\//.test(l) ? l : `https://${l}`));
     setBusy(true);
     try {
-      await api("/community/ambassador", { body: { ...form, community: form.community || undefined, links } });
+      const r = await api<{ emailed?: boolean }>("/community/ambassador", { body: { ...form, community: form.community || undefined, links } });
+      setEmailed(Boolean(r.emailed));
       setDone(true);
     } catch (err) {
       setError(err instanceof ApiError ? err.message.replace(/^.*?: /, "") : "That didn't send. Please try again.");
@@ -85,7 +87,7 @@ export function AmbassadorApply() {
         <CheckCircle2 className="mx-auto size-10 text-success" />
         <h3 className="mt-4 text-xl font-semibold text-white">{status === "approved" ? "You're a Codaq Ambassador!" : "Thank you for applying!"}</h3>
         <p className="mt-2 text-slate">
-          {status === "approved" ? "Welcome aboard. Check your email for next steps." : "We're so happy you want to join us. We've emailed you a confirmation, and our team will get back to you soon."}
+          {status === "approved" ? "Welcome aboard. Check your email or the Ambassadors page for next steps." : `We're so happy you want to join us. ${emailed ? "We've emailed you a confirmation, and o" : "O"}ur team will get back to you soon.`}
         </p>
       </div>
     );

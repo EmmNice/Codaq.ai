@@ -128,7 +128,7 @@ export default function PricingPage() {
             ))}
           </table>
         </div>
-        <p className="mt-3 text-xs text-slate">Prices in US dollars. Newer models are added to Scale and Team as they become available.</p>
+        <p className="mt-3 text-xs text-slate">Prices in US dollars. Newer models are added to Team as they become available.</p>
       </section>
 
       <section className="mx-auto mt-16 grid max-w-6xl gap-5 px-5 md:grid-cols-3">

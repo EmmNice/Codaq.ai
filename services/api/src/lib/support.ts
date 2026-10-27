@@ -13,7 +13,7 @@
 import { GetCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { departmentForCategory, isDepartment, keys, statusAfterMessage, SUPPORT_LIMITS, ticketRef, type Department, type TicketCategory, type TicketPriority, type TicketStatus } from "@codaq/core";
 import { PutCommand } from "@aws-sdk/lib-dynamodb";
-import { ddb, newId, nowIso, ttlIn } from "./db.js";
+import { ddb, encodeCursor, newId, nowIso, queryFill, ttlIn } from "./db.js";
 import { env } from "./env.js";
 import { HttpError } from "./http.js";
 
@@ -296,17 +296,13 @@ export async function setTicketFields(
 }
 
 export async function listCustomerTickets(sub: string): Promise<TicketHeader[]> {
-  const res = await ddb.send(
-    new QueryCommand({
-      TableName: env.tableName,
-      IndexName: "GSI1",
-      KeyConditionExpression: "GSI1PK = :pk AND begins_with(GSI1SK, :t)",
-      ExpressionAttributeValues: { ":pk": `USER#${sub}`, ":t": "TICKET#" },
-      ScanIndexForward: false,
-      Limit: 50,
-    }),
+  // Newest first; a customer with a long history still sees their last 200 requests.
+  const { items } = await queryFill(
+    { TableName: env.tableName, IndexName: "GSI1", KeyConditionExpression: "GSI1PK = :pk AND begins_with(GSI1SK, :t)", ExpressionAttributeValues: { ":pk": `USER#${sub}`, ":t": "TICKET#" }, ScanIndexForward: false, Limit: 100 },
+    200,
+    2,
   );
-  return (res.Items ?? []).map(headerView);
+  return items.slice(0, 200).map(headerView);
 }
 
 export async function listInbox(status: string | undefined, cursor?: string, channel?: string, opts: { department?: string; assigneeSub?: string } = {}) {
@@ -325,8 +321,9 @@ export async function listInbox(status: string | undefined, cursor?: string, cha
     ...(dep ? { ":dep": dep, ...Object.fromEntries(legacyCats.map((c, i) => [`:lc${i}`, c])) } : {}),
     ...(opts.assigneeSub ? { ":me": opts.assigneeSub } : {}),
   };
-  const res = await ddb.send(
-    new QueryCommand({
+  // Filters apply after Limit, so keep reading until the page has tickets (or the index ends).
+  const res = await queryFill(
+    {
       TableName: env.tableName,
       IndexName: "GSI2",
       KeyConditionExpression: "GSI2PK = :pk",
@@ -336,12 +333,10 @@ export async function listInbox(status: string | undefined, cursor?: string, cha
       ScanIndexForward: false,
       Limit: 100,
       ExclusiveStartKey: cursor ? JSON.parse(Buffer.from(cursor, "base64url").toString()) : undefined,
-    }),
+    },
+    filters.length ? 50 : 1,
   );
-  return {
-    tickets: (res.Items ?? []).map(headerView),
-    cursor: res.LastEvaluatedKey ? Buffer.from(JSON.stringify(res.LastEvaluatedKey)).toString("base64url") : null,
-  };
+  return { tickets: res.items.map(headerView), cursor: encodeCursor(res.lastKey) };
 }
 
 /** Counter of new tickets for the abuse guard. Returns the count after incrementing. */

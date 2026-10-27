@@ -15,7 +15,7 @@ If you don't choose, Codaq uses **Auto**. Codaq never switches to Max on its own
 
 ## Modes by plan
 
-- **Free** uses Auto, which on Free builds with Claude Haiku 4.5 and a smaller step budget. Modes aren't available on Free.
+- **Free** uses Auto, which on Free builds with OpenAI GPT-OSS 120B and a smaller step budget. Modes aren't available on Free.
 - **Plus and Pay as you go** have Auto and Codaq Fast.
 - **Scale** adds Codaq Pro.
 - **Team** has all three, including Codaq Max (and the Claude Opus models it uses).

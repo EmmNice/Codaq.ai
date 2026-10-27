@@ -23,13 +23,13 @@ Every change the agent makes is saved as a new version, so you can always go bac
 | Next.js | No | No | Vercel builds it |
 | Django, Vue, Java, Kotlin, Rust | No | No | Download only |
 
-Not available yet: custom domains for apps published on Codaq, and native mobile apps. Codaq can work on your GitHub and GitLab repositories and open pull requests (see [Working on GitHub and GitLab repositories](/docs/publishing/github-and-gitlab)). A companion mobile app for iOS and Android covers the core build loop (chat, preview and publish) for your existing account.
+Not available yet: building native mobile apps. Custom domains for apps published on Codaq are available on paid plans. Codaq can work on your GitHub and GitLab repositories and open pull requests (see [Working on GitHub and GitLab repositories](/docs/publishing/github-and-gitlab)). A companion mobile app for iOS and Android covers the core build loop (chat, preview and publish) for your existing account.
 
 ## What it costs
 
 Every account starts with **$5 of free AI credit**, no card needed. AI work is paid from credit: each request is charged by the tokens it uses, plus workspace time when the agent builds. Paid plans add monthly credit and unlock the agent, stronger models and team features. Subscribers can top up with extra credit if a month's credit runs out. See [Plans and what they include](/docs/billing/plans) and [Credits and how usage is charged](/docs/billing/credits-and-usage).
 
-> **Note:** The agent is included on every plan. On Free it builds with Claude Haiku 4.5 and a smaller step budget per task, paid from your $5 of credit.
+> **Note:** The agent is included on every plan. On Free it builds with OpenAI GPT-OSS 120B and a smaller step budget per task, paid from your $5 of credit.
 
 ## Next steps
 

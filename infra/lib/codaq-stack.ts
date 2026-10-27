@@ -127,7 +127,7 @@ export class CodaqStack extends Stack {
     const broadcastName = resourceName(config, "broadcast");
     const broadcast = new ServiceFunction(this, "Broadcast", { config, table: data.table, entry: "jobs/broadcast.ts", handler: "main", timeout: Duration.minutes(15) });
     const f = platform.functions;
-    for (const fn of [f.worker, f.app, f.support, f.billing, f.webhook, f.renewals, f.export, f.recap, broadcast, ...customers.emailTriggers]) {
+    for (const fn of [f.worker, f.app, f.support, f.assistant, f.billing, f.webhook, f.renewals, f.export, f.recap, broadcast, ...customers.emailTriggers]) {
       email.grantSend(fn);
       for (const [k, v] of Object.entries(email.env(config))) fn.addEnvironment(k, v);
       // Logo and other email assets are served by the web app (until the custom domain is live).

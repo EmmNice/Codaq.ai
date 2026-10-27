@@ -310,7 +310,7 @@ function ExportAppsPanel() {
         if (r.status === "ready" && r.url) {
           setNotice(`Downloading ${r.count ?? ""} app${r.count === 1 ? "" : "s"}. The link works until ${new Date(r.expiresAt).toLocaleDateString()}.`);
           void WebBrowser.openBrowserAsync(r.url);
-        } else if (r.status === "pending") setNotice("Your export is still being prepared. We'll email you when it's ready.");
+        } else if (r.status === "pending") setNotice("Your export is still being prepared. You'll get a notification (and an email) when it's ready.");
         else setError("That export didn't finish. Start a new one.");
       })
       .catch((e: unknown) => alive && setError(userMessage(e)));

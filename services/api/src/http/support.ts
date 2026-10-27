@@ -113,9 +113,9 @@ export const main = handler(async (event: AuthedEvent) => {
       if (!profile) throw new HttpError(404, "PROFILE_NOT_FOUND");
       if (profile.status === "BANNED") throw new HttpError(403, "ACCOUNT_BLOCKED", "This account is closed.");
       const p = profile as typeof profile & { username?: string };
-      const application = await submitApplication(me.sub, { email: p.email, username: p.username }, body);
+      const { emailed, ...application } = await submitApplication(me.sub, { email: p.email, username: p.username }, body);
       await notifyStaff(`Codaq: new Ambassador application (${p.email})`, `${body.fullName} (${p.email}, ${body.country}, ${body.role}) applied to be a Codaq Ambassador.\n\nReview it in the console: Community → Ambassadors.`);
-      return json(201, { application });
+      return json(201, { application, emailed });
     }
 
     // Live chat with the Codaq team: paid plans only (Free is told to upgrade).
