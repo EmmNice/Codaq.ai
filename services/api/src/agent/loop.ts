@@ -474,7 +474,11 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
     }
 
     if (res.stopReason === "max_tokens") {
-      messages.push({ role: "user", content: [{ text: "Your reply was cut off at the length limit. Continue with smaller steps (one file per write_file call)." }] });
+      // A reply cut off mid tool call still carries the toolUse block, and the model provider
+      // rejects the next request unless every toolUse gets a toolResult (ValidationException, seen
+      // in the long-task eval). Answer each one as not run, then ask for smaller steps.
+      const cut: ContentBlock[] = uses.map((u2) => ({ toolResult: { toolUseId: u2.toolUse!.toolUseId, status: "error", content: [{ text: JSON.stringify({ ok: false, error: "Your reply was cut off before this call was complete, so it was not run." }) }] } }) as ContentBlock);
+      messages.push({ role: "user", content: [...cut, { text: "Your reply was cut off at the length limit. Continue with smaller steps (one file per write_file call)." }] });
       continue;
     }
 
