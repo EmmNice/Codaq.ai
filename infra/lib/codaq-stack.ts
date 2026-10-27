@@ -1,3 +1,4 @@
+import * as fs from "node:fs";
 import * as path from "node:path";
 import {
   Aspects,
@@ -89,14 +90,18 @@ export class CodaqStack extends Stack {
       ? new StaticSite(this, "Console", {
           config,
           siteName: "console",
+          pages: sitePages(path.join(REPO_ROOT, "apps/console/out")),
           frameOption: cloudfront.HeadersFrameOption.DENY,
           contentSecurityPolicy: [
             "default-src 'self'",
+            // Inline scripts: each page also carries a <meta> CSP with the hashes of its own inline
+            // scripts (apps/console/scripts/csp-hashes.mjs), which is the policy that actually decides.
             "script-src 'self' 'unsafe-inline'",
             "style-src 'self' 'unsafe-inline'",
             "font-src 'self' data:",
             "img-src 'self' data:",
-            `connect-src 'self' https://cognito-idp.${Aws.REGION}.amazonaws.com https://*.execute-api.${Aws.REGION}.amazonaws.com`,
+            // The admin API is served from the console's own address (/v1/*), so only sign-in leaves it.
+            `connect-src 'self' https://cognito-idp.${Aws.REGION}.amazonaws.com`,
             "frame-ancestors 'none'",
             "form-action 'self'",
             "base-uri 'self'",
@@ -199,7 +204,9 @@ export class CodaqStack extends Stack {
       staffPool: staff.userPool,
       staffClient: staff.consoleClient,
       customerPool: customers.userPool,
-      allowedOrigins: [...(console_ ? [console_.url] : []), ...config.consoleOrigins],
+      // The bundled console calls the admin API through its own address (same origin, no CORS);
+      // these are only for a console hosted elsewhere or run locally.
+      allowedOrigins: config.consoleOrigins,
       runner,
       appsBucket: apps.bucket,
       appsBaseUrl: apps.baseUrl,
@@ -301,8 +308,9 @@ export class CodaqStack extends Stack {
       region: Aws.REGION,
       staffPoolId: staff.userPool.userPoolId,
       staffClientId: staff.consoleClient.userPoolClientId,
-      adminApiUrl: admin.url,
+      adminApiUrl: console_.url, // /v1/* on the console's own address goes to the admin API
     });
+    console_?.proxyApi("/v1/*", admin.url);
 
     // ── Health alarms ─────────────────────────────────────────────────────────
     // Named codaq-<stage>-… so the staff console can show their state (Platform settings).
@@ -381,4 +389,15 @@ export class CodaqStack extends Stack {
     output("AlertsTopicArn", alerts.topicArn, "SNS topic for on-call alerts");
     output("AlertsDeliveryCheckQueueUrl", monitoring.deliveryCheckQueue.queueUrl, "SQS queue subscribed to alerts (automated delivery test)");
   }
+}
+
+/** The pages of a static export ("/", "/login", "/users/view", …), read from its .html files. */
+function sitePages(dir: string): string[] {
+  if (!fs.existsSync(dir)) throw new Error(`${dir} is missing: build the site first (npm run prebuild).`);
+  const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(d, e.name);
+    if (e.isDirectory()) return e.name === "_next" ? [] : walk(p);
+    return e.name.endsWith(".html") && e.name !== "404.html" ? [p] : [];
+  });
+  return walk(dir).map((f) => "/" + path.relative(dir, f).replace(/\\/g, "/").replace(/\.html$/, "")).map((p) => (p === "/index" ? "/" : p));
 }

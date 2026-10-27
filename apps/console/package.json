@@ -6,7 +6,7 @@
   "description": "Codaq Console: staff dashboard. Talks to the platform only through the Admin API, so it can be hosted anywhere.",
   "scripts": {
     "dev": "next dev -p 3001",
-    "build": "next build",
+    "build": "next build && node scripts/csp-hashes.mjs",
     "start": "next start -p 3001",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."

@@ -53,12 +53,12 @@ export class AdminApi extends Construct {
     const api = new apigw.HttpApi(this, "Api", {
       apiName: resourceName(config, "admin"),
       description: "Codaq Admin API for the staff console",
-      corsPreflight: {
+      corsPreflight: props.allowedOrigins.length ? {
         allowOrigins: props.allowedOrigins,
         allowMethods: [apigw.CorsHttpMethod.GET, apigw.CorsHttpMethod.POST, apigw.CorsHttpMethod.PUT, apigw.CorsHttpMethod.DELETE],
         allowHeaders: ["authorization", "content-type", "idempotency-key"],
         maxAge: Duration.hours(1),
-      },
+      } : undefined,
     });
     (api.defaultStage!.node.defaultChild as apigw.CfnStage).defaultRouteSettings = { throttlingRateLimit: 20, throttlingBurstLimit: 40 };
 

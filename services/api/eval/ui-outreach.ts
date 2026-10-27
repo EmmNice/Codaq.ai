@@ -51,6 +51,10 @@ const sp = (await import("@sparticuz/chromium")).default;
 const browser = await chromium.launch({ executablePath: await sp.executablePath(), args: sp.args.filter((a) => a !== "--single-process") });
 const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
 const apiErrors: string[] = [];
+const cspBlocks: string[] = [];
+const apiHosts = new Set<string>();
+page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) cspBlocks.push(m.text().slice(0, 200)); });
+page.on("request", (r) => { if (new URL(r.url()).pathname.startsWith("/v1/")) apiHosts.add(new URL(r.url()).origin); });
 page.on("response", (r) => {
   if (r.url().includes("/v1/") && r.status() >= 400) apiErrors.push(`${r.status()} ${new URL(r.url()).pathname}`);
 });
@@ -88,7 +92,17 @@ try {
   check("Preview shows the email filled in, with the footer", /How did your first build go|first build/i.test(sample + panel) && /Unsubscribe from these emails/.test(sample), sample.slice(0, 200));
   check("Preview explains what still blocks sending", (await page.getByText("Before you can send:").count()) === 1);
   await page.screenshot({ path: "/projects/sandbox/logs/ui-outreach.png", fullPage: false });
-  check("no failed API calls on the page", apiErrors.length === 0, apiErrors);
+  // The other main pages load under the stricter policy too (a growth admin sees some as "no access").
+  for (const path of ["/", "/users", "/support", "/settings", "/audit", "/profile"]) {
+    await page.goto(`${CONSOLE}${path}`, { waitUntil: "networkidle" });
+    await page.waitForTimeout(800);
+  }
+  const forbidden = (e: string) => e.startsWith("403 ");
+  check("no failed API calls on the page", apiErrors.filter((e) => !forbidden(e)).length === 0, apiErrors);
+  check("the admin API is reached through the console's own address", apiHosts.size === 1 && apiHosts.has(CONSOLE), [...apiHosts]);
+  check("nothing on the page is blocked by the security policy", cspBlocks.length === 0, cspBlocks);
+  const injected = await page.evaluate(() => { const s = document.createElement("script"); s.textContent = "window.__injected = 1"; document.head.appendChild(s); return (window as unknown as { __injected?: number }).__injected ?? 0; });
+  check("an injected inline script is blocked", injected === 0, injected);
 } catch (e) {
   check("the browser flow ran", false, (e as Error).message.slice(0, 300));
   await page.screenshot({ path: "/projects/sandbox/logs/ui-outreach-error.png" }).catch(() => undefined);
