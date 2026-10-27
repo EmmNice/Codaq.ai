@@ -7,7 +7,7 @@ import { Briefcase, Loader2 } from "lucide-react";
 import { Alert, cn } from "@codaq/ui";
 import { Shell } from "@/components/shell";
 import { useStaff } from "@/components/staff-session";
-import { Card, day, ErrorNote, inputClass, Loading, Pill, Table, Tabs, Td, usd, useLoad, when } from "@/components/ui";
+import { Card, day, ErrorNote, inputClass, Loading, Pill, ReasonDialog, Table, Tabs, Td, usd, useLoad, when } from "@/components/ui";
 import { DEPARTMENT_LABELS, DEPARTMENTS, type Department } from "@codaq/core";
 import { adminApi, can, type Assignee, type TicketCustomer, type TicketDetail } from "@/lib/admin-api";
 
@@ -120,6 +120,7 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
   const [opening, setOpening] = useState(false);
   const [data, setData] = useState<TicketDetail | null>(null);
   const [handover, setHandover] = useState(false);
+  const [override, setOverride] = useState<"take" | "release" | null>(null);
   const [reply, setReply] = useState("");
   const [internal, setInternal] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -152,6 +153,11 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
   const t = data.ticket;
   // Only the staff member who has taken the case writes to the customer.
   const takenByMe = t.assigneeSub ? t.assigneeSub === staff.sub : Boolean(t.assignee) && t.assignee === staff.email;
+  const held = Boolean(t.assigneeSub || t.assignee);
+  const holder = t.assigneeName ?? t.assignee;
+  // A case someone else holds stays theirs until they release or hand it over; supervisors can reassign with a reason.
+  const supervisor = can.manageStaff(staff.role);
+  const mayManage = !held || takenByMe || supervisor;
 
   const openCase = async () => {
     setOpening(true);
@@ -198,17 +204,23 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
           {canWrite && !takenByMe && (
             <div className="flex flex-wrap items-center gap-3 border-t border-line-soft bg-accent/[0.06] px-4 py-3">
               <p className="min-w-0 flex-1 text-xs text-slate-2">
-                {t.assigneeName || t.assignee ? (
+                {held ? (
                   <>
-                    <span className="text-white">{t.assigneeName ?? t.assignee}</span> is handling this case. Take it over to reply to the customer; you can still add internal notes.
+                    <span className="text-white">{holder}</span> is handling this case. It stays theirs until they release it or hand it to you. You can still add internal notes.
                   </>
                 ) : (
                   "Take this case to reply to the customer. The customer will see your first name."
                 )}
               </p>
-              <button type="button" disabled={busy} onClick={() => act(() => adminApi.updateTicket(id, { assignToMe: true }))} className="btn-primary px-3 py-1.5 text-xs">
-                {t.assigneeName || t.assignee ? "Take over" : "Take the case"}
-              </button>
+              {!held ? (
+                <button type="button" disabled={busy} onClick={() => act(() => adminApi.updateTicket(id, { assignToMe: true }))} className="btn-primary px-3 py-1.5 text-xs">
+                  Take the case
+                </button>
+              ) : supervisor ? (
+                <button type="button" disabled={busy} onClick={() => setOverride("take")} className="btn-outline px-3 py-1.5 text-xs" title="Supervisor: reassign with a reason (recorded)">
+                  Reassign to me (supervisor)
+                </button>
+              ) : null}
             </div>
           )}
           {canWrite ? (
@@ -254,12 +266,14 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
                 </select>
               </label>
               <div className="flex flex-wrap gap-2">
-                {t.assignee ? (
-                  <button type="button" disabled={busy} onClick={() => act(() => adminApi.updateTicket(id, { unassign: true }))} className="btn-ghost px-2 py-1 text-xs">Release case</button>
-                ) : (
+                {takenByMe ? (
+                  <button type="button" disabled={busy} onClick={() => act(() => adminApi.updateTicket(id, { unassign: true }))} className="btn-ghost px-2 py-1 text-xs" title="Make it available for someone else">Release case</button>
+                ) : !held ? (
                   <button type="button" disabled={busy} onClick={() => act(() => adminApi.updateTicket(id, { assignToMe: true }))} className="btn-ghost px-2 py-1 text-xs">Take the case</button>
-                )}
-                <button type="button" disabled={busy} onClick={() => setHandover((v) => !v)} className="rounded-md border border-accent/40 px-2 py-1 text-xs text-accent-300 hover:bg-accent/10">Hand over…</button>
+                ) : supervisor ? (
+                  <button type="button" disabled={busy} onClick={() => setOverride("release")} className="btn-ghost px-2 py-1 text-xs">Release (supervisor)</button>
+                ) : null}
+                {mayManage && <button type="button" disabled={busy} onClick={() => setHandover((v) => !v)} className="rounded-md border border-accent/40 px-2 py-1 text-xs text-accent-300 hover:bg-accent/10">Hand over…</button>}
                 {t.status !== "resolved" && t.status !== "closed" && (
                   <button type="button" disabled={busy} onClick={() => act(() => adminApi.updateTicket(id, { status: "resolved" }))} className="rounded-md border border-success/40 px-2 py-1 text-xs text-success hover:bg-success/10">Mark resolved</button>
                 )}
@@ -286,6 +300,17 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
             </div>
           )}
           <History events={data.events ?? []} />
+          <ReasonDialog
+            open={Boolean(override)}
+            title={override === "take" ? `Reassign this case to yourself?` : "Release this case?"}
+            description={`${data.ticket.assigneeName ?? data.ticket.assignee ?? "Someone"} is handling it. As a supervisor you can ${override === "take" ? "take it" : "release it"}; your reason is recorded in the history and audit log.`}
+            confirmLabel={override === "take" ? "Reassign to me" : "Release"}
+            onClose={() => setOverride(null)}
+            onConfirm={async (reason) => {
+              await act(() => adminApi.updateTicket(id, override === "take" ? { assignToMe: true, overrideReason: reason } : { unassign: true, overrideReason: reason }));
+              setOverride(null);
+            }}
+          />
         </Card>
         </div>
       </div>

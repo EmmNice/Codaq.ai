@@ -237,7 +237,7 @@ function TicketThread({ id, categories, onBack }: { id: string; categories: Reco
       setBusy(false);
     }
   };
-  const setStatus = async (status: "open" | "closed") => {
+  const setStatus = async (status: "closed") => {
     setBusy(true);
     try {
       setData(await support.setStatus(id, status));
@@ -269,7 +269,7 @@ function TicketThread({ id, categories, onBack }: { id: string; categories: Reco
         {data.messages.map((m) => (
           <li key={m.id} className={cn("rounded-2xl border p-4", m.author === "staff" ? "border-pink/30 bg-pink/[0.06]" : "border-line bg-white/[0.02]")}>
             <p className="text-xs text-slate">
-              <span className={cn("font-semibold", m.author === "staff" ? "text-pink" : "text-white")}>{m.author === "staff" ? "Codaq Support" : "You"}</span> · {timeAgo(m.createdAt)}
+              <span className={cn("font-semibold", m.author === "staff" ? "text-pink" : "text-white")}>{m.author === "staff" ? m.authorName || "Codaq Support" : "You"}</span> · {timeAgo(m.createdAt)}
             </p>
             <p className="mt-2 text-sm whitespace-pre-wrap text-slate-2 select-text">{m.body}</p>
           </li>
@@ -278,17 +278,17 @@ function TicketThread({ id, categories, onBack }: { id: string; categories: Reco
 
       {error && <p className="mt-4 rounded-xl border border-danger/40 bg-danger/10 p-3 text-sm text-[#ffb3c1]">{error}</p>}
 
-      {t.status === "closed" ? (
-        <div className="mt-6 flex items-center justify-between gap-3 rounded-2xl border border-line p-4">
-          <p className="text-sm text-slate">This request is closed.</p>
-          <button type="button" disabled={busy} onClick={() => void setStatus("open")} className="btn-outline px-3 py-1.5 text-xs">Reopen</button>
+      {closed ? (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line p-4">
+          <p className="text-sm text-slate">This request is {t.status === "resolved" ? "resolved" : "closed"}, so it can&apos;t be replied to or reopened. Still need help? Start a new request.</p>
+          <button type="button" onClick={onBack} className="btn-outline px-3 py-1.5 text-xs">New request</button>
         </div>
       ) : (
         <div className="card mt-6 p-4">
           <textarea value={reply} rows={4} maxLength={8000} onChange={(e) => setReply(e.target.value)} placeholder="Add a reply…" className={cn(field, "resize-y select-text")} />
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <button type="button" disabled={busy} onClick={() => void setStatus("closed")} className="btn-ghost px-3 py-1.5 text-xs">
-              <CheckCircle2 className="size-4" /> {closed ? "Close request" : "My issue is solved — close"}
+              <CheckCircle2 className="size-4" /> My issue is solved — close
             </button>
             <button type="button" disabled={busy || !reply.trim()} onClick={send} className="btn-primary px-4 py-2 text-sm disabled:opacity-50">
               <Send className="size-4" /> Send reply
