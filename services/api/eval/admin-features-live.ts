@@ -7,7 +7,7 @@
  *  - staff roles: permissions enforced on the admin API (catch-all route)
  */
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
-import { UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { DeleteCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { isCustomerId } from "@codaq/core";
@@ -43,7 +43,17 @@ async function admin(role: string, method: string, path: string, body?: unknown)
 const setPlan = (plan: string) =>
   ddb.send(new UpdateCommand({ TableName: h.out.TableName, Key: { PK: `USER#${h.sub}`, SK: "PROFILE" }, UpdateExpression: "SET #p = :p", ExpressionAttributeNames: { "#p": "plan" }, ExpressionAttributeValues: { ":p": plan } }));
 
+// The console refuses staff without a full name (accountability), so the eval staff get one.
+const ROLES = ["SUPER_ADMIN", "CUSTOMER_SUPPORT_ADMIN", "ANALYTICS_ADMIN", "TECHNICAL_ADMIN", "BILLING_FINANCE_ADMIN"];
+const staffSub = (role: string) => `eval-staff-${role.toLowerCase()}`;
+const now = new Date().toISOString();
+const seedStaff = async () => { for (const role of ROLES) {
+  const sub = staffSub(role);
+  await ddb.send(new PutCommand({ TableName: h.out.TableName, Item: { PK: `STAFF#${sub}`, SK: "PROFILE", sub, email: `eval-${role.toLowerCase()}@codaq.test`, fullName: `Eval ${role}`, departments: [], GSI2PK: "STAFFPROFILES", GSI2SK: `Eval ${role}`, createdAt: now, updatedAt: now } }));
+} };
+
 await h.setup(2_000_000);
+await seedStaff();
 let originalPlanModels: unknown = null;
 try {
   // ── Customer ID ─────────────────────────────────────────────────────────
@@ -70,20 +80,11 @@ try {
   const mine = (await ask("What plan am I on and what is my customer ID?")).body;
   check("signed in, the assistant knows the account's plan and customer ID", mine.reply?.includes(me.customerId) && /\bplus\b/i.test(mine.reply), mine.reply);
 
-  const human = "I want to talk to a person about a refund for a charge.";
-  await setPlan("FREE");
-  const free = (await ask(human)).body;
-  check("Free: no hand-off to a person", free.needsHuman === true && free.handoff.available === false && free.handoff.reason === "plan", free.handoff);
-  await setPlan("PRO");
-  const proBilling = (await ask(human)).body;
-  check("Pro: billing questions can go to a person", proBilling.topic === "billing" && proBilling.handoff.available === true, { topic: proBilling.topic, handoff: proBilling.handoff });
-  const proOther = (await ask("The agent keeps failing to build my app, I want a human to look at it.")).body;
-  check("Pro: other questions stay with the assistant", proOther.needsHuman === true && proOther.handoff.available === false && proOther.handoff.reason === "pro_billing_only", { topic: proOther.topic, handoff: proOther.handoff });
+  // Hand-off rules (simple issues stay with the assistant, real problems go to the team on paid plans)
+  // are covered in depth by eval/support-triage.ts. Here: a simple issue stays here even on Scale.
   await setPlan("SCALE");
-  const scale = (await ask("The agent keeps failing to build my app, I want a human to look at it.")).body;
-  check("Scale: anything can go to a person", scale.handoff.available === true, scale.handoff);
-  const handoff = await h.api("POST", "/assistant/handoff", { sessionId: "eval-handoff-001", topic: "building", turns: [{ role: "user", text: "The agent keeps failing to build my app." }, { role: "assistant", text: scale.reply }] });
-  check("hand-off opens a support request with the conversation", handoff.status === 201 && Boolean(handoff.body.ticket?.ref), handoff.body);
+  const simple = await h.api("POST", "/assistant/handoff", { sessionId: "eval-handoff-001", topic: "building", turns: [{ role: "user", text: "My preview is blank, I want a person." }] });
+  check("a simple issue stays with the assistant, even on Scale", simple.body.error === "ASSISTANT_CAN_HELP", simple.body);
   await setPlan("FREE");
   const refused = await h.api("POST", "/assistant/handoff", { sessionId: "eval-handoff-002", topic: "building", turns: [{ role: "user", text: "help" }] });
   check("the server refuses a Free hand-off even if the app asks", refused.status === 403, refused.status);
@@ -117,6 +118,7 @@ try {
     const back = await admin("SUPER_ADMIN", "PUT", "/v1/plans/models", { planModels: originalPlanModels, notifyCustomers: false, reason: "eval: restore plan models" });
     console.log(back.status === 200 || back.body.error === "NO_CHANGES" ? "restored plan models" : `could not restore plan models: ${JSON.stringify(back.body)}`);
   }
+  for (const role of ROLES) await ddb.send(new DeleteCommand({ TableName: h.out.TableName, Key: { PK: `STAFF#${staffSub(role)}`, SK: "PROFILE" } })).catch(() => undefined);
   await h.teardown();
 }
 console.log(fail.length ? `\nFAILED (${fail.length}): ${fail.join("; ")}` : "\nALL CHECKS PASSED");
