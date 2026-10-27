@@ -410,8 +410,9 @@ export const main = handler(async (event: AuthedEvent) => {
       const url = `${env.publicSiteUrl}/invite?token=${encodeURIComponent(inv.token)}`;
       const mail = await sendEmail({ to: email.toLowerCase(), category: "support", content: workspaceInvite({ ownerName: inv.inviterName, workspaceName: inv.workspaceName, url, expiresIso: inv.expiresAt, role: inv.role }, emailLinks()), idempotencyKey: `invite-${inv.inviteId}` }).catch(() => ({ sent: false }));
       await audit({ actor: me.sub, action: "WORKSPACE_INVITE", target: event.pathParameters!.workspaceId!, details: { role: inv.role } });
-      // When email can't be sent (SES not live yet) the inviter gets the link to share themselves.
-      return json(201, { inviteId: inv.inviteId, role: inv.role, expiresAt: inv.expiresAt, emailed: mail.sent, link: mail.sent ? undefined : url });
+      // The inviter also gets the link to share another way. It only works for an account with the
+      // invited email, so it grants nothing to anyone else.
+      return json(201, { inviteId: inv.inviteId, role: inv.role, expiresAt: inv.expiresAt, emailed: mail.sent, link: url });
     }
     case "DELETE /workspaces/{workspaceId}/invites/{inviteId}":
       await revokeInvite(me.sub, event.pathParameters!.workspaceId!, event.pathParameters!.inviteId!);

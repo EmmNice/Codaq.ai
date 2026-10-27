@@ -38,7 +38,8 @@ try {
   const d = designs.at(-1);
   if (d) {
     check("it's an Instagram post at 1080×1080", d.width === 1080 && d.height === 1080 && /instagram/.test(d.format), d);
-    const res = await fetch(d.url);
+    // Sent like a browser on Codaq's site (the CDN answers CORS only when asked).
+    const res = await fetch(d.url, { headers: { Origin: h.out.SiteUrl ?? "https://getcodaq.com" } });
     const bytes = Buffer.from(await res.arrayBuffer());
     const size = pngSize(bytes);
     check("the PNG downloads from Codaq's CDN at that exact size", res.ok && size?.width === 1080 && size?.height === 1080, { status: res.status, size, cors: res.headers.get("access-control-allow-origin") });

@@ -44,6 +44,7 @@ export function capabilitySummary(opts: { managedDatabase?: boolean } = {}): str
     "What Codaq can do with each kind of project (do not promise more than this):",
     ...rows,
     ...(opts.managedDatabase ? ["Managed database: Codaq can give a project its own serverless PostgreSQL-compatible database, with credentials managed automatically."] : []),
+    "Images and design: Codaq can generate original images (quick, pro or premium quality), edit them (remove the background, swap an object, sharpen and enlarge), design logos, and design professional graphics with real text as downloadable PNGs (social posts and stories, flyers, posters, banners, ads, thumbnails, business cards, invitations, menus). It also makes narrated motion videos. These don't need an app: the user just asks.",
     `Not available yet: ${NOT_YET_AVAILABLE.filter((n) => !(opts.managedDatabase && n.startsWith("a managed database"))).join("; ")}.`,
   ].join("\n");
 }
