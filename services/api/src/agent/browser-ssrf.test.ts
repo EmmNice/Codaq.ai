@@ -34,3 +34,21 @@ describe("browser-check SSRF filter (C1)", () => {
     }
   });
 });
+
+describe("SSRF guard: other notations", () => {
+  it("blocks IPv4-mapped IPv6, unspecified, CGNAT and .internal names", async () => {
+    const { isBlockedDestination, isPrivateAddress } = await import("./browser-check.js");
+    for (const u of ["http://[::ffff:127.0.0.1]:9001/", "http://[::ffff:7f00:1]/", "http://[::ffff:a9fe:a9fe]/latest/meta-data", "http://[::]/", "http://100.64.0.1/", "http://metadata.ec2.internal/", "http://[fd00::1]/"]) {
+      expect(isBlockedDestination(u), u).toBe(true);
+    }
+    for (const u of ["https://esm.sh/react", "https://fcbarcelona.com/", "https://fd-cdn.example.com/x.js", "https://[2606:4700::1111]/"]) {
+      expect(isBlockedDestination(u), u).toBe(false);
+    }
+    expect(isPrivateAddress("10.1.2.3")).toBe(true);
+    expect(isPrivateAddress("8.8.8.8")).toBe(false);
+  });
+  it("blocks a hostname that resolves to a private address", async () => {
+    const { resolvesPrivate } = await import("./browser-check.js");
+    expect(await resolvesPrivate("localhost")).toBe(true);
+  });
+});

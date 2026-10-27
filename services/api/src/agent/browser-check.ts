@@ -96,15 +96,46 @@ export function isBlockedDestination(url: string): boolean {
   }
   if (u.protocol !== "http:" && u.protocol !== "https:") return !["data:", "blob:", "about:"].includes(u.protocol);
   const h = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  if (h === "localhost" || h.endsWith(".localhost") || h === "metadata.google.internal") return true;
-  if (h === "::1" || h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd")) return true; // IPv6 loopback/link-local/ULA
+  if (h === "localhost" || h.endsWith(".localhost") || h === "metadata.google.internal" || h.endsWith(".internal")) return true;
+  return isPrivateAddress(h);
+}
+
+/**
+ * True for loopback, private, link-local, unspecified and multicast addresses, in any notation:
+ * dotted IPv4, IPv6 (incl. IPv4-mapped "::ffff:7f00:1" and "::ffff:127.0.0.1"). Hostnames → false.
+ */
+export function isPrivateAddress(host: string): boolean {
+  const h = host.replace(/^\[|\]$/g, "").toLowerCase();
+  const v4 = (a: number, b: number) => a === 127 || a === 10 || a === 0 || (a === 169 && b === 254) || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
   const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (m) {
-    const a = Number(m[1]);
-    const b = Number(m[2]);
-    if (a === 127 || a === 10 || a === 0 || (a === 169 && b === 254) || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || a >= 224) return true;
+  if (m) return v4(Number(m[1]), Number(m[2]));
+  if (!h.includes(":")) return false; // a hostname: checked after DNS resolution
+  if (h === "::" || h === "::1") return true;
+  // IPv4-mapped / -translated: ::ffff:a.b.c.d, ::ffff:7f00:1, ::ffff:0:7f00:1
+  const mapped = h.match(/^::(?:ffff(?::0)?:)?(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/) ?? h.match(/^::(?:ffff(?::0)?:)([0-9a-f]{1,4}):[0-9a-f]{1,4}$/);
+  if (mapped) {
+    if (mapped[0].includes(".")) return v4(Number(mapped[1]), Number(mapped[2]));
+    const hi = parseInt(mapped[1]!, 16);
+    return v4(hi >> 8, hi & 255);
   }
-  return false;
+  if (/^::ffff:/.test(h) || /^64:ff9b:/.test(h)) return true; // other mapped/NAT64 forms: refuse
+  return h.startsWith("fe80:") || /^f[cd][0-9a-f]{2}:/.test(h) || h.startsWith("ff");
+}
+
+const dnsCache = new Map<string, Promise<boolean>>();
+/** Whether a hostname resolves to any private address (DNS names can point anywhere). */
+export function resolvesPrivate(hostname: string): Promise<boolean> {
+  const h = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (!h || h.includes(":") || /^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return Promise.resolve(false); // literals checked already
+  let p = dnsCache.get(h);
+  if (!p) {
+    p = import("node:dns")
+      .then((dns) => dns.promises.lookup(h, { all: true, verbatim: true }))
+      .then((addrs) => addrs.some((a) => isPrivateAddress(a.address)))
+      .catch(() => false); // unresolvable: the browser can't reach it either
+    dnsCache.set(h, p);
+  }
+  return p;
 }
 
 export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport> {
@@ -157,9 +188,17 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
       const url = r.url();
       if (url.startsWith(PREVIEW_ORIGIN)) return void r.respond({ status: 200, contentType: "text/html; charset=utf-8", body: html });
       // Untrusted app code runs here: never let it reach cloud metadata, the Lambda runtime API,
-      // or any loopback/link-local/private address, and cap how many requests it can make.
+      // or any loopback/link-local/private address (also via a DNS name that points there), and
+      // cap how many requests it can make.
       if (isBlockedDestination(url) || ++outbound > 300) return void r.abort("blockedbyclient").catch(() => undefined);
-      void r.continue();
+      let host = "";
+      try {
+        host = new URL(url).hostname;
+      } catch {
+        /* data:, blob: */
+      }
+      if (!host) return void r.continue().catch(() => undefined);
+      void resolvesPrivate(host).then((priv) => (priv ? r.abort("blockedbyclient") : r.continue()).catch(() => undefined));
     });
     await page.goto(`${PREVIEW_ORIGIN}/`, { waitUntil: "load", timeout: 45_000 }).catch((e) => {
       pageErrors.push(`Page did not finish loading: ${(e as Error).message}`);
