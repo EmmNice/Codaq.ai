@@ -17,6 +17,9 @@ interface Reply {
   reply: string;
   topic: "billing" | "account" | "login" | "building" | "other";
   needsHuman: boolean;
+  severity?: "simple" | "needs_team";
+  /** What would be passed to the team (only when it really needs a person). */
+  summary?: string;
   handoff: { available: boolean; reason?: string };
 }
 
@@ -26,8 +29,8 @@ const GREETING: Turn = { role: "assistant", text: "Hi! I'm Codaq's assistant. As
 /** Why a person can't take this one, in the customer's terms. */
 const NO_HANDOFF: Record<string, string> = {
   sign_in: "Sign in so we can look at your account.",
-  plan: "Our team handles requests from Scale and Team plans (and billing on Plus). On your plan, I'm your support.",
-  pro_billing_only: "On Plus, our team handles billing questions. For other questions I'm your support, or upgrade to Scale.",
+  plan: "Help from our team is included in the paid plans (Plus, Scale, Team and Pay as you go). On the Free plan I'm your support; you can upgrade on Plans & credits.",
+  pro_billing_only: "Help from our team is included in the paid plans. You can upgrade on Plans & credits.",
   busy: "",
 };
 
@@ -93,7 +96,7 @@ export function SupportAssistant() {
     try {
       const r = await api<{ ticket: { id: string; ref: string } }>("/assistant/handoff", { body: { sessionId: state.sessionId, topic: last.topic, turns: state.turns.filter((t) => t !== GREETING).slice(-20) } });
       setTicket(r.ticket.ref);
-      setState((s) => ({ ...s, turns: [...s.turns, { role: "assistant", text: `I've passed this to our team (request #${r.ticket.ref}). They'll reply by email and in Help & support.` }] }));
+      setState((s) => ({ ...s, turns: [...s.turns, { role: "assistant", text: `I've passed this to our team with a summary (request #${r.ticket.ref}). We've emailed you the request number; they'll reply by email and in Help & support.` }] }));
       setLast(null);
     } catch (err) {
       setState((s) => ({ ...s, turns: [...s.turns, { role: "assistant", text: err instanceof ApiError ? err.message : "That didn't work. Please try again." }] }));
@@ -144,11 +147,11 @@ export function SupportAssistant() {
               <div className="rounded-xl border border-line-soft bg-obsidian/60 p-3 text-xs text-slate-2">
                 {last.handoff.available ? (
                   <button type="button" className="btn-primary w-full px-3 py-1.5 text-xs" disabled={busy} onClick={() => void handoff()}>
-                    Talk to a person
+                    Send this to our team
                   </button>
                 ) : last.handoff.reason === "sign_in" ? (
                   <VisitorContact
-                    transcript={state.turns.filter((t) => t !== GREETING).slice(-12).map((t) => `${t.role === "user" ? "Me" : "Assistant"}: ${t.text}`).join("\n")}
+                    transcript={`${last.summary ? `Summary: ${last.summary}\n\n` : ""}${state.turns.filter((t) => t !== GREETING).slice(-12).map((t) => `${t.role === "user" ? "Me" : "Assistant"}: ${t.text}`).join("\n")}`}
                     onSent={(ref) => {
                       setTicket(ref);
                       setState((s) => ({ ...s, turns: [...s.turns, { role: "assistant", text: `Sent to our team (request #${ref}). They'll reply to your email, usually within a day.` }] }));

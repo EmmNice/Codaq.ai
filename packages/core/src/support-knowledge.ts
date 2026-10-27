@@ -25,8 +25,8 @@ export interface KnowledgeArticle {
 
 const usd = (micro: number) => `$${(micro / 1_000_000).toFixed(micro % 1_000_000 ? 2 : 0)}`;
 
-/** Who gets a human: Scale and Team for anything, Plus for billing only, Free never. */
-export const HUMAN_SUPPORT: Record<PlanId, "none" | "billing" | "all"> = { FREE: "none", PAYG: "billing", PRO: "billing", SCALE: "all", TEAM: "all" };
+/** Who gets a human (live chat, and the assistant passing on what it can't solve): every paid plan. Free has the assistant. */
+export const HUMAN_SUPPORT: Record<PlanId, "none" | "billing" | "all"> = { FREE: "none", PAYG: "all", PRO: "all", SCALE: "all", TEAM: "all" };
 
 export function humanSupportAllowed(plan: PlanId, topic: "billing" | "other"): boolean {
   const level = HUMAN_SUPPORT[plan] ?? "none";
@@ -122,7 +122,8 @@ Never paste API keys or passwords into the chat. When the agent needs one (for e
     a("database", "Databases", ["database", "postgres", "data", "storage"], `
 When an app needs to store data, the agent can give the project its own managed PostgreSQL-compatible database. Connection details are set as environment variables automatically. Databases are billed by use from your credit. Deleting a project deletes its database.`),
     a("publish", "Publishing and the badge", ["publish", "hosting", "url", "badge", "domain"], `
-Publish puts the app on a public Codaq URL with HTTPS; publish again to update it. Free plan apps show a small "Made with Codaq" badge (also visible in the editor preview); on paid plans you can hide it per project (project settings), then publish again. Custom domains aren't available yet.`),
+Publish puts the app on a public Codaq URL with HTTPS; publish again to update it. Free plan apps show a small "Made with Codaq" badge (also visible in the editor preview); on paid plans you can hide it per project (project settings), then publish again. Unpublish takes it offline (Tools → Publishing). Free accounts can publish up to 3 apps.
+Custom domains (paid plans): publish first, then Tools → Domains in the project, enter the domain (e.g. app.yourbusiness.com) and add the DNS records it shows at your domain provider. DNS can take up to a few hours. If the Domains tab says domains aren't available yet, deploy to Vercel or Netlify to use your own domain.`),
     a("deploy", "Deploying to Vercel, Netlify or Railway", ["deploy", "vercel", "netlify", "railway", "token", "integration"], `
 Connect a provider under Integrations with an API token:
 - Vercel: Account Settings → Tokens. Personal or team-scoped tokens both work.
@@ -130,10 +131,112 @@ Connect a provider under Integrations with an API token:
 - Railway: Account Settings → Tokens. Use an account token ("No workspace") or a workspace token. Project tokens don't work.
 Then use Deploy in the project. Codaq creates the project, sets the environment variables and deploys (Railway: you connect the Git repo once).`),
     a("workspaces", "Workspaces and collaborators", ["workspace", "team", "invite", "collaborator", "share"], `
-Paid plans can create extra workspaces to group projects. On Scale and Team you can invite collaborators by email: they can open, edit and build the workspace's projects using their own credit. Only the owner can publish, deploy, change settings, delete or invite. Invitations only work for the email they were sent to.`),
+Paid plans can create extra workspaces to group projects (Workspaces, in the More menu). On Scale (5 seats) and Team (25 seats) you can invite people by email with a role:
+- Admin: manages the team, publishing, deploys, domains, secret keys and settings. Can't delete.
+- Developer: edits code, uses the AI agent, runs and tests, pushes to GitHub.
+- Viewer (free, doesn't use a seat): opens projects, the preview and history; can't change anything.
+Everyone uses their own credit for AI work; nobody sees anyone else's billing. Only the owner deletes projects or the workspace and makes Admins. Invitations last 7 days and only work for the email they were sent to (sign in with that email). If the owner's plan drops below Scale, members lose access until it's back.`),
     a("import", "GitHub, GitLab and importing code", ["import", "github", "gitlab", "zip", "pull request", "push", "repository", "repo"], `
 Connect GitHub or GitLab by signing in (Import → Connect GitHub/GitLab); on GitHub you choose which repositories Codaq can use ("Choose repositories"). No pasted tokens. In a new empty project, "Work on a GitHub or GitLab repository" in the chat links a repository. The agent pushes its checked changes to its own branch (codaq/<project>), never main, and opens or updates one pull request (merge request on GitLab); it asks first unless autonomous mode is on. The editor shows the repo, a PR link and a Push button. Nothing is merged without the customer. You can also import from a ZIP. Dependencies and secrets (.env) are skipped.`),
-    a("support", "Getting help from a person", ["support", "human", "contact", "ticket", "bug"], `
-The assistant answers questions for every plan. People on our team handle: everything for Scale and Team, billing questions for Plus. Free plan questions are handled by the assistant. Bug reports are welcome from everyone (Help & support → Report a bug) and go straight to the team.`),
+    a("support", "Getting help from a person", ["support", "human", "contact", "ticket", "bug", "live chat", "person", "agent"], `
+The assistant answers questions on every plan and solves most problems straight away.
+- Live chat with our team: paid plans (Plus, Pay as you go, Scale, Team), in the app under Help & support. It isn't available from this assistant or the website.
+- When the assistant can't solve something that needs our team (a refund or disputed charge, a payment that didn't apply, a bug that's still there after the usual fixes, a locked or closed account, a security problem), it collects the details and passes a summary to the team for paid plans; you get an email with the request number.
+- Free plan: the assistant helps; bug reports are welcome from everyone (Help & support → Report a bug).`),
+    ...TROUBLESHOOTING.map((t) => a(t.id, t.title, t.tags, t.body)),
   ];
 }
+
+/**
+ * Step-by-step fixes the assistant uses for common problems before it ever passes anything to the
+ * team. Each says what to try, in order, and when it really needs a person.
+ */
+const TROUBLESHOOTING: { id: string; title: string; tags: string[]; body: string }[] = [
+  {
+    id: "fix-preview",
+    title: "Fix: the preview is blank, broken or shows an error",
+    tags: ["preview", "blank", "white screen", "error", "broken", "not working", "crash", "red"],
+    body: `1. If the preview lists an error, press "Fix with AI" (it tries up to 5 times on the same error).
+2. Reload the preview (the circular arrow above it).
+3. Ask the agent plainly: "The page is blank, find out why and fix it."
+4. If a recent change broke it, open a task's "more" under the reply, or the History, and Restore the version before it.
+5. Packages that need Node.js don't run in the preview; ask the agent for a browser-friendly alternative. Backend code runs in the Console tab, not the preview.
+Needs our team only if it's still broken after these steps on a project that worked before.`,
+  },
+  {
+    id: "fix-agent",
+    title: "Fix: the agent stopped, is stuck, or didn't do what I asked",
+    tags: ["agent", "stuck", "stopped", "slow", "loop", "didn't build", "not building", "continue"],
+    body: `- It stopped before finishing: it hit its credit budget, time or step limit. Your files so far are saved; send "continue" or a smaller next step.
+- "The same step failed 5 times": describe the problem in more detail or pick a stronger mode (Codaq Pro or Max, if your plan has them).
+- It answered but didn't build: say exactly what to build or change ("add a contact form to the home page"). Plan mode only plans; press "Build this plan" or turn Plan off.
+- "Another generation is still running": wait, or press Stop on the other task; plans allow a fixed number of tasks at once.
+- "Codaq is at capacity right now": try again in a few minutes; nothing was charged.
+- You can type while it works to steer it, or press Stop.`,
+  },
+  {
+    id: "fix-credits",
+    title: "Fix: out of credits, or credits used faster than expected",
+    tags: ["out of credits", "no credit", "balance", "charged", "expensive", "cost", "credits gone", "used up"],
+    body: `- A task needs at least $0.10 to start. See the balance and every charge in Settings → Usage & billing (each reply's "more" also shows its cost).
+- Bigger apps, stronger modes and long runs cost more. Codaq Fast costs least; Auto picks per task.
+- Out of plan credit mid-month: buy Pay as you go credit on Plans & credits (paid plans), or switch to a bigger plan.
+- Free credit is given once and doesn't refill.
+Needs our team only if a specific charge looks wrong (name the task and date) or credit you paid for didn't arrive.`,
+  },
+  {
+    id: "fix-payment",
+    title: "Fix: payment failed, plan didn't change after paying",
+    tags: ["payment", "paid", "card declined", "plan didn't change", "upgrade failed", "renewal failed", "receipt"],
+    body: `1. Wait a few minutes and reload Plans & credits: payment confirmations can be delayed.
+2. Card declined: check the card details and limit, or try another card or payment method on the checkout page.
+3. Renewal failed: Codaq retries automatically; update the card on Plans & credits before the last retry.
+Needs our team if the money left your account but the plan or credit still isn't there after 15 minutes. Ask for the payment reference from the receipt email and the date.`,
+  },
+  {
+    id: "fix-publish",
+    title: "Fix: publishing failed or the live app looks wrong",
+    tags: ["publish", "published", "live", "failed to publish", "security", "blocked", "url", "update"],
+    body: `- "Renders a blank page… wasn't published": fix it in the preview first, then publish.
+- Blocked by the security check: press the button to fix the security problems (free), then publish again.
+- "Free accounts can publish up to 3 apps": unpublish one or upgrade.
+- The live app shows an old version: press Publish (or Republish) again; changes aren't live until you do. Then refresh the page.
+- Take it offline: Tools → Publishing → Unpublish.`,
+  },
+  {
+    id: "fix-github",
+    title: "Fix: GitHub or GitLab import or push problems",
+    tags: ["github", "gitlab", "import", "repository", "push", "pull request", "private repo", "repo not found"],
+    body: `- A repository doesn't appear: on GitHub, use "Choose repositories" and give Codaq access to it, then refresh.
+- Private repositories need GitHub/GitLab connected (Import → Connect).
+- Pushing: Codaq pushes to its own branch and opens a pull request; it never changes main. Merge it on GitHub when you're happy.
+- Imports skip dependencies (node_modules) and .env files; add secrets in the project's keys instead.`,
+  },
+  {
+    id: "fix-invite",
+    title: "Fix: workspace invitation not received or not working",
+    tags: ["invite", "invitation", "workspace", "collaborator", "shared project", "can't see", "access"],
+    body: `- The invitation email can take a few minutes; check spam. The owner or an Admin can also copy the invite link from the workspace page and send it directly.
+- The link only works for the email it was sent to: sign in with that email.
+- Invitations expire after 7 days; ask for a new one.
+- A member can't see projects: the project must be in that workspace, and the owner must be on Scale or Team.
+- Viewers can't edit or use the AI; ask the owner or an Admin for the Developer role.`,
+  },
+  {
+    id: "fix-account",
+    title: "Fix: sign-in, code and account problems",
+    tags: ["can't sign in", "login", "code", "password", "locked out", "verification", "2fa", "two-factor"],
+    body: `- Forgot password: "Forgot password?" on the log-in page, then the emailed code.
+- Codes not arriving: wait a minute, check spam/promotions, press "Resend code", use the newest code.
+- Two-factor codes rejected: set the phone clock to automatic and use the current code.
+Needs our team for: a lost authenticator, a closed account to restore (within 14 days, from the account's email), or an account paused for unusual activity.`,
+  },
+  {
+    id: "triage",
+    title: "When the assistant passes something to the team",
+    tags: ["human", "person", "escalate", "speak to someone", "talk to someone", "manager", "complaint", "refund"],
+    body: `Simple questions and the common problems above are solved here, even when the customer asks for a person: try the fix first and ask if it worked.
+Passed to the team (paid plans) only when it needs a person: a refund or disputed charge; money taken but the plan/credit missing; a bug still there after the usual fixes; data or work lost; a locked, paused or closed account; a security or abuse problem; anything the knowledge doesn't cover after one honest try.
+Before passing it on, collect what the team needs: what happened, when, the project name (or payment reference/date for billing), what was already tried, and the error message if any. The summary goes to the team and the customer gets an email with the request number.`,
+  },
+];

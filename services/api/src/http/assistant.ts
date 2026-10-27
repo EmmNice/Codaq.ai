@@ -8,7 +8,7 @@ import { CognitoJwtVerifier } from "aws-jwt-verify";
 import { contactMessage, formatUsd, humanSupportAllowed, PLANS, supportConfirmation, type PlanId } from "@codaq/core";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { z } from "zod";
-import { answer, type AccountFacts } from "../lib/assistant.js";
+import { answer, latestVerdict, type AccountFacts } from "../lib/assistant.js";
 import { env } from "../lib/env.js";
 import { clientIp, handler, HttpError, json, parseBody } from "../lib/http.js";
 import { getProfile } from "../lib/ledger.js";
@@ -91,26 +91,33 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
       if (!p) throw new HttpError(404, "PROFILE_NOT_FOUND");
       const billing = body.topic === "billing";
       if (!humanSupportAllowed(p.plan as PlanId, billing ? "billing" : "other")) {
-        throw new HttpError(403, "PLAN_REQUIRED", p.plan === "PRO" ? "On Plus, our team handles billing questions. For everything else the assistant can help, or upgrade to Scale." : "Human support is included on Scale and Team (and for billing on Plus).");
+        throw new HttpError(403, "PLAN_REQUIRED", "Help from our team is included in the paid plans. The assistant can help with most things, or upgrade on Plans & credits.");
+      }
+      // Only what the assistant itself judged to need the team (stored server-side) becomes a request.
+      const verdict = await latestVerdict(body.sessionId);
+      if (!verdict?.needsHuman || (verdict.sub && verdict.sub !== sub)) {
+        throw new HttpError(409, "ASSISTANT_CAN_HELP", "This is something I can help with right here. Tell me a bit more and let's fix it together.");
       }
       if ((await hit("ASSIST_HANDOFF", sub, DAY)) > 5) throw new HttpError(429, "TOO_MANY", "You've already contacted the team several times today. We'll reply on the Support page.");
       const transcript = body.turns.map((t) => `${t.role === "user" ? "Customer" : "Assistant"}: ${t.text}`).join("\n\n");
       const firstQuestion = body.turns.find((t) => t.role === "user")?.text ?? "Help request";
+      const summary = verdict.summary || firstQuestion;
+      const subject = (summary.split("\n")[0] ?? firstQuestion).replace(/^[-•*\s]+/, "").slice(0, 100);
       const ticket = await createTicket({
         sub,
         email: p.email,
         name: p.name,
-        subject: firstQuestion.slice(0, 100),
-        body: `Passed on by the support assistant.\n\n${transcript}`.slice(0, 8000),
+        subject,
+        body: `Passed on by the support assistant (it couldn't solve this).\n\nSummary:\n${summary}\n\n--- Conversation ---\n${transcript}`.slice(0, 8000),
         category: billing ? "billing" : body.topic === "login" || body.topic === "account" ? "account" : "other",
         priority: "normal",
         context: `assistant session ${body.sessionId}`,
       });
       // The customer gets the ticket number by email straight away.
-      await sendEmail({ to: p.email, category: "support", content: supportConfirmation({ ticketId: ticket.ref, subject: firstQuestion.slice(0, 100) }, emailLinks()), idempotencyKey: `ticket-confirm-${ticket.id}` }).catch((e) =>
+      await sendEmail({ to: p.email, category: "support", content: supportConfirmation({ ticketId: ticket.ref, subject, summary }, emailLinks()), idempotencyKey: `ticket-confirm-${ticket.id}` }).catch((e) =>
         console.warn("handoff confirmation email failed", (e as Error).message),
       );
-      await notifyStaff(`Codaq support: assistant hand-off (#${ticket.ref})`, `${p.email} (${p.plan}) asked for a person. Topic: ${body.topic}.`);
+      await notifyStaff(`Codaq support: assistant hand-off (#${ticket.ref})`, `${p.email} (${p.plan}) needs the team. Topic: ${body.topic}.\n\n${summary}`);
       return json(201, { ticket: { id: ticket.id, ref: ticket.ref } });
     }
 
