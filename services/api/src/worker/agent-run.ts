@@ -75,7 +75,7 @@ import type { BrowserReport, BrowserRequest } from "../agent/browser-check.js";
 import { plainToolNames, runAgentLoop, securityFixText, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
 import { featureFailures, testFeatures, TESTER_MODEL, type FeatureTestReport } from "../agent/feature-test.js";
 import { formatUsd, libraryNotes, rateForPlan, taskChanges } from "@codaq/core";
-import { TOOL_AGENT_SYSTEM_PROMPT } from "../agent/tool-prompt.js";
+import { toolAgentSystemPrompt } from "../agent/tool-prompt.js";
 import { gitCredential } from "../lib/git-auth.js";
 import { recordActivity } from "../lib/activity.js";
 import { ByokError, byokConverse } from "../lib/byok-providers.js";
@@ -99,6 +99,7 @@ import { REVIEW_MODEL, reviewDesign, type DesignReview } from "../agent/design-r
 import { createLogoKit, LOGO_MODEL, type LogoBrief } from "../agent/logo-kit.js";
 import { IMAGE_EDITS, IMAGE_MODEL, IMAGE_QUALITIES, MAX_IMAGES_PER_TASK, editImage, generateImage, imageChargeMicro, imageGenerationConfigured, readOwnAsset, storeAsset, type AspectRatio, type ImageEdit, type ImageQuality } from "../lib/image-gen.js";
 import { sharded } from "../lib/shards.js";
+import { selfCheckPrompt, stillFailingNote } from "../agent/self-check.js";
 
 /** Cheaper models Auto steps down to if the routed model is unavailable. */
 /**
@@ -902,7 +903,7 @@ export async function runToolAgent(
   try {
    try {
     result = await runAgentLoop(
-      { system: TOOL_AGENT_SYSTEM_PROMPT, history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
+      { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish") }), history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
       {
         converse: async (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => {
           // E6: Stop also aborts the in-flight model call (a call can run for a minute), not just the next turn.
@@ -941,6 +942,8 @@ export async function runToolAgent(
         ctx,
         verify,
         onEvent,
+        // Verified finish (capability): the agent checks its own last change before the platform does.
+        ...(capability("verifiedFinish") && !readOnly && !securityOnly ? { beforeFinish: () => selfCheckPrompt(ctx) } : {}),
         isCancelled: () => stopRequested(),
         pollMessages,
         rate,
@@ -1180,7 +1183,9 @@ export async function runToolAgent(
   // Out of time (or budget/steps) without a <summary>, the last text is a half-finished step ("Now wire…"): leave it out.
   const unfinished = (result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit") && !/<summary>/.test(result.finalText);
   const lead = unfinished ? "" : summaryText(result.finalText) || (userStopped ? "Stopped." : result.stopped === "time" ? "" : "Done.");
-  const message = [lead, ...notes].filter(Boolean).join("\n\n");
+  // Verified finish: problems the final check still found are told plainly, not only in the checks panel.
+  const stillFailing = capability("verifiedFinish") && !userStopped && !next ? stillFailingNote(result.verification?.ok === false ? result.verification.failures : [], lead) : null;
+  const message = [lead, stillFailing, ...notes].filter(Boolean).join("\n\n");
   const web = hasWebEntry(ctx.files);
   const checks = {
     ...(mergeConflicts.length ? { mergeConflicts } : {}),
@@ -1196,13 +1201,15 @@ export async function runToolAgent(
       commands: ctx.evidence.commands.slice(-20),
       servers: ctx.evidence.servers,
       http: ctx.evidence.http.slice(-20),
-      browserVerified: ctx.evidence.lastBrowserOk >= 0,
+      // Verified in a browser after the last change (not just at some point in the task).
+      browserVerified: ctx.evidence.lastBrowserOk >= 0 && ctx.evidence.lastBrowserOk >= ctx.evidence.lastChange,
     },
     toolCalls: result.toolCalls,
     ...(permissions.length ? { permissions } : {}),
     ...(result.steered.length ? { steered: result.steered.length } : {}),
     autonomy: autonomous ? "auto" : "ask",
     repairRounds: result.repairRounds,
+    selfCheckRounds: result.selfCheckRounds ?? 0,
     securityRounds: result.securityRounds,
     stopped: result.stopped,
     stopDetail: result.stopDetail,
@@ -1281,6 +1288,7 @@ export async function runToolAgent(
     [`model_${(result.modelsUsed[0] ?? model.id)}_chargedMicro`]: settled.chargedMicro,
     agent_tool_calls: result.toolCalls,
     agent_repair_rounds: result.repairRounds,
+    agent_self_checks: result.selfCheckRounds ?? 0,
     build_passed: checks.build.status === "passed" ? 1 : 0,
     build_failed: checks.build.status === "failed" ? 1 : 0,
     browser_verified: checks.evidence.browserVerified ? 1 : 0,

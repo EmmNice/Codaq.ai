@@ -16,6 +16,7 @@ import { z } from "zod";
 import { HOUR, MINUTE, hit } from "../lib/rate.js";
 import { handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
 import { Reason, staffAudit } from "./common.js";
+import { isInvestigationJob, runInvestigation, startInvestigation } from "./support-agent.js";
 import { CampaignBody, PreviewBody, StaffOutreachBody, TemplateBody, TemplateDeleteBody, TestBody, campaignDetail, campaignInChannel, cancelCampaign, deleteTemplate, forChannel, outreachHome, outreachStaff, previewOutreach, retryCampaign, saveTemplate, setStaffOutreach, startCampaign, testOutreach } from "./outreach.js";
 import { RunRegressionBody, StopRegressionBody, startRegression, stopRegression } from "./regression.js";
 import { aiOperations, evalRuns, generationDetail, listGenerations, listRuns, overview, recentLogs, runLogs, stopRun } from "./operations.js";
@@ -229,6 +230,14 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
   "GET /v1/support/tickets/{ticketId}": ["support:read", ({ p }) => ticketDetail(p.ticketId!)],
   "POST /v1/support/tickets/{ticketId}/reply": ["support:write", ({ staff, event, p }) => staffReply(staff, p.ticketId!, parseBody(event, StaffReplyBody))],
   "POST /v1/support/tickets/{ticketId}/update": ["support:write", ({ staff, event, p }) => updateTicket(staff, p.ticketId!, parseBody(event, TicketUpdateBody))],
+  // Support agent: an AI investigation of the customer's account and a draft reply (read-only; runs in the background).
+  "POST /v1/support/tickets/{ticketId}/investigate": [
+    "support:write",
+    async ({ staff, p }) => {
+      if ((await hit("SUPPORT_AGENT", staff.sub, HOUR)) > 30) throw new HttpError(429, "RATE_LIMITED", "That's a lot of investigations this hour. Try again later.");
+      return startInvestigation(staff, p.ticketId!);
+    },
+  ],
 
   // Knowledge base: what the support assistant knows. Reading it is open to support staff.
   "GET /v1/knowledge": [["kb:write", "support:read"], () => knowledgeOverview()],
@@ -331,7 +340,7 @@ function maskCustomers<T>(staff: Staff, data: T): T {
 /** Routes a staff member can use before their profile has a name (to see who they are and add it). */
 const BEFORE_PROFILE = new Set<RouteKey>(["GET /v1/me", "PUT /v1/me/profile"]);
 
-export const main = handler(async (event: AuthedEvent) => {
+const http = handler(async (event: AuthedEvent) => {
   const staff = staffFrom(event);
   await assertSessionActive(staff.sub, staff.issuedAt); // reject immediately if this session was revoked
   const resolved = resolveRoute(event);
@@ -357,3 +366,15 @@ export const main = handler(async (event: AuthedEvent) => {
   });
   return json(200, result);
 });
+
+/**
+ * API Gateway requests, and the support agent's background investigations (the function invokes
+ * itself asynchronously; only IAM-authorized Lambda invokes can send that payload).
+ */
+export const main = async (event: AuthedEvent | Parameters<typeof runInvestigation>[0] | { supportInvestigation: unknown }) => {
+  if (isInvestigationJob(event)) {
+    await runInvestigation(event.supportInvestigation);
+    return { ok: true };
+  }
+  return http(event as AuthedEvent);
+};
