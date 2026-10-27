@@ -579,7 +579,17 @@ export async function settle(input: {
 
   for (let attempt = 0; attempt < 5; attempt++) {
     const profile = await getProfile(sub);
-    if (!profile) throw new Error("Profile missing at settle");
+    if (!profile) {
+      // The account was deleted while the task ran: nothing to charge, but the hold must still
+      // come off the platform's in-flight counters (or today's caps fill with phantom spend).
+      console.warn(JSON.stringify({ event: "SETTLE_NO_ACCOUNT", sub, generationId }));
+      if (resvItem) {
+        await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: keys.reservation(sub, generationId) })).catch(() => undefined);
+        await settleCounters(sub, resvItem, 0, input.rawCostMicro);
+      }
+      await recordStats({ rawCostMicro: input.rawCostMicro, chargeMicro: 0, plan: input.plan, shortfallMicro: input.chargeMicro, modelId: input.modelId });
+      return { chargedMicro: 0, shortfallMicro: input.chargeMicro, balanceMicro: 0, alreadySettled: false };
+    }
     const extra = charge - reservedMicro;
     if (extra > profile.balanceMicro) {
       shortfall = extra - profile.balanceMicro;

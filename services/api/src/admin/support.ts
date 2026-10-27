@@ -10,7 +10,8 @@ import { HttpError } from "../lib/http.js";
 import { addMessage, addTicketEvent, getTicket, listCustomerTickets, listInbox, setTicketFields, ticketEvents } from "../lib/support.js";
 import { QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { ddb } from "../lib/db.js";
-import { env } from "../lib/env.js";
+import { capability, env } from "../lib/env.js";
+import { getInvestigation } from "./support-agent.js";
 import { getProfile } from "../lib/ledger.js";
 import { getSubscription } from "../lib/subscriptions.js";
 import { notifyStaff } from "../lib/notify.js";
@@ -43,8 +44,8 @@ export async function inbox(status: string | undefined, cursor?: string, channel
 }
 
 export async function ticketDetail(id: string) {
-  const [t, events] = await Promise.all([getTicket(id), ticketEvents(id)]);
-  return { ticket: t.header, messages: t.messages, events, customer: await customerCard(t.header.sub).catch(() => null) };
+  const [t, events, investigation] = await Promise.all([getTicket(id), ticketEvents(id), capability("supportAgent") ? getInvestigation(id).catch(() => null) : Promise.resolve(null)]);
+  return { ticket: t.header, messages: t.messages, events, customer: await customerCard(t.header.sub).catch(() => null), investigation, supportAgent: capability("supportAgent") };
 }
 
 /** Who the agent is talking to: the account facts a support desk needs on screen. */

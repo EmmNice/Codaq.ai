@@ -701,6 +701,7 @@ export const adminApi = {
   ambassadors: (p: { status?: string; cursor?: string | null } = {}) => call<{ applications: AmbassadorApplication[]; cursor: Cursor }>(`/v1/ambassadors${qs(p)}`),
   decideAmbassador: (sub: string, body: { decision: "approved" | "rejected"; note?: string; reason: string }) =>
     call<{ application: AmbassadorApplication }>(`/v1/ambassadors/${encodeURIComponent(sub)}/decision`, { body }),
+  investigateTicket: (id: string) => call<{ investigation: Investigation }>(`/v1/support/tickets/${enc(id)}/investigate`, { body: {} }),
   replyTicket: (id: string, body: string, internal: boolean) =>
     call<TicketDetail>(`/v1/support/tickets/${enc(id)}/reply`, { body: { body, internal } }),
   updateTicket: (id: string, body: { status?: string; priority?: string; assignToMe?: boolean; unassign?: boolean; overrideReason?: string }) =>
@@ -819,6 +820,27 @@ export interface TicketDetail {
   events?: TicketEvent[];
   /** The account facts for whoever opened it (null for website visitors). */
   customer?: TicketCustomer | null;
+  /** The latest AI investigation of this request (support agent), when the stage has it. */
+  investigation?: Investigation | null;
+  supportAgent?: boolean;
+}
+export interface Investigation {
+  status: "running" | "done" | "failed";
+  byName: string;
+  startedAt: string;
+  finishedAt?: string;
+  steps: string[];
+  error?: string;
+  result?: {
+    summary: string;
+    likelyCause: string;
+    confidence: "high" | "medium" | "low";
+    evidence: string[];
+    draftReply: string;
+    proposedActions: { action: string; reason: string }[];
+    needsEngineering: boolean;
+    unverified: string[];
+  };
 }
 export interface Assignee {
   sub: string;

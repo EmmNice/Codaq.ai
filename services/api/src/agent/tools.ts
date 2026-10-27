@@ -101,7 +101,19 @@ export interface ToolContext {
   /** Files the model has read in this task (edits to unread existing files are refused). */
   read: Set<string>;
   /** Evidence for verification: a counter bumped on every tool call. */
-  evidence: { seq: number; lastChange: number; lastExec: number; lastBrowserOk: number; commands: { command: string; exitCode: number }[]; servers: { command: string; ok: boolean }[]; http: { path: string; status: number }[] };
+  evidence: {
+    seq: number;
+    lastChange: number;
+    lastExec: number;
+    lastBrowserOk: number;
+    /** Last successful check_build (optional: older contexts don't set it). */
+    lastBuildOk?: number;
+    /** Last time the agent reviewed its whole diff (git_status). */
+    lastReview?: number;
+    commands: { command: string; exitCode: number }[];
+    servers: { command: string; ok: boolean }[];
+    http: { path: string; status: number }[];
+  };
   /** Whether the user asked for anything to be deployed (deploy tools need explicit consent). */
   log: (event: ToolEvent) => void;
   /** Milliseconds left before the task's hard deadline. Workspace commands are clamped to it. */
@@ -519,6 +531,7 @@ export const TOOLS = [
       const fixed = applyAutofix(ctx);
       const out = buildApp(ctx.files, "preview");
       if (!out.entry) return { ok: false, error: "No web entry point. Expected src/main.jsx (or src/App.jsx)." };
+      if (out.errors.length === 0) ctx.evidence.lastBuildOk = ctx.evidence.seq;
       return { ok: out.errors.length === 0, errors: out.errors.map((e) => `${e.file}: ${e.message}`), warnings: out.warnings.map((w) => `${w.file}: ${w.message}`), ...(fixed.length ? { fixedAutomatically: fixed } : {}) };
     },
   }),
@@ -1245,11 +1258,26 @@ export const TOOLS = [
 
   define({
     name: "git_status",
-    description: "Show what this task has changed so far compared with the project version it started from (files added, edited, deleted), with diffs.",
+    description:
+      "Review what this task has changed compared with the version it started from: files added, edited and deleted, with line diffs. Use it before finishing to check the whole change for mistakes, leftovers (debug logs, placeholder text, unused code) and anything you didn't mean to touch.",
     schema: z.object({}),
     jsonSchema: { type: "object", properties: {} },
     summary: () => "review changes",
-    handler: async (_i, ctx) => ({ ok: true, changed: [...ctx.changed], deleted: [...ctx.deleted] }),
+    handler: async (_i, ctx) => {
+      ctx.evidence.lastReview = ctx.evidence.seq;
+      const start = ctx.startFiles ?? {};
+      const changed = [...ctx.changed].filter((p) => ctx.files[p] !== undefined && ctx.files[p] !== start[p]);
+      // Diffs within a size budget; the rest are listed by name.
+      let budget = 24_000;
+      const diffs: { path: string; status: "added" | "edited"; diff?: string }[] = [];
+      for (const path of changed.sort()) {
+        const status = start[path] === undefined ? "added" : "edited";
+        const d = budget > 0 ? lineDiff(start[path] ?? "", ctx.files[path]!, path, 80) : undefined;
+        if (d) budget -= d.length;
+        diffs.push({ path, status, ...(d && budget > -4_000 ? { diff: d } : {}) });
+      }
+      return { ok: true, files: diffs, deleted: [...ctx.deleted], note: diffs.some((d) => !d.diff) ? "Some diffs were left out to save space; read_file shows those files." : undefined };
+    },
   }),
 ] as const;
 

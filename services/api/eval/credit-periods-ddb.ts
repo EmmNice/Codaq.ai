@@ -151,7 +151,18 @@ async function run() {
   check("over the daily ceiling is reported as the ceiling, not as low balance", ceiling === "DAILY_CEILING", ceiling);
   await settle("g", g1, 1);
 
-  // 8. Day-ceiling counter: usage charges count like task spend; refunds take it back.
+  // 8. The account is deleted while its task runs: the settle still releases the platform's
+  //    in-flight counter (no phantom spend against today's caps).
+  await user("h", 50, 0);
+  const statsBefore = Number((await ddb.send(new GetCommand({ TableName: T, Key: { PK: "STATS", SK: `DAY#${new Date().toISOString().slice(0, 10)}` }, ConsistentRead: true }))).Item?.committedRawMicro ?? 0);
+  const hh = await hold("h", 30);
+  const { DeleteCommand } = await import("@aws-sdk/lib-dynamodb");
+  await ddb.send(new DeleteCommand({ TableName: T, Key: { PK: "USER#h", SK: "PROFILE" } }));
+  const gone = await settle("h", hh, 6).catch((e) => ({ error: String(e) }));
+  const statsAfter = Number((await ddb.send(new GetCommand({ TableName: T, Key: { PK: "STATS", SK: `DAY#${new Date().toISOString().slice(0, 10)}` }, ConsistentRead: true }))).Item?.committedRawMicro ?? 0);
+  check("deleted account mid-task: settle doesn't crash and frees the in-flight hold", !("error" in (gone as object)) && statsAfter - statsBefore === $(2), { gone, delta: (statsAfter - statsBefore) / 1e6 });
+
+  // 9. Day-ceiling counter: usage charges count like task spend; refunds take it back.
   const day = new Date().toISOString().slice(0, 10);
   const spent = Number((await ddb.send(new GetCommand({ TableName: T, Key: { PK: "SPEND#f", SK: `DAY#${day}` }, ConsistentRead: true }))).Item?.committedMicro ?? 0);
   check("usage charges count toward the daily safety ceiling (refunded ones don't)", spent === $(0), spent / 1e6);
