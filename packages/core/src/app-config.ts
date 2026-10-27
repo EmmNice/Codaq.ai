@@ -6,7 +6,8 @@
  */
 import { GIT_PROVIDERS, HOSTING_PROVIDERS, TERMS_VERSION, type HostingProviderId, type ProviderInfo } from "./integrations-info.js";
 import { MAX_IMPORT_ARCHIVE_BYTES, PROJECT_LIMITS, type GitHost } from "./import.js";
-import { PLAN_LIMITS, type PlanLimits } from "./entitlements.js";
+import { PLAN_LIMITS, PLAN_ORDER, modelsForPlan, type PlanLimits, type PlanModels } from "./entitlements.js";
+import { MODELS } from "./models.js";
 import { PAID_PLANS, PLANS, type Plan, type PlanId } from "./plans.js";
 import type { Feature } from "./platform-config.js";
 
@@ -41,11 +42,31 @@ export interface AppConfig {
    * sends people to the website instead.
    */
   mobile: { minVersion: string; gitSignIn?: boolean };
+  /**
+   * The models each plan includes right now: staff's Plans & models choices, minus models switched
+   * off and models AWS hasn't enabled yet. A newly enabled model shows up here within minutes,
+   * so plan cards never need an app release to list it. Strongest first.
+   */
+  planModels?: Record<PlanId, PlanModelInfo[]>;
 }
 
-export function buildAppConfig(input: { features: Record<Feature, boolean>; maintenanceMessage: string; supportEmail: string }): AppConfig {
+export interface PlanModelInfo {
+  id: string;
+  label: string;
+  provider: string;
+  tier: string;
+}
+
+export function buildAppConfig(input: {
+  features: Record<Feature, boolean>;
+  maintenanceMessage: string;
+  supportEmail: string;
+  /** For `planModels`; left out when not given. */
+  models?: { planModels: PlanModels | null; disabledModels: readonly string[]; approved: readonly string[] };
+}): AppConfig {
   const ids = Object.keys(PLANS) as PlanId[];
   return {
+    ...(input.models ? { planModels: livePlanModels(input.models) } : {}),
     schema: 1,
     plans: Object.fromEntries(ids.map((id) => [id, { ...PLANS[id], limits: PLAN_LIMITS[id] }])) as AppConfig["plans"],
     planOrder: ["FREE", "PAYG", ...PAID_PLANS],
@@ -59,4 +80,20 @@ export function buildAppConfig(input: { features: Record<Feature, boolean>; main
     supportEmail: input.supportEmail,
     mobile: { minVersion: MOBILE_MIN_VERSION, gitSignIn: true },
   };
+}
+
+const TIER_ORDER: Record<string, number> = { frontier: 0, balanced: 1, fast: 2, router: 3 };
+
+/** What each plan can pick right now (see AppConfig.planModels). */
+export function livePlanModels(m: { planModels: PlanModels | null; disabledModels: readonly string[]; approved: readonly string[] }): Record<PlanId, PlanModelInfo[]> {
+  return Object.fromEntries(
+    PLAN_ORDER.map((plan) => [
+      plan,
+      modelsForPlan(plan, m.approved, m.planModels ?? undefined)
+        .filter((id) => !m.disabledModels.includes(id))
+        .map((id) => MODELS[id])
+        .sort((a, b) => (TIER_ORDER[a.tier] ?? 9) - (TIER_ORDER[b.tier] ?? 9))
+        .map((x) => ({ id: x.id, label: x.label, provider: x.provider, tier: x.tier })),
+    ]),
+  ) as Record<PlanId, PlanModelInfo[]>;
 }

@@ -41,19 +41,22 @@ export const BEDROCK_MODELS = [
   "amazon.nova-micro-v1:0",
   "openai.gpt-oss-120b-1:0",
   // Awaiting AWS access (granted ahead so they work the moment AWS enables them; the hourly
-  // access check decides when customers see them).
-  "anthropic.claude-opus-5-5",
-  "anthropic.claude-sonnet-5-5",
-  "anthropic.claude-fable-5-1",
-  "anthropic.claude-opus-4-8",
-  "anthropic.claude-opus-4-7",
-  "anthropic.claude-opus-5",
-  "anthropic.claude-sonnet-5",
-  "anthropic.claude-haiku-5-5",
-  "anthropic.claude-fable-5",
-  "openai.gpt-6.1-sol",
-  "openai.gpt-6-astra",
-  "openai.gpt-6-luna",
+  // access check decides when customers see them). The trailing * also covers the id AWS actually
+  // publishes when it adds a date or version ("…-20261101-v1:0"), which the check resolves to.
+  ...[
+    "anthropic.claude-opus-5-5",
+    "anthropic.claude-sonnet-5-5",
+    "anthropic.claude-fable-5-1",
+    "anthropic.claude-opus-4-8",
+    "anthropic.claude-opus-4-7",
+    "anthropic.claude-opus-5",
+    "anthropic.claude-sonnet-5",
+    "anthropic.claude-haiku-5-5",
+    "anthropic.claude-fable-5",
+    "openai.gpt-6.1-sol",
+    "openai.gpt-6-astra",
+    "openai.gpt-6-luna",
+  ].map((id) => `${id}*`),
 ];
 
 export interface PlatformApiProps {

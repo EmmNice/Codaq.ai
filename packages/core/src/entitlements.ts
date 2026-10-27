@@ -55,12 +55,26 @@ export function defaultPlanModels(): PlanModels {
   return Object.fromEntries(PLAN_ORDER.map((p) => [p, ids.filter((id) => atLeast(p, MODEL_MIN_PLAN[id] ?? "TEAM"))])) as PlanModels;
 }
 
-/** Fills plans missing from a stored override with their defaults and drops unknown model ids. */
-export function normalizePlanModels(stored: Partial<Record<string, string[]>> | null | undefined): PlanModels {
+/**
+ * Fills plans missing from a stored override with their defaults and drops unknown model ids.
+ *
+ * `seen`: the models that existed when staff last saved Plans & models. A model added to the
+ * catalog after that (e.g. a new Claude release) was never a staff decision, so it goes on its
+ * default plans instead of on none. Configs saved before `seen` was recorded count every model in
+ * their lists, plus every model that wasn't waiting for AWS, as seen: a model staff took off every
+ * plan stays off, and models added to the catalog later still reach their plans.
+ */
+export function normalizePlanModels(stored: Partial<Record<string, string[]>> | null | undefined, seen?: readonly string[] | null): PlanModels {
   const defaults = defaultPlanModels();
   if (!stored) return defaults;
   const known = new Set<string>(SELECTABLE_MODELS.map((m) => m.id));
-  return Object.fromEntries(PLAN_ORDER.map((p) => [p, Array.isArray(stored[p]) ? [...new Set(stored[p]!.filter((id) => known.has(id)))] : defaults[p]])) as PlanModels;
+  const kept = Object.fromEntries(PLAN_ORDER.map((p) => [p, Array.isArray(stored[p]) ? [...new Set(stored[p]!.filter((id) => known.has(id)))] : defaults[p]])) as PlanModels;
+  const saw = new Set<string>(
+    seen ?? [...Object.values(stored).flatMap((l) => (Array.isArray(l) ? l : [])), ...SELECTABLE_MODELS.filter((m) => m.access !== "pending").map((m) => m.id)],
+  );
+  const unseen = SELECTABLE_MODELS.map((m) => m.id).filter((id) => !saw.has(id));
+  for (const p of PLAN_ORDER) for (const id of unseen) if (defaults[p].includes(id) && !kept[p].includes(id)) kept[p].push(id);
+  return kept;
 }
 
 /** The cheapest plan that includes a model, or null when no plan does. */

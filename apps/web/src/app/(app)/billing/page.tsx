@@ -8,6 +8,8 @@ import { planCreditLine, planFeatures, formatUsd, PAID_PLANS, PLANS, toUsd, year
 import { useSession } from "@/components/app/session";
 import { Alert, cn } from "@codaq/ui";
 import { api } from "@/lib/api";
+import { usePlanModels } from "@/lib/plan-models";
+import { PlanModelList } from "@/components/plan-model-list";
 
 interface LedgerEntry {
   kind: string;
@@ -147,6 +149,7 @@ function BillingInner() {
   const [notice, setNotice] = useState<string | null>(null);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [yearly, setYearly] = useState(false);
+  const planModels = usePlanModels();
   // Bachs sends the customer back with ?checkout_id=….
   const checkoutId = params.get("checkout_id");
 
@@ -278,6 +281,7 @@ function BillingInner() {
                   </li>
                 ))}
               </ul>
+              <PlanModelList models={planModels?.[id]} className="mt-5" />
               <button type="button" disabled={!enabled || busy !== null || Boolean(current)} onClick={() => void checkout(id)} className={cn("mt-6 w-full", plan.highlighted ? "btn-primary" : "btn-outline")}>
                 {busy === id && <Loader2 className="size-4 animate-spin" />}
                 {current ? "Current plan" : live ? `Switch to ${plan.name}` : `Get ${plan.name}`}

@@ -1,6 +1,6 @@
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { customerSecurity, INVITABLE_ROLES } from "@codaq/core";
-import { activeRestriction, notificationPrefs, buildAppConfig, MODE_ORDER, MODELS, MODES, modeModelFor, minPlanForMode, modesForPlan, isPaidPlan, keys, USERNAME_PATTERN, USERNAME_RULE, purchasablePlanForModel, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
+import { activeRestriction, EMAIL_TOPIC_IDS, notificationPrefs, buildAppConfig, MODE_ORDER, MODELS, MODES, modeModelFor, minPlanForMode, modesForPlan, isPaidPlan, keys, USERNAME_PATTERN, USERNAME_RULE, purchasablePlanForModel, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
 import { z } from "zod";
 import { referralDashboard } from "../lib/referrals.js";
 import { setSpendingCap, spendingStatus } from "../lib/spending-caps.js";
@@ -78,7 +78,15 @@ const UpdateMe = z
     lastName: z.string().trim().max(40).optional(),
     username: z.string().trim().toLowerCase().optional(),
     /** Email notification switches (sound and browser notifications are per device). */
-    notificationPrefs: z.object({ productEmails: z.boolean().optional(), agentRunEmail: z.boolean().optional(), recapEmail: z.boolean().optional() }).optional(),
+    notificationPrefs: z
+      .object({
+        productEmails: z.boolean().optional(),
+        agentRunEmail: z.boolean().optional(),
+        recapEmail: z.boolean().optional(),
+        promoEmails: z.boolean().optional(),
+        topics: z.object(Object.fromEntries(EMAIL_TOPIC_IDS.map((t) => [t, z.boolean().optional()]))).strict().optional(),
+      })
+      .optional(),
   })
   .refine((b) => Object.values(b).some((v) => v !== undefined), "Nothing to update.");
 const ProjectSettings = z.object({
@@ -132,8 +140,9 @@ export const main = handler(async (event: AuthedEvent) => {
   // Public: plans, limits, providers and switches for clients that update slowly (mobile).
   // Nothing account-specific; cached for 5 minutes by clients and any CDN in front.
   if (event.routeKey === "GET /app-config") {
-    const c = await platformConfig();
-    return json(200, buildAppConfig({ features: c.features, maintenanceMessage: c.maintenanceMessage, supportEmail: env.supportEmail }), { "cache-control": "public, max-age=300" });
+    const [c, approved] = await Promise.all([platformConfig(), approvedModels().catch(() => [] as string[])]);
+    const models = { planModels: c.planModels, disabledModels: c.disabledModels, approved };
+    return json(200, buildAppConfig({ features: c.features, maintenanceMessage: c.maintenanceMessage, supportEmail: env.supportEmail, models }), { "cache-control": "public, max-age=300" });
   }
   const me = await liveCaller(event, { allowClosed: event.routeKey === "GET /me" });
   // General API rate limit: 120 requests/minute per user.
@@ -183,6 +192,10 @@ export const main = handler(async (event: AuthedEvent) => {
             const id = modeModelFor(m, plan, "agent", c, approved, pm ?? undefined);
             if (id && !planAllowsModel(p.plan, id, pm ?? undefined)) ids.add(id);
           }
+          // …then every other model that plan adds (e.g. a model AWS just enabled), so it shows up
+          // when the customer taps the plan without waiting for a mode list to name it.
+          for (const x of SELECTABLE_MODELS)
+            if (!disabledModels.includes(x.id) && modelReachable(x.id, approved) && planAllowsModel(plan, x.id, pm ?? undefined) && !planAllowsModel(p.plan, x.id, pm ?? undefined)) ids.add(x.id);
           return { id: MODES[m].id, label: MODES[m].label, description: MODES[m].description, models: [...ids].map((id) => MODELS[id as keyof typeof MODELS].label), available: modesForPlan(p.plan).includes(m), minPlan: minPlanForMode(m) };
         }),
         notificationPrefs: notificationPrefs((p as { notificationPrefs?: object }).notificationPrefs as never),
@@ -214,7 +227,10 @@ export const main = handler(async (event: AuthedEvent) => {
       if (body.firstName !== undefined) set.firstName = body.firstName;
       if (body.lastName !== undefined) set.lastName = body.lastName;
       if (body.username !== undefined) set.username = body.username;
-      if (body.notificationPrefs) set.notificationPrefs = notificationPrefs({ ...((p as { notificationPrefs?: object }).notificationPrefs ?? {}), ...body.notificationPrefs });
+      if (body.notificationPrefs) {
+        const before = notificationPrefs((p as { notificationPrefs?: object }).notificationPrefs as never);
+        set.notificationPrefs = notificationPrefs({ ...before, ...body.notificationPrefs, topics: { ...before.topics, ...(body.notificationPrefs.topics ?? {}) } } as never);
+      }
       // The display name follows first + last name unless one is given directly.
       if (body.name !== undefined) set.name = body.name;
       else if (body.firstName !== undefined || body.lastName !== undefined) set.name = [body.firstName ?? p.firstName, body.lastName ?? p.lastName].filter(Boolean).join(" ").trim() || p.name;
