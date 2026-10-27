@@ -18,6 +18,7 @@ import { buildPublishArtifact, PublishValidationError, showsBadge, withBadge } f
 import type { BrowserReport } from "../agent/browser-check.js";
 import { assertDeployable } from "../lib/deploy-gate.js";
 import { diagnose } from "./diagnose.js";
+import { projectWith } from "../lib/workspaces.js";
 
 const s3 = new S3Client({});
 const lambda = new LambdaClient({});
@@ -65,10 +66,13 @@ export const main = handler(async (event: AuthedEvent) => {
   // The paid "Check project" scan runs here too: same browser check, scanners and Inspector access.
   if (event.routeKey === "POST /projects/{projectId}/diagnose") return json(200, { report: await diagnose(me, event) });
   const projectId = event.pathParameters?.projectId ?? "";
-  if (event.routeKey === "DELETE /projects/{projectId}/publish") return json(200, await unpublishOwn(me.sub, projectId));
+  // The owner or a workspace admin; the app is always the owner's (their plan, storage and address).
+  const access = await projectWith(me.sub, projectId, "publish");
+  const owner = access.ownerSub;
+  if (event.routeKey === "DELETE /projects/{projectId}/publish") return json(200, await unpublishOwn(owner, projectId, me.sub));
   if ((await hit("PUBLISH", me.sub, HOUR)) > 20) throw new HttpError(429, "RATE_LIMITED", "Too many publishes. Try again later.");
 
-  const [profile, project] = await Promise.all([getProfile(me.sub), getProject(me.sub, projectId)]);
+  const [profile, project] = await Promise.all([getProfile(owner), getProject(owner, projectId)]);
   if (!profile || profile.status !== "ACTIVE") throw new HttpError(403, "ACCOUNT_BLOCKED");
   await requireFeature("publish");
 
@@ -79,7 +83,7 @@ export const main = handler(async (event: AuthedEvent) => {
         TableName: env.tableName,
         KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)",
         FilterExpression: "attribute_exists(publishedSlug)",
-        ExpressionAttributeValues: { ":pk": `USER#${me.sub}`, ":p": "PROJECT#" },
+        ExpressionAttributeValues: { ":pk": `USER#${owner}`, ":p": "PROJECT#" },
       }),
     );
     if ((published.Count ?? 0) >= FREE_PUBLISH_LIMIT) {
@@ -88,7 +92,7 @@ export const main = handler(async (event: AuthedEvent) => {
   }
 
   // Build the single-file app on the server from the saved project — never trust client HTML.
-  const files = await getFiles(me.sub, projectId);
+  const files = await getFiles(owner, projectId);
   await assertNoMaliciousCode(me.sub, projectId, files, "publish");
   const { html } = (() => {
     try {
@@ -99,7 +103,7 @@ export const main = handler(async (event: AuthedEvent) => {
   })();
   await assertRenders(html, files);
   // Security gate on the exact files being published: Critical/High findings block.
-  await assertDeployable(me.sub, projectId, project.version, files);
+  await assertDeployable(owner, projectId, project.version, files);
 
   const slug = p.publishedSlug ?? `${slugify(project.name)}-${projectId.slice(0, 6)}`;
   await s3.send(
@@ -109,14 +113,14 @@ export const main = handler(async (event: AuthedEvent) => {
       Body: withBeacon(html, projectId),
       ContentType: "text/html; charset=utf-8",
       CacheControl: "public, max-age=60",
-      Metadata: { owner: me.sub, project: projectId },
+      Metadata: { owner, project: projectId, ...(owner !== me.sub ? { publishedby: me.sub } : {}) },
     }),
   );
   const url = `${env.appsBaseUrl}/${slug}/`;
   await ddb.send(
     new UpdateCommand({
       TableName: env.tableName,
-      Key: keys.project(me.sub, projectId),
+      Key: keys.project(owner, projectId),
       UpdateExpression: "SET publishedSlug = :s, publishedUrl = :u, publishedAt = :now, publishedVersion = :v",
       ExpressionAttributeValues: { ":s": slug, ":u": url, ":now": nowIso(), ":v": project.version },
     }),
@@ -125,10 +129,10 @@ export const main = handler(async (event: AuthedEvent) => {
   await ddb.send(
     new PutCommand({
       TableName: env.tableName,
-      Item: { PK: "PUBLISHED", SK: projectId, type: "PUBLISHED", sub: me.sub, projectId, projectName: project.name, slug, url, publishedAt: nowIso(), bytes: html.length, version: project.version },
+      Item: { PK: "PUBLISHED", SK: projectId, type: "PUBLISHED", sub: owner, projectId, projectName: project.name, slug, url, publishedAt: nowIso(), bytes: html.length, version: project.version },
     }),
   );
-  await audit({ actor: me.sub, action: "PUBLISH", target: projectId, details: { slug, bytes: html.length, version: project.version } });
+  await audit({ actor: me.sub, action: "PUBLISH", target: projectId, details: { slug, bytes: html.length, version: project.version, ...(owner !== me.sub ? { owner } : {}) } });
   await recordActivity({ sub: me.sub, kind: "published", projectId, projectName: project.name, workspaceId: (project as { workspaceId?: string }).workspaceId });
   return json(200, { url, slug });
 });
@@ -138,7 +142,7 @@ export const main = handler(async (event: AuthedEvent) => {
  * from the apps CDN, clears its cache so the link stops working within seconds, and forgets the
  * address (publishing again gives the same address back, since it comes from the project name and id).
  */
-export async function unpublishOwn(sub: string, projectId: string) {
+export async function unpublishOwn(sub: string, projectId: string, actor = sub) {
   const project = (await getProject(sub, projectId)) as Awaited<ReturnType<typeof getProject>> & { publishedSlug?: string };
   const slug = project.publishedSlug;
   if (!slug) throw new HttpError(404, "NOT_PUBLISHED", "This app isn't published.");
@@ -165,6 +169,6 @@ export async function unpublishOwn(sub: string, projectId: string) {
     }),
   );
   await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: { PK: "PUBLISHED", SK: projectId } }));
-  await audit({ actor: sub, action: "UNPUBLISH", target: projectId, details: { slug, objects: removed } });
+  await audit({ actor, action: "UNPUBLISH", target: projectId, details: { slug, objects: removed, ...(actor !== sub ? { owner: sub } : {}) } });
   return { ok: true, removedFiles: removed };
 }

@@ -19,7 +19,7 @@ import { chargeUsage, getProfile } from "../lib/ledger.js";
 import { platformConfig } from "../lib/platform-config.js";
 import { getFiles } from "../lib/projects.js";
 import { hit, HOUR } from "../lib/rate.js";
-import { projectAccess } from "../lib/workspaces.js";
+import { projectAccess, projectWith } from "../lib/workspaces.js";
 import { billedInspector, securityGate } from "../security/gate.js";
 
 const lambda = new LambdaClient({});
@@ -62,7 +62,7 @@ async function browserCheck(files: Record<string, string>): Promise<{ report: Br
 /** POST /projects/{projectId}/diagnose */
 export async function diagnose(me: { sub: string }, event: AuthedEvent) {
   const projectId = event.pathParameters?.projectId ?? "";
-  const access = await projectAccess(me.sub, projectId);
+  const access = await projectWith(me.sub, projectId, "edit");
   if ((await hit("DIAGNOSE", me.sub, HOUR)) > 20) throw new HttpError(429, "RATE_LIMITED", "You've run a lot of checks this hour. Please try again later.");
   const [profile, config] = await Promise.all([getProfile(me.sub), platformConfig()]);
   if (!profile) throw new HttpError(404, "NOT_FOUND");

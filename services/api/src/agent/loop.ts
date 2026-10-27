@@ -185,9 +185,11 @@ const TOOL_WORDS: Record<string, string> = {
   edit_file: "editing the code",
   find_images: "image search",
   generate_image: "image generation",
+  edit_image: "image editing",
+  create_graphic: "the design tool",
 };
 export function plainToolNames(text: string): string {
-  return text.replace(/`?\b(check_build|check_in_browser|look_at_page|run_command|start_server|server_logs|http_request|search_files|list_files|read_file|write_file|edit_file|find_images|generate_image)\b(\(\))?`?/g, (_m, name: string) => TOOL_WORDS[name] ?? name);
+  return text.replace(/`?\b(check_build|check_in_browser|look_at_page|run_command|start_server|server_logs|http_request|search_files|list_files|read_file|write_file|edit_file|find_images|generate_image|edit_image|create_graphic)\b(\(\))?`?/g, (_m, name: string) => TOOL_WORDS[name] ?? name);
 }
 
 /** Rough size of a screenshot to the model (~1,400 tokens), so images don't skew estimates. */

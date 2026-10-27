@@ -1,3 +1,4 @@
+import { ROLE_LABELS } from "@codaq/core";
 import { router } from "expo-router";
 import { Globe, Search, Trash2, Users } from "lucide-react-native";
 import { useMemo, useState } from "react";
@@ -96,17 +97,17 @@ export default function Library() {
                 <Text tone="white" weight="500" numberOfLines={1} style={{ fontSize: 16 }}>{p.name}</Text>
                 <Text tone="slate" numberOfLines={1} style={{ fontSize: 12 }}>{p.description ?? `${p.fileCount} files`}</Text>
               </View>
-              {p.role === "editor" ? (
+              {p.role && p.role !== "owner" ? (
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 4, borderRadius: radius.full, backgroundColor: t.fill, paddingHorizontal: 8, paddingVertical: 2 }}>
                   <Users size={12} color={t.slate2} />
-                  <Text style={{ fontSize: 11 }}>Shared</Text>
+                  <Text style={{ fontSize: 11 }}>{ROLE_LABELS[p.role]}</Text>
                 </View>
               ) : null}
               {p.publishedUrl ? <Globe size={16} color={t.success} accessibilityLabel="Published" /> : null}
               <Text tone="slate" style={{ fontSize: 12 }}>v{p.version}</Text>
               <Text tone="slate" style={{ fontSize: 12 }}>{timeAgo(p.updatedAt)}</Text>
             </Pressable>
-            {p.role !== "editor" ? (
+            {(p.role ?? "owner") === "owner" ? (
               <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${p.name}`} onPress={() => remove(p)} style={{ padding: 14 }}>
                 <Trash2 size={16} color={t.slate} />
               </Pressable>

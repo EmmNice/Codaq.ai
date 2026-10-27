@@ -24,7 +24,7 @@ In `GET /me`, each entry in `models` has `id`, `label`, `provider`, `tier`, `ava
 | `PUT /projects/{projectId}/files` | `files` (path → content), optional `baseVersion` | `version` | `VERSION_CONFLICT`, `INVALID_PATH`, `FILE_TOO_LARGE`, `TOO_MANY_FILES`, `PROJECT_TOO_LARGE` |
 | `GET /projects/{projectId}/generations` | | `generations[]`: the 30 most recent AI tasks, oldest first (no paging) | |
 | `POST /projects/{projectId}/restore/{version}` | | `version` (the new version) | `INVALID_VERSION` |
-| `PUT /projects/{projectId}/settings` | `hideBadge` or `workspaceId` | Saved values, `republishNeeded` | `PLAN_REQUIRED`, `OWNER_ONLY` |
+| `PUT /projects/{projectId}/settings` | `hideBadge`, `rules` or `workspaceId` (owner only) | Saved values, `republishNeeded` | `PLAN_REQUIRED`, `ROLE_FORBIDDEN` |
 | `DELETE /projects/{projectId}` | | `ok`, `database` | `OWNER_ONLY` |
 | `POST /projects/{projectId}/publish` | | `url`, `slug` | `PUBLISH_LIMIT`, `BUILD_FAILED`, `NO_WEB_ENTRY`, `INSECURE`, `DOES_NOT_RENDER`, `RUNTIME_ERROR` |
 | `GET` / `PUT /projects/{projectId}/env` | `PUT`: `vars` (name → value, or `null` to delete) | `GET`: `vars[]` (`key`, `required`, `hint`, `set`, masked `preview`; full values are never returned). `PUT`: `keys` | `INVALID_KEY`, `TOO_MANY_VARS` |
@@ -44,12 +44,13 @@ In `GET /me`, each entry in `models` has `id`, `label`, `provider`, `tier`, `ava
 | --- | --- | --- | --- |
 | `GET /workspaces` | | `workspaces[]` | |
 | `POST /workspaces` | `name` (1–60) | `201` `workspace` | `PLAN_REQUIRED`, `WORKSPACE_LIMIT` |
-| `PUT` / `DELETE /workspaces/{workspaceId}` | `PUT`: `name` | `ok` | `WORKSPACE_NOT_FOUND` |
-| `GET /workspaces/{workspaceId}/members` | | Members and pending invitations | |
-| `POST /workspaces/{workspaceId}/invites` | `email` | `201` `inviteId`, `expiresAt`, `emailed`, `link` if not emailed | `PLAN_REQUIRED`, `SELF_INVITE`, `ALREADY_MEMBER`, `MEMBER_LIMIT` |
+| `PUT /workspaces/{workspaceId}` | `name` to rename, or `member` + `role` (`admin`, `developer`, `viewer`) to change someone's role | `ok` (and `role`) | `WORKSPACE_NOT_FOUND`, `ROLE_FORBIDDEN`, `OWN_ROLE`, `MEMBER_LIMIT` |
+| `DELETE /workspaces/{workspaceId}` | | `ok` | `WORKSPACE_NOT_FOUND` |
+| `GET /workspaces/{workspaceId}/members` | | Your `role`, `members[]` with roles, pending invitations (Owner and Admin only), `limits.seats`, `limits.viewers` | |
+| `POST /workspaces/{workspaceId}/invites` | `email`, optional `role`: `admin`, `developer` (default) or `viewer` | `201` `inviteId`, `role`, `expiresAt`, `emailed`, `link` if not emailed | `PLAN_REQUIRED`, `SELF_INVITE`, `ALREADY_MEMBER`, `MEMBER_LIMIT`, `VIEWER_LIMIT`, `ROLE_FORBIDDEN` |
 | `DELETE /workspaces/{workspaceId}/invites/{inviteId}` | | `ok` | |
 | `DELETE /workspaces/{workspaceId}/members/{memberSub}` | | `ok` | `OWNER` |
-| `POST /invites/preview` | `token` | The workspace and inviter | `INVITE_NOT_FOUND` |
+| `POST /invites/preview` | `token` | The workspace, inviter and `role` | `INVITE_NOT_FOUND` |
 | `POST /invites/accept` | `token` | `workspace` | `INVITE_EMAIL_MISMATCH`, `OWN_WORKSPACE`, `INVITE_UNAVAILABLE` |
 
 ## Integrations, deploys and import

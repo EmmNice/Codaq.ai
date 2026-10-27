@@ -88,7 +88,7 @@ export function WorkspaceSwitcher() {
               }}
             >
               <span className="min-w-0 flex-1 truncate text-white">{w.name}</span>
-              {w.role === "editor" && <Users className="size-3.5 text-slate" aria-label="Shared with you" />}
+              {w.role !== "owner" && <Users className="size-3.5 text-slate" aria-label="Shared with you" />}
               {w.workspaceId === workspaceId && <Check className="size-4 text-pink" />}
             </button>
           ))}

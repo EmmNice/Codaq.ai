@@ -47,7 +47,7 @@ function plansArticle(planModels: PlanModels): string {
       `  The Codaq agent (builds and edits apps): ${l.agent ? "yes" : "no, chat only"}.`,
       `  AI modes: ${PLAN_MODES[id].length ? `Auto plus ${PLAN_MODES[id].map((m) => MODES[m].label).join(", ")}` : "Auto only (called Free)"}.`,
       `  Your own API keys (BYOK): ${byokAllowed(id) ? "yes" : "no"}.`,
-      `  Extra workspaces: ${l.extraWorkspaces}. Collaborators per workspace: ${l.membersPerWorkspace || "none"}. Tasks at once: ${l.parallelTasks}.`,
+      `  Extra workspaces: ${l.extraWorkspaces}. Admins and developers per workspace: ${l.membersPerWorkspace || "none"}${l.membersPerWorkspace ? " (viewers free)" : ""}. Tasks at once: ${l.parallelTasks}.`,
       `  "Made with Codaq" badge on published apps: ${l.removeBadge ? "can be removed" : "always shown"}. Console running time: ${RUNNER_LIMITS.dailyMinutes[id]} min/day.`,
       `  Human support: ${HUMAN_SUPPORT[id] === "all" ? "yes, for anything" : HUMAN_SUPPORT[id] === "billing" ? "billing questions only" : "no (the assistant helps)"}.`,
     ].join("\n");

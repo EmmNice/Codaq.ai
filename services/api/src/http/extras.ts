@@ -14,8 +14,7 @@ import { audit } from "../lib/audit.js";
 import { connectDomain, domainsConfigured, getDomain, removeDomain } from "../lib/domains.js";
 import { clientIp, handler, HttpError, json, liveCaller, parseBody, type AuthedEvent } from "../lib/http.js";
 import { getProfile } from "../lib/ledger.js";
-import { getProject } from "../lib/projects.js";
-import { projectAccess } from "../lib/workspaces.js";
+import { projectAccess, projectWith } from "../lib/workspaces.js";
 import { hit, HOUR } from "../lib/rate.js";
 
 const Upload = z.object({ name: z.string().min(1).max(200), contentType: z.string().min(3).max(100), size: z.number().int().positive() });
@@ -46,14 +45,15 @@ export const main = handler(async (event: AuthedEvent) => {
     }
 
     case "GET /projects/{projectId}/domain": {
-      await projectAccess(me.sub, projectId);
-      const profile = await getProfile(me.sub);
+      // The domain follows the owner's plan, whoever is looking.
+      const { ownerSub } = await projectAccess(me.sub, projectId);
+      const profile = await getProfile(ownerSub);
       return json(200, { available: domainsConfigured(), planOk: isPaidPlan(profile?.plan ?? "FREE"), domain: await getDomain(projectId) });
     }
 
     case "POST /projects/{projectId}/domain": {
-      // Owner only: the domain belongs to the project owner's account.
-      const project = await getProject(me.sub, projectId);
+      // The owner or a workspace admin; the domain belongs to the project owner's account.
+      const { project, ownerSub: owner } = await projectWith(me.sub, projectId, "publish");
       const body = parseBody(event, DomainAction);
       if ((await hit("DOMAIN", me.sub, HOUR)) > 10) throw new HttpError(429, "RATE_LIMITED", "Too many domain changes. Try again later.");
       if (body.action === "remove") {
@@ -61,9 +61,9 @@ export const main = handler(async (event: AuthedEvent) => {
         await audit({ actor: me.sub, action: "DOMAIN_REMOVE", target: projectId });
         return json(200, { domain: await getDomain(projectId) });
       }
-      const profile = await getProfile(me.sub);
+      const profile = await getProfile(owner);
       if (!isPaidPlan(profile?.plan ?? "FREE")) throw new HttpError(403, "PLAN_REQUIRED", "Custom domains are included in paid plans. Upgrade to connect your domain.");
-      const state = await connectDomain(me.sub, projectId, (project as { publishedSlug?: string }).publishedSlug, body.domain);
+      const state = await connectDomain(owner, projectId, (project as { publishedSlug?: string }).publishedSlug, body.domain);
       await audit({ actor: me.sub, action: "DOMAIN_CONNECT", target: projectId, details: { domain: state.domain } });
       return json(200, { domain: state });
     }
