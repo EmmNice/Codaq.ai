@@ -12,6 +12,7 @@ import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { HttpError } from "../lib/http.js";
 import { Reason, staffAudit } from "./common.js";
+import { setAuditStaff } from "../lib/audit.js";
 import type { Staff } from "./rbac.js";
 
 export interface StaffProfile {
@@ -83,6 +84,7 @@ export async function updateMyProfile(staff: Staff, body: z.infer<typeof Profile
     }),
   );
   staff.name = fullName;
+  setAuditStaff(staff);
   await staffAudit(staff, before?.fullName ? "PROFILE_UPDATE" : "PROFILE_COMPLETE", staff.email, { from: before?.fullName || null, to: fullName, title: body.title ?? null });
   return view(r.Attributes ?? {});
 }

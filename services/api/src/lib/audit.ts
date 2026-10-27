@@ -16,7 +16,7 @@ export function setAuditStaff(s: { sub: string; name?: string; email: string } |
 export async function audit(entry: { actor: string; action: string; target?: string; details?: Record<string, unknown> }) {
   const iso = nowIso();
   if (currentStaff && entry.actor === currentStaff.actor) {
-    entry = { ...entry, details: { ...(entry.details ?? {}), staffName: currentStaff.name || undefined, staffEmail: entry.details?.staffEmail ?? currentStaff.email } };
+    entry = { ...entry, details: { ...(entry.details ?? {}), staffName: entry.details?.staffName ?? (currentStaff.name || undefined), staffEmail: entry.details?.staffEmail ?? currentStaff.email } };
   }
   await ddb.send(
     new PutCommand({
