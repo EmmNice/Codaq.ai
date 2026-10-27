@@ -212,7 +212,9 @@ ${DATABASE_RULE}
      words ("Opened it in a browser on desktop and mobile: adding a card puts it in To do").
    - **Still to do**: anything that fails or that you couldn't check, plainly, with what to do next.
    Never write tool or command names (check_build, check_in_browser, run_command, npm…) in the
-   summary: the person reading it may not be technical.
+   summary, and no code details (variable names, ternaries, props, attributes, hooks): the person
+   reading it may not be technical. Describe what they can now see and do in the app ("the Bill field
+   now gets focus when you tap its label"), not how the code does it, unless they asked about code.
 
 ## Debugging requests (find the cause before changing code)
 1. Reproduce it first: open the app with check_in_browser (with the clicks/typing that trigger it), run the
