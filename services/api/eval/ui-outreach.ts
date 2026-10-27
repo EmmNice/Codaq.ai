@@ -87,11 +87,25 @@ try {
   await page.getByRole("button", { name: "Preview" }).click();
   await page.getByText(/Would go to/).waitFor({ timeout: 30_000 });
   const panel = await page.locator("text=Would go to").locator("xpath=ancestor::div[1]").innerText();
-  const sample = await page.locator("pre").first().innerText();
+  const sample = await page.frameLocator("iframe[title^='Email to']").first().locator("body").innerText();
   check("Preview shows how many customers it would reach", /Would go to \d+ customer/.test(panel), panel.slice(0, 160));
-  check("Preview shows the email filled in, with the footer", /How did your first build go|first build/i.test(sample + panel) && /Unsubscribe from these emails/.test(sample), sample.slice(0, 200));
+  check("Preview shows the email filled in, with the footer", /How did your first build go|first build/i.test(sample + panel) && /Unsubscribe/.test(sample), sample.slice(0, 200));
   check("Preview explains what still blocks sending", (await page.getByText("Before you can send:").count()) === 1);
   await page.screenshot({ path: "/projects/sandbox/logs/ui-outreach.png", fullPage: false });
+  // Email (Codaq's own emails): its own page, kind picker, branded preview.
+  await page.goto(`${CONSOLE}/email`, { waitUntil: "networkidle" });
+  await page.getByText("Compose").first().waitFor({ timeout: 20_000 });
+  const kinds = await page.getByLabel("Kind of email").locator("option").allTextContents();
+  check("the Email page offers the promotional topics and important notices", kinds.some((k) => /Offers and promotions/.test(k)) && kinds.some((k) => /Important notice/.test(k)), kinds);
+  await page.getByRole("button", { name: "Preview" }).click();
+  await page.getByText(/Would go to/).waitFor({ timeout: 30_000 });
+  const frame = page.frameLocator("iframe[title^='Email to']").first();
+  check("the Email preview shows the branded email with a short Unsubscribe link", (await frame.getByText("Unsubscribe", { exact: true }).count()) === 1 && (await frame.locator("h1").count()) === 1);
+  const logo = frame.locator("img").first();
+  await logo.evaluate((i: HTMLImageElement) => (i.complete ? null : new Promise((r) => (i.onload = i.onerror = r)))).catch(() => undefined);
+  check("…with the Codaq logo showing", (await logo.evaluate((i: HTMLImageElement) => i.naturalWidth)) > 0);
+  await logo.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "/projects/sandbox/logs/ui-email.png", fullPage: false });
   // The other main pages load under the stricter policy too (a growth admin sees some as "no access").
   for (const path of ["/", "/users", "/support", "/settings", "/audit", "/profile"]) {
     await page.goto(`${CONSOLE}${path}`, { waitUntil: "networkidle" });

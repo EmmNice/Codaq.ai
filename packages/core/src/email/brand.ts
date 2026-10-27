@@ -163,7 +163,7 @@ ${input.contentHtml}
 Questions? Email ${a(`mailto:${supportEmail}`, supportEmail)}.
 </td></tr>
 </table>
-<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="560" style="width:560px;max-width:560px;"><tr><td align="center" style="padding:20px 24px 0;font-family:${FONT};font-size:12px;line-height:18px;color:${BRAND.faint};">
+<table role="presentation" class="card" cellpadding="0" cellspacing="0" border="0" width="560" style="width:560px;max-width:560px;"><tr><td align="center" style="padding:20px 24px 0;font-family:${FONT};font-size:12px;line-height:18px;color:${BRAND.faint};">
 ${input.reason ? `${escapeHtml(input.reason)}<br/>` : ""}© ${year} Codaq${BRAND.address ? ` · ${escapeHtml(BRAND.address)}` : ""} · ${a(appUrl, BRAND.domain)}${input.unsubscribeUrl ? ` · ${a(input.unsubscribeUrl, "Email preferences")}` : ""}
 </td></tr></table>
 </td></tr></table>

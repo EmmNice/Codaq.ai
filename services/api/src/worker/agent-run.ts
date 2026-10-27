@@ -1161,8 +1161,13 @@ export async function runToolAgent(
     const why = part > 1 && part >= maxParts ? ` (it used all ${maxParts} parts)` : part > 1 || maxParts > 1 ? (withinBudget ? "" : " (it reached this task's credit limit)") : "";
     notes.unshift(`This task ran out of time before it was finished${why}. What it did is saved${version !== undefined ? ` as version ${version}` : ""}; ask Codaq to continue and it will pick up from there.`);
   }
-  // Out of time without a <summary>, the last text is a half-finished step ("Now wire…"): leave it out.
-  const unfinished = result.stopped === "time" && !/<summary>/.test(result.finalText);
+  // Stopped at the task's credit budget or step limit: same honest note (a live build ended on
+  // "Now let's check the build:" as its whole reply).
+  if (!next && (result.stopped === "budget" || result.stopped === "limit") && !userStopped) {
+    notes.unshift(`This task reached its ${result.stopped === "budget" ? "credit budget" : "step limit"} before it was finished. What it did is saved${version !== undefined ? ` as version ${version}` : ""}; ask Codaq to continue and it will pick up from there.`);
+  }
+  // Out of time (or budget/steps) without a <summary>, the last text is a half-finished step ("Now wire…"): leave it out.
+  const unfinished = (result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit") && !/<summary>/.test(result.finalText);
   const lead = unfinished ? "" : summaryText(result.finalText) || (userStopped ? "Stopped." : result.stopped === "time" ? "" : "Done.");
   const message = [lead, ...notes].filter(Boolean).join("\n\n");
   const web = hasWebEntry(ctx.files);
