@@ -79,7 +79,7 @@ function callbacks(user: CognitoUser, email: string, resolve: (s: SignInStep) =>
 
 export async function signIn(email: string, password: string): Promise<SignInStep> {
   const normalized = email.trim().toLowerCase();
-  const user = new CognitoUser({ Username: normalized, Pool: await staffPool() });
+  const user = new CognitoUser({ Username: normalized, Pool: await staffPool(), Storage: window.sessionStorage });
   return new Promise((resolve, reject) =>
     user.authenticateUser(new AuthenticationDetails({ Username: normalized, Password: password }), callbacks(user, normalized, resolve, reject)),
   );
