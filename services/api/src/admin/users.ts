@@ -9,7 +9,7 @@ import {
 import { QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { canonicalEmail, isCustomerId, keys, securityAlert, usd, type AccountStatus, type UserProfile } from "@codaq/core";
 import { z } from "zod";
-import { ddb, isConditionalFailure, nowIso, ttlIn } from "../lib/db.js";
+import { ddb, isConditionalFailure, nowIso, queryFill, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { HttpError } from "../lib/http.js";
 import { adminAdjust, getProfile } from "../lib/ledger.js";
@@ -114,8 +114,9 @@ export async function listUsers(q: string | undefined, status: string | undefine
     names["#p"] = "plan";
     values[":plan"] = plan;
   }
-  const res = await ddb.send(
-    new QueryCommand({
+  // Status/plan filters apply after Limit: keep reading so a filtered page isn't empty.
+  const res = await queryFill(
+    {
       TableName: env.tableName,
       IndexName: "GSI2",
       KeyConditionExpression: "GSI2PK = :pk",
@@ -123,11 +124,12 @@ export async function listUsers(q: string | undefined, status: string | undefine
       ExpressionAttributeNames: filters.length ? names : undefined,
       ExpressionAttributeValues: values,
       ScanIndexForward: false,
-      Limit: 50,
+      Limit: filters.length ? 200 : 50,
       ExclusiveStartKey: decodeCursor(cursor),
-    }),
+    },
+    filters.length ? 50 : 1,
   );
-  return { users: (res.Items ?? []).map(toUserSummary), cursor: encodeCursor(res.LastEvaluatedKey) };
+  return { users: res.items.map(toUserSummary), cursor: encodeCursor(res.lastKey) };
 }
 
 export async function userDetail(sub: string) {

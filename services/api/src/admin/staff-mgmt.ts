@@ -21,6 +21,7 @@ import {
   AdminUserGlobalSignOutCommand,
   CognitoIdentityProviderClient,
   ListUsersCommand,
+  type UserType,
 } from "@aws-sdk/client-cognito-identity-provider";
 import { PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { ASSIGNABLE_ROLES, DEPARTMENTS, isAdminRole, isSuperAdmin, keys, primaryRole, type AdminRole, type Department } from "@codaq/core";
@@ -76,9 +77,17 @@ const SUPER_ADMIN_LOCKED = "Super admin accounts are managed by the account owne
 // ───────────────────────── List ─────────────────────────
 
 export async function listStaffAndInvites() {
-  const res = await cognito.send(new ListUsersCommand({ UserPoolId: pool(), Limit: 60 }));
+  // Every staff account, page by page (Cognito returns at most 60 per call).
+  const users: UserType[] = [];
+  let token: string | undefined;
+  for (let i = 0; i < 20; i++) {
+    const page = await cognito.send(new ListUsersCommand({ UserPoolId: pool(), Limit: 60, PaginationToken: token }));
+    users.push(...(page.Users ?? []));
+    token = page.PaginationToken;
+    if (!token) break;
+  }
   const staff = await Promise.all(
-    (res.Users ?? []).map(async (u) => {
+    users.map(async (u) => {
       const roles = await groupsOf(u.Username!).catch(() => []);
       return {
         sub: attr(u, "sub") ?? u.Username,

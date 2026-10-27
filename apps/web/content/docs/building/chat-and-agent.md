@@ -20,7 +20,7 @@ Messages that try to override Codaq's instructions are answered in chat and neve
 
 ## The agent on Free
 
-Free includes the agent, so you can try real builds before you pay. On Free the agent always builds with Claude Haiku 4.5 and has a smaller step budget per task than paid plans, which suits small and medium apps. It uses your $5 sign-up credit like any other task. The model you pick on Free (Amazon Nova, Llama or OpenAI gpt-oss) is used for chat. Paid plans build with stronger models, take on bigger tasks, and get the design review before a task finishes.
+Free includes the agent, so you can try real builds before you pay. On Free the agent always builds with OpenAI GPT-OSS 120B and has a smaller step budget per task than paid plans, which suits small and medium apps. It uses your $5 sign-up credit like any other task. The model you pick on Free (Amazon Nova, Llama or OpenAI gpt-oss) is used for chat. Paid plans build with stronger models, take on bigger tasks, and get the design review before a task finishes.
 
 ## Secrets in chat
 

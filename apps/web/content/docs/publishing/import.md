@@ -2,9 +2,7 @@ Bring an existing project into Codaq from GitHub, GitLab or a ZIP file on the **
 
 ## From GitHub or GitLab
 
-1. Public repositories import without connecting anything. For private repositories, or to pick from a list of yours, connect the host on **Integrations** with a token:
-   - GitHub: a fine-grained personal access token with read-only **Contents** and **Metadata** access to the repositories you want.
-   - GitLab: a personal access token with the `read_api` and `read_repository` scopes.
+1. Public repositories import without connecting anything. For private repositories, or to pick from a list of yours, select **Connect GitHub** or **Connect GitLab** and sign in. On GitHub you choose which repositories Codaq can use (see [Working on GitHub and GitLab repositories](/docs/publishing/github-and-gitlab#connect)). Accounts connected earlier with a token keep working for imports.
 2. On **Import**, choose the repository (and optionally a branch or tag) and a project name.
 
 Bitbucket isn't supported. A plain import is a copy; to have Codaq push changes back and open pull requests, see [Working on GitHub and GitLab repositories](/docs/publishing/github-and-gitlab).

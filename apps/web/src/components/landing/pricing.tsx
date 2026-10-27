@@ -54,7 +54,7 @@ export function Pricing() {
           <h2 className="mt-4 text-4xl font-medium tracking-tight text-white sm:text-5xl">Plans and pricing</h2>
           <p className="mt-5 text-lg text-slate">
             Your monthly fee becomes AI credit, and the editor shows what each change costs. Higher plans unlock stronger models,
-            more workspaces and collaborators.
+            more workspaces and collaborator seats.
           </p>
         </div>
 

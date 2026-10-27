@@ -9,7 +9,7 @@
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { button, escapeHtml, muted, paragraph, renderLayout } from "@codaq/core";
 import { z } from "zod";
-import { ddb, nowIso } from "./db.js";
+import { ddb, encodeCursor, nowIso, queryFill } from "./db.js";
 import { emailLinks, sendEmail } from "./email.js";
 import { env } from "./env.js";
 import { HttpError } from "./http.js";
@@ -58,7 +58,7 @@ export async function getApplication(sub: string): Promise<AmbassadorApplication
 }
 
 /** Applies (or re-applies after a rejection). An approved or pending application can't be replaced. */
-export async function submitApplication(sub: string, who: { email: string; username?: string }, input: AmbassadorInput): Promise<AmbassadorApplication> {
+export async function submitApplication(sub: string, who: { email: string; username?: string }, input: AmbassadorInput): Promise<AmbassadorApplication & { emailed: boolean }> {
   const existing = await getApplication(sub);
   if (existing && existing.status !== "rejected") {
     throw new HttpError(409, "ALREADY_APPLIED", existing.status === "approved" ? "You're already a Codaq Ambassador." : "Your application is being reviewed. We'll email you soon.");
@@ -80,7 +80,7 @@ export async function submitApplication(sub: string, who: { email: string; usern
   await ddb.send(new PutCommand({ TableName: env.tableName, Item: item }));
   const links = emailLinks();
   const first = input.fullName.split(" ")[0] ?? input.fullName;
-  await sendEmail({
+  const sent = await sendEmail({
     to: who.email,
     category: "support",
     idempotencyKey: `ambassador-applied-${sub}-${iso}`,
@@ -100,14 +100,14 @@ export async function submitApplication(sub: string, who: { email: string; usern
       }),
       text: `Thank you, ${first}!\n\nWe're so happy you want to be a Codaq Ambassador. Our team reads every application personally and will get back to you by email soon.\n\nJoin the community: ${COMMUNITY_URL}\n\nYou can check your application on the Ambassadors page. ${links.appUrl}/ambassadors/apply`,
     },
-  }).catch(() => undefined);
-  return view(item);
+  }).catch(() => ({ sent: false }));
+  return { ...view(item), emailed: sent.sent };
 }
 
 export async function listApplications(status?: string, cursor?: string) {
   const valid = status === "pending" || status === "approved" || status === "rejected";
-  const r = await ddb.send(
-    new QueryCommand({
+  const r = await queryFill(
+    {
       TableName: env.tableName,
       IndexName: "GSI2",
       KeyConditionExpression: "GSI2PK = :pk",
@@ -116,9 +116,10 @@ export async function listApplications(status?: string, cursor?: string) {
       ScanIndexForward: false,
       Limit: 100,
       ExclusiveStartKey: cursor ? JSON.parse(Buffer.from(cursor, "base64url").toString()) : undefined,
-    }),
+    },
+    valid ? 50 : 1,
   );
-  return { applications: (r.Items ?? []).map(view), cursor: r.LastEvaluatedKey ? Buffer.from(JSON.stringify(r.LastEvaluatedKey)).toString("base64url") : null };
+  return { applications: r.items.map(view), cursor: encodeCursor(r.lastKey) };
 }
 
 export const DecisionBody = z.object({ decision: z.enum(["approved", "rejected"]), note: z.string().trim().max(1000).optional(), reason: z.string().trim().min(3).max(500) });
