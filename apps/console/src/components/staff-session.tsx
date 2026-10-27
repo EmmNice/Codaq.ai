@@ -9,6 +9,10 @@ import { getConfig } from "@/lib/config";
 
 /** Staff are signed out after this long without interaction. */
 const IDLE_TIMEOUT_MS = 30 * 60_000;
+/** Last activity, kept across reloads so reopening a tab after a long break still signs out. */
+const LAST_ACTIVE_KEY = "codaq-console-last-active";
+const readLastActive = () => Number(window.sessionStorage.getItem(LAST_ACTIVE_KEY) ?? 0);
+const markActive = () => window.sessionStorage.setItem(LAST_ACTIVE_KEY, String(Date.now()));
 
 interface StaffContext {
   staff: Staff;
@@ -39,8 +43,16 @@ export function StaffSession({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   useEffect(() => {
-    lastActivity.current = Date.now();
     (async () => {
+      // A tab reopened after a long break: the idle limit counts from the last activity, not now.
+      const last = readLastActive();
+      if (last && Date.now() - last > IDLE_TIMEOUT_MS) {
+        await signOut();
+        router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+        return;
+      }
+      lastActivity.current = Date.now();
+      markActive();
       if (!(await session())) {
         router.replace(`/login?next=${encodeURIComponent(pathname)}`);
         return;
@@ -57,7 +69,14 @@ export function StaffSession({ children }: { children: React.ReactNode }) {
 
   // Idle timeout.
   useEffect(() => {
-    const touch = () => (lastActivity.current = Date.now());
+    let saved = 0;
+    const touch = () => {
+      lastActivity.current = Date.now();
+      if (lastActivity.current - saved > 15_000) {
+        saved = lastActivity.current;
+        markActive();
+      }
+    };
     const events = ["mousemove", "keydown", "click", "scroll"] as const;
     events.forEach((e) => window.addEventListener(e, touch, { passive: true }));
     const timer = setInterval(() => {

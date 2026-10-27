@@ -17,11 +17,11 @@ const REVOKE_WINDOW_SECONDS = 35 * 60;
 const key = (sub: string) => ({ PK: `STAFFREVOKED#${sub}`, SK: "REVOKED" });
 
 /** Called on revoke: any live token for this sub is rejected until it expires. */
-export async function markSessionRevoked(sub: string, by: string) {
+export async function markSessionRevoked(sub: string, by: string, reason: "revoked" | "role-change" = "revoked") {
   await ddb.send(
     new PutCommand({
       TableName: env.tableName,
-      Item: { ...key(sub), type: "STAFF_REVOKED", revokedBy: by, revokedAt: nowIso(), ttl: ttlIn(REVOKE_WINDOW_SECONDS) },
+      Item: { ...key(sub), type: "STAFF_REVOKED", revokedBy: by, revokedAt: nowIso(), reason, ttl: ttlIn(REVOKE_WINDOW_SECONDS) },
     }),
   );
 }
@@ -31,8 +31,15 @@ export async function clearSessionRevoked(sub: string) {
   await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: key(sub) })).catch(() => undefined);
 }
 
-/** Throws 401 if this staff session was revoked. Called on every admin request. */
-export async function assertSessionActive(sub: string) {
+/**
+ * Throws 401 if this staff session was revoked. Called on every admin request. With the token's
+ * issue time (`iat`), only tokens issued before the revocation are rejected: after a role change
+ * the person signs in again and gets a token with their new role straight away.
+ */
+export async function assertSessionActive(sub: string, issuedAtSec?: number) {
   const res = await ddb.send(new GetCommand({ TableName: env.tableName, Key: key(sub), ConsistentRead: true }));
-  if (res.Item) throw new HttpError(401, "SESSION_REVOKED", "Your access has been revoked. Please contact a super admin.");
+  if (!res.Item) return;
+  const revokedAt = Date.parse(String(res.Item.revokedAt ?? ""));
+  if (res.Item.reason === "role-change" && issuedAtSec && Number.isFinite(revokedAt) && issuedAtSec * 1000 > revokedAt + 1000) return;
+  throw new HttpError(401, "SESSION_REVOKED", res.Item.reason === "role-change" ? "Your role changed. Sign in again to continue." : "Your access has been revoked. Please contact a super admin.");
 }

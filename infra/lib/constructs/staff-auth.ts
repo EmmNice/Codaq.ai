@@ -50,7 +50,10 @@ export class StaffAuth extends Construct {
       mfa: cognito.Mfa.REQUIRED,
       mfaSecondFactor: { otp: true, sms: false },
       accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
-      featurePlan: cognito.FeaturePlan.ESSENTIALS,
+      // Plus: Cognito blocks sign-ins that look like credential stuffing or come from leaked
+      // passwords (threat protection, enforced). A handful of staff accounts costs cents.
+      featurePlan: cognito.FeaturePlan.PLUS,
+      standardThreatProtectionMode: cognito.StandardThreatProtectionMode.FULL_FUNCTION,
       deletionProtection: config.retainData,
       removalPolicy: config.retainData ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
       userInvitation: {
@@ -67,7 +70,7 @@ export class StaffAuth extends Construct {
       preventUserExistenceErrors: true,
       idTokenValidity: Duration.minutes(30),
       accessTokenValidity: Duration.minutes(30),
-      refreshTokenValidity: Duration.hours(12),
+      refreshTokenValidity: Duration.hours(8),
       enableTokenRevocation: true,
     });
 

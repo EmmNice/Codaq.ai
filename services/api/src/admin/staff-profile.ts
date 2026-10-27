@@ -98,6 +98,8 @@ export async function updateMyProfile(staff: Staff, body: z.infer<typeof Profile
 /** Staff managers put someone in departments (also themselves: a department is not a privilege). */
 export async function setDepartments(staff: Staff, targetSub: string, body: z.infer<typeof DepartmentsBody>): Promise<StaffProfile> {
   const before = await getStaffProfile(targetSub);
+  // Only for real staff accounts (a profile is created at invite or first sign-in).
+  if (!before) throw new HttpError(404, "NOT_FOUND", "No staff member with that ID.");
   const departments = [...new Set(body.departments)];
   const r = await ddb.send(
     new UpdateCommand({

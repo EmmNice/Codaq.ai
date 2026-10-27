@@ -469,6 +469,14 @@ export async function updateSettings(staff: Staff, body: z.infer<typeof Settings
   void _g;
   void _f;
   const next = normalizeConfig({ ...before, ...settingsOnly } as Partial<PlatformConfig>);
+  // Prices and money limits decide what customers pay and what Codaq spends: changing them needs
+  // a billing permission, not only technical settings access.
+  const MONEY: (keyof PlatformConfig)[] = ["markupX", "minMarkupX", "paygMarkupX", "modeMarkupX", "usdExchangeRate", "billingCurrency", "spendingCaps", "supportDailyCapUsd", "diagnosticsMarkupX", "videoClips", "longTaskParts", "longTaskMaxUsd", "regression", "outreach"];
+  const was = normalizeConfig(before as Partial<PlatformConfig>);
+  const touched = MONEY.filter((k) => JSON.stringify(was[k]) !== JSON.stringify(next[k]));
+  if (touched.length && !staff.perms.has("billing:write")) {
+    throw new HttpError(403, "NEEDS_BILLING", `Changing ${touched.join(", ")} needs a billing admin or super admin. Your other changes weren't saved either; undo these and save again.`);
+  }
   const saved = await savePlatformConfig(next, staff.email);
   await staffAudit(staff, "UPDATE_SETTINGS", "platform", { reason, before, after: saved });
   return { config: saved };

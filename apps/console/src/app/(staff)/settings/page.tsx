@@ -106,7 +106,7 @@ export default function SettingsPage() {
                     {can.paymentKeys(staff.roles ?? [staff.role]) ? (
                       <ConnectBachs connected={d.secretKey} onSaved={async (m) => (setNotice(m), await refresh())} />
                     ) : (
-                      <p className="mt-2 text-slate">Only a Super admin or Technical admin can add or replace the key.</p>
+                      <p className="mt-2 text-slate">Only a Super admin can add or replace the key.</p>
                     )}
                   </div>
                 </Card>

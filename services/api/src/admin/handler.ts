@@ -13,6 +13,7 @@ import "@codaq/core/endpoints";
  */
 import { referralReviewQueue, staffReferralAction, staffReferralsFor } from "../lib/referrals.js";
 import { z } from "zod";
+import { HOUR, MINUTE, hit } from "../lib/rate.js";
 import { handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
 import { Reason, staffAudit } from "./common.js";
 import { CampaignBody, PreviewBody, StaffOutreachBody, TemplateBody, TemplateDeleteBody, TestBody, campaignDetail, cancelCampaign, deleteTemplate, outreachHome, outreachStaff, previewOutreach, retryCampaign, saveTemplate, setStaffOutreach, startCampaign, testOutreach } from "./outreach.js";
@@ -76,7 +77,7 @@ const ReasonBody = z.object({ reason: Reason });
  * role" (e.g. /v1/me). The type forces every declared route to be handled. Authorisation is by
  * PERMISSION, so each role reaches only the features its permissions allow.
  */
-const ReferralActionBody = z.object({ action: z.enum(["approve", "reject", "revoke"]), note: z.string().trim().max(300).optional(), side: z.enum(["referrer", "referee"]).optional() });
+const ReferralActionBody = z.object({ action: z.enum(["approve", "reject", "revoke"]), note: z.string().trim().min(3, "A reason is required").max(300), side: z.enum(["referrer", "referee"]).optional() });
 
 const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Promise<unknown>]> = {
   "GET /v1/me": [null, async ({ staff }) => {
@@ -86,8 +87,8 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
   "PUT /v1/me/profile": [null, async ({ staff, event }) => ({ profile: await updateMyProfile(staff, parseBody(event, ProfileBody)) })],
   "GET /v1/overview": ["analytics:read", () => overview()],
 
-  "GET /v1/users": ["users:read", ({ q }) => listUsers(q.q?.trim(), q.status, q.plan, q.cursor)],
-  "GET /v1/users/{sub}": ["users:read", ({ p }) => userDetail(p.sub!)],
+  "GET /v1/users": ["users:read", async ({ staff, q }) => maskCustomers(staff, await listUsers(q.q?.trim(), q.status, q.plan, q.cursor))],
+  "GET /v1/users/{sub}": ["users:read", async ({ staff, p }) => maskCustomers(staff, await userDetail(p.sub!))],
   "POST /v1/users/{sub}/actions": [
     "users:write",
     async ({ staff, event, p }) => ({ user: await userAction(staff, p.sub!, parseBody(event, UserActionBody), event.headers["idempotency-key"]) }),
@@ -99,7 +100,9 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
     "credit:approve",
     async ({ staff, event, p }) => {
       const b = parseBody(event, ReferralActionBody);
-      return { referral: await staffReferralAction(staff.sub, p.sub!, b.action, b.note ?? "", b.side) };
+      const referral = await staffReferralAction(staff.sub, p.sub!, b.action, b.note, b.side, staff.email);
+      await staffAudit(staff, `REFERRAL_${b.action.toUpperCase()}`, p.sub!, { side: b.side ?? "both", reason: b.note });
+      return { referral };
     },
   ],
 
@@ -110,7 +113,13 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
   "GET /v1/outreach": [["outreach:send", "staff:manage"], ({ staff }) => outreachHome(staff)],
   "POST /v1/outreach/templates": ["outreach:send", ({ staff, event }) => saveTemplate(staff, parseBody(event, TemplateBody))],
   "POST /v1/outreach/templates/delete": ["outreach:send", ({ staff, event }) => deleteTemplate(staff, parseBody(event, TemplateDeleteBody))],
-  "POST /v1/outreach/preview": ["outreach:send", ({ staff, event }) => previewOutreach(staff, parseBody(event, PreviewBody))],
+  "POST /v1/outreach/preview": [
+    "outreach:send",
+    async ({ staff, event }) => {
+      if ((await hit("OUTREACH_PREVIEW", staff.sub, HOUR)) > 120) throw new HttpError(429, "RATE_LIMITED", "That's a lot of previews this hour. Try again in a few minutes.");
+      return previewOutreach(staff, parseBody(event, PreviewBody));
+    },
+  ],
   "POST /v1/outreach/test": ["outreach:send", ({ staff, event }) => testOutreach(staff, parseBody(event, TestBody))],
   "POST /v1/outreach/campaigns": ["outreach:send", ({ staff, event }) => startCampaign(staff, parseBody(event, CampaignBody))],
   "GET /v1/outreach/campaigns/{id}": ["outreach:send", ({ q, p }) => campaignDetail(p.id!, q.status)],
@@ -210,7 +219,14 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
   "POST /v1/knowledge": ["kb:write", ({ staff, event }) => createArticle(staff, parseBody(event, ArticleBody))],
   "PUT /v1/knowledge/{articleId}": ["kb:write", ({ staff, event, p }) => updateArticle(staff, p.articleId!, parseBody(event, ArticleBody))],
   "DELETE /v1/knowledge/{articleId}": ["kb:write", ({ staff, p }) => removeArticle(staff, p.articleId!)],
-  "POST /v1/knowledge/test": [["kb:write", "support:read"], ({ event }) => testQuestion(parseBody(event, TestQuestionBody))],
+  "POST /v1/knowledge/test": [
+    "kb:write",
+    async ({ staff, event }) => {
+      // Each test is a real AI answer: bounded per person.
+      if ((await hit("KB_TEST", staff.sub, HOUR)) > 60) throw new HttpError(429, "RATE_LIMITED", "That's a lot of test questions this hour. Try again later.");
+      return testQuestion(parseBody(event, TestQuestionBody));
+    },
+  ],
 
   // Cases: investigate a problem, keep notes, mark it solved.
   "GET /v1/cases": ["cases:read", ({ q }) => listCases(q.status, q.cursor)],
@@ -253,9 +269,47 @@ export function resolveRoute(event: Pick<AuthedEvent, "routeKey" | "rawPath" | "
   for (const m of MATCHERS) {
     if (m.method !== method) continue;
     const hit = m.pattern.exec(event.rawPath);
-    if (hit) return { key: m.key, params: Object.fromEntries(m.names.map((n, i) => [n, decodeURIComponent(hit[i + 1]!)])) };
+    if (hit) {
+      // Path values go into table keys and directory lookups: decoded once, and only plain
+      // id characters (no slashes, quotes or control characters). Anything else is a 400.
+      let params: Record<string, string>;
+      try {
+        params = Object.fromEntries(m.names.map((n, i) => [n, decodeURIComponent(hit[i + 1]!)]));
+      } catch {
+        throw new HttpError(400, "BAD_PATH", "That address isn't valid.");
+      }
+      if (Object.values(params).some((v) => !SAFE_PARAM.test(v))) throw new HttpError(400, "BAD_PATH", "That address isn't valid.");
+      return { key: m.key, params };
+    }
   }
   return null;
+}
+
+const SAFE_PARAM = /^[\w.@+:#|=-]{1,200}$/;
+
+/** Mutating requests per staff member per minute (one person's loop can't lock everyone out). */
+const MAX_WRITES_PER_MINUTE = 60;
+
+/** Roles that don't work with customers directly see masked contact details. */
+const SEES_CUSTOMER_DETAILS = ["users:write", "fraud:read", "billing:read", "support:write"] as const;
+function mask(v: unknown): unknown {
+  if (typeof v !== "string" || !v) return v;
+  if (v.includes("@")) {
+    const [l, d] = v.split("@");
+    return `${(l ?? "").slice(0, 1)}***@${d ?? ""}`;
+  }
+  return `${v.slice(0, 1)}***`;
+}
+function maskCustomers<T>(staff: Staff, data: T): T {
+  if (SEES_CUSTOMER_DETAILS.some((p) => staff.perms.has(p))) return data;
+  const walk = (o: unknown): unknown => {
+    if (Array.isArray(o)) return o.map(walk);
+    if (!o || typeof o !== "object") return o;
+    return Object.fromEntries(
+      Object.entries(o as Record<string, unknown>).map(([k, v]) => [k, /^(email|name|username|signupIp|ip|lastIp|phone|canonicalEmail)$/.test(k) ? mask(v) : walk(v)]),
+    );
+  };
+  return walk(data) as T;
 }
 
 /** Routes a staff member can use before their profile has a name (to see who they are and add it). */
@@ -263,7 +317,7 @@ const BEFORE_PROFILE = new Set<RouteKey>(["GET /v1/me", "PUT /v1/me/profile"]);
 
 export const main = handler(async (event: AuthedEvent) => {
   const staff = staffFrom(event);
-  await assertSessionActive(staff.sub); // reject immediately if this session was revoked
+  await assertSessionActive(staff.sub, staff.issuedAt); // reject immediately if this session was revoked
   const resolved = resolveRoute(event);
   if (!resolved) throw new HttpError(404, "NOT_FOUND");
   // Accountability: nobody acts in the console without a full name on their profile.
@@ -275,6 +329,10 @@ export const main = handler(async (event: AuthedEvent) => {
   if (!staff.name && !BEFORE_PROFILE.has(resolved.key)) throw new HttpError(403, "PROFILE_INCOMPLETE", "Add your full name to your profile before using the console.");
   const [permission, run] = ROUTES[resolved.key];
   if (permission) requirePermission(staff, permission);
+  // A counter that can't be reached doesn't block the request (the write itself would fail then).
+  if (event.requestContext.http.method !== "GET" && (await hit("ADMIN_WRITES", staff.sub, MINUTE).catch(() => 0)) > MAX_WRITES_PER_MINUTE) {
+    throw new HttpError(429, "RATE_LIMITED", "Too many changes in a minute. Wait a moment and try again.");
+  }
   const result = await run({
     staff,
     event,

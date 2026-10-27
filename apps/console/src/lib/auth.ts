@@ -25,7 +25,9 @@ let pool: CognitoUserPool | null = null;
 async function staffPool() {
   if (pool) return pool;
   const c = await getConfig();
-  pool = new CognitoUserPool({ UserPoolId: c.staffPoolId, ClientId: c.staffClientId });
+  // Tokens live only in this tab (sessionStorage): closing it ends the session, and other tabs or
+  // pages on the domain can't read them later.
+  pool = new CognitoUserPool({ UserPoolId: c.staffPoolId, ClientId: c.staffClientId, Storage: window.sessionStorage });
   return pool;
 }
 

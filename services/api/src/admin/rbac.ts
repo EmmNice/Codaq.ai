@@ -22,6 +22,8 @@ export interface Staff {
   perms: Set<Permission>;
   /** Full name from their staff profile (required before they can act). */
   name?: string;
+  /** When the token was issued (seconds), for role-change revocation. */
+  issuedAt?: number;
 }
 
 export function staffFrom(event: APIGatewayProxyEventV2WithJWTAuthorizer): Staff {
@@ -32,7 +34,7 @@ export function staffFrom(event: APIGatewayProxyEventV2WithJWTAuthorizer): Staff
   const roles = (Array.isArray(raw) ? raw.map(String) : String(raw ?? "").replace(/[[\]]/g, "").split(/[ ,]+/)).filter(Boolean);
   const perms = permissionsForRoles(roles);
   if (perms.size === 0) throw new HttpError(403, "NO_ROLE", "Your staff account has no role assigned.");
-  return { sub, email: String(claims.email ?? ""), roles, role: primaryRole(roles) ?? roles[0] ?? "", perms };
+  return { sub, email: String(claims.email ?? ""), roles, role: primaryRole(roles) ?? roles[0] ?? "", perms, issuedAt: Number(claims.iat) || undefined };
 }
 
 /** Throws 403 unless the staff member holds (one of) the required permission(s). */
