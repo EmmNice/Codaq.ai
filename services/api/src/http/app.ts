@@ -501,6 +501,7 @@ export const main = handler(async (event: AuthedEvent) => {
           files: g.files,
           created: g.created ?? [],
           plan: g.plan ?? [],
+          timeline: g.timeline ?? undefined,
           mode: g.mode ?? "agent",
           model: g.model,
           chargedMicro: g.chargedMicro,

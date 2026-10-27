@@ -1,4 +1,4 @@
-import type { InvitableRole, WorkspaceRole } from "@codaq/core";
+import type { InvitableRole, TimelineItem, WorkspaceRole } from "@codaq/core";
 import type { FileMap } from "@codaq/core/preview";
 import { powChallengeFromError, withPowChallenge } from "@codaq/core";
 import { idToken } from "./auth";
@@ -201,6 +201,8 @@ export interface Generation {
   intent?: string;
   /** The task's steps, for Details. */
   steps?: string[];
+  /** Narration, reasoning and tool calls in order (newer tasks). */
+  timeline?: TimelineItem[];
   createdAt: string;
 }
 

@@ -59,12 +59,16 @@ export interface Verification {
 }
 
 export interface LoopEvent {
-  kind: "text" | "tool_start" | "tool_end" | "verify" | "repair" | "model" | "steer" | "security";
+  kind: "text" | "thinking" | "tool_start" | "tool_end" | "verify" | "repair" | "model" | "steer" | "security";
   text?: string;
   tool?: string;
   summary?: string;
   ok?: boolean;
   model?: string;
+  /** tool_start / tool_end: the call's id (pairs the two), its input, and (tool_end) its full result. */
+  id?: string;
+  input?: unknown;
+  result?: Record<string, unknown>;
 }
 
 export interface LoopDeps {
@@ -452,12 +456,22 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
 
     const content = res.output?.message?.content ?? [];
     messages.push({ role: "assistant", content });
+    // The model's own reasoning (extended thinking), shown to the customer as "Thought".
+    const reasoning = content
+      .map((b) => ((b as { reasoningContent?: { reasoningText?: { text?: string } } }).reasoningContent?.reasoningText?.text ?? "").trim())
+      .filter(Boolean)
+      .join("\n\n");
+    if (reasoning) await deps.onEvent({ kind: "thinking", text: reasoning });
     const text = content.map((b) => ("text" in b ? (b.text ?? "") : "")).join("").trim();
+    const callsTools = res.stopReason === "tool_use";
     if (text) {
-      finalText = text;
+      // A turn's narration before its tool calls isn't the task's answer: the last word is the
+      // text of a turn that ends the task (or a <summary> anywhere).
+      if (!callsTools || /<summary>/.test(text)) finalText = text;
+      else if (!/<summary>/.test(finalText)) finalText = "";
       if (!plan.length) plan = parsePlanText(text);
       await deps.onEvent({ kind: "text", text });
-    }
+    } else if (!callsTools && !/<summary>/.test(finalText)) finalText = "";
 
     const uses = content.filter((b): b is ContentBlock.ToolUseMember => "toolUse" in b && Boolean(b.toolUse));
     if (res.stopReason === "tool_use" && uses.length) {
@@ -474,19 +488,19 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
           results.push({ toolResult: { toolUseId, status: "error", content: [{ text: JSON.stringify({ ok: false, error: "Tool call limit reached. Finish now and report what is done and what isn't." }) }] } });
           continue;
         }
-        await deps.onEvent({ kind: "tool_start", tool: name });
+        await deps.onEvent({ kind: "tool_start", tool: name, id: toolUseId, input: toolInput });
         const { result, ok, summary } = await runTool(name!, toolInput, deps.ctx);
         const sig = `${name}:${JSON.stringify(toolInput).slice(0, 500)}`;
         if (!ok) {
           const n = (failures.get(sig) ?? 0) + 1;
           failures.set(sig, n);
           if (n >= SAME_FAILURE_STOP) {
-            await deps.onEvent({ kind: "tool_end", tool: name, summary, ok });
+            await deps.onEvent({ kind: "tool_end", tool: name, summary, ok, id: toolUseId, input: toolInput, result });
             return done("loop", `The same step failed ${n} times: ${summary}`);
           }
           if (n >= SAME_FAILURE_WARN) result.note = `This exact call has failed ${n} times. Change your approach, or stop and report the problem.`;
         }
-        await deps.onEvent({ kind: "tool_end", tool: name, summary, ok });
+        await deps.onEvent({ kind: "tool_end", tool: name, summary, ok, id: toolUseId, input: toolInput, result });
         // A tool can return a screenshot (_image, base64 PNG) for the model to look at.
         const image = typeof result._image === "string" ? result._image : null;
         delete result._image;

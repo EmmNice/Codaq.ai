@@ -23,6 +23,7 @@ import { isModelEnabled, platformConfig } from "../lib/platform-config.js";
 import { approvedModels } from "../lib/model-access.js";
 import { securityPolicy, signal } from "../lib/security.js";
 import { countDenial } from "../lib/http.js";
+import { compactTimeline } from "../agent/timeline-events.js";
 
 const lambda = new LambdaClient({});
 let verifier: ReturnType<typeof CognitoJwtVerifier.create<{ userPoolId: string; tokenUse: "id"; clientId: string }>> | null = null;
@@ -158,20 +159,27 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
 
   const stop = Stop.safeParse(body);
   if (stop.success) {
+    // The worker honours a Stop recorded for the task's owner. Someone following the task in a
+    // shared workspace (their connection is attached to it) may stop it too, on the owner's behalf.
+    // Anyone else's Stop is recorded under their own account and ignored by the worker.
+    const live = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `LIVE#${stop.data.generationId}`, SK: "LIVE" }, ProjectionExpression: "#s, conns", ExpressionAttributeNames: { "#s": "sub" } }))).Item as { sub?: string; conns?: string[] } | undefined;
+    const owner = live?.sub && (live.sub === sub || (live.conns ?? []).includes(connectionId)) ? live.sub : sub;
     // First writer wins: another account that knows the id can't replace the owner's Stop.
     await ddb
       .send(
         new PutCommand({
           TableName: env.tableName,
-          Item: { ...cancelKey(stop.data.generationId), sub, ttl: ttlIn(3600) },
+          Item: { ...cancelKey(stop.data.generationId), sub: owner, stoppedBy: sub, ttl: ttlIn(3600) },
           ConditionExpression: "attribute_not_exists(PK) OR #s = :sub",
           ExpressionAttributeNames: { "#s": "sub" },
-          ExpressionAttributeValues: { ":sub": sub },
+          ExpressionAttributeValues: { ":sub": owner },
         }),
       )
       .catch((e) => {
         if ((e as { name?: string }).name !== "ConditionalCheckFailedException") throw e;
       });
+    // Tell the app at once (it shows "Stopping…"); the task stops at its next step.
+    await sendTo(connectionId, { type: "stop_ack", generationId: stop.data.generationId });
     return ok;
   }
 
@@ -199,7 +207,9 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
       mode: t.mode,
       stage: t.stage,
       modelLabel: t.modelLabel,
-      transcript: t.transcript ?? "",
+      // Older apps rebuild their activity list from the transcript; current ones use the timeline.
+      transcript: (t.transcript ?? "").length > 40_000 ? (t.transcript ?? "").slice(-40_000) : (t.transcript ?? ""),
+      timeline: compactTimeline(t.timeline ?? [], 60_000),
       pending: Object.values(t.pending ?? {}),
     });
     return ok;
