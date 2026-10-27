@@ -29,6 +29,7 @@ const field = "mt-1.5 block w-full rounded-xl border border-line bg-obsidian px-
 
 /** Ambassador application: signed-in people get their email, username and name filled in. */
 export function AmbassadorApply() {
+  // This component lives on its own page (/ambassadors/apply): signed-in people see the form at once.
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [info, setInfo] = useState<Info | null>(null);
   const [form, setForm] = useState({ fullName: "", country: "", role: "developer", building: "", goals: "", howCodaqHelps: "", whyAmbassador: "", community: "", hoursPerWeek: "3-5", links: "", agree: false });
@@ -45,7 +46,7 @@ export function AmbassadorApply() {
       .then(async (t) => {
         setSignedIn(Boolean(t));
         // Back from sign-in (?apply=1): open the form straight away.
-        if (t && new URLSearchParams(window.location.search).get("apply") === "1") setApplying(true);
+        if (t) setApplying(true);
         if (!t) return;
         const r = await api<Info>("/community/ambassador").catch(() => null);
         if (r) {
@@ -76,7 +77,7 @@ export function AmbassadorApply() {
   const status = done ? "pending" : info?.application?.status;
   const start = () => {
     if (signedIn) return setApplying(true);
-    router.push(`/login?members=1&next=${encodeURIComponent("/ambassadors?apply=1#apply")}`);
+    router.push(`/login?members=1&next=${encodeURIComponent("/ambassadors/apply")}`);
   };
   if (status === "pending" || status === "approved")
     return (

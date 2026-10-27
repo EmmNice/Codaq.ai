@@ -4,7 +4,7 @@ import { confirmDialog } from "@/components/app/confirm";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Copy, Loader2, Lock, Mail, Trash2, UserMinus } from "lucide-react";
+import { Copy, Loader2, Lock, Mail, Plus, Trash2, UserMinus, Users } from "lucide-react";
 import { Alert, Input, Spinner } from "@codaq/ui";
 import { useSession } from "@/components/app/session";
 import { workspacesApi } from "@/lib/api";
@@ -14,6 +14,89 @@ type Data = Awaited<ReturnType<typeof workspacesApi.members>>;
 
 export default function WorkspacePage() {
   const id = useSearchParams().get("id") ?? "";
+  // The menu opens /workspaces with no id: show the list instead of asking the API for workspace "".
+  return id ? <WorkspaceDetail key={id} id={id} /> : <WorkspaceList />;
+}
+
+/** Every workspace the account can use: personal, created and shared. Creating needs a paid plan. */
+function WorkspaceList() {
+  const router = useRouter();
+  const { me, workspaces, workspaceId, setWorkspaceId, refreshWorkspaces } = useSession();
+  const [name, setName] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const canCreate = me.limits.extraWorkspaces > 0;
+  const open = (wid: string) => {
+    setWorkspaceId(wid);
+    router.push("/projects");
+  };
+  const create = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const { workspace } = await workspacesApi.create(name.trim());
+      await refreshWorkspaces();
+      setWorkspaceId(workspace.workspaceId);
+      router.push(`/workspaces?id=${workspace.workspaceId}`);
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
+  const rows = [{ workspaceId: "personal", name: "Personal workspace", role: "owner" as const, ownerName: undefined }, ...workspaces];
+
+  return (
+    <Page>
+      <h1 className="text-2xl font-bold text-white">Workspaces</h1>
+      <p className="mt-1 text-sm text-slate">Group projects and build them with other people.</p>
+      {error && <div className="mt-4"><Alert>{error}</Alert></div>}
+      <section className="card mt-6 divide-y divide-line-soft">
+        {rows.map((w) => (
+          <div key={w.workspaceId} className="flex items-center gap-3 p-4">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-white/5 text-sm font-semibold text-white">{w.name.charAt(0).toUpperCase()}</span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium text-white">
+                {w.name}
+                {w.workspaceId === workspaceId && <span className="ml-2 rounded-full bg-pink/15 px-2 py-0.5 text-[10px] font-semibold text-pink">Current</span>}
+              </p>
+              <p className="text-xs text-slate">{w.workspaceId === "personal" ? "Only you" : w.role === "owner" ? "Owned by you" : `Shared with you${w.ownerName ? ` by ${w.ownerName}` : ""}`}</p>
+            </div>
+            {w.workspaceId !== "personal" && (
+              <Link href={`/workspaces?id=${w.workspaceId}`} className="btn-ghost px-3 py-1.5 text-xs">
+                <Users className="size-3.5" /> Members
+              </Link>
+            )}
+            <button type="button" className="btn-outline px-3 py-1.5 text-xs" onClick={() => open(w.workspaceId)}>Open</button>
+          </div>
+        ))}
+      </section>
+
+      {canCreate ? (
+        creating ? (
+          <form onSubmit={create} className="card mt-4 flex gap-2 p-4">
+            <input autoFocus value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Workspace name" aria-label="Workspace name" className="min-w-0 flex-1 rounded-xl border border-line bg-obsidian px-3.5 py-2.5 text-base text-white outline-none focus:border-pink/60 sm:text-sm" />
+            <button type="submit" disabled={busy || !name.trim()} className="btn-primary px-4 py-2">{busy && <Loader2 className="size-4 animate-spin" />} Create</button>
+            <button type="button" className="btn-ghost px-3 py-2" onClick={() => setCreating(false)}>Cancel</button>
+          </form>
+        ) : (
+          <button type="button" className="btn-outline mt-4 px-4 py-2" onClick={() => setCreating(true)}>
+            <Plus className="size-4" /> Create workspace
+          </button>
+        )
+      ) : (
+        <div className="mt-4 flex items-center gap-3 rounded-xl border border-dashed border-line p-4">
+          <Lock className="size-4 shrink-0 text-slate" />
+          <p className="flex-1 text-sm text-slate-2">Creating more workspaces is part of the paid plans.</p>
+          <Link href="/billing" className="btn-outline px-3 py-1.5 text-xs">See plans</Link>
+        </div>
+      )}
+    </Page>
+  );
+}
+
+function WorkspaceDetail({ id }: { id: string }) {
   const router = useRouter();
   const { me, refreshWorkspaces, setWorkspaceId } = useSession();
   const [data, setData] = useState<Data | null>(null);

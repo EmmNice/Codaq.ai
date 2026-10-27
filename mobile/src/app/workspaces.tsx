@@ -16,8 +16,83 @@ import { showDialog } from "@/components/dialog";
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export default function WorkspaceScreen() {
-  const t = useTheme();
   const { id = "" } = useLocalSearchParams<{ id?: string }>();
+  // The menu opens /workspaces with no id: show the list instead of asking the API for workspace "".
+  return id ? <WorkspaceDetail key={id} id={id} /> : <WorkspaceList />;
+}
+
+/** Every workspace the account can use: personal, created and shared. Creating needs a paid plan. */
+function WorkspaceList() {
+  const t = useTheme();
+  const me = useMe();
+  const cfg = useAppConfig();
+  const { workspaces, workspaceId, setWorkspaceId, refreshWorkspaces } = useSession();
+  const [name, setName] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const canCreate = (me.limits?.extraWorkspaces ?? 0) > 0;
+  const unlock = firstPlanWith(cfg, (l) => l.extraWorkspaces > 0);
+  const rows = [{ workspaceId: PERSONAL, name: "Personal workspace", role: "owner" as const, ownerName: undefined as string | undefined }, ...workspaces];
+  const create = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { workspace } = await workspacesApi.create(name.trim());
+      await refreshWorkspaces();
+      setWorkspaceId(workspace.workspaceId);
+      router.replace({ pathname: "/workspaces", params: { id: workspace.workspaceId } });
+    } catch (e) {
+      setError(userMessage(e));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Page title="Workspaces" subtitle="Group projects and build them with other people." onRefresh={refreshWorkspaces}>
+      {error ? <Alert>{error}</Alert> : null}
+      <Card style={{ paddingHorizontal: 16, paddingVertical: 4 }}>
+        {rows.map((w, i) => (
+          <View key={w.workspaceId} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: t.lineSoft }}>
+            <View style={{ width: 34, height: 34, borderRadius: radius.lg, backgroundColor: t.fill, alignItems: "center", justifyContent: "center" }}>
+              <Text tone="white" weight="600" style={{ fontSize: 14 }}>{w.name.charAt(0).toUpperCase()}</Text>
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text tone="white" numberOfLines={1} style={{ fontSize: 14 }}>{w.name}{w.workspaceId === workspaceId ? " · Current" : ""}</Text>
+              <Text tone="slate" style={{ fontSize: 12 }}>{w.workspaceId === PERSONAL ? "Only you" : w.role === "owner" ? "Owned by you" : `Shared with you${w.ownerName ? ` by ${w.ownerName}` : ""}`}</Text>
+            </View>
+            {w.workspaceId !== PERSONAL ? (
+              <Button title="Members" variant="ghost" style={{ minHeight: 34, paddingHorizontal: 10, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} onPress={() => router.push({ pathname: "/workspaces", params: { id: w.workspaceId } })} />
+            ) : null}
+            <Button title="Open" variant="outline" style={{ minHeight: 34, paddingHorizontal: 12, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} onPress={() => (setWorkspaceId(w.workspaceId), router.push("/projects"))} />
+          </View>
+        ))}
+      </Card>
+      {canCreate ? (
+        creating ? (
+          <Card style={{ padding: 16, gap: 12 }}>
+            <Input autoFocus value={name} onChangeText={setName} maxLength={60} placeholder="Workspace name" accessibilityLabel="Workspace name" />
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <Button title="Create" busy={busy} disabled={busy || !name.trim()} onPress={() => void create()} />
+              <Button title="Cancel" variant="ghost" onPress={() => setCreating(false)} />
+            </View>
+          </Card>
+        ) : (
+          <Button title="Create workspace" variant="outline" onPress={() => setCreating(true)} style={{ alignSelf: "flex-start" }} />
+        )
+      ) : (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, borderRadius: radius.xl, borderWidth: 1, borderStyle: "dashed", borderColor: t.line, padding: 14 }}>
+          <Lock size={16} color={t.slate} />
+          <Text style={{ flex: 1, fontSize: 14 }}>{unlock ? `Creating more workspaces is part of the ${unlock.name} plan and higher.` : "Creating more workspaces isn't included in your plan."}</Text>
+          <Button title="See plans" variant="outline" onPress={() => router.push("/plans")} style={{ minHeight: 34, paddingHorizontal: 12, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} />
+        </View>
+      )}
+    </Page>
+  );
+}
+
+function WorkspaceDetail({ id }: { id: string }) {
+  const t = useTheme();
   const me = useMe();
   const cfg = useAppConfig();
   const { refreshWorkspaces, setWorkspaceId, refreshProjects } = useSession();
