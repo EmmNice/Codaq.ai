@@ -121,3 +121,38 @@ export function inlineBrandAssets(text: string, files: Readonly<FileMap>): strin
     return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
   });
 }
+
+/**
+ * A brand kit read from the site itself, for projects without one (older projects, or a build where
+ * the agent didn't write it): the page title's brand name, the Tailwind theme's colours and fonts,
+ * and the Google Fonts link. Null when the site has too little to go on.
+ */
+export function deriveBrand(files: Readonly<FileMap>): BrandKit | null {
+  const html = files["index.html"] ?? "";
+  const title = /<title>([^<]{2,120})<\/title>/i.exec(html)?.[1]?.trim() ?? "";
+  const name = title.split(/\s+[—–|·:-]\s+/)[0]?.trim().slice(0, 60) ?? "";
+  if (!name) return null;
+  const tw = files["tailwind.config.js"] ?? files["tailwind.config.ts"] ?? files["tailwind.config.cjs"] ?? "";
+  const colors: Record<string, string> = {};
+  // Top-level named colours ("cream: '#fdf6ec'") and, for scales, the shades a brand usually uses.
+  const block = /colors\s*:\s*\{([\s\S]*?)\n\s{6}\}/.exec(tw)?.[1] ?? /colors\s*:\s*\{([\s\S]*)\}\s*,?\s*\n\s*\w+\s*:/.exec(tw)?.[1] ?? "";
+  for (const m of block.matchAll(/["']?([a-z][\w-]{0,29})["']?\s*:\s*["'](#[0-9a-f]{3,8})["']/gi)) if (!/^\d/.test(m[1]!) && Object.keys(colors).length < 8) colors[m[1]!.toLowerCase()] = m[2]!;
+  for (const m of block.matchAll(/["']?([a-z][\w-]{0,29})["']?\s*:\s*\{([^}]*)\}/gi)) {
+    for (const shade of ["500", "700", "900"]) {
+      const hex = new RegExp(`["']?${shade}["']?\\s*:\\s*["'](#[0-9a-f]{3,8})["']`, "i").exec(m[2]!)?.[1];
+      if (hex && Object.keys(colors).length < 8) colors[`${m[1]!.toLowerCase()}-${shade}`] = hex;
+    }
+  }
+  const font = (key: string) => new RegExp(`${key}\\s*:\\s*\\[\\s*["']([^"']{2,40})["']`, "i").exec(tw)?.[1];
+  const link = /href="(https:\/\/fonts\.googleapis\.com\/css2?\?[^"]+)"/i.exec(html)?.[1]?.replace(/&amp;/g, "&");
+  const families = link ? [...link.matchAll(/family=([^:&]+)/g)].map((m) => decodeURIComponent(m[1]!.replace(/\+/g, " "))) : [];
+  const display = font("display") ?? font("serif") ?? font("heading") ?? families[0];
+  const body = font("body") ?? font("sans") ?? families[1];
+  if (Object.keys(colors).length < 2 && !display) return null;
+  return { name, tagline: title.includes(name) ? title.slice(name.length).replace(/^\s*[—–|·:-]\s*/, "").slice(0, 160) || undefined : undefined, colors, fonts: { display, body, import: link && GOOGLE_FONTS.test(link) ? link : undefined } };
+}
+
+/** The brand kit as the file the agent would write. */
+export function brandFile(kit: BrandKit): string {
+  return `${JSON.stringify({ ...kit, notes: kit.notes ?? "Read from the website's theme. Edit to change the brand everywhere." }, null, 2)}\n`;
+}
