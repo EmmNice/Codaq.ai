@@ -667,7 +667,7 @@ export const adminApi = {
     call<{ application: AmbassadorApplication }>(`/v1/ambassadors/${encodeURIComponent(sub)}/decision`, { body }),
   replyTicket: (id: string, body: string, internal: boolean) =>
     call<TicketDetail>(`/v1/support/tickets/${enc(id)}/reply`, { body: { body, internal } }),
-  updateTicket: (id: string, body: { status?: string; priority?: string; assignToMe?: boolean; unassign?: boolean }) =>
+  updateTicket: (id: string, body: { status?: string; priority?: string; assignToMe?: boolean; unassign?: boolean; overrideReason?: string }) =>
     call<TicketDetail>(`/v1/support/tickets/${enc(id)}/update`, { body }),
 
   subscriptions: (p: { filter?: SubscriptionFilter; cursor?: string | null } = {}) => call<{ subscriptions: SubscriptionRow[]; cursor: Cursor }>(`/v1/subscriptions${qs(p)}`),

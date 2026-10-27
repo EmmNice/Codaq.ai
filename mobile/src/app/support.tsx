@@ -34,6 +34,7 @@ interface SupportTicket {
 interface SupportMessage {
   id: string;
   author: "customer" | "staff";
+  authorName?: string;
   body: string;
   createdAt: string;
 }
@@ -44,7 +45,7 @@ const supportApi = {
   create: (body: { subject: string; body: string; category: string; priority: string; projectId?: string; context?: string }) => api<{ ticket: SupportTicket }>("/support/tickets", { body }),
   get: (id: string) => api<Thread>(`/support/tickets/${encodeURIComponent(id)}`),
   reply: (id: string, body: string) => api<Thread>(`/support/tickets/${encodeURIComponent(id)}/messages`, { body: { body } }),
-  setStatus: (id: string, status: "open" | "closed") => api<Thread>(`/support/tickets/${encodeURIComponent(id)}/status`, { body: { status } }),
+  setStatus: (id: string, status: "closed") => api<Thread>(`/support/tickets/${encodeURIComponent(id)}/status`, { body: { status } }),
 };
 
 function statusStyle(s: TicketStatus, t: Palette) {
@@ -267,24 +268,24 @@ function TicketThread({ id }: { id: string }) {
         return (
           <View key={m.id} style={{ borderRadius: radius["2xl"], borderWidth: 1, borderColor: staff ? `${t.pink}4d` : t.line, backgroundColor: staff ? t.pinkTint : t.fill, padding: 16, gap: 8 }}>
             <Text tone="slate" style={{ fontSize: 12 }}>
-              <Text tone={staff ? "pink" : "white"} weight="600" style={{ fontSize: 12 }}>{staff ? "Codaq Support" : "You"}</Text> · {timeAgo(m.createdAt)}
+              <Text tone={staff ? "pink" : "white"} weight="600" style={{ fontSize: 12 }}>{staff ? m.authorName || "Codaq Support" : "You"}</Text> · {timeAgo(m.createdAt)}
             </Text>
             <Text selectable style={{ fontSize: 14, lineHeight: 21 }}>{m.body}</Text>
           </View>
         );
       })}
       {error ? <Alert>{error}</Alert> : null}
-      {tk.status === "closed" ? (
-        <Card style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, padding: 16 }}>
-          <Text tone="slate" style={{ fontSize: 14, flex: 1 }}>This request is closed.</Text>
-          <Button title="Reopen" variant="outline" disabled={busy} onPress={() => void run(() => supportApi.setStatus(id, "open"))} />
+      {tk.status === "closed" || tk.status === "resolved" ? (
+        <Card style={{ gap: 12, padding: 16 }}>
+          <Text tone="slate" style={{ fontSize: 14 }}>This request is {tk.status}, so it can&apos;t be replied to or reopened. Still need help? Start a new request.</Text>
+          <Button title="New request" variant="outline" onPress={() => router.replace("/support")} style={{ alignSelf: "flex-start" }} />
         </Card>
       ) : (
         <Card style={{ padding: 16, gap: 12 }}>
           <Input testID="support-reply" value={reply} onChangeText={setReply} maxLength={8000} multiline textAlignVertical="top" placeholder="Add a reply…" style={{ minHeight: 110 }} />
           <Button testID="support-reply-send" title="Send reply" busy={busy} disabled={!reply.trim()} icon={<Send size={16} color="#ffffff" />} onPress={() => void run(() => supportApi.reply(id, reply.trim()), () => setReply(""))} />
           <Button
-            title={tk.status === "resolved" ? "Close request" : "My issue is solved — close"}
+            title="My issue is solved — close"
             variant="ghost"
             disabled={busy}
             icon={<CheckCircle2 size={16} color={t.slate2} />}
