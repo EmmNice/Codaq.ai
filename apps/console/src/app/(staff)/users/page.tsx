@@ -45,9 +45,9 @@ function Users({ initial }: { initial: string }) {
           }}
         >
           <label className="relative min-w-0 flex-1 basis-64">
-            <span className="sr-only">Search by customer ID or email</span>
+            <span className="sr-only">Search customers</span>
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Customer ID (cdq_…) or email" className={`${inputClass} pl-9`} />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name, username, email or customer ID" className={`${inputClass} pl-9`} />
           </label>
           <select aria-label="Status" value={filters.status} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))} className={`${inputClass} w-auto`}>
             <option value="">All statuses</option>

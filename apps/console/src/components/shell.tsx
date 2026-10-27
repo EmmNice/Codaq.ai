@@ -85,7 +85,7 @@ function CustomerSearch({ className, autoFocus, onDone }: { className?: string; 
         value={q}
         autoFocus={autoFocus}
         onChange={(e) => setQ(e.target.value)}
-        placeholder="Find a customer: ID (cdq_…) or email"
+        placeholder="Find a customer: name, email or ID"
         className="w-full rounded-lg border border-line bg-obsidian py-1.5 pr-3 pl-9 text-base text-white outline-none placeholder:text-slate focus:border-accent/70 sm:text-sm"
       />
     </form>
