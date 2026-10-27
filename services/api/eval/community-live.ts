@@ -59,6 +59,7 @@ try {
   check("Paid: the next message joins the same chat", second.status === 200 && second.body.ticket?.id === ticketId && second.body.messages.length === 2);
   const inbox = await staff("GET", "/v1/support/tickets?channel=live");
   check("Console: the chat is in Live chats", inbox.status === 200 && inbox.body.tickets.some((t: { id: string; channel?: string }) => t.id === ticketId && t.channel === "live"), inbox.status);
+  await staff("POST", `/v1/support/tickets/${ticketId}/update`, { assignToMe: true }); // take the case before replying
   const reply = await staff("POST", `/v1/support/tickets/${ticketId}/reply`, { body: "Thanks! Looking at it now.", internal: false });
   check("Console: staff reply is saved", reply.status === 200, reply.status);
   const seen = await h.api("GET", "/support/live");

@@ -115,6 +115,7 @@ function SupportInbox() {
 }
 
 function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: boolean; canCase: boolean; onBack: () => void }) {
+  const { staff } = useStaff();
   const router = useRouter();
   const [opening, setOpening] = useState(false);
   const [data, setData] = useState<TicketDetail | null>(null);
@@ -149,6 +150,8 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
 
   if (!data) return <p className="text-sm text-slate">{error ?? "Loading…"}</p>;
   const t = data.ticket;
+  // Only the staff member who has taken the case writes to the customer.
+  const takenByMe = t.assigneeSub ? t.assigneeSub === staff.sub : Boolean(t.assignee) && t.assignee === staff.email;
 
   const openCase = async () => {
     setOpening(true);
@@ -192,16 +195,32 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
               </li>
             ))}
           </ol>
+          {canWrite && !takenByMe && (
+            <div className="flex flex-wrap items-center gap-3 border-t border-line-soft bg-accent/[0.06] px-4 py-3">
+              <p className="min-w-0 flex-1 text-xs text-slate-2">
+                {t.assigneeName || t.assignee ? (
+                  <>
+                    <span className="text-white">{t.assigneeName ?? t.assignee}</span> is handling this case. Take it over to reply to the customer; you can still add internal notes.
+                  </>
+                ) : (
+                  "Take this case to reply to the customer. The customer will see your first name."
+                )}
+              </p>
+              <button type="button" disabled={busy} onClick={() => act(() => adminApi.updateTicket(id, { assignToMe: true }))} className="btn-primary px-3 py-1.5 text-xs">
+                {t.assigneeName || t.assignee ? "Take over" : "Take the case"}
+              </button>
+            </div>
+          )}
           {canWrite ? (
             <div className="border-t border-line-soft p-4">
-              <textarea value={reply} rows={4} maxLength={8000} onChange={(e) => setReply(e.target.value)} placeholder={internal ? "Internal note (customer won't see this)…" : t.channel === "live" ? "Reply in the live chat (the customer sees it within seconds)…" : "Reply to the customer (they'll get it by email)…"} className={cn(inputClass, "resize-y")} />
+              <textarea value={reply} rows={4} maxLength={8000} disabled={!takenByMe && !internal} onChange={(e) => setReply(e.target.value)} placeholder={internal ? "Internal note (customer won't see this)…" : !takenByMe ? "Take the case to reply to the customer (or tick Internal note to leave a note)" : t.channel === "live" ? "Reply in the live chat (the customer sees it within seconds)…" : "Reply to the customer (they'll get it by email)…"} className={cn(inputClass, "resize-y")} />
               <div className="mt-2 flex items-center justify-between gap-2">
                 <label className="flex items-center gap-2 text-xs text-slate-2">
                   <input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Internal note
                 </label>
                 <button
                   type="button"
-                  disabled={busy || !reply.trim()}
+                  disabled={busy || !reply.trim() || (!takenByMe && !internal)}
                   onClick={() => act(async () => { const r = await adminApi.replyTicket(id, reply.trim(), internal); setReply(""); return r; })}
                   className="btn-primary px-3 py-1.5 text-xs disabled:opacity-50"
                 >
@@ -236,9 +255,9 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
               </label>
               <div className="flex flex-wrap gap-2">
                 {t.assignee ? (
-                  <button type="button" disabled={busy} onClick={() => act(() => adminApi.updateTicket(id, { unassign: true }))} className="btn-ghost px-2 py-1 text-xs">Unassign</button>
+                  <button type="button" disabled={busy} onClick={() => act(() => adminApi.updateTicket(id, { unassign: true }))} className="btn-ghost px-2 py-1 text-xs">Release case</button>
                 ) : (
-                  <button type="button" disabled={busy} onClick={() => act(() => adminApi.updateTicket(id, { assignToMe: true }))} className="btn-ghost px-2 py-1 text-xs">Assign to me</button>
+                  <button type="button" disabled={busy} onClick={() => act(() => adminApi.updateTicket(id, { assignToMe: true }))} className="btn-ghost px-2 py-1 text-xs">Take the case</button>
                 )}
                 <button type="button" disabled={busy} onClick={() => setHandover((v) => !v)} className="rounded-md border border-accent/40 px-2 py-1 text-xs text-accent-300 hover:bg-accent/10">Hand over…</button>
                 {t.status !== "resolved" && t.status !== "closed" && (
