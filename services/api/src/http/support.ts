@@ -48,9 +48,12 @@ const SetStatus = z.object({ status: z.enum(["open", "closed"]) });
 async function customerView(ticketId: string, sub: string) {
   const t = await getTicket(ticketId);
   if (t.header.sub !== sub) throw new HttpError(404, "TICKET_NOT_FOUND", "That support request doesn't exist.");
-  const { assignee: _a, sub: _s, ...header } = t.header;
+  const { assignee: _a, sub: _s, assigneeSub: _as, assigneeName, ...header } = t.header;
+  // Like any support desk: the customer sees the first name of the person handling it, nothing more.
+  const agentFirst = assigneeName?.trim().split(/\s+/)[0];
   return {
     ticket: header,
+    agent: agentFirst ? { firstName: agentFirst } : null,
     messages: t.messages.filter((m) => !m.internal).map(({ context: _c, internal: _i, ...m }) => m),
   };
 }
