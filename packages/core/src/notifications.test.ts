@@ -4,7 +4,7 @@ import { exportReady, weeklyRecap } from "./email/templates.js";
 
 describe("notification preferences", () => {
   it("everything is on by default", () => {
-    expect(notificationPrefs(undefined)).toEqual({ productEmails: true, agentRunEmail: true, recapEmail: true });
+    expect(notificationPrefs(undefined)).toEqual({ productEmails: true, agentRunEmail: true, recapEmail: true, promoEmails: true, topics: { updates: true, tips: true, offers: true, events: true } });
     expect(mayEmail(undefined, "recap")).toBe(true);
   });
   it("each switch turns its email off; the master switch turns off both", () => {

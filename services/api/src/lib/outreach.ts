@@ -17,7 +17,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { SendMessageBatchCommand, SQSClient } from "@aws-sdk/client-sqs";
 import { GetEmailIdentityCommand, SendEmailCommand, SESv2Client } from "@aws-sdk/client-sesv2";
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { excludedBecause, firstNameOf, PLANS, renderOutreach, type OutreachCandidate, type OutreachSegment, type OutreachVariable, type PlanId } from "@codaq/core";
+import { EMAIL_TOPICS, excludedBecause, firstNameOf, isPromotional, notificationPrefs, PLANS, renderOutreach, topicsOff, type EmailCategory, type EmailStyle, type OutreachCandidate, type OutreachCta, type OutreachFooter, type OutreachSegment, type OutreachVariable, type PlanId } from "@codaq/core";
 import { ddb, newId, nowIso, ttlIn } from "./db.js";
 import { env } from "./env.js";
 import { platformConfig } from "./platform-config.js";
@@ -44,6 +44,12 @@ export interface Campaign {
   sender: OutreachSender;
   subject: string;
   body: string;
+  /** A promotional topic (customers can opt out) or "important" (always delivered). Older campaigns: "tips". */
+  category?: EmailCategory;
+  /** "personal" plain note from a person (default), or a branded "announcement" from Codaq. */
+  style?: EmailStyle;
+  heading?: string;
+  cta?: OutreachCta | null;
   templateId?: string;
   segment: OutreachSegment;
   status: "queued" | "expanding" | "sending" | "done" | "cancelled" | "failed";
@@ -136,13 +142,32 @@ export async function readUnsubscribeToken(token: string): Promise<{ sub: string
   }
 }
 
-/** Records the unsubscribe (by the account's email, so it holds even across campaigns). */
-export async function unsubscribe(sub: string, campaignId: string): Promise<boolean> {
-  const p = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `USER#${sub}`, SK: "PROFILE" }, ProjectionExpression: "email" }))).Item;
-  if (!p?.email) return false;
-  await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...unsubKey(String(p.email)), type: "OUTREACH_UNSUB", sub, campaignId, at: nowIso() } }));
+/**
+ * Records an unsubscribe. "topic": only this campaign's topic (what a mail app's one-click
+ * unsubscribe means); "all": every promotional email (the unsubscribe record is kept by email,
+ * so it holds even if the account is recreated). Important notices are never affected.
+ */
+export async function unsubscribe(sub: string, campaignId: string, scope: "topic" | "all" = "all"): Promise<{ ok: boolean; topic?: string; scope: "topic" | "all" }> {
+  const p = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `USER#${sub}`, SK: "PROFILE" }, ProjectionExpression: "email, notificationPrefs" }))).Item;
+  if (!p?.email) return { ok: false, scope };
+  const c = await getCampaign(campaignId);
+  const topic = c && isPromotional(c.category ?? "tips") ? (c.category ?? "tips") : undefined;
+  const prefs = notificationPrefs(p.notificationPrefs as never);
+  if (scope === "topic" && topic) prefs.topics[topic as keyof typeof prefs.topics] = false;
+  else {
+    prefs.promoEmails = false;
+    await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...unsubKey(String(p.email)), type: "OUTREACH_UNSUB", sub, campaignId, at: nowIso() } }));
+  }
+  await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: { PK: `USER#${sub}`, SK: "PROFILE" }, UpdateExpression: "SET notificationPrefs = :n, updatedAt = :u", ConditionExpression: "attribute_exists(PK)", ExpressionAttributeValues: { ":n": prefs, ":u": nowIso() } })).catch(() => undefined);
   await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: campaignKey(campaignId), UpdateExpression: "ADD unsubscribed :one", ConditionExpression: "attribute_exists(PK)", ExpressionAttributeValues: { ":one": 1 } })).catch(() => undefined);
-  return true;
+  return { ok: true, topic: scope === "topic" ? topic : undefined, scope: scope === "topic" && topic ? "topic" : "all" };
+}
+
+/** What the unsubscribe page shows: the topic of the email the link came from. */
+export async function unsubscribeContext(campaignId: string): Promise<{ topic: string | null; topicLabel: string | null }> {
+  const c = await getCampaign(campaignId);
+  const t = c && isPromotional(c.category ?? "tips") ? (c.category ?? "tips") : null;
+  return { topic: t, topicLabel: t ? EMAIL_TOPICS[t as keyof typeof EMAIL_TOPICS].label : null };
 }
 
 export async function isUnsubscribed(email: string): Promise<boolean> {
@@ -151,10 +176,11 @@ export async function isUnsubscribed(email: string): Promise<boolean> {
 
 // ── Audience ───────────────────────────────────────────────────────────────────────
 
-type ProfileRow = { sub: string; email?: string; plan?: string; status?: string; createdAt?: string; customerId?: string; name?: string; company?: string; notificationPrefs?: { productEmails?: boolean } };
+type ProfileRow = { sub: string; email?: string; plan?: string; status?: string; createdAt?: string; customerId?: string; name?: string; company?: string; notificationPrefs?: Record<string, unknown> };
 
 export function candidateOf(p: ProfileRow, unsubscribed = false): OutreachCandidate {
-  return { sub: p.sub, email: String(p.email ?? ""), plan: p.plan, status: p.status, createdAt: p.createdAt, customerId: p.customerId, optedOut: unsubscribed || p.notificationPrefs?.productEmails === false };
+  const prefs = notificationPrefs(p.notificationPrefs as never);
+  return { sub: p.sub, email: String(p.email ?? ""), plan: p.plan, status: p.status, createdAt: p.createdAt, customerId: p.customerId, optedOut: unsubscribed || !prefs.promoEmails, topicsOff: topicsOff(p.notificationPrefs as never) };
 }
 
 /** One page of customer profiles (newest first), as stored for the console's customer list. */
@@ -173,7 +199,7 @@ export async function customerPage(cursor?: Record<string, unknown>, limit = 100
 }
 
 /** Counts the audience and returns a few customers in it (the composer's preview). */
-export async function previewAudience(segment: OutreachSegment, maxScan = 5000) {
+export async function previewAudience(segment: OutreachSegment, maxScan = 5000, category: EmailCategory = "tips") {
   let cursor: Record<string, unknown> | undefined;
   let scanned = 0;
   let count = 0;
@@ -182,7 +208,7 @@ export async function previewAudience(segment: OutreachSegment, maxScan = 5000) 
   do {
     const page = await customerPage(cursor, 200);
     for (const p of page.rows) {
-      const why = excludedBecause(candidateOf(p, p.email ? await isUnsubscribed(String(p.email)) : false), segment);
+      const why = excludedBecause(candidateOf(p, p.email ? await isUnsubscribed(String(p.email)) : false), segment, Date.now(), category);
       if (why) excluded[why] = (excluded[why] ?? 0) + 1;
       else {
         count++;
@@ -210,10 +236,21 @@ export function valuesFor(p: ProfileRow, sender: OutreachSender, siteUrl: string
   };
 }
 
-export async function renderFor(c: Pick<Campaign, "id" | "subject" | "body" | "sender">, p: ProfileRow) {
+/** The address announcements come from: news@ on the platform's own email domain, unless staff set one. */
+export function announcementSender(policy: { announcementFrom?: string }): OutreachSender {
+  const domain = process.env.EMAIL_DOMAIN || "getcodaq.com";
+  const email = policy.announcementFrom || `news@${domain}`;
+  return { name: "Codaq", email, replyTo: `support@${domain}` };
+}
+
+export async function renderFor(c: Pick<Campaign, "id" | "subject" | "body" | "sender" | "category" | "style" | "heading" | "cta">, p: ProfileRow) {
   const [policy, site] = await Promise.all([platformConfig().then((x) => x.outreach), outreachSiteUrl()]);
+  const category = c.category ?? "tips";
+  const preferencesUrl = `${site}/settings?tab=notifications`;
   const url = `${site}/unsubscribe?t=${encodeURIComponent(await unsubscribeToken(p.sub, c.id))}`;
-  return { ...renderOutreach({ subject: c.subject, body: c.body }, valuesFor(p, c.sender, site), policy, url), unsubscribeUrl: url };
+  const footer: OutreachFooter = isPromotional(category) ? { kind: "promotional", topic: category, unsubscribeUrl: url, preferencesUrl } : { kind: "important", preferencesUrl };
+  const links = { appUrl: site, supportEmail: `support@${process.env.EMAIL_DOMAIN || "getcodaq.com"}`, assetsUrl: process.env.EMAIL_ASSETS_URL || site };
+  return { ...renderOutreach({ subject: c.subject, body: c.body, style: c.style, heading: c.heading, cta: c.cta }, valuesFor(p, c.sender, site), policy, footer, links), unsubscribeUrl: isPromotional(category) ? url : null };
 }
 
 // ── Campaign records ───────────────────────────────────────────────────────────────
@@ -297,7 +334,7 @@ export async function expandPage(id: string, cursor: Record<string, unknown> | u
   let added = 0;
   for (const p of page.rows) {
     if (seen + added >= policy.maxRecipientsPerCampaign) break;
-    if (excludedBecause(candidateOf(p, p.email ? await isUnsubscribed(String(p.email)) : false), c.segment)) continue;
+    if (excludedBecause(candidateOf(p, p.email ? await isUnsubscribed(String(p.email)) : false), c.segment, Date.now(), c.category ?? "tips")) continue;
     try {
       await ddb.send(
         new PutCommand({
@@ -368,15 +405,21 @@ export async function sendOne(id: string, sub: string, attemptMax = 3): Promise<
   if (!c || c.status === "cancelled") return finish("skipped", { reason: "campaign cancelled" }, "skipped");
   const p = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `USER#${sub}`, SK: "PROFILE" } }))).Item as ProfileRow | undefined;
   // Checked again at send time: an opt-out, ban or deletion after the campaign was queued wins.
-  const why = p ? excludedBecause(candidateOf(p, await isUnsubscribed(String(p.email ?? row.email))), { ...c.segment, only: undefined, plans: undefined, signedUpMaxDays: undefined, signedUpMinDays: undefined }) : "account deleted";
+  const category = c.category ?? "tips";
+  const why = p ? excludedBecause(candidateOf(p, await isUnsubscribed(String(p.email ?? row.email))), { ...c.segment, only: undefined, plans: undefined, signedUpMaxDays: undefined, signedUpMinDays: undefined }, Date.now(), category) : "account deleted";
   if (why) return finish("skipped", { reason: why }, "skipped");
+  // Promotional email per customer is capped per week (customers stay happy, providers keep trusting us).
+  if (isPromotional(category)) {
+    const cap = (await platformConfig()).outreach.maxPromoPerCustomerPerWeek;
+    if ((await hit("OUTREACH_PROMO", sub, 7 * DAY)) > cap) return finish("skipped", { reason: `already got ${cap} promotional emails this week` }, "skipped");
+  }
   if (!(await senderVerified(c.sender.email))) return finish("failed", { error: `The sender address ${c.sender.email} isn't verified for sending.` }, "failed");
   const policy = (await platformConfig()).outreach;
   if ((await hit("OUTREACH_SENDER", c.createdBy.sub, DAY)) > policy.maxPerSenderPerDay) {
     return finish("failed", { error: `Daily limit of ${policy.maxPerSenderPerDay} outreach emails per sender reached.` }, "failed");
   }
   const mail = await renderFor(c, p!);
-  const oneClick = process.env.OUTREACH_UNSUBSCRIBE_URL ? `${process.env.OUTREACH_UNSUBSCRIBE_URL}?t=${encodeURIComponent(await unsubscribeToken(sub, id))}` : mail.unsubscribeUrl;
+  const oneClick = mail.unsubscribeUrl && process.env.OUTREACH_UNSUBSCRIBE_URL ? `${process.env.OUTREACH_UNSUBSCRIBE_URL}?t=${encodeURIComponent(await unsubscribeToken(sub, id))}&scope=topic` : mail.unsubscribeUrl;
   try {
     const r = await ses.send(
       new SendEmailCommand({
@@ -387,14 +430,17 @@ export async function sendOne(id: string, sub: string, attemptMax = 3): Promise<
         Content: {
           Simple: {
             Subject: { Data: mail.subject, Charset: "UTF-8" },
-            Body: { Text: { Data: mail.text, Charset: "UTF-8" } },
-            Headers: [
-              { Name: "List-Unsubscribe", Value: `<${oneClick}>` },
-              { Name: "List-Unsubscribe-Post", Value: "List-Unsubscribe=One-Click" },
-            ],
+            Body: { Text: { Data: mail.text, Charset: "UTF-8" }, Html: { Data: mail.html, Charset: "UTF-8" } },
+            // One-click unsubscribe (Gmail, Apple Mail, Outlook) on promotional email only.
+            Headers: oneClick
+              ? [
+                  { Name: "List-Unsubscribe", Value: `<${oneClick}>` },
+                  { Name: "List-Unsubscribe-Post", Value: "List-Unsubscribe=One-Click" },
+                ]
+              : undefined,
           },
         },
-        EmailTags: [{ Name: "kind", Value: "outreach" }, { Name: "campaign", Value: id.replace(/[^\w-]/g, "") }],
+        EmailTags: [{ Name: "kind", Value: "outreach" }, { Name: "category", Value: category }, { Name: "campaign", Value: id.replace(/[^\w-]/g, "") }],
       }),
     );
     return finish("sent", { messageId: r.MessageId ?? "" }, "sent");

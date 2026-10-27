@@ -16,7 +16,7 @@ import { z } from "zod";
 import { HOUR, MINUTE, hit } from "../lib/rate.js";
 import { handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
 import { Reason, staffAudit } from "./common.js";
-import { CampaignBody, PreviewBody, StaffOutreachBody, TemplateBody, TemplateDeleteBody, TestBody, campaignDetail, cancelCampaign, deleteTemplate, outreachHome, outreachStaff, previewOutreach, retryCampaign, saveTemplate, setStaffOutreach, startCampaign, testOutreach } from "./outreach.js";
+import { CampaignBody, PreviewBody, StaffOutreachBody, TemplateBody, TemplateDeleteBody, TestBody, campaignDetail, campaignInChannel, cancelCampaign, deleteTemplate, forChannel, outreachHome, outreachStaff, previewOutreach, retryCampaign, saveTemplate, setStaffOutreach, startCampaign, testOutreach } from "./outreach.js";
 import { RunRegressionBody, StopRegressionBody, startRegression, stopRegression } from "./regression.js";
 import { aiOperations, evalRuns, generationDetail, listGenerations, listRuns, overview, recentLogs, runLogs, stopRun } from "./operations.js";
 import {
@@ -110,21 +110,37 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
   "GET /v1/ai/usage": [["ai:read", "billing:read"], ({ q }) => aiUsage(Number(q.days ?? 30))],
   "GET /v1/evals": ["ai:read", () => evalRuns()],
   "POST /v1/evals/run": [["settings:write", "plans:write"], ({ staff, event }) => startRegression(staff, parseBody(event, RunRegressionBody))],
-  "GET /v1/outreach": [["outreach:send", "staff:manage"], ({ staff }) => outreachHome(staff)],
-  "POST /v1/outreach/templates": ["outreach:send", ({ staff, event }) => saveTemplate(staff, parseBody(event, TemplateBody))],
-  "POST /v1/outreach/templates/delete": ["outreach:send", ({ staff, event }) => deleteTemplate(staff, parseBody(event, TemplateDeleteBody))],
+  // Outreach: personal notes from a staff member's own verified address. Email: Codaq's own branded
+  // emails (announcements, promotions, important notices). Same delivery; each page sees only its own.
+  "GET /v1/outreach": [["outreach:send", "staff:manage"], ({ staff }) => outreachHome(staff, "outreach")],
+  "POST /v1/outreach/templates": ["outreach:send", ({ staff, event }) => saveTemplate(staff, forChannel("outreach", staff, parseBody(event, TemplateBody)))],
+  "POST /v1/outreach/templates/delete": [["outreach:send", "email:send"], ({ staff, event }) => deleteTemplate(staff, parseBody(event, TemplateDeleteBody))],
   "POST /v1/outreach/preview": [
     "outreach:send",
     async ({ staff, event }) => {
       if ((await hit("OUTREACH_PREVIEW", staff.sub, HOUR)) > 120) throw new HttpError(429, "RATE_LIMITED", "That's a lot of previews this hour. Try again in a few minutes.");
-      return previewOutreach(staff, parseBody(event, PreviewBody));
+      return previewOutreach(staff, forChannel("outreach", staff, parseBody(event, PreviewBody)));
     },
   ],
-  "POST /v1/outreach/test": ["outreach:send", ({ staff, event }) => testOutreach(staff, parseBody(event, TestBody))],
-  "POST /v1/outreach/campaigns": ["outreach:send", ({ staff, event }) => startCampaign(staff, parseBody(event, CampaignBody))],
-  "GET /v1/outreach/campaigns/{id}": ["outreach:send", ({ q, p }) => campaignDetail(p.id!, q.status)],
-  "POST /v1/outreach/campaigns/{id}/retry": ["outreach:send", ({ staff, event, p }) => retryCampaign(staff, p.id!, parseBody(event, ReasonBody).reason)],
-  "POST /v1/outreach/campaigns/{id}/cancel": ["outreach:send", ({ staff, event, p }) => cancelCampaign(staff, p.id!, parseBody(event, ReasonBody).reason)],
+  "POST /v1/outreach/test": ["outreach:send", ({ staff, event }) => testOutreach(staff, forChannel("outreach", staff, parseBody(event, TestBody)))],
+  "POST /v1/outreach/campaigns": ["outreach:send", ({ staff, event }) => startCampaign(staff, forChannel("outreach", staff, parseBody(event, CampaignBody)))],
+  "GET /v1/outreach/campaigns/{id}": ["outreach:send", async ({ q, p }) => (await campaignInChannel("outreach", p.id!), campaignDetail(p.id!, q.status))],
+  "POST /v1/outreach/campaigns/{id}/retry": ["outreach:send", async ({ staff, event, p }) => (await campaignInChannel("outreach", p.id!), retryCampaign(staff, p.id!, parseBody(event, ReasonBody).reason))],
+  "POST /v1/outreach/campaigns/{id}/cancel": ["outreach:send", async ({ staff, event, p }) => (await campaignInChannel("outreach", p.id!), cancelCampaign(staff, p.id!, parseBody(event, ReasonBody).reason))],
+  "GET /v1/email": [["email:send", "staff:manage"], ({ staff }) => outreachHome(staff, "email")],
+  "POST /v1/email/templates": ["email:send", ({ staff, event }) => saveTemplate(staff, forChannel("email", staff, parseBody(event, TemplateBody)))],
+  "POST /v1/email/preview": [
+    "email:send",
+    async ({ staff, event }) => {
+      if ((await hit("OUTREACH_PREVIEW", staff.sub, HOUR)) > 120) throw new HttpError(429, "RATE_LIMITED", "That's a lot of previews this hour. Try again in a few minutes.");
+      return previewOutreach(staff, forChannel("email", staff, parseBody(event, PreviewBody)));
+    },
+  ],
+  "POST /v1/email/test": ["email:send", ({ staff, event }) => testOutreach(staff, forChannel("email", staff, parseBody(event, TestBody)))],
+  "POST /v1/email/campaigns": ["email:send", ({ staff, event }) => startCampaign(staff, forChannel("email", staff, parseBody(event, CampaignBody)))],
+  "GET /v1/email/campaigns/{id}": ["email:send", async ({ q, p }) => (await campaignInChannel("email", p.id!), campaignDetail(p.id!, q.status))],
+  "POST /v1/email/campaigns/{id}/retry": ["email:send", async ({ staff, event, p }) => (await campaignInChannel("email", p.id!), retryCampaign(staff, p.id!, parseBody(event, ReasonBody).reason))],
+  "POST /v1/email/campaigns/{id}/cancel": ["email:send", async ({ staff, event, p }) => (await campaignInChannel("email", p.id!), cancelCampaign(staff, p.id!, parseBody(event, ReasonBody).reason))],
   "GET /v1/outreach/staff": ["staff:manage", () => outreachStaff()],
   "POST /v1/outreach/staff/{sub}": ["staff:manage", ({ staff, event, p }) => setStaffOutreach(staff, p.sub!, parseBody(event, StaffOutreachBody))],
   "POST /v1/evals/stop": [["settings:write", "plans:write"], ({ staff, event }) => stopRegression(staff, parseBody(event, StopRegressionBody))],

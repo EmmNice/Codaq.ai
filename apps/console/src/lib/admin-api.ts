@@ -207,6 +207,8 @@ export interface OutreachTemplate {
 }
 export interface OutreachCampaign {
   id: string;
+  category?: EmailCategory;
+  style?: "personal" | "announcement";
   createdBy: { sub: string; email: string; name: string };
   sender: OutreachSenderInfo;
   subject: string;
@@ -230,15 +232,44 @@ export interface OutreachRecipient {
   attempts: number;
   updatedAt: string;
 }
+/** Outreach: personal notes from a staff member. Email: Codaq's own branded emails. */
+export type Channel = "outreach" | "email";
+export type EmailCategory = "updates" | "tips" | "offers" | "events" | "important";
+export interface ComposeBody {
+  subject: string;
+  body: string;
+  category: EmailCategory;
+  heading?: string;
+  cta?: { label: string; url: string } | null;
+}
+export interface OutreachStarter {
+  id: string;
+  name: string;
+  subject: string;
+  body: string;
+  category?: EmailCategory;
+  heading?: string;
+  cta?: { label: string; url: string };
+}
 export interface OutreachHome {
   sender: OutreachSenderInfo | null;
   canSend: boolean;
   canManage: boolean;
-  policy: { companyName: string; postalAddress: string; maxRecipientsPerCampaign: number; maxPerSenderPerDay: number };
+  canSendImportant: boolean;
+  policy: OutreachPolicyInfo;
   variables: Record<string, string>;
-  starters: { id: string; name: string; subject: string; body: string }[];
-  templates: OutreachTemplate[];
+  topics: Record<string, { label: string; description: string }>;
+  starters: OutreachStarter[];
+  templates: (OutreachTemplate & Partial<OutreachStarter>)[];
   campaigns: OutreachCampaign[];
+}
+export interface OutreachPolicyInfo {
+  companyName: string;
+  postalAddress: string;
+  maxRecipientsPerCampaign: number;
+  maxPerSenderPerDay: number;
+  maxPromoPerCustomerPerWeek: number;
+  announcementFrom: string;
 }
 export interface OutreachPreview {
   problems: string[];
@@ -246,7 +277,8 @@ export interface OutreachPreview {
   blockers: string[];
   audience: { count: number; matched: number; complete: boolean; excluded: Record<string, number>; cappedAt: number | null; customers: number };
   /** `example`: nobody matched, so it's filled in for an example customer. */
-  samples: { to: string; subject: string; text: string; example?: boolean }[];
+  samples: { to: string; subject: string; text: string; html: string; example?: boolean }[];
+  from: string;
 }
 
 export interface ActiveRegression {
@@ -506,7 +538,7 @@ export interface PlatformConfig {
   videoClips: { enabled: boolean; maxPerTask: number; allowHd: boolean; paidPlansOnly: boolean; markupX: number };
   longTaskParts: number;
   longTaskMaxUsd: number;
-  outreach: { companyName: string; postalAddress: string; maxRecipientsPerCampaign: number; maxPerSenderPerDay: number };
+  outreach: OutreachPolicyInfo;
   regression: { afterDeploy: "off" | "quick" | "full"; scheduled: "off" | "quick" | "full"; everyHours: number; maxUsdPerRun: number; retryFailures: boolean };
   spendingCaps: { enabled: boolean; presetsUsd: number[]; minUsd: number; maxUsd: number; allowCustom: boolean; defaultWarnPct: number[]; maxWarnings: number };
   updatedAt?: string;
@@ -594,14 +626,14 @@ export const adminApi = {
 
   ai: () => call<AiOps>("/v1/ai"),
   evals: () => call<{ runs: EvalRun[]; active: ActiveRegression | null }>("/v1/evals"),
-  outreach: () => call<OutreachHome>("/v1/outreach"),
-  outreachPreview: (body: { subject: string; body: string; segment: OutreachSegment }) => call<OutreachPreview>("/v1/outreach/preview", { body }),
-  outreachTest: (body: { subject: string; body: string }) => call<{ sentTo: string }>("/v1/outreach/test", { body }),
-  outreachSend: (body: { subject: string; body: string; templateId?: string; segment: OutreachSegment; reason: string; expectedRecipients: number }) => call<{ campaign: { id: string; recipients: number } }>("/v1/outreach/campaigns", { body }),
-  outreachCampaign: (id: string, status?: string) => call<{ campaign: OutreachCampaign; recipients: OutreachRecipient[] }>(`/v1/outreach/campaigns/${enc(id)}${status ? `?status=${enc(status)}` : ""}`),
-  outreachRetry: (id: string, reason: string) => call<{ requeued: number }>(`/v1/outreach/campaigns/${enc(id)}/retry`, { body: { reason } }),
-  outreachCancel: (id: string, reason: string) => call<{ cancelled: boolean }>(`/v1/outreach/campaigns/${enc(id)}/cancel`, { body: { reason } }),
-  outreachSaveTemplate: (body: { id?: string; name: string; subject: string; body: string }) => call<{ id: string }>("/v1/outreach/templates", { body }),
+  outreach: (ch: Channel = "outreach") => call<OutreachHome>(`/v1/${ch}`),
+  outreachPreview: (body: ComposeBody & { segment: OutreachSegment }, ch: Channel = "outreach") => call<OutreachPreview>(`/v1/${ch}/preview`, { body }),
+  outreachTest: (body: ComposeBody, ch: Channel = "outreach") => call<{ sentTo: string }>(`/v1/${ch}/test`, { body }),
+  outreachSend: (body: ComposeBody & { templateId?: string; segment: OutreachSegment; reason: string; expectedRecipients: number }, ch: Channel = "outreach") => call<{ campaign: { id: string; recipients: number } }>(`/v1/${ch}/campaigns`, { body }),
+  outreachCampaign: (id: string, status?: string, ch: Channel = "outreach") => call<{ campaign: OutreachCampaign; recipients: OutreachRecipient[] }>(`/v1/${ch}/campaigns/${enc(id)}${status ? `?status=${enc(status)}` : ""}`),
+  outreachRetry: (id: string, reason: string, ch: Channel = "outreach") => call<{ requeued: number }>(`/v1/${ch}/campaigns/${enc(id)}/retry`, { body: { reason } }),
+  outreachCancel: (id: string, reason: string, ch: Channel = "outreach") => call<{ cancelled: boolean }>(`/v1/${ch}/campaigns/${enc(id)}/cancel`, { body: { reason } }),
+  outreachSaveTemplate: (body: ComposeBody & { id?: string; name: string }, ch: Channel = "outreach") => call<{ id: string }>(`/v1/${ch}/templates`, { body }),
   outreachDeleteTemplate: (id: string) => call<{ deleted: boolean }>("/v1/outreach/templates/delete", { body: { id } }),
   outreachStaff: () => call<{ staff: { sub: string; email: string; fullName: string; outreachGrant: boolean; outreachSender: OutreachSenderInfo | null }[] }>("/v1/outreach/staff"),
   outreachSetStaff: (sub: string, body: { grant?: boolean; sender?: { name: string; email: string; replyTo: string } | null; reason: string }) => call<{ updated: boolean; senderVerified?: boolean }>(`/v1/outreach/staff/${enc(sub)}`, { body }),

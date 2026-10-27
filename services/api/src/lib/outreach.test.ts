@@ -95,7 +95,7 @@ beforeEach(() => {
 });
 
 describe("outreach sending", () => {
-  it("sends one personal plain-text email with reply-to, unsubscribe headers and footer, then closes the campaign", async () => {
+  it("sends one personal email (text + simple HTML) with reply-to, unsubscribe headers and footer, then closes the campaign", async () => {
     const { sendOne } = await import("./outreach.js");
     expect(await sendOne("c1", "u1")).toBe("sent");
     const mail = m.sent[0] as any;
@@ -103,10 +103,14 @@ describe("outreach sending", () => {
     expect(mail.ReplyToAddresses).toEqual(["michael.real@inbox.example"]);
     expect(mail.Destination.ToAddresses).toEqual(["ada@example.com"]);
     expect(mail.Content.Simple.Subject.Data).toBe("Hi Ada");
-    expect(mail.Content.Simple.Body.Html).toBeUndefined();
+    const html = mail.Content.Simple.Body.Html.Data as string;
+    // The HTML footer shows a short "Unsubscribe" link, never the long address.
+    expect(html).toMatch(/<a href="https:\/\/codaq\.example\/unsubscribe\?t=[^"]+"[^>]*>Unsubscribe<\/a>/);
+    expect(html).not.toMatch(/>https:\/\/codaq\.example\/unsubscribe/);
+    expect(html).not.toMatch(/codaq-mark\.png/); // personal notes look like a normal email, no logo
     const text = mail.Content.Simple.Body.Text.Data as string;
     expect(text).toMatch(/^Hello Ada, I'm Michael\./);
-    expect(text).toMatch(/Unsubscribe from these emails: https:\/\/codaq\.example\/unsubscribe\?t=/);
+    expect(text).toMatch(/Unsubscribe: https:\/\/codaq\.example\/unsubscribe\?t=/);
     expect(text).toContain("ENICE Technology Limited, 1 Test Road, Lagos");
     expect(mail.Content.Simple.Headers.map((h: { Name: string }) => h.Name)).toEqual(["List-Unsubscribe", "List-Unsubscribe-Post"]);
     expect(m.items.get("OUTREACH#c1|R#u1")).toMatchObject({ status: "sent", messageId: "msg-1" });
@@ -119,11 +123,27 @@ describe("outreach sending", () => {
     expect(m.sent).toHaveLength(1);
   });
   it("re-checks opt-outs at send time", async () => {
-    m.items.set("USER#u1|PROFILE", { ...profile, notificationPrefs: { productEmails: false } });
+    m.items.set("USER#u1|PROFILE", { ...profile, notificationPrefs: { promoEmails: false } });
     const { sendOne } = await import("./outreach.js");
     expect(await sendOne("c1", "u1")).toBe("skipped");
     expect(m.sent).toHaveLength(0);
     expect(m.items.get("OUTREACH#c1|R#u1")).toMatchObject({ status: "skipped", reason: "opted out" });
+  });
+  it("respects a topic someone turned off, but not other topics", async () => {
+    m.items.set("USER#u1|PROFILE", { ...profile, notificationPrefs: { topics: { tips: false } } });
+    const { sendOne } = await import("./outreach.js");
+    expect(await sendOne("c1", "u1")).toBe("skipped");
+    expect(m.items.get("OUTREACH#c1|R#u1")).toMatchObject({ status: "skipped", reason: "turned off this topic" });
+  });
+  it("delivers an important notice even to someone who unsubscribed, with no unsubscribe link", async () => {
+    m.items.set("USER#u1|PROFILE", { ...profile, notificationPrefs: { promoEmails: false } });
+    m.items.set("OUTREACH#c1|META", { ...m.items.get("OUTREACH#c1|META")!, category: "important" });
+    const { sendOne } = await import("./outreach.js");
+    expect(await sendOne("c1", "u1")).toBe("sent");
+    const mail = m.sent[0] as any;
+    expect(mail.Content.Simple.Headers).toBeUndefined();
+    expect(mail.Content.Simple.Body.Text.Data).not.toMatch(/unsubscribe/i);
+    expect(mail.Content.Simple.Body.Text.Data).toMatch(/important notice about your Codaq account/);
   });
   it("refuses an unverified sender and records why", async () => {
     m.verified = new Set();
