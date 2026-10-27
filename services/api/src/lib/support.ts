@@ -331,7 +331,7 @@ export async function listInbox(status: string | undefined, cursor?: string, cha
       IndexName: "GSI2",
       KeyConditionExpression: "GSI2PK = :pk",
       FilterExpression: filters.length ? filters.join(" AND ") : undefined,
-      ExpressionAttributeNames: filters.length ? { ...(valid ? { "#s": "status" } : {}), ...(live ? { "#c": "channel" } : {}) } : undefined,
+      ExpressionAttributeNames: valid || live ? { ...(valid ? { "#s": "status" } : {}), ...(live ? { "#c": "channel" } : {}) } : undefined,
       ExpressionAttributeValues: { ":pk": "TICKETS", ...(valid ? { ":st": status } : {}), ...(live ? { ":live": "live" } : {}), ...extra },
       ScanIndexForward: false,
       Limit: 100,
