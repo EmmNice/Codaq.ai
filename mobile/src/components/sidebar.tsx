@@ -1,4 +1,3 @@
-import * as WebBrowser from "expo-web-browser";
 import { router, usePathname, useGlobalSearchParams } from "expo-router";
 import { Check, ChevronDown, ChevronsUpDown, Download, Home, Layers, LifeBuoy, Library, Lock, LogOut, Menu, MoreHorizontal, Monitor, Moon, Pin, PinOff, Plus, Rocket, Search, Settings, Settings2, Sparkles, Sun, Users, X } from "lucide-react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -10,7 +9,6 @@ import { firstPlanWith, useAppConfig } from "@/lib/app-config";
 import { workspacesApi } from "@/lib/api";
 import { useDeviceLayout } from "@/lib/device";
 import { userMessage } from "@/lib/errors";
-import { config } from "@/lib/config";
 import { PERSONAL, useSession } from "@/lib/session";
 import { fonts, radius, useTheme, useThemeChoice, type ThemeChoice } from "@/lib/theme";
 import { timeAgo } from "@/lib/time";
@@ -313,7 +311,6 @@ function SidebarBody({ onClose, onNew, persistent }: { onClose: () => void; onNe
               <NavItem label="Deployments" icon={Rocket} active={pathname === "/deployments"} onPress={() => go("/deployments")} />
               <NavItem label="Workspaces" icon={Users} active={pathname === "/workspaces"} onPress={() => go("/workspaces")} />
               <NavItem label="Help & support" icon={LifeBuoy} active={pathname === "/support"} onPress={() => go("/support")} />
-              <NavItem label="Join our community" icon={Sparkles} external onPress={() => (close(), void WebBrowser.openBrowserAsync(`${config.siteUrl}/community`))} />
             </View>
           ) : null}
         </View>

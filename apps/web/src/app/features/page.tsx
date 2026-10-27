@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Bot, Brain, Code2, Eye, FileDown, GitBranch, Hand, History, ImageIcon, KeyRound, LayoutTemplate, ListChecks, MessageSquare, MonitorSmartphone, Route, ShieldCheck, Smartphone, Square, Wand2 } from "lucide-react";
+import { Brain, BrainCircuit, Code2, Eye, FileDown, GitBranch, Hand, History, ImageIcon, KeyRound, LayoutTemplate, ListChecks, MessageSquare, MonitorSmartphone, Route, ShieldCheck, Smartphone, Square, Wand2 } from "lucide-react";
 import { FeatureSection, type FeatureItem } from "@/components/marketing/feature-grid";
 import { MarketingPage } from "@/components/marketing/page-shell";
 
 export const metadata: Metadata = { title: "Features", description: "How Codaq builds apps: an AI agent that plans, writes, runs and checks your code, live preview, versions, model choice and more." };
 
 const BUILD: FeatureItem[] = [
-  { icon: Bot, title: "An agent that builds, not just suggests", body: "Describe the app and the Codaq agent does the work: it plans the pages and data, writes and edits the files, installs packages and runs the app in its own workspace.", points: ["Reads your existing code before changing it", "Works across many files in one task", "Explains what it changed when it's done"] },
+  { icon: BrainCircuit, title: "An agent that builds, not just suggests", body: "Describe the app and the Codaq agent does the work: it plans the pages and data, writes and edits the files, installs packages and runs the app in its own workspace.", points: ["Reads your existing code before changing it", "Works across many files in one task", "Explains what it changed when it's done"] },
   { icon: ListChecks, title: "It checks its own work", body: "Before it reports back, Codaq builds the app, opens it in a real browser on desktop and phone sizes, reviews the design from screenshots and tests the backend. Problems it finds go straight into a repair round.", points: ["Up to two automatic repair rounds", "Generated code scanned for leaked keys and common flaws"] },
   { icon: MessageSquare, title: "Chat to plan first", body: "Not ready to build? Ask questions, compare approaches and plan your app in chat. Nothing in your project changes until you ask for it." },
   { icon: Hand, title: "Steer it while it works", body: "Send a message mid-task (\"keep the blue header\") and the agent reads it before its next step. Stop any task in seconds; you only pay for the work already done." },
