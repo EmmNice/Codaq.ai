@@ -36,6 +36,8 @@ async function build(projectId: string, prompt: string) {
     ws.onmessage = (e) => {
       const m = JSON.parse(String(e.data));
       if (m.type !== "delta") seen.push(m);
+      // LONG_STOP: press Stop the moment part 1 hands off (the Stop names the part that just ended).
+      if (process.env.LONG_STOP && m.type === "done" && m.continues) ws.send(JSON.stringify({ action: "stop", generationId: m.generationId }));
       if (m.type === "permission_request") ws.send(JSON.stringify({ action: "permission", generationId: m.generationId, requestId: m.requestId, decision: "approved" }));
       if ((m.type === "done" && !m.continues) || m.type === "error") {
         clearTimeout(t);
@@ -67,6 +69,15 @@ try {
   for (const g of gens) console.log(`   part ${g.part ?? 1}: stopped=${g.stopped ?? "-"} files=${(g.files ?? []).length} charged=$${(Number(g.chargedMicro) / 1e6).toFixed(3)} calls=${g.modelCalls} v${g.version} continuedAs=${g.continuedAs ?? "-"}`);
   console.log("  final message:", String(dones.at(-1)?.message ?? err?.message ?? "").replace(/\n/g, " ").slice(0, 500));
 
+  if (process.env.LONG_STOP) {
+    check("Stop during the hand-off stopped the task before part 2 did any work", err?.code === "STOPPED" && gens.length === 1, { err: err?.code, parts: gens.length });
+    check("part 1's work is kept", (gens[0]?.files ?? []).length > 0 && (gens[0]?.files ?? []).every((f: string) => f in files), (gens[0]?.files ?? []).length);
+    const resv = await ddb.send(new GetCommand({ TableName: h.out.TableName, Key: { PK: `USER#${h.sub}`, SK: `RESV#${gens[0]?.generationId}` } }));
+    check("nothing left reserved", !resv.Item, Boolean(resv.Item));
+    const live = await ddb.send(new GetCommand({ TableName: h.out.TableName, Key: { PK: `PROJECT#${pid}`, SK: "LIVE" } }));
+    check("nothing left marked as running", !live.Item, live.Item);
+    throw Object.assign(new Error("stop-mode done"), { done: true });
+  }
   check("no error ended the task", !err, err);
   check("the first part ran out of time and handed off", dones[0]?.continues?.part === 2 && gens[0]?.stopped === "time", { continues: dones[0]?.continues, stopped: gens[0]?.stopped });
   check("the editor's socket was moved to each next part (resume)", resumes.length === dones.filter((d) => d.continues).length && resumes.every((r, i) => r.generationId === dones[i]?.continues?.generationId), resumes.map((r) => r.generationId));
@@ -90,6 +101,8 @@ try {
   check("the user is told it carried on", dones.filter((d) => d.continues).every((d) => /carrying on with part \d/.test(String(d.message))), dones.map((d) => String(d.message).slice(0, 80)));
   const live = await ddb.send(new GetCommand({ TableName: h.out.TableName, Key: { PK: `PROJECT#${pid}`, SK: "LIVE" } }));
   check("nothing left marked as running on the project", !live.Item, live.Item);
+} catch (e) {
+  if (!(e as { done?: boolean }).done) throw e;
 } finally {
   await h.teardown();
 }
