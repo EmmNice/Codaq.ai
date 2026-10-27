@@ -22,7 +22,10 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 const h = new Harness(STACK);
 const hx = h as unknown as { resetSignupCounters(): Promise<void>; token: string };
 const APP = {
-  "index.html": '<!doctype html><html><head><meta charset="utf-8"><title>Roles</title></head><body><h1>Roles test</h1></body></html>',
+  "index.html": '<!doctype html><html><head><meta charset="utf-8"><title>Roles</title></head><body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body></html>',
+  "src/main.jsx": "import React from 'react';import {createRoot} from 'react-dom/client';import App from './App.jsx';createRoot(document.getElementById('root')).render(<App/>);",
+  "src/App.jsx": "export default function App(){return <main><h1>Roles test</h1></main>}",
+  "package.json": '{"name":"roles-test","dependencies":{"react":"^18.3.1","react-dom":"^18.3.1"}}',
   "notes.md": "ROLES",
 };
 const setProfile = (sub: string, set: Record<string, unknown>) =>
@@ -42,8 +45,10 @@ function login(email: string, password: string): Promise<string> {
 }
 
 const subs: string[] = [];
-async function newUser(label: string) {
-  const email = `ooto+${label}${Date.now().toString(36)}@simulator.amazonses.com`;
+// Accounts are unique per canonical email (the +label is ignored), so each member uses a
+// different SES-simulator mailbox. Invites to these are really sent (simulated), never delivered.
+async function newUser(label: string, mailbox: "ooto" | "suppressionlist" | "bounce") {
+  const email = `${mailbox}+${label}${Date.now().toString(36)}@simulator.amazonses.com`;
   const password = "Roles-Passw0rd-1";
   await hx.resetSignupCounters();
   const r = await h.api("POST", "/auth/signup", { email, password, name: label }, "");
@@ -71,9 +76,10 @@ try {
   await A("PUT", `/projects/${pid}/env`, { vars: { API_KEY: "owner-secret-123" } });
   check("owner set up a workspace with a project and a secret key", ws.status === 201 && Boolean(wsId));
 
-  const admin = await newUser("admin");
-  const dev = await newUser("dev");
-  const viewer = await newUser("viewer");
+  const admin = await newUser("admin", "ooto");
+  const dev = await newUser("dev", "suppressionlist");
+  // Simulator bounces don't count against the sending reputation.
+  const viewer = await newUser("viewer", "bounce");
   const join = async (u: Awaited<ReturnType<typeof newUser>>, role: string) => {
     const inv = await A("POST", `/workspaces/${wsId}/invites`, { email: u.email, role });
     const token = decodeURIComponent(String(inv.body.link ?? "").split("token=")[1] ?? "");
@@ -134,7 +140,7 @@ try {
   check("Admin can't move the project to another workspace (403)", (await admin.call("PUT", `/projects/${pid}/settings`, { workspaceId: "personal" })).status === 403);
   const aPub = await admin.call("POST", `/projects/${pid}/publish`, {});
   const live = aPub.body.url ? await (await fetch(`${aPub.body.url}?v=${Date.now()}`)).text() : "";
-  check("Admin publishes the owner's app (it goes live)", aPub.status === 200 && live.includes("Roles test"), { status: aPub.status, err: aPub.body.message });
+  check("Admin publishes the owner's app (it goes live)", aPub.status === 200 && live.includes("root"), { status: aPub.status, err: aPub.body.message });
   check("the published app belongs to the owner", Boolean((await A("GET", `/projects/${pid}`)).body.project?.publishedUrl));
   const aUnpub = await admin.call("DELETE", `/projects/${pid}/publish`);
   check("Admin can unpublish it", aUnpub.status === 200, aUnpub.body);
