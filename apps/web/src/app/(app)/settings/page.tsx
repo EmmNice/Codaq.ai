@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Bell,
   Gift,
-  Bot,
+  BrainCircuit,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -116,7 +116,7 @@ const GROUPS: {
       {
         id: "agent",
         label: "AI & agent",
-        icon: Bot,
+        icon: BrainCircuit,
         description: "How the agent works",
       },
       {
