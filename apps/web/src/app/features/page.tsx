@@ -34,7 +34,7 @@ const MORE: FeatureItem[] = [
   { icon: GitBranch, title: "Bring your own code", body: "Import a repository from GitHub or GitLab, or upload a ZIP, and keep building on it with the agent." },
   { icon: MonitorSmartphone, title: "Responsive by default", body: "Apps are checked at phone width as well as desktop, so layouts that break on small screens get fixed before you see them." },
   { icon: ImageIcon, title: "Clean, modern design", body: "The agent reviews screenshots of what it built and fixes contrast, spacing and layout problems, not just errors." },
-  { icon: Smartphone, title: "Build from your phone", body: "The Codaq mobile app lets you chat with the agent, preview and publish your projects on the go. Coming soon to the App Store and Google Play." },
+  { icon: Smartphone, title: "Build from your phone", body: "The Codaq mobile app lets you chat with the agent, preview and publish your projects on the go. Coming soon to mobile." },
 ];
 
 export default function FeaturesPage() {
