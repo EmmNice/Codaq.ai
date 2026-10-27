@@ -157,7 +157,7 @@ export const main = handler(async (event: AuthedEvent) => {
         status: p.status,
         balanceMicro: p.balanceMicro,
         periodCreditsMicro: p.periodCreditsMicro,
-        purchasedMicro: purchasedCreditKept(p.purchasedMicro, p.balanceMicro),
+        purchasedMicro: purchasedCreditKept(p.purchasedMicro, p.balanceMicro, p.heldPurchasedMicro),
         currentPeriodEnd: p.currentPeriodEnd,
         promptCount: p.promptCount,
         // Tasks reserved and not yet settled. Clients that lost the live stream (mobile after

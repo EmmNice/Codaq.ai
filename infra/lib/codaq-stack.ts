@@ -334,10 +334,11 @@ export class CodaqStack extends Stack {
     new JobAlarms(media, "JobAlarms", { config });
 
     // Reserved concurrency (a setting, not a resource):
-    //  - the payment webhook always has room to credit payments, however busy the AI functions are;
+    //  - the payment webhook always has room to credit payments, however busy the AI functions are
+    //    (25 at once is far above the payment provider's delivery rate; it retries anything throttled);
     //  - renewals and the sweeper run one at a time, so an overlapping schedule never double-processes.
     const reserve = (fn: lambda.IFunction, n: number) => ((fn.node.defaultChild as lambda.CfnFunction).reservedConcurrentExecutions = n);
-    reserve(platform.functions.webhook, 10);
+    reserve(platform.functions.webhook, 25);
     reserve(platform.functions.renewals, 1);
     reserve(platform.functions.sweeper, 1);
 

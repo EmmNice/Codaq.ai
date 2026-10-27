@@ -106,6 +106,8 @@ export interface UserProfile {
    * stamped with an older value settle without returning old-period plan credit.
    */
   creditEpoch?: number;
+  /** The part of purchasedMicro that running tasks hold (not in the balance until they settle). */
+  heldPurchasedMicro?: number;
   status: AccountStatus;
   role: "USER" | "ADMIN";
   /** Spendable balance in micro-USD. Never negative (enforced by conditional writes). */
