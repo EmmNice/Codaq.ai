@@ -87,7 +87,7 @@ import { gateView, repairBrief, isBlocking, type GateFinding, type GateReport } 
 import { cachedInspector, securityGate } from "../security/gate.js";
 import { saveSecurityReport } from "../lib/security-reports.js";
 import { plainProblems } from "./plain-problems.js";
-import { handoffText, shouldContinue, type Continuation } from "./handoff.js";
+import { handoffText, preloadFiles, shouldContinue, type Continuation } from "./handoff.js";
 import { startLive, targets as liveTargets } from "../lib/live.js";
 import { sendTo } from "../lib/ws.js";
 import { applyAutofix, clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext } from "../agent/tools.js";
@@ -849,7 +849,12 @@ export async function runToolAgent(
   const libNotes = libraryNotes(job.prompt, files);
   if (libNotes) userText = `${userText}\n\n${libNotes}`;
   if (job.attached?.preamble) userText = `${userText}\n\n${job.attached.preamble}`;
-  if (job.continuation) userText = `${userText}\n\n${job.continuation.handoff}`;
+  if (job.continuation) {
+    userText = `${userText}\n\n${job.continuation.handoff}`;
+    const pre = preloadFiles(ctx.files, job.continuation.recent ?? []);
+    if (pre.text) userText = `${userText}\n\n${pre.text}`;
+    for (const p of pre.paths) ctx.read.add(p);
+  }
   if (readOnly) userText = `${userText}\n\n(Codaq: the user asked for no changes to the project, so its files are read-only in this task. Deliver what they asked without editing files.)`;
   if (freeTask) {
     await onEvent({ kind: "verify", text: "Scanning for security problems" });
@@ -1112,7 +1117,7 @@ export async function runToolAgent(
   // in a fresh worker from a hand-off, up to the Console's part limit, instead of stopping.
   const part = job.continuation?.part ?? 1;
   const maxParts = capability("longTasks") ? ((await platformConfig().catch(() => null))?.longTaskParts ?? 1) : 1;
-  let next: { generationId: string; part: number; maxParts: number; handoff: string } | null = null;
+  let next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[] } | null = null;
   if (
     shouldContinue({ enabled: maxParts > 1, stopped: result.stopped, part, maxParts, agent: route.mode === "agent", readOnly, securityOnly: freeTask, progress: changed.length + ctx.deleted.size > 0 })
   ) {
@@ -1121,6 +1126,7 @@ export async function runToolAgent(
       generationId: newId(),
       part: part + 1,
       maxParts,
+      changed,
       handoff: handoffText({ part, maxParts, plan: result.plan, finalText: result.finalText, changed, deleted: [...ctx.deleted], activity: activityLog, failures: result.verification?.failures ?? [], unread, files: ctx.files }),
     };
     notes.unshift(`This task needed more time. Everything so far is saved${version !== undefined ? ` (version ${version})` : ""}, and Codaq is carrying on with part ${next.part} of up to ${maxParts}.`);
@@ -1363,8 +1369,8 @@ export function withRules(rules: string | undefined, text: string): string {
  * Long tasks: queues the next part (a fresh worker with the full time limit) and moves every
  * editor that followed this part onto it, so the user sees it carry on without doing anything.
  */
-async function startNextPart(job: AgentJob, next: { generationId: string; part: number; maxParts: number; handoff: string }, route: RouteDecision, followers: string[]) {
-  const continuation: Continuation = { part: next.part, taskId: job.continuation?.taskId ?? job.generationId, route: `${route.intent} ${route.complexity}`, handoff: next.handoff };
+async function startNextPart(job: AgentJob, next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[] }, route: RouteDecision, followers: string[]) {
+  const continuation: Continuation = { part: next.part, taskId: job.continuation?.taskId ?? job.generationId, route: `${route.intent} ${route.complexity}`, handoff: next.handoff, recent: [...new Set([...next.changed, ...(job.continuation?.recent ?? [])])].slice(0, 80) };
   const nextJob = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: next.generationId, projectId: job.projectId, prompt: job.prompt, model: job.requestedModel ?? "auto", autonomy: job.autonomy, continuation };
   try {
     await startLive({ generationId: next.generationId, projectId: job.projectId, sub: job.sub, prompt: job.prompt, connectionId: job.connectionId, alsoConnections: followers });
