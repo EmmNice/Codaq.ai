@@ -1,4 +1,5 @@
 import { formatCredits, formatElapsed, MODELS, MODES } from "@codaq/core";
+import { ModelLogo } from "./model-logo";
 import * as Clipboard from "expo-clipboard";
 import { timeAgo } from "@/lib/time";
 import { PlanPill, PlusMenu } from "./plus-menu";
@@ -823,7 +824,10 @@ function ReplyFooter({ g, onDetails }: { g: Generation; onDetails?: () => void }
         <View testID="reply-more-panel" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 4, borderRadius: radius.lg, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.fill, paddingHorizontal: 10, paddingVertical: 6 }}>
           <Text testID="usage-line" tone="slate" style={{ fontSize: 12, fontVariant: ["tabular-nums"] }}>Credits used: {formatCredits(g.chargedMicro ?? 0)}</Text>
           {g.latencyMs ? <Text tone="slate" style={{ fontSize: 12 }}>Worked for {formatElapsed(g.latencyMs)}</Text> : null}
-          <Text tone="slate" style={{ fontSize: 12 }}>{modelLabel(g.model)}</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+            {g.model && g.model in MODELS ? <ModelLogo name={modelLabel(g.model)} size={16} /> : null}
+            <Text tone="slate" style={{ fontSize: 12 }}>{modelLabel(g.model)}</Text>
+          </View>
           {onDetails ? (
             <Pressable accessibilityRole="button" hitSlop={8} onPress={onDetails}>
               <Text tone="slate2" style={{ fontSize: 12 }}>Details</Text>
