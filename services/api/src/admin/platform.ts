@@ -315,6 +315,7 @@ export const SettingsBody = z.object({
   diagnosticsMarkupX: z.number().min(1).max(10).optional(),
   videoClips: z.object({ enabled: z.boolean(), maxPerTask: z.number().int().min(0).max(6), allowHd: z.boolean(), paidPlansOnly: z.boolean(), markupX: z.number().min(1).max(10) }).optional(),
   longTaskParts: z.number().int().min(1).max(6).optional(),
+  outreach: z.object({ companyName: z.string().trim().min(2).max(120), postalAddress: z.string().trim().max(300), maxRecipientsPerCampaign: z.number().int().min(1).max(50_000), maxPerSenderPerDay: z.number().int().min(1).max(50_000) }).optional(),
   longTaskMaxUsd: z.number().min(1).max(500).optional(),
   regression: z.object({ afterDeploy: z.enum(REGRESSION_SUITES), scheduled: z.enum(REGRESSION_SUITES), everyHours: z.number().int().min(6).max(720), maxUsdPerRun: z.number().min(1).max(200), retryFailures: z.boolean() }).optional(),
   /** Options customers choose their own monthly spending limit from. */

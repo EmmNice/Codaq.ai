@@ -25,6 +25,7 @@ import { AdminApi } from "./constructs/admin-api.js";
 import { AgentWorkspace } from "./constructs/agent-workspace.js";
 import { CodeRunner } from "./constructs/code-runner.js";
 import { Regression, regressionFunctionName } from "./constructs/regression.js";
+import { Outreach } from "./constructs/outreach.js";
 import { CustomerAuth } from "./constructs/customer-auth.js";
 import { Backups } from "./constructs/backups.js";
 import { MediaStack } from "./constructs/media-stack.js";
@@ -223,6 +224,16 @@ export class CodaqStack extends Stack {
     // Inside the Media nested stack: the parent is at CloudFormation's 500-resource limit.
     new Regression(media, "Regression", { config, table: data.table, userPoolArn: customers.userPool.userPoolArn, alerts, rootStackName: this.stackName });
     admin.handler.addEnvironment("REGRESSION_FUNCTION", regressionFunctionName(config));
+    // Console → Outreach: queue, worker, one-click unsubscribe, GROWTH_ADMIN group (nested, inside Media).
+    const outreach = new Outreach(media, "Outreach", {
+      config,
+      table: data.table,
+      appSecret: data.appSecret,
+      staffPoolId: staff.userPool.userPoolId,
+      emailEnv: email.env(config),
+      siteOrigins: [web.url, ...config.extraPlatformOrigins],
+    });
+    outreach.grantAdmin(admin.handler, config);
     admin.handler.addToRolePolicy(new iam.PolicyStatement({ actions: ["lambda:InvokeFunction"], resources: [`arn:aws:lambda:${Aws.REGION}:${Aws.ACCOUNT_ID}:function:${regressionFunctionName(config)}`] }));
     // Connect Bachs registers <PUBLIC_API_URL>/billing/webhook.
     admin.handler.addEnvironment("PUBLIC_API_URL", platform.httpUrl);
@@ -282,6 +293,7 @@ export class CodaqStack extends Stack {
       appsUrl: apps.baseUrl,
       runnerUrl: runner.proxyUrl,
       supportEmail: config.supportEmail,
+      unsubscribeUrl: outreach.unsubscribeUrl,
     });
     console_?.deploy(path.join(REPO_ROOT, "apps/console/out"), {
       stage: config.stage,

@@ -21,6 +21,10 @@ export interface StaffProfile {
   fullName: string;
   title?: string;
   departments: Department[];
+  /** Explicit "can send outreach" grant (on top of what their roles give). */
+  outreachGrant?: boolean;
+  /** Their outreach sender identity: From name and address, and the inbox replies go to. */
+  outreachSender?: { name: string; email: string; replyTo: string; verified?: boolean; checkedAt?: string };
   createdAt: string;
   updatedAt: string;
 }
@@ -46,6 +50,8 @@ function view(i: Record<string, unknown>): StaffProfile {
     fullName: String(i.fullName ?? ""),
     title: i.title ? String(i.title) : undefined,
     departments: (Array.isArray(i.departments) ? i.departments : []).filter((d): d is Department => (DEPARTMENTS as readonly string[]).includes(String(d))),
+    ...(i.outreachGrant === true ? { outreachGrant: true } : {}),
+    ...(i.outreachSender && typeof i.outreachSender === "object" ? { outreachSender: i.outreachSender as StaffProfile["outreachSender"] } : {}),
     createdAt: String(i.createdAt ?? ""),
     updatedAt: String(i.updatedAt ?? ""),
   };

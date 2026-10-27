@@ -185,6 +185,66 @@ export interface EvalRun {
   results: { id: string; category: string; split: string; passed: boolean; flaky?: boolean; failures: string[]; latencyMs: number; chargedMicro: number; rawCostMicro?: number }[];
 }
 
+export interface OutreachSegment {
+  plans?: string[];
+  signedUpMinDays?: number;
+  signedUpMaxDays?: number;
+  only?: string[];
+}
+export interface OutreachSenderInfo {
+  name: string;
+  email: string;
+  replyTo: string;
+  verified?: boolean;
+}
+export interface OutreachTemplate {
+  id: string;
+  name: string;
+  subject: string;
+  body: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+export interface OutreachCampaign {
+  id: string;
+  createdBy: { sub: string; email: string; name: string };
+  sender: OutreachSenderInfo;
+  subject: string;
+  body?: string;
+  segment: OutreachSegment;
+  status: "queued" | "expanding" | "sending" | "done" | "cancelled" | "failed";
+  counts: { audience: number; sent: number; failed: number; skipped: number };
+  unsubscribed?: number;
+  createdAt: string;
+  updatedAt: string;
+  finishedAt?: string;
+  note?: string;
+}
+export interface OutreachRecipient {
+  sub: string;
+  email: string;
+  status: "queued" | "sending" | "sent" | "failed" | "skipped" | "retry";
+  messageId?: string;
+  error?: string;
+  reason?: string;
+  attempts: number;
+  updatedAt: string;
+}
+export interface OutreachHome {
+  sender: OutreachSenderInfo | null;
+  canSend: boolean;
+  canManage: boolean;
+  policy: { companyName: string; postalAddress: string; maxRecipientsPerCampaign: number; maxPerSenderPerDay: number };
+  variables: Record<string, string>;
+  templates: OutreachTemplate[];
+  campaigns: OutreachCampaign[];
+}
+export interface OutreachPreview {
+  problems: string[];
+  audience: { count: number; matched: number; complete: boolean; excluded: Record<string, number>; cappedAt: number | null };
+  samples: { to: string; subject: string; text: string }[];
+}
+
 export interface ActiveRegression {
   runId: string;
   trigger: string;
@@ -442,6 +502,7 @@ export interface PlatformConfig {
   videoClips: { enabled: boolean; maxPerTask: number; allowHd: boolean; paidPlansOnly: boolean; markupX: number };
   longTaskParts: number;
   longTaskMaxUsd: number;
+  outreach: { companyName: string; postalAddress: string; maxRecipientsPerCampaign: number; maxPerSenderPerDay: number };
   regression: { afterDeploy: "off" | "quick" | "full"; scheduled: "off" | "quick" | "full"; everyHours: number; maxUsdPerRun: number; retryFailures: boolean };
   spendingCaps: { enabled: boolean; presetsUsd: number[]; minUsd: number; maxUsd: number; allowCustom: boolean; defaultWarnPct: number[]; maxWarnings: number };
   updatedAt?: string;
@@ -529,6 +590,17 @@ export const adminApi = {
 
   ai: () => call<AiOps>("/v1/ai"),
   evals: () => call<{ runs: EvalRun[]; active: ActiveRegression | null }>("/v1/evals"),
+  outreach: () => call<OutreachHome>("/v1/outreach"),
+  outreachPreview: (body: { subject: string; body: string; segment: OutreachSegment }) => call<OutreachPreview>("/v1/outreach/preview", { body }),
+  outreachTest: (body: { subject: string; body: string }) => call<{ sentTo: string }>("/v1/outreach/test", { body }),
+  outreachSend: (body: { subject: string; body: string; templateId?: string; segment: OutreachSegment; reason: string; expectedRecipients: number }) => call<{ campaign: { id: string; recipients: number } }>("/v1/outreach/campaigns", { body }),
+  outreachCampaign: (id: string, status?: string) => call<{ campaign: OutreachCampaign; recipients: OutreachRecipient[] }>(`/v1/outreach/campaigns/${enc(id)}${status ? `?status=${enc(status)}` : ""}`),
+  outreachRetry: (id: string, reason: string) => call<{ requeued: number }>(`/v1/outreach/campaigns/${enc(id)}/retry`, { body: { reason } }),
+  outreachCancel: (id: string, reason: string) => call<{ cancelled: boolean }>(`/v1/outreach/campaigns/${enc(id)}/cancel`, { body: { reason } }),
+  outreachSaveTemplate: (body: { id?: string; name: string; subject: string; body: string }) => call<{ id: string }>("/v1/outreach/templates", { body }),
+  outreachDeleteTemplate: (id: string) => call<{ deleted: boolean }>("/v1/outreach/templates/delete", { body: { id } }),
+  outreachStaff: () => call<{ staff: { sub: string; email: string; fullName: string; outreachGrant: boolean; outreachSender: OutreachSenderInfo | null }[] }>("/v1/outreach/staff"),
+  outreachSetStaff: (sub: string, body: { grant?: boolean; sender?: { name: string; email: string; replyTo: string } | null; reason: string }) => call<{ updated: boolean; senderVerified?: boolean }>(`/v1/outreach/staff/${enc(sub)}`, { body }),
   runRegression: (suite: "quick" | "full") => call<{ started: boolean }>("/v1/evals/run", { body: { suite } }),
   stopRegression: (runId: string) => call<{ stopping: boolean }>("/v1/evals/stop", { body: { runId } }),
   generations: (p: { day?: string; cursor?: string | null } = {}) => call<{ day: string; generations: GenerationRow[]; cursor: Cursor }>(`/v1/generations${qs(p)}`),

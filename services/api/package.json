@@ -27,6 +27,7 @@
     "@aws-sdk/client-secrets-manager": "^3.1156.0",
     "@aws-sdk/client-sesv2": "^3.1156.0",
     "@aws-sdk/client-sns": "^3.1156.0",
+    "@aws-sdk/client-sqs": "^3.1156.0",
     "@aws-sdk/client-transcribe": "^3.1156.0",
     "@aws-sdk/client-wafv2": "^3.1156.0",
     "@aws-sdk/dsql-signer": "^3.1156.0",

@@ -42,6 +42,7 @@ export const PERMISSIONS = [
   "cases:write",
   "kb:write", // support knowledge base articles
   "staff:manage", // invite admins, assign/change roles, revoke access (SUPER_ADMIN only)
+  "outreach:send", // send personal outreach emails to customers from the Console (Outreach)
   "payments:keys", // connect the payment provider (paste the Bachs secret key): owners and technical admins; every change alerts the owner
 ] as const;
 
@@ -56,6 +57,7 @@ export const ADMIN_ROLE_DESCRIPTIONS = {
   CUSTOMER_SUPPORT_ADMIN: "Customer accounts, runs, fraud resolution and support operations",
   SECURITY_COMPLIANCE_ADMIN: "FraudShield, IP blocking, audit log and compliance review",
   ANALYTICS_ADMIN: "Read-only dashboards across the platform",
+  GROWTH_ADMIN: "Outreach: personal emails to customers, with read access to customers and dashboards",
   // Legacy roles (pre-RBAC). Mapped to permission sets so existing accounts keep working.
   VIEWER: "Legacy: read-only dashboards, users and fraud",
   SUPPORT: "Legacy: customer support operations",
@@ -72,6 +74,7 @@ export const ASSIGNABLE_ROLES: AdminRole[] = [
   "CUSTOMER_SUPPORT_ADMIN",
   "SECURITY_COMPLIANCE_ADMIN",
   "ANALYTICS_ADMIN",
+  "GROWTH_ADMIN",
 ];
 
 const ALL: Permission[] = [...PERMISSIONS];
@@ -84,6 +87,7 @@ export const ROLE_PERMISSIONS: Record<AdminRole, Permission[]> = {
   CUSTOMER_SUPPORT_ADMIN: ["analytics:read", "users:read", "users:write", "runtime:read", "runtime:write", "logs:read", "projects:read", "fraud:read", "fraud:write", "support:read", "support:write", "cases:read", "cases:write", "kb:write"],
   SECURITY_COMPLIANCE_ADMIN: ["analytics:read", "users:read", "projects:read", "projects:write", "fraud:read", "fraud:write", "security:write", "audit:read", "logs:read", "support:read", "cases:read", "cases:write"],
   ANALYTICS_ADMIN: ["analytics:read", "users:read", "ai:read", "billing:read", "projects:read"],
+  GROWTH_ADMIN: ["analytics:read", "users:read", "support:read", "outreach:send"],
   // Legacy mappings (reproduce the old VIEWER/SUPPORT/ADMIN behaviour, plus the support inbox).
   VIEWER: ["analytics:read", "users:read", "ai:read", "runtime:read", "projects:read", "billing:read", "fraud:read", "support:read"],
   SUPPORT: ["analytics:read", "users:read", "users:write", "ai:read", "runtime:read", "runtime:write", "logs:read", "projects:read", "billing:read", "fraud:read", "fraud:write", "support:read", "support:write"],
