@@ -7,7 +7,12 @@ import { canSetStatus, DEPARTMENT_LABELS, DEPARTMENTS, TICKET_PRIORITIES, TICKET
 import { z } from "zod";
 import { emailLinks, sendEmail } from "../lib/email.js";
 import { HttpError } from "../lib/http.js";
-import { addMessage, addTicketEvent, getTicket, listInbox, setTicketFields, ticketEvents } from "../lib/support.js";
+import { addMessage, addTicketEvent, getTicket, listCustomerTickets, listInbox, setTicketFields, ticketEvents } from "../lib/support.js";
+import { QueryCommand } from "@aws-sdk/lib-dynamodb";
+import { ddb } from "../lib/db.js";
+import { env } from "../lib/env.js";
+import { getProfile } from "../lib/ledger.js";
+import { getSubscription } from "../lib/subscriptions.js";
 import { notifyStaff } from "../lib/notify.js";
 import { staffDirectory } from "./staff-profile.js";
 import { renderLayout, escapeHtml, paragraph, muted, button } from "@codaq/core";
@@ -37,7 +42,34 @@ export async function inbox(status: string | undefined, cursor?: string, channel
 
 export async function ticketDetail(id: string) {
   const [t, events] = await Promise.all([getTicket(id), ticketEvents(id)]);
-  return { ticket: t.header, messages: t.messages, events };
+  return { ticket: t.header, messages: t.messages, events, customer: await customerCard(t.header.sub).catch(() => null) };
+}
+
+/** Who the agent is talking to: the account facts a support desk needs on screen. */
+async function customerCard(sub: string) {
+  if (!sub || sub.startsWith("visitor:")) return null;
+  const [p, subscription, projects, tickets] = await Promise.all([
+    getProfile(sub),
+    getSubscription(sub).catch(() => null),
+    ddb.send(new QueryCommand({ TableName: env.tableName, KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)", ExpressionAttributeValues: { ":pk": `USER#${sub}`, ":p": "PROJECT#" }, Select: "COUNT" })).catch(() => null),
+    listCustomerTickets(sub).catch(() => []),
+  ]);
+  if (!p) return null;
+  const x = p as typeof p & { username?: string; firstName?: string; lastName?: string; customerId?: string; createdAt?: string; lastActiveAt?: string; country?: string };
+  return {
+    sub,
+    name: x.name || [x.firstName, x.lastName].filter(Boolean).join(" ") || null,
+    email: x.email,
+    username: x.username ?? null,
+    customerId: x.customerId ?? null,
+    plan: x.plan,
+    status: x.status,
+    balanceMicro: x.balanceMicro,
+    createdAt: x.createdAt ?? null,
+    projects: projects?.Count ?? null,
+    otherTickets: tickets.length,
+    subscription: subscription ? { plan: subscription.plan, interval: subscription.interval, status: subscription.status, renews: !subscription.cancelAtPeriodEnd, periodEnd: subscription.currentPeriodEnd } : null,
+  };
 }
 
 /** People who can take a ticket: everyone with a completed profile, with their departments. */
@@ -100,6 +132,11 @@ export async function staffReply(staff: Staff, id: string, body: z.infer<typeof 
   const first = (staff.name ?? "").split(" ")[0];
   const authorName = body.internal ? (staff.name ?? "Codaq Support") : first ? `${first} from Codaq Support` : "Codaq Support";
   const header = await addMessage({ id, author: "staff", authorName, body: body.body, internal: body.internal });
+  // Whoever answers first takes the ticket (the customer then sees who is helping them).
+  if (!body.internal && !header.assigneeSub && !header.assignee) {
+    await setTicketFields(id, { assignee: staff.email, assigneeName: staff.name ?? null, assigneeSub: staff.sub });
+    await addTicketEvent(id, { kind: "assigned", byName: staff.name ?? staff.email, byEmail: staff.email, from: "nobody", to: `${staff.name ?? staff.email} (first reply)` });
+  }
   await staffAudit(staff, body.internal ? "SUPPORT_NOTE" : "SUPPORT_REPLY", id, { ref: header.ref, chars: body.body.length });
   // Live chats are answered on screen in real time; other requests also get an email.
   if (!body.internal && header.channel !== "live") {

@@ -691,10 +691,26 @@ export interface TicketEvent {
   to?: string;
   createdAt: string;
 }
+export interface TicketCustomer {
+  sub: string;
+  name: string | null;
+  email: string;
+  username: string | null;
+  customerId: string | null;
+  plan: Plan;
+  status: AccountStatus;
+  balanceMicro: number;
+  createdAt: string | null;
+  projects: number | null;
+  otherTickets: number;
+  subscription: { plan: string; interval: string; status: string; renews: boolean; periodEnd: string } | null;
+}
 export interface TicketDetail {
   ticket: Ticket;
   messages: TicketMessage[];
   events?: TicketEvent[];
+  /** The account facts for whoever opened it (null for website visitors). */
+  customer?: TicketCustomer | null;
 }
 export interface Assignee {
   sub: string;

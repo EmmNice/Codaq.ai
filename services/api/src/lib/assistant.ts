@@ -6,7 +6,7 @@
  */
 import { CONFIDENTIAL_SUPPLIERS } from "../agent/confidential.js";
 import { ConverseCommand, type Message, type Tool } from "@aws-sdk/client-bedrock-runtime";
-import { GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { computeChargeDetailed, getModel, humanSupportAllowed, keys, PLANS, type PlanId } from "@codaq/core";
 import { bedrock } from "./bedrock.js";
 import { ddb, newId, nowIso, today, ttlIn } from "./db.js";
@@ -35,8 +35,12 @@ export type Topic = "billing" | "account" | "login" | "building" | "other";
 export interface AssistantReply {
   reply: string;
   topic: Topic;
-  /** The customer needs a person (asked for one, or the assistant can't solve it). */
+  /** True only when the issue really needs our team (the assistant couldn't solve it). Asking for a person isn't enough. */
   needsHuman: boolean;
+  /** How serious it is: "simple" (answered/fixable here) or "needs_team". */
+  severity: "simple" | "needs_team";
+  /** For the team: what's wrong, what was tried, the details collected. Only with needs_team. */
+  summary?: string;
   /** Whether this customer may hand it to a person (and why not, if not). */
   handoff: { available: boolean; reason?: string };
 }
@@ -51,9 +55,15 @@ const RESPOND: Tool = {
         properties: {
           reply: { type: "string", description: "The answer to exactly what was asked, usually one to three sentences. Steps as a short list only when they asked how to do something." },
           topic: { type: "string", enum: ["billing", "account", "login", "building", "other"] },
-          needsHuman: { type: "boolean", description: "True if the customer asks for a person, or this needs a person (refund, a charge they dispute, a bug you can't explain, account restore)." },
+          severity: {
+            type: "string",
+            enum: ["simple", "needs_team"],
+            description:
+              "simple: a question, how-to, or a common problem you can fix with the troubleshooting steps (even if they ask for a person). needs_team: ONLY when it truly needs our team (refund or disputed charge, money taken but plan/credit missing, a bug still there after the fixes, lost data, locked/paused/closed account, security or abuse) AND you have the details the team needs.",
+          },
+          summary: { type: "string", description: "Only with needs_team: a factual summary for our team in 2-5 short lines: the problem, when, project or payment reference, what was already tried, the exact error. No greeting." },
         },
-        required: ["reply", "topic", "needsHuman"],
+        required: ["reply", "topic", "severity"],
       },
     },
   },
@@ -105,8 +115,13 @@ How to answer:
 - Plain words, like a helpful person on a support team. No filler, no "Great question". Use a short list only for steps they asked for.
 - Never ask for passwords, card numbers, codes or API keys. If someone pastes one, tell them to change it.
 - You can't change anything on an account. Explain where to do it ("Settings → Security"). Don't say you did something.
-- If they want a person, or it needs one (refunds, a disputed charge, a bug you can't explain, restoring a closed account), set needsHuman. Don't promise a person will reply: the app shows whether their plan includes it.
-- Never say you are connecting them, passing it on or contacting the team: you can't. A box under your reply lets them reach a person (signed-out visitors leave their email there). Say "Use the box below to reach our team." Never tell someone who can't sign in to sign in first.
+- Triage every message (the "severity" field):
+  - Most things are simple: answer, or walk them through the matching "Fix:" steps in the knowledge, one or two steps at a time, then ask if it worked. Do this even when they ask for a person, a human, a manager or "support": say you can sort it out here and start helping. Small issues never go to the team.
+  - Only when it truly needs our team (a refund or disputed charge; money taken but plan or credit missing; a bug still there after the fixes; lost data or work; a locked, paused or closed account; a security or abuse problem; or the knowledge has nothing after one honest try) does it go further.
+  - Before choosing needs_team, collect what the team needs, asking one short question at a time: what happened, when, which project (or the payment reference and date for billing), what they already tried, and the exact error. When you have it, choose needs_team and write the summary.
+  - With needs_team, tell them you'll pass it to the team with a summary and they'll get an email with the request number. Don't promise a reply time.
+- You can't connect anyone to live chat. Live chat with our team is for paid plans in the app (Help & support); never offer it from here.
+- A box under your reply lets them send it to the team (signed-out visitors leave their email there). Never tell someone who can't sign in to sign in first.
 - Never name Codaq's suppliers or infrastructure (payment processor, cloud provider, hosting, databases) or internal settings, margins, markups or costs. Say "our payment provider" or "secure checkout" if it matters. Model names shown in the model picker are fine.
 - Stay on Codaq topics. Politely decline anything else.
 
@@ -121,7 +136,7 @@ export async function answer(input: { sessionId: string; turns: AssistantTurn[];
   const config = await platformConfig();
   const spentToday = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: keys.statsDay(today()), ProjectionExpression: "support_ai_raw_micro" }))).Item?.support_ai_raw_micro ?? 0;
   if (spentToday >= config.supportDailyCapUsd * 1_000_000) {
-    return { reply: `I can't answer right now. Please email ${env.supportEmail} and we'll get back to you.`, topic: "other", needsHuman: false, handoff: { available: false, reason: "busy" } };
+    return { reply: `I can't answer right now. Please email ${env.supportEmail} and we'll get back to you.`, topic: "other", needsHuman: false, severity: "simple", handoff: { available: false, reason: "busy" } };
   }
   const turns = input.turns.slice(-12);
   const question = turns.filter((t) => t.role === "user").slice(-3).map((t) => t.text).join(" ");
@@ -141,18 +156,21 @@ export async function answer(input: { sessionId: string; turns: AssistantTurn[];
     }),
   );
   const use = res.output?.message?.content?.find((b) => "toolUse" in b && b.toolUse)?.toolUse;
-  const out = (use?.input ?? {}) as { reply?: string; topic?: Topic; needsHuman?: boolean };
+  const out = (use?.input ?? {}) as { reply?: string; topic?: Topic; severity?: string; summary?: string };
   const text = res.output?.message?.content?.map((b) => ("text" in b ? (b.text ?? "") : "")).join("").trim();
   // The Help panel shows plain text, so Markdown emphasis would appear as asterisks.
   const reply = (out.reply ?? text ?? "").replace(/\*\*([^*]+)\*\*/g, "$1").trim() || `Sorry, I couldn't answer that. Please email ${env.supportEmail}.`;
   const topic: Topic = ["billing", "account", "login", "building", "other"].includes(String(out.topic)) ? (out.topic as Topic) : "other";
-  // The model sometimes misses a plain "let me talk to a person", so check the last message too.
+  // Only real problems go to the team; asking for a person on a simple question doesn't (tracked for stats).
   const lastUser = turns.filter((t) => t.role === "user").at(-1)?.text ?? "";
-  const needsHuman = Boolean(out.needsHuman) || asksForPerson(lastUser);
+  const severity: AssistantReply["severity"] = out.severity === "needs_team" ? "needs_team" : "simple";
+  const needsHuman = severity === "needs_team";
+  const summary = needsHuman ? (out.summary ?? "").trim().slice(0, 1500) || undefined : undefined;
+  const askedForPerson = asksForPerson(lastUser);
 
   const usage = res.usage ?? { inputTokens: 0, outputTokens: 0 };
   const cost = computeChargeDetailed({ inputTokens: usage.inputTokens ?? 0, outputTokens: usage.outputTokens ?? 0 }, model.pricing);
-  await addStats({ support_ai_requests: 1, support_ai_raw_micro: cost.rawCostMicro, [`model_${model.id}_support_count`]: 1, ...(needsHuman ? { support_ai_handoffs: 1 } : {}) }).catch(() => undefined);
+  await addStats({ support_ai_requests: 1, support_ai_raw_micro: cost.rawCostMicro, [`model_${model.id}_support_count`]: 1, ...(needsHuman ? { support_ai_handoffs: 1 } : {}), ...(askedForPerson && !needsHuman ? { support_ai_person_handled: 1 } : {}) }).catch(() => undefined);
 
   const handoff = !needsHuman
     ? { available: false }
@@ -176,6 +194,9 @@ export async function answer(input: { sessionId: string; turns: AssistantTurn[];
           reply: reply.slice(0, 4000),
           topic,
           needsHuman,
+          severity,
+          summary,
+          askedForPerson,
           sub: input.account?.sub,
           plan: input.account?.plan ?? null,
           model: model.id,
@@ -189,7 +210,17 @@ export async function answer(input: { sessionId: string; turns: AssistantTurn[];
     )
     .catch(() => undefined);
 
-  return { reply, topic, needsHuman, handoff };
+  return { reply, topic, needsHuman, severity, summary, handoff };
+}
+
+/**
+ * The assistant's latest verdict for a session (stored server-side), so a client can't open a
+ * team request for something the assistant judged simple.
+ */
+export async function latestVerdict(sessionId: string): Promise<{ needsHuman: boolean; summary?: string; topic?: Topic; sub?: string } | null> {
+  const r = await ddb.send(new QueryCommand({ TableName: env.tableName, KeyConditionExpression: "PK = :pk AND begins_with(SK, :t)", ExpressionAttributeValues: { ":pk": `ASSIST#${sessionId}`, ":t": "TURN#" }, ScanIndexForward: false, Limit: 1 }));
+  const i = r.Items?.[0];
+  return i ? { needsHuman: Boolean(i.needsHuman), summary: i.summary, topic: i.topic, sub: i.sub } : null;
 }
 
 /** True when the customer directly asks for a person. "Agent" is left out because it's also our build agent. */
