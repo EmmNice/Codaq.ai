@@ -319,3 +319,31 @@ describe("summaryText keeps internal tool names out of what builders read", () =
     expect(summaryText("<thinking>never closed")).toBe("");
   });
 });
+
+describe("a reply cut off mid tool call", () => {
+  it("answers the unfinished toolUse so the next request is valid", async () => {
+    const seen: unknown[][] = [];
+    const reply = (content: ContentBlock[], stopReason: "max_tokens" | "end_turn") =>
+      ({ output: { message: { role: "assistant", content } }, stopReason, usage: { inputTokens: 1000, outputTokens: 200, totalTokens: 1200 }, metrics: { latencyMs: 1 }, $metadata: {} }) as ConverseCommandOutput;
+    const replies = [
+      reply([{ text: "Writing the page." }, { toolUse: { toolUseId: "t1", name: "write_file", input: { path: "src/App.jsx" } as never } }], "max_tokens"),
+      reply([{ text: "<summary>Done.</summary>" }], "end_turn"),
+    ];
+    const r = await runAgentLoop(
+      { system: "s", history: [], userText: "build" },
+      deps({
+        ctx: context({}),
+        converse: async (_m, input) => {
+          seen.push(structuredClone((input.messages ?? []) as unknown[]));
+          return replies.shift()!;
+        },
+      }),
+    );
+    expect(r.stopped).toBeUndefined();
+    const followUp = seen[1]!.at(-1) as { role: string; content: Record<string, unknown>[] };
+    expect(followUp.role).toBe("user");
+    const results = followUp.content.filter((b) => "toolResult" in b);
+    expect(results).toHaveLength(1);
+    expect(JSON.stringify(results[0])).toContain("t1");
+  });
+});
