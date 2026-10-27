@@ -36,6 +36,16 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.st
 // or they get a runtime no installed build has and are never delivered (2026-10-24).
 delete env.CODAQ_PROFILE;
 Object.assign(env, p.env ?? {}, { EXPO_NO_DOTENV: "1" });
+// The Expo access token: from the environment, else from AWS Secrets Manager (codaq/expo-token),
+// so any agent with the AWS role can publish without the token living in a shell or the repo.
+if (!env.EXPO_TOKEN) {
+  try {
+    env.EXPO_TOKEN = execFileSync("aws", ["secretsmanager", "get-secret-value", "--secret-id", "codaq/expo-token", "--query", "SecretString", "--output", "text"], { encoding: "utf8", env: { ...process.env, AWS_REGION: process.env.AWS_REGION ?? "us-east-1" } }).trim();
+  } catch {
+    console.error("✗ No EXPO_TOKEN, and none in AWS Secrets Manager (codaq/expo-token). Create one at expo.dev → Account settings → Access tokens.");
+    process.exit(1);
+  }
+}
 console.log(`Publishing to channel "${p.channel}" (stage ${env.EXPO_PUBLIC_STAGE}): ${message}`);
 // Refuse to publish an update no build can run: compare with the runtime of the latest finished
 // build on this channel.
