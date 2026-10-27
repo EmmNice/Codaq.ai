@@ -9,6 +9,19 @@ vi.mock("../lib/ledger.js", () => ({
   addStats: vi.fn(async () => undefined),
 }));
 vi.mock("../lib/audit.js", () => ({ audit: vi.fn(async () => undefined), setAuditStaff: vi.fn() }));
+// Counters (per-person write limit, daily credit totals), in memory for the test.
+const counters = vi.hoisted(() => new Map<string, number>());
+vi.mock("../lib/rate.js", () => ({
+  MINUTE: 60_000,
+  HOUR: 3_600_000,
+  DAY: 86_400_000,
+  hit: vi.fn(async (kind: string, key: string, _w: number, by = 1) => {
+    const k = `${kind}#${key}`;
+    const v = (counters.get(k) ?? 0) + by;
+    counters.set(k, v);
+    return v;
+  }),
+}));
 vi.mock("./session.js", () => ({ assertSessionActive: vi.fn(async () => undefined), markSessionRevoked: vi.fn(async () => undefined), clearSessionRevoked: vi.fn(async () => undefined) }));
 vi.mock("./staff-profile.js", async (orig) => ({ ...(await orig<typeof import("./staff-profile.js")>()), getStaffProfile: async (sub: string) => ({ sub, email: "staff@example.com", fullName: "Test Admin", departments: ["support"], createdAt: "", updatedAt: "" }) }));
 
@@ -122,6 +135,18 @@ describe("staff and customer accounts are separate", () => {
     profiles.set("cust-2", { sub: "cust-2", email: "other@example.com", canonicalEmail: "other@example.com", status: "ACTIVE", plan: "FREE", balanceMicro: 0 });
     const r = await call("POST /v1/users/{sub}/actions", "ADMIN", { action: "ADJUST_CREDITS", amountUsd: 5, reason: "support ticket" }, { params: { sub: "cust-2" }, email: "itzme@gmail.com" });
     expect(r.status).toBe(200);
+    expect(adminAdjust).toHaveBeenCalledOnce();
+  });
+
+  it("small adjustments can't be repeated past a daily total (Four-Eyes for more)", async () => {
+    counters.clear();
+    vi.mocked(adminAdjust).mockClear();
+    profiles.set("cust-4", { sub: "cust-4", email: "c@d.test", canonicalEmail: "c@d.test", status: "ACTIVE", plan: "FREE", balanceMicro: 0 });
+    const give = () => call("POST /v1/users/{sub}/actions", "SUPPORT", { action: "ADJUST_CREDITS", amountUsd: 40, reason: "goodwill" }, { params: { sub: "cust-4" } });
+    expect((await give()).status).toBe(200);
+    const second = await give();
+    expect(second.status).toBe(403);
+    expect(second.body.error).toBe("DAILY_LIMIT");
     expect(adminAdjust).toHaveBeenCalledOnce();
   });
 

@@ -17,6 +17,7 @@
  *   - every request, approval, allocation, rejection, expiry and revocation is written to the
  *     immutable audit log
  */
+import { canonicalEmail } from "@codaq/core";
 import { GetCommand, PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import {
   CREDIT_ALLOCATION_LIMITS,
@@ -106,6 +107,7 @@ export async function createCreditRequest(staff: Staff, body: z.infer<typeof Cre
   // Staff may enter the customer ID, the email or the internal id.
   const target = await findCustomer(body.targetSub);
   if (!target) throw new HttpError(404, "TARGET_NOT_FOUND", "No customer with that ID or email.");
+  if (staff.email && target.email && canonicalEmail(staff.email) === canonicalEmail(String(target.email))) throw new HttpError(403, "OWN_CUSTOMER_ACCOUNT", "This customer account uses your own email. Ask another staff member to request it.");
   body = { ...body, targetSub: target.sub };
   const input = { targetSub: body.targetSub, targetWorkspace: body.targetWorkspace, amountMicro, reason: body.reason, expiresAt: body.expiresAt };
   const v = validateCreditRequest(input, Date.now());
@@ -181,6 +183,10 @@ export async function approveCreditRequest(staff: Staff, id: string, reason: str
   }
   const target = await getProfile(req.targetSub);
   if (!target) throw new HttpError(404, "TARGET_NOT_FOUND", "The recipient account no longer exists.");
+  // Conflict of interest: nobody approves credit for the customer account that uses their own email.
+  if (staff.email && target.canonicalEmail && canonicalEmail(staff.email) === target.canonicalEmail) {
+    throw new HttpError(403, "OWN_CUSTOMER_ACCOUNT", "This allocation is for the customer account that uses your own email. A different admin must approve it.");
+  }
 
   const grantId = newId();
   const iso = nowIso();

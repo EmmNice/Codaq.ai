@@ -121,7 +121,7 @@ export function handler<E extends APIGatewayProxyEventV2>(fn: (event: E) => Prom
         if (err.status === 404 || (err.status === 403 && err.code === "FORBIDDEN")) await noteDenial(event).catch(() => undefined);
         return json(err.status, { error: err.code, message: err.message, details: err.details });
       }
-      console.error("Unhandled error", { path: event.rawPath, err });
+      console.error("Unhandled error", { path: event.rawPath, name: (err as Error)?.name, message: (err as Error)?.message, stack: (err as Error)?.stack });
       return json(500, { error: "INTERNAL", message: "Something went wrong" });
     }
   };

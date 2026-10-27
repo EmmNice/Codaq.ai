@@ -24,8 +24,9 @@ export function ReferralsCard({ sub, canDecide }: { sub: string; canDecide: bool
     void load();
   }, [load]);
   const act = async (r: StaffReferral, side: "referrer" | "referee", action: "approve" | "reject" | "revoke") => {
-    const note = action === "approve" ? "" : (prompt(`Reason to ${action} this reward?`) ?? "");
-    if (action !== "approve" && !note) return;
+    // Every decision needs a reason: it's written to the audit log.
+    const note = (prompt(`Reason to ${action} this reward?`) ?? "").trim();
+    if (note.length < 3) return;
     setBusy(r.refereeSub + side + action);
     try {
       await adminApi.referralAction(r.refereeSub, action, note, side);

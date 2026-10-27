@@ -27,6 +27,7 @@ import {
   type ReferralFlag,
   type ReferralSide,
   type ReferralStatus,
+  canonicalEmail,
 } from "@codaq/core";
 import { audit } from "./audit.js";
 import { ddb, isConditionalFailure, nowIso, ttlIn } from "./db.js";
@@ -390,10 +391,19 @@ export async function revokeReferralForPayment(reference: string, why: "refund" 
 }
 
 /** Staff decisions (Console): approve a held reward, reject, or take an active one back. */
-export async function staffReferralAction(staffSub: string, refereeSub: string, action: "approve" | "reject" | "revoke", note: string, only?: ReferralSide) {
+export async function staffReferralAction(staffSub: string, refereeSub: string, action: "approve" | "reject" | "revoke", note: string, only?: ReferralSide, staffEmail?: string) {
   const r = await getReferral(refereeSub);
   if (!r) throw new HttpError(404, "NOT_FOUND", "No referral for this account.");
   if (r.referrerSub === staffSub || r.refereeSub === staffSub) throw new HttpError(403, "CONFLICT_OF_INTEREST");
+  // Staff and customer accounts have different ids, so the real check is the email: nobody decides
+  // a referral where they're the referrer or the friend.
+  if (staffEmail) {
+    const mine = canonicalEmail(staffEmail);
+    const [a, b] = await Promise.all([getProfile(r.referrerSub), getProfile(r.refereeSub)]);
+    if ((a?.canonicalEmail && a.canonicalEmail === mine) || (b?.canonicalEmail && b.canonicalEmail === mine)) {
+      throw new HttpError(403, "CONFLICT_OF_INTEREST", "You're part of this referral (it uses your own email). Another staff member has to decide it.");
+    }
+  }
   const sides = only ? [only] : SIDES;
   let done = 0;
   for (const side of sides) {

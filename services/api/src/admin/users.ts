@@ -1,5 +1,6 @@
 import { purgeAccount, requestAccountDeletion, restoreAccount } from "../lib/deletion.js";
 /** User management: search, account detail, and account actions (status, credits, plan). */
+import { DAY, hit } from "../lib/rate.js";
 import {
   AdminDisableUserCommand,
   AdminEnableUserCommand,
@@ -270,6 +271,14 @@ export async function userAction(staff: Staff, sub: string, body: UserAction, id
     const limit = creditLimitFor(staff);
     if (limit === 0) throw new HttpError(403, "FORBIDDEN", "Your role cannot adjust customer credit.");
     if (Math.abs(body.amountUsd) > limit) throw new HttpError(403, "OVER_LIMIT", `Your role can adjust at most $${limit} per action.`);
+    // Repeating small adjustments mustn't add up to more than one person may give without a second
+    // approver: per staff member, at most 2x the per-action limit a day; per customer, the limit.
+    const cents = Math.round(Math.abs(body.amountUsd) * 100);
+    const [byStaff, byCustomer] = await Promise.all([hit("CREDITADJ_STAFF", staff.sub, DAY, cents), hit("CREDITADJ_CUSTOMER", sub, DAY, cents)]);
+    if (byStaff > limit * 200 || byCustomer > limit * 100) {
+      await Promise.all([hit("CREDITADJ_STAFF", staff.sub, DAY, -cents), hit("CREDITADJ_CUSTOMER", sub, DAY, -cents)]).catch(() => undefined);
+      throw new HttpError(403, "DAILY_LIMIT", `That goes over today's limit for direct adjustments ($${limit * 2} per staff member, $${limit} per customer). Use a credit allocation request so a second person approves it.`);
+    }
     await adminAdjust({ sub, amountMicro: usd(body.amountUsd), adminSub: staff.sub, note: body.reason });
   } else {
     requirePermission(staff, "users:setplan");

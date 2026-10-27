@@ -205,6 +205,9 @@ export async function changeStaffRole(staff: Staff, targetSub: string, body: z.i
   if (!current.includes(body.role)) await cognito.send(new AdminAddUserToGroupCommand({ UserPoolId: pool(), Username: username, GroupName: body.role }));
   // Force re-auth so the new role takes effect immediately (and a reduced role can't keep elevated claims).
   await cognito.send(new AdminUserGlobalSignOutCommand({ UserPoolId: pool(), Username: username })).catch(() => undefined);
+  // The sign-out above doesn't stop an ID token already issued (it's valid for 30 minutes and the
+  // gateway doesn't ask Cognito): reject those now, so a downgrade takes effect immediately.
+  await markSessionRevoked(targetSub, staff.email, "role-change");
   await staffAudit(staff, "STAFF_ROLE_CHANGE", email, { from: current, to: body.role, reason: body.reason });
   return { ok: true, email, role: body.role };
 }
