@@ -80,7 +80,7 @@ export function Footer() {
       </div>
       <div className="border-t border-line-soft">
         <p className="mx-auto max-w-7xl px-5 py-6 text-center text-xs text-slate sm:text-left lg:px-8">
-          © {new Date().getFullYear()} ENICE Technology Limited. Codaq is a product of ENICE Technology Limited.
+          © {new Date().getFullYear()} Codaq. Codaq is a product of ENICE Technology Limited.
         </p>
       </div>
     </footer>
