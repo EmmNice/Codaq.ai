@@ -33,3 +33,8 @@ Because this branch auto-deploys to `CodaqDev`, every new capability is **off by
 - Live suites (`e2e/`, `eval/`) take the shared test-account lock (`eval/test-lock.ts`) and must not run in parallel.
 - Run capability evals against `CodaqLab` (`STACK=CodaqLab`). Remediation acceptance tests run against `CodaqDev`.
 - Test resources you create by hand (clusters, guardrails, sandboxes) are tagged `purpose=capability-test` and deleted in the same session.
+
+## Waiting for a mobile OTA (2026-10-27)
+
+- Commit `8f0e94a`: model logos in the mobile unlock sheet, model picker and reply details (`mobile/src/components/model-logo.tsx`, react-native-svg only, no native change). Typecheck, lint and tests pass. Needs `node scripts/publish-update.mjs preview "Model logos"` by the agent holding the Expo token, then production when the owner says so.
+- The owner wants every change that affects the app to ship to mobile by OTA too: `.kiro/steering/mobile-ota.md`.
