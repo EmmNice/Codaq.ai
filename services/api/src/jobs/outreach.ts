@@ -8,7 +8,7 @@
  *    page on the Codaq site). No sign-in: the signed token is the proof.
  */
 import type { SQSBatchResponse, SQSEvent } from "aws-lambda";
-import { enqueue, expandPage, readUnsubscribeToken, RetryableSendError, sendOne, setCampaign, unsubscribe, type OutreachMessage } from "../lib/outreach.js";
+import { enqueue, expandPage, readUnsubscribeToken, RetryableSendError, sendOne, setCampaign, unsubscribe, unsubscribeContext, type OutreachMessage } from "../lib/outreach.js";
 
 type UrlEvent = { requestContext?: { http?: { method?: string } }; queryStringParameters?: Record<string, string>; body?: string; isBase64Encoded?: boolean; headers?: Record<string, string> };
 
@@ -46,18 +46,25 @@ async function onUnsubscribe(event: UrlEvent) {
   const headers = { "content-type": "application/json", "cache-control": "no-store" };
   if (method === "OPTIONS") return { statusCode: 204, headers, body: "" };
   let token = event.queryStringParameters?.t ?? "";
-  if (!token && event.body) {
+  // "topic": just this email's topic; "all": every promotional email. A mail app's one-click
+  // unsubscribe (RFC 8058) posts to the List-Unsubscribe link, which carries scope=topic.
+  let scope = event.queryStringParameters?.scope ?? "";
+  if (event.body) {
     const raw = event.isBase64Encoded ? Buffer.from(event.body, "base64").toString() : event.body;
     try {
-      token = (JSON.parse(raw) as { t?: string }).t ?? "";
+      const j = JSON.parse(raw) as { t?: string; scope?: string };
+      token ||= j.t ?? "";
+      scope = j.scope ?? scope;
     } catch {
-      token = new URLSearchParams(raw).get("t") ?? "";
+      const f = new URLSearchParams(raw);
+      token ||= f.get("t") ?? "";
+      scope = f.get("scope") ?? scope;
     }
   }
   // GET never changes anything (link scanners prefetch links); only POST unsubscribes.
   const who = token ? await readUnsubscribeToken(token) : null;
   if (!who) return { statusCode: 400, headers, body: JSON.stringify({ ok: false, error: "This unsubscribe link isn't valid." }) };
-  if (method !== "POST") return { statusCode: 200, headers, body: JSON.stringify({ ok: true, valid: true }) };
-  const done = await unsubscribe(who.sub, who.campaignId);
-  return { statusCode: done ? 200 : 404, headers, body: JSON.stringify({ ok: done }) };
+  if (method !== "POST") return { statusCode: 200, headers, body: JSON.stringify({ ok: true, valid: true, ...(await unsubscribeContext(who.campaignId)) }) };
+  const r = await unsubscribe(who.sub, who.campaignId, scope === "topic" ? "topic" : "all");
+  return { statusCode: r.ok ? 200 : 404, headers, body: JSON.stringify(r) };
 }

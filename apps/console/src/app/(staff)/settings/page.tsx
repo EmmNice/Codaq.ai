@@ -379,7 +379,7 @@ export default function SettingsPage() {
                     </span>
                   </fieldset>
                   <fieldset className="space-y-2 rounded-lg border border-line-soft p-3">
-                    <legend className="px-1 text-xs font-medium text-slate-2">Outreach (emails staff send from Outreach)</legend>
+                    <legend className="px-1 text-xs font-medium text-slate-2">Customer email (Email and Outreach)</legend>
                     <label className="block">
                       <span className="text-xs text-slate-2">Company name in the footer</span>
                       <input value={draft.outreach.companyName} onChange={(e) => setDraft({ ...draft, outreach: { ...draft.outreach, companyName: e.target.value } })} className={cn(inputClass, "mt-1.5")} />
@@ -397,8 +397,16 @@ export default function SettingsPage() {
                         <span className="text-xs text-slate-2">Most emails per sender per day</span>
                         <input type="number" min={1} max={50000} value={draft.outreach.maxPerSenderPerDay} onChange={(e) => setDraft({ ...draft, outreach: { ...draft.outreach, maxPerSenderPerDay: Number(e.target.value) } })} className={cn(inputClass, "mt-1.5 font-mono")} />
                       </label>
+                      <label className="block text-xs text-slate-2">
+                        Promotional emails per customer per week
+                        <input type="number" min={1} max={20} value={draft.outreach.maxPromoPerCustomerPerWeek ?? 3} onChange={(e) => setDraft({ ...draft, outreach: { ...draft.outreach, maxPromoPerCustomerPerWeek: Number(e.target.value) } })} className={cn(inputClass, "mt-1.5 font-mono")} />
+                      </label>
+                      <label className="block text-xs text-slate-2">
+                        Announcements come from (empty = news@ on the email domain)
+                        <input type="email" value={draft.outreach.announcementFrom ?? ""} onChange={(e) => setDraft({ ...draft, outreach: { ...draft.outreach, announcementFrom: e.target.value.trim() } })} placeholder="news@getcodaq.com" className={cn(inputClass, "mt-1.5 font-mono")} />
+                      </label>
                     </div>
-                    <span className="block text-[11px] text-slate">Every outreach email ends with an unsubscribe link and this name and address. Customers who unsubscribe or turn off product emails are never included.</span>
+                    <span className="block text-[11px] text-slate">Every email ends with this name and address. Promotional emails also get an Unsubscribe link, and customers who unsubscribed from a topic (or from all promotional email) are left out. Important notices (super admins only) always arrive.</span>
                   </fieldset>
                   <label className="block max-w-xs">
                     <span className="text-xs font-medium text-slate-2">Long tasks: parts per task</span>

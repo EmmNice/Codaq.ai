@@ -1,3 +1,4 @@
+import { EMAIL_TOPIC_IDS, type EmailTopic } from "./outreach.js";
 /**
  * Customer notification preferences and the in-app notification center.
  *
@@ -11,17 +12,32 @@ export interface NotificationPrefs {
   agentRunEmail: boolean;
   /** Weekly email recap of what you built and suggested next steps. */
   recapEmail: boolean;
+  /**
+   * Promotional email from the Codaq team (Outreach): a master switch and one per topic. Important
+   * notices (account, billing, security, policy) are always sent and have no switch.
+   */
+  promoEmails: boolean;
+  topics: Record<EmailTopic, boolean>;
 }
 
-export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = { productEmails: true, agentRunEmail: true, recapEmail: true };
+const ALL_TOPICS_ON = Object.fromEntries(EMAIL_TOPIC_IDS.map((t) => [t, true])) as Record<EmailTopic, boolean>;
+export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = { productEmails: true, agentRunEmail: true, recapEmail: true, promoEmails: true, topics: ALL_TOPICS_ON };
 
-export function notificationPrefs(stored: Partial<NotificationPrefs> | null | undefined): NotificationPrefs {
+export function notificationPrefs(stored: (Partial<Omit<NotificationPrefs, "topics">> & { topics?: Partial<Record<string, boolean>> }) | null | undefined): NotificationPrefs {
   const s = stored ?? {};
   return {
     productEmails: s.productEmails !== false,
     agentRunEmail: s.agentRunEmail !== false,
     recapEmail: s.recapEmail !== false,
+    promoEmails: s.promoEmails !== false,
+    topics: Object.fromEntries(EMAIL_TOPIC_IDS.map((t) => [t, s.topics?.[t] !== false])) as Record<EmailTopic, boolean>,
   };
+}
+
+/** Promotional topics this customer has turned off (all of them when promotional email is off). */
+export function topicsOff(stored: Parameters<typeof notificationPrefs>[0]): EmailTopic[] {
+  const p = notificationPrefs(stored);
+  return EMAIL_TOPIC_IDS.filter((t) => !p.promoEmails || !p.topics[t]);
 }
 
 /** Whether a product email of this kind may be sent. */

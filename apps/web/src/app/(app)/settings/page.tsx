@@ -31,7 +31,7 @@ import {
   User,
   UserCog,
 } from "lucide-react";
-import { formatUsd, PLANS } from "@codaq/core";
+import { EMAIL_TOPIC_IDS, EMAIL_TOPICS, formatUsd, notificationPrefs, PLANS } from "@codaq/core";
 import {
   Alert,
   cn,
@@ -1528,7 +1528,7 @@ function NotificationsSection() {
   const { me, refresh } = useSession();
   const [sound, setSound] = useAgentSound();
   const [desktop, setDesktop] = useDesktopNotify();
-  const [prefs, setPrefs] = useState(me.notificationPrefs ?? { productEmails: true, agentRunEmail: true, recapEmail: true });
+  const [prefs, setPrefs] = useState(notificationPrefs(me.notificationPrefs as never));
   const [error, setError] = useState<string | null>(null);
   const [blocked, setBlocked] = useState(false);
   const save = async (next: typeof prefs) => {
@@ -1575,6 +1575,14 @@ function NotificationsSection() {
           {row("Product emails", "Your app's build status, recaps and other product updates.", prefs.productEmails, (v) => void save({ ...prefs, productEmails: v }))}
           {row("Agent run complete", "Email me when the agent finishes working on my app, so I can come back and see what was built.", prefs.productEmails && prefs.agentRunEmail, (v) => void save({ ...prefs, agentRunEmail: v }), { disabled: !prefs.productEmails, indent: true })}
           {row("Recap of recent work", "A short email every Sunday with what you built and ideas for next steps.", prefs.productEmails && prefs.recapEmail, (v) => void save({ ...prefs, recapEmail: v }), { disabled: !prefs.productEmails, indent: true })}
+        </div>
+      </Panel>
+      <Panel title="Emails from the Codaq team" description="News, tips and offers. Important emails about your account, billing, security and policy changes are always sent.">
+        <div className="space-y-3">
+          {row("Promotional emails", "All of the emails below. Turn off to stop every one of them.", prefs.promoEmails, (v) => void save({ ...prefs, promoEmails: v }))}
+          {EMAIL_TOPIC_IDS.map((t) => (
+            <div key={t}>{row(EMAIL_TOPICS[t].label, EMAIL_TOPICS[t].description, prefs.promoEmails && prefs.topics[t], (v) => void save({ ...prefs, topics: { ...prefs.topics, [t]: v } }), { disabled: !prefs.promoEmails, indent: true })}</div>
+          ))}
         </div>
       </Panel>
     </>

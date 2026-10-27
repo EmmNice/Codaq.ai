@@ -27,6 +27,7 @@ import {
   Sparkles,
   Users,
   X,
+  Mail,
   Send,
 } from "lucide-react";
 import { cn, LogoMark } from "@codaq/ui";
@@ -43,6 +44,7 @@ const NAV: { href: string; label: string; icon: typeof Activity; group: string; 
   { href: "/subscriptions", label: "Subscriptions", icon: Repeat, group: "Customers", perm: "billing:read" },
   { href: "/support", label: "Support inbox", icon: LifeBuoy, group: "Customers", perm: "support:read" },
   { href: "/cases", label: "Cases", icon: Briefcase, group: "Customers", perm: "cases:read" },
+  { href: "/email", label: "Email", icon: Mail, group: "Customers", perm: "email:send" },
   { href: "/outreach", label: "Outreach", icon: Send, group: "Customers", perm: "outreach:send" },
   { href: "/ambassadors", label: "Ambassadors", icon: Award, group: "Customers", perm: "support:read" },
   { href: "/knowledge", label: "Knowledge base", icon: BookOpen, group: "Customers", perm: ["kb:write", "support:read"] },

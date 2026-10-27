@@ -1,9 +1,32 @@
 /**
- * Outreach: personal, plain-text emails staff send from the Console ("Michael from Codaq").
- * Pure logic shared by the admin API, the sending worker and the Console: placeholders, safe
- * per-recipient rendering, the compliance footer and audience filters. Delivery is in
+ * Emails staff send to customers from the Console (Outreach), two styles:
+ *  - personal: a plain note from a person ("Michael from Codaq"), replies to their inbox
+ *  - announcement: a branded Codaq email (logo, heading, button) from the platform address
+ * and two kinds:
+ *  - promotional (a topic: product news, tips, offers, events): customers can unsubscribe from
+ *    each topic or from all promotional email, and every one carries an Unsubscribe link
+ *  - important (service, billing, security, policy notices): always delivered, no unsubscribe,
+ *    only super admins may send it, and it may not be used for marketing
+ * Pure logic shared by the admin API, the sending worker and the Console. Delivery is in
  * services/api/src/lib/outreach.ts.
  */
+import { escapeHtml, renderLayout, button, paragraph, type EmailLinks } from "./email/brand.js";
+
+/** Promotional topics customers can turn off one by one (Settings > Notifications). */
+export const EMAIL_TOPICS = {
+  updates: { label: "Product news", description: "New features and what changed in Codaq." },
+  tips: { label: "Tips and check-ins", description: "Help getting more out of Codaq, and notes from the team." },
+  offers: { label: "Offers and promotions", description: "Discounts, credit offers and plan deals." },
+  events: { label: "Events and community", description: "Launches, live sessions and community news." },
+} as const;
+export type EmailTopic = keyof typeof EMAIL_TOPICS;
+export const EMAIL_TOPIC_IDS = Object.keys(EMAIL_TOPICS) as EmailTopic[];
+/** What a campaign is: one promotional topic, or an important notice nobody can opt out of. */
+export type EmailCategory = EmailTopic | "important";
+export const EMAIL_CATEGORIES = [...EMAIL_TOPIC_IDS, "important"] as const;
+export type EmailStyle = "personal" | "announcement";
+export const isPromotional = (c: EmailCategory | undefined): c is EmailTopic => c !== "important";
+export const categoryLabel = (c: EmailCategory) => (c === "important" ? "Important account notice" : EMAIL_TOPICS[c].label);
 
 /** Placeholders a template may use. Anything else is rejected when the template is saved. */
 export const OUTREACH_VARIABLES = {
@@ -44,6 +67,15 @@ export function templateProblems(subject: string, body: string): string[] {
 }
 
 /**
+ * Important notices skip everyone's email preferences, so the law (and the mail providers) only
+ * allow them for service messages. Obvious marketing wording is refused: send it as a topic.
+ */
+export function importantProblems(subject: string, body: string): string[] {
+  const promo = /\b(\d{1,2}\s?% off|discount|promo(tion)?|coupon|sale\b|deal\b|limited time|special offer|free trial|upgrade now|buy now|black friday|cyber monday)/i.exec(`${subject}\n${body}`);
+  return promo ? [`"${promo[0]}" reads like marketing. Important notices are only for account, billing, security and policy news; send this as Offers or Product news instead.`] : [];
+}
+
+/**
  * A recipient value made safe for a plain-text email: no control characters or line breaks (no
  * header or layout injection), no template syntax (values can't add placeholders), bounded length.
  */
@@ -73,25 +105,84 @@ export interface OutreachCompliance {
   postalAddress: string;
 }
 
-/** Added by the server to every outreach email; staff can't remove it. */
-export function complianceFooter(c: OutreachCompliance, unsubscribeUrl: string): string {
+/** How an email ends: promotional ones can be unsubscribed from; important ones can't. */
+export type OutreachFooter = { kind: "promotional"; topic: EmailTopic; unsubscribeUrl: string; preferencesUrl: string } | { kind: "important"; preferencesUrl: string };
+
+const addressLine = (c: OutreachCompliance) => `${cleanValue(c.companyName)}, ${c.postalAddress.replace(/\s*\n\s*/g, ", ").trim()}`;
+
+/** The footer lines in plain text (the text part of every email; the HTML part shows words, not addresses). */
+export function complianceFooter(c: OutreachCompliance, f: OutreachFooter): string {
   return [
     "",
     "--",
-    `You're getting this because you have a Codaq account. Unsubscribe from these emails: ${unsubscribeUrl}`,
-    `${cleanValue(c.companyName)}, ${c.postalAddress.replace(/\s*\n\s*/g, ", ").trim()}`,
+    f.kind === "promotional"
+      ? `You're getting this because you have a Codaq account and get ${EMAIL_TOPICS[f.topic].label.toLowerCase()} emails. Unsubscribe: ${f.unsubscribeUrl}`
+      : "This is an important notice about your Codaq account, so it's sent whatever your email preferences.",
+    addressLine(c),
   ].join("\n");
 }
 
-/** The final plain-text email for one recipient. */
-export function renderOutreach(t: { subject: string; body: string }, values: Partial<Record<OutreachVariable, string>>, c: OutreachCompliance, unsubscribeUrl: string) {
-  const subject = interpolate(t.subject, values).replace(/\s+/g, " ").trim().slice(0, OUTREACH_LIMITS.subject);
-  const body = interpolate(t.body, values)
+/** The same footer as HTML: short link words ("Unsubscribe", "Email preferences"), never raw addresses. */
+export function complianceFooterHtml(c: OutreachCompliance, f: OutreachFooter): string {
+  const a = (href: string, label: string) => `<a href="${escapeHtml(href)}" style="color:#6b7280;text-decoration:underline;">${escapeHtml(label)}</a>`;
+  const why =
+    f.kind === "promotional"
+      ? `You're getting this because you have a Codaq account and get ${escapeHtml(EMAIL_TOPICS[f.topic].label.toLowerCase())} emails. ${a(f.unsubscribeUrl, "Unsubscribe")} · ${a(f.preferencesUrl, "Email preferences")}`
+      : `This is an important notice about your Codaq account, so it's sent whatever your email preferences.`;
+  return `${why}<br/>${escapeHtml(addressLine(c))}`;
+}
+
+const bodyText = (body: string, values: Partial<Record<OutreachVariable, string>>) =>
+  interpolate(body, values)
     .replace(/\r\n?/g, "\n")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  return { subject, text: `${body}\n${complianceFooter(c, unsubscribeUrl)}\n` };
+
+/** Plain text → simple HTML paragraphs, with bare https links made clickable. */
+function textToHtml(text: string, style: string): string {
+  const link = (t: string) => t.replace(/https:\/\/[^\s<]+[^\s<.,;:!?)]/g, (u) => `<a href="${u}" style="color:#4f46e5;">${u}</a>`);
+  return text
+    .split(/\n{2,}/)
+    .map((para) => `<p style="${style}">${link(escapeHtml(para)).replace(/\n/g, "<br/>")}</p>`)
+    .join("\n");
+}
+
+/** A call to action under an announcement (https links only). */
+export interface OutreachCta {
+  label: string;
+  url: string;
+}
+
+/**
+ * The final email for one recipient: subject, plain text and HTML.
+ *  - personal: looks like a normal email from a person (no logo, no colours), with a quiet footer
+ *  - announcement: the branded Codaq layout with a heading and an optional button
+ */
+export function renderOutreach(
+  t: { subject: string; body: string; style?: EmailStyle; heading?: string; cta?: OutreachCta | null },
+  values: Partial<Record<OutreachVariable, string>>,
+  c: OutreachCompliance,
+  footer: OutreachFooter,
+  links?: EmailLinks,
+) {
+  const subject = interpolate(t.subject, values).replace(/\s+/g, " ").trim().slice(0, OUTREACH_LIMITS.subject);
+  const body = bodyText(t.body, values);
+  const cta = t.cta && /^https:\/\//.test(t.cta.url) ? { label: cleanValue(t.cta.label).slice(0, 40), url: t.cta.url } : null;
+  const text = `${body}${cta ? `\n\n${cta.label}: ${cta.url}` : ""}\n${complianceFooter(c, footer)}\n`;
+  let html: string;
+  if (t.style === "announcement") {
+    const heading = interpolate(t.heading || t.subject, values).replace(/\s+/g, " ").trim().slice(0, 120);
+    const content = body.split(/\n{2,}/).map((p) => paragraph(escapeHtml(p).replace(/\n/g, "<br/>"))).join("\n") + (cta ? `\n${button(cta.url, cta.label)}` : "");
+    html = renderLayout({ preheader: body.slice(0, 120), heading, contentHtml: content, links, reason: "__FOOTER__" }).replace(escapeHtml("__FOOTER__"), complianceFooterHtml(c, footer));
+  } else {
+    const p = "margin:0 0 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:22px;color:#111827;";
+    html = `<!doctype html><html><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/></head><body style="margin:0;padding:16px;background:#ffffff;">
+${textToHtml(body, p)}${cta ? `\n<p style="${p}"><a href="${escapeHtml(cta.url)}" style="color:#4f46e5;">${escapeHtml(cta.label)}</a></p>` : ""}
+<p style="margin:28px 0 0;padding-top:12px;border-top:1px solid #e5e7eb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:18px;color:#6b7280;">${complianceFooterHtml(c, footer)}</p>
+</body></html>`;
+  }
+  return { subject, text, html };
 }
 
 /** Who a campaign goes to. Every filter narrows; customers who opted out are always left out. */
@@ -112,17 +203,21 @@ export interface OutreachCandidate {
   status?: string;
   createdAt?: string;
   customerId?: string;
-  /** Opted out of product email (notification settings) or unsubscribed from outreach. */
+  /** Opted out of all promotional email (unsubscribed, or product emails turned off). */
   optedOut?: boolean;
+  /** Promotional topics they turned off one by one. */
+  topicsOff?: string[];
 }
 
 const NEVER = new Set(["BANNED", "PENDING_DELETION", "SUSPENDED", "DELETED"]);
 
 /** Why a customer is left out of a segment, or null if they're in it. */
-export function excludedBecause(c: OutreachCandidate, s: OutreachSegment, now = Date.now()): string | null {
+export function excludedBecause(c: OutreachCandidate, s: OutreachSegment, now = Date.now(), category: EmailCategory = "tips"): string | null {
   if (!c.email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.email)) return "no email";
   if (NEVER.has(String(c.status ?? "").toUpperCase())) return "account not active";
-  if (c.optedOut) return "opted out";
+  // Important notices reach everyone with an active account; promotional email respects opt-outs.
+  if (isPromotional(category) && c.optedOut) return "opted out";
+  if (isPromotional(category) && c.topicsOff?.includes(category)) return "turned off this topic";
   if (s.only?.length) {
     const keys = new Set(s.only.map((x) => x.trim().toLowerCase()));
     if (!keys.has(c.email.toLowerCase()) && !(c.customerId && keys.has(c.customerId.toLowerCase()))) return "not in the list";
@@ -179,3 +274,42 @@ export const OUTREACH_STARTERS: { id: string; name: string; subject: string; bod
 
 /** Example customer for previews when nobody matches yet. */
 export const OUTREACH_EXAMPLE = { name: "Ada Okafor", customerId: "cdq_example1234", plan: "PRO", company: "Ada's Bakery" } as const;
+
+/** Starter announcements (branded, from Codaq). */
+export const ANNOUNCEMENT_STARTERS: { id: string; name: string; category: EmailCategory; subject: string; heading: string; body: string; cta?: OutreachCta }[] = [
+  {
+    id: "announce-feature",
+    name: "New feature",
+    category: "updates",
+    subject: "New in Codaq: pitch decks and launch graphics",
+    heading: "Your website, deck and launch posts, in one place",
+    body: "Hi {{first_name|there}},\n\nCodaq can now turn the website you built into a pitch deck, and make launch graphics in the same style: Instagram posts, stories and banners, ready to download.\n\nOpen a project and ask: \"Turn this into a pitch deck.\"",
+    cta: { label: "Open Codaq", url: "https://getcodaq.com" },
+  },
+  {
+    id: "announce-offer",
+    name: "Offer",
+    category: "offers",
+    subject: "Extra credit when you upgrade this week",
+    heading: "A little extra to build with",
+    body: "Hi {{first_name|there}},\n\nUpgrade to any paid plan this week and we'll add bonus AI credit to your account.\n\nThe offer ends on Sunday.",
+    cta: { label: "See plans", url: "https://getcodaq.com/pricing" },
+  },
+  {
+    id: "announce-policy",
+    name: "Policy update (important)",
+    category: "important",
+    subject: "An update to Codaq's Terms of Service",
+    heading: "We've updated our Terms of Service",
+    body: "Hi {{first_name|there}},\n\nWe've updated Codaq's Terms of Service. The changes take effect in 30 days. Using Codaq after that date means you accept them.\n\nYou can read the full terms on our website. If you have questions, reply to this email.",
+    cta: { label: "Read the terms", url: "https://getcodaq.com/legal/terms" },
+  },
+  {
+    id: "announce-maintenance",
+    name: "Planned maintenance (important)",
+    category: "important",
+    subject: "Planned maintenance on Saturday",
+    heading: "Codaq will be briefly unavailable",
+    body: "Hi {{first_name|there}},\n\nWe're upgrading our systems on Saturday between 02:00 and 03:00 UTC. Building may be unavailable for a few minutes during that time. Your projects and published apps are not affected.",
+  },
+];
