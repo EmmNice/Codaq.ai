@@ -45,7 +45,9 @@ import type { Permission } from "@codaq/core";
 import { ADMIN_ROUTES as ADMIN_ROUTE_LIST, type ADMIN_ROUTES } from "./routes.js";
 import { changeStaffRole, inviteAdmin, InviteBody, listStaffAndInvites, revokeAdmin, RoleChangeBody, StaffActionBody } from "./staff-mgmt.js";
 import { assertSessionActive } from "./session.js";
-import { inbox as supportInbox, StaffReplyBody, staffReply, ticketDetail, TicketUpdateBody, updateTicket } from "./support.js";
+import { DepartmentsBody, getStaffProfile, ProfileBody, setDepartments, updateMyProfile } from "./staff-profile.js";
+import { setAuditStaff } from "../lib/audit.js";
+import { assignees, inbox as supportInbox, StaffReplyBody, staffReply, ticketDetail, transferTicket, TransferBody, TicketUpdateBody, updateTicket } from "./support.js";
 import { listUsers, userAction, UserActionBody, userDetail } from "./users.js";
 import { PlanModelsBody, planModelsOverview, updatePlanModels } from "./plans.js";
 import { SubscriptionActionBody, subscriptionAction, subscriptionsList } from "./subscriptions.js";
@@ -76,7 +78,11 @@ const ReasonBody = z.object({ reason: Reason });
 const ReferralActionBody = z.object({ action: z.enum(["approve", "reject", "revoke"]), note: z.string().trim().max(300).optional(), side: z.enum(["referrer", "referee"]).optional() });
 
 const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Promise<unknown>]> = {
-  "GET /v1/me": [null, async ({ staff }) => ({ staff: { sub: staff.sub, email: staff.email, role: staff.role, roles: staff.roles, permissions: [...staff.perms] } })],
+  "GET /v1/me": [null, async ({ staff }) => {
+    const profile = await getStaffProfile(staff.sub);
+    return { staff: { sub: staff.sub, email: staff.email, role: staff.role, roles: staff.roles, permissions: [...staff.perms], name: profile?.fullName ?? "", title: profile?.title ?? "", departments: profile?.departments ?? [], profileComplete: Boolean(profile?.fullName) } };
+  }],
+  "PUT /v1/me/profile": [null, async ({ staff, event }) => ({ profile: await updateMyProfile(staff, parseBody(event, ProfileBody)) })],
   "GET /v1/overview": ["analytics:read", () => overview()],
 
   "GET /v1/users": ["users:read", ({ q }) => listUsers(q.q?.trim(), q.status, q.plan, q.cursor)],
@@ -180,7 +186,9 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
       return { application };
     },
   ],
-  "GET /v1/support/tickets": ["support:read", ({ q }) => supportInbox(q.status, q.cursor, q.channel)],
+  "GET /v1/support/tickets": ["support:read", ({ q, staff }) => supportInbox(q.status, q.cursor, q.channel, q.department, q.mine, staff)],
+  "GET /v1/support/assignees": ["support:read", () => assignees()],
+  "POST /v1/support/tickets/{ticketId}/transfer": ["support:write", ({ staff, event, p }) => transferTicket(staff, p.ticketId!, parseBody(event, TransferBody))],
   "GET /v1/support/tickets/{ticketId}": ["support:read", ({ p }) => ticketDetail(p.ticketId!)],
   "POST /v1/support/tickets/{ticketId}/reply": ["support:write", ({ staff, event, p }) => staffReply(staff, p.ticketId!, parseBody(event, StaffReplyBody))],
   "POST /v1/support/tickets/{ticketId}/update": ["support:write", ({ staff, event, p }) => updateTicket(staff, p.ticketId!, parseBody(event, TicketUpdateBody))],
@@ -205,6 +213,7 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
   "POST /v1/staff/invite": ["staff:manage", ({ staff, event }) => inviteAdmin(staff, parseBody(event, InviteBody))],
   "POST /v1/staff/{sub}/role": ["staff:manage", ({ staff, event, p }) => changeStaffRole(staff, p.sub!, parseBody(event, RoleChangeBody))],
   "POST /v1/staff/{sub}/revoke": ["staff:manage", ({ staff, event, p }) => revokeAdmin(staff, p.sub!, parseBody(event, StaffActionBody))],
+  "POST /v1/staff/{sub}/departments": ["staff:manage", async ({ staff, event, p }) => ({ profile: await setDepartments(staff, p.sub!, parseBody(event, DepartmentsBody)) })],
 
   "GET /v1/audit": ["audit:read", ({ q }) => auditLog(q.day, q.actor, q.cursor)],
   "GET /v1/settings": ["settings:read", () => settings()],
@@ -237,11 +246,19 @@ export function resolveRoute(event: Pick<AuthedEvent, "routeKey" | "rawPath" | "
   return null;
 }
 
+/** Routes a staff member can use before their profile has a name (to see who they are and add it). */
+const BEFORE_PROFILE = new Set<RouteKey>(["GET /v1/me", "PUT /v1/me/profile"]);
+
 export const main = handler(async (event: AuthedEvent) => {
   const staff = staffFrom(event);
   await assertSessionActive(staff.sub); // reject immediately if this session was revoked
   const resolved = resolveRoute(event);
   if (!resolved) throw new HttpError(404, "NOT_FOUND");
+  // Accountability: nobody acts in the console without a full name on their profile.
+  const profile = await getStaffProfile(staff.sub);
+  staff.name = profile?.fullName || undefined;
+  setAuditStaff(staff);
+  if (!staff.name && !BEFORE_PROFILE.has(resolved.key)) throw new HttpError(403, "PROFILE_INCOMPLETE", "Add your full name to your profile before using the console.");
   const [permission, run] = ROUTES[resolved.key];
   if (permission) requirePermission(staff, permission);
   const result = await run({

@@ -44,9 +44,10 @@ vi.mock("../lib/bachs.js", async (orig) => {
   }
   return { ...real, Bachs };
 });
-vi.mock("../lib/audit.js", () => ({ audit: vi.fn(async () => undefined) }));
+vi.mock("../lib/audit.js", () => ({ audit: vi.fn(async () => undefined), setAuditStaff: vi.fn() }));
 vi.mock("../lib/notify.js", () => ({ notifyStaff: vi.fn(async () => undefined) }));
 vi.mock("./session.js", () => ({ assertSessionActive: vi.fn(async () => undefined), markSessionRevoked: vi.fn(), clearSessionRevoked: vi.fn() }));
+vi.mock("./staff-profile.js", async (orig) => ({ ...(await orig<typeof import("./staff-profile.js")>()), getStaffProfile: async (sub: string) => ({ sub, email: "staff@example.com", fullName: "Test Admin", departments: ["support"], createdAt: "", updatedAt: "" }) }));
 
 process.env.PUBLIC_API_URL = "https://api.example.test/";
 process.env.APP_SECRET_ARN = "arn:secret";

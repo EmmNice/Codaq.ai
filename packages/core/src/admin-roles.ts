@@ -139,3 +139,36 @@ export function primaryRole(roles: string[]): AdminRole | null {
   ];
   return order.find((r) => roles.includes(r)) ?? null;
 }
+
+// ───────────────────────── Departments ─────────────────────────
+/**
+ * Which team a staff member works in (separate from their role, which decides what they may do).
+ * Support tickets belong to a department and can be handed to it, or to a person in it, with a note.
+ */
+export const DEPARTMENTS = ["support", "billing", "technical", "security", "trust_safety", "operations"] as const;
+export type Department = (typeof DEPARTMENTS)[number];
+export const DEPARTMENT_LABELS: Record<Department, string> = {
+  support: "Customer support",
+  billing: "Billing & payments",
+  technical: "Technical / engineering",
+  security: "Security",
+  trust_safety: "Trust & safety",
+  operations: "Operations & management",
+};
+export const DEPARTMENT_DESCRIPTIONS: Record<Department, string> = {
+  support: "First line: questions, accounts, how-to, live chat.",
+  billing: "Payments, refunds, invoices, plans and credits.",
+  technical: "Bugs, broken builds, deploys, integrations, outages.",
+  security: "Vulnerabilities, compromised accounts, data requests.",
+  trust_safety: "Fraud, abuse reports, appeals and bans.",
+  operations: "Escalations, approvals and anything the other teams can't close.",
+};
+/** The department a new ticket starts in, from its category. */
+export function departmentForCategory(category: string): Department {
+  if (category === "billing") return "billing";
+  if (category === "bug" || category === "build" || category === "deploy" || category === "technical") return "technical";
+  if (category === "security") return "security";
+  if (category === "abuse" || category === "appeal") return "trust_safety";
+  return "support";
+}
+export const isDepartment = (v: unknown): v is Department => (DEPARTMENTS as readonly unknown[]).includes(v);

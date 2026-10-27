@@ -23,7 +23,8 @@ import {
   ListUsersCommand,
 } from "@aws-sdk/client-cognito-identity-provider";
 import { PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { ASSIGNABLE_ROLES, isAdminRole, isSuperAdmin, keys, primaryRole, type AdminRole } from "@codaq/core";
+import { ASSIGNABLE_ROLES, DEPARTMENTS, isAdminRole, isSuperAdmin, keys, primaryRole, type AdminRole, type Department } from "@codaq/core";
+import { createPendingProfile, profilesFor } from "./staff-profile.js";
 import { z } from "zod";
 import { ddb, newId, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
@@ -38,7 +39,12 @@ const INVITE_TTL_DAYS = 3; // matches the staff pool's temporary-password validi
 const ALL_ROLE_GROUPS = ["SUPER_ADMIN", ...ASSIGNABLE_ROLES, "VIEWER", "SUPPORT", "ADMIN"];
 const roleEnum = z.enum(ASSIGNABLE_ROLES as [AdminRole, ...AdminRole[]]);
 
-export const InviteBody = z.object({ email: z.string().trim().email().max(200), role: roleEnum, reason: Reason });
+export const InviteBody = z.object({
+  email: z.string().trim().email().max(200),
+  role: roleEnum,
+  departments: z.array(z.enum(DEPARTMENTS as unknown as [Department, ...Department[]])).min(1, "Pick at least one department.").max(DEPARTMENTS.length),
+  reason: Reason,
+});
 export const RoleChangeBody = z.object({ role: roleEnum, reason: Reason });
 export const StaffActionBody = z.object({ reason: Reason });
 
@@ -82,9 +88,19 @@ export async function listStaffAndInvites() {
         enabled: u.Enabled ?? true,
         status: u.UserStatus, // CONFIRMED = active; FORCE_CHANGE_PASSWORD = invited, not yet accepted
         createdAt: u.UserCreateDate?.toISOString() ?? null,
+        name: "",
+        title: "",
+        departments: [] as Department[],
       };
     }),
   );
+  const profiles = await profilesFor(staff.map((s) => String(s.sub)));
+  for (const s of staff) {
+    const p = profiles.get(String(s.sub));
+    s.name = p?.fullName ?? "";
+    s.title = p?.title ?? "";
+    s.departments = p?.departments ?? [];
+  }
   const invites = await ddb.send(
     new QueryCommand({
       TableName: env.tableName,
@@ -97,8 +113,9 @@ export async function listStaffAndInvites() {
   );
   return {
     staff,
-    invites: (invites.Items ?? []).map((i) => ({ id: i.id, email: i.email, role: i.role, status: i.status, invitedBy: i.invitedBy, expiresAt: i.expiresAt, createdAt: i.createdAt })),
+    invites: (invites.Items ?? []).map((i) => ({ id: i.id, email: i.email, role: i.role, departments: i.departments ?? [], status: i.status, invitedBy: i.invitedByName || i.invitedBy, expiresAt: i.expiresAt, createdAt: i.createdAt })),
     assignableRoles: ASSIGNABLE_ROLES,
+    departments: DEPARTMENTS,
   };
 }
 
@@ -146,7 +163,9 @@ export async function inviteAdmin(staff: Staff, body: z.infer<typeof InviteBody>
         role: body.role,
         cognitoSub: sub,
         status: "invited",
+        departments: body.departments,
         invitedBy: staff.email,
+        invitedByName: staff.name ?? "",
         invitedBySub: staff.sub,
         createdAt: iso,
         expiresAt,
@@ -156,9 +175,10 @@ export async function inviteAdmin(staff: Staff, body: z.infer<typeof InviteBody>
       },
     }),
   );
-  await staffAudit(staff, "STAFF_INVITE", email, { role: body.role, reason: body.reason, expiresAt });
-  await notifyStaff("Codaq: admin invited", `${staff.email} invited ${email} as ${body.role}. They must set a password and enrol MFA before access. Invitation expires ${expiresAt}.`);
-  return { invite: { id, email, role: body.role, status: "invited", expiresAt }, note: "An invitation email with a single-use temporary password was sent. The invitee must set a password and enrol an authenticator app before they can access the console." };
+  if (sub) await createPendingProfile(sub, email, body.departments);
+  await staffAudit(staff, "STAFF_INVITE", email, { role: body.role, departments: body.departments, reason: body.reason, expiresAt });
+  await notifyStaff("Codaq: admin invited", `${staff.name ?? staff.email} invited ${email} as ${body.role} (${body.departments.join(", ")}). They must set a password, enrol MFA and add their full name before access. Invitation expires ${expiresAt}.`);
+  return { invite: { id, email, role: body.role, status: "invited", expiresAt }, note: "An invitation email with a single-use temporary password was sent. The invitee must set a password, enrol an authenticator app and add their full name before they can use the console." };
 }
 
 // ───────────────────────── Change role ─────────────────────────

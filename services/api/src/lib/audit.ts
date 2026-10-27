@@ -3,9 +3,21 @@ import { keys } from "@codaq/core";
 import { ddb, newId, nowIso, ttlIn } from "./db.js";
 import { env } from "./env.js";
 
+/**
+ * The staff member handling the current request (one request per Lambda instance at a time), so
+ * every audit entry they cause carries their name, wherever in the code it's written.
+ */
+let currentStaff: { actor: string; name: string; email: string } | null = null;
+export function setAuditStaff(s: { sub: string; name?: string; email: string } | null) {
+  currentStaff = s ? { actor: `staff:${s.sub}`, name: s.name ?? "", email: s.email } : null;
+}
+
 /** Append-only audit log for admin and security-relevant actions (kept 400 days). */
 export async function audit(entry: { actor: string; action: string; target?: string; details?: Record<string, unknown> }) {
   const iso = nowIso();
+  if (currentStaff && entry.actor === currentStaff.actor) {
+    entry = { ...entry, details: { ...(entry.details ?? {}), staffName: currentStaff.name || undefined, staffEmail: entry.details?.staffEmail ?? currentStaff.email } };
+  }
   await ddb.send(
     new PutCommand({
       TableName: env.tableName,

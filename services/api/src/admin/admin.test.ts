@@ -8,8 +8,9 @@ vi.mock("../lib/ledger.js", () => ({
   getDayStats: vi.fn(async () => ({})),
   addStats: vi.fn(async () => undefined),
 }));
-vi.mock("../lib/audit.js", () => ({ audit: vi.fn(async () => undefined) }));
+vi.mock("../lib/audit.js", () => ({ audit: vi.fn(async () => undefined), setAuditStaff: vi.fn() }));
 vi.mock("./session.js", () => ({ assertSessionActive: vi.fn(async () => undefined), markSessionRevoked: vi.fn(async () => undefined), clearSessionRevoked: vi.fn(async () => undefined) }));
+vi.mock("./staff-profile.js", async (orig) => ({ ...(await orig<typeof import("./staff-profile.js")>()), getStaffProfile: async (sub: string) => ({ sub, email: "staff@example.com", fullName: "Test Admin", departments: ["support"], createdAt: "", updatedAt: "" }) }));
 
 const { main } = await import("./handler.js");
 const { ADMIN_ROUTES } = await import("./routes.js");
