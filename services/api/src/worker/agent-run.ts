@@ -188,6 +188,8 @@ export async function runToolAgent(
     return;
   }
   const router = config.router ?? { chargeMicro: 0, rawMicro: 0 };
+  // A Stop pressed while a long task hands off names the part that just ended: it stops this one too.
+  const stopRequested = async () => (await isCancelled(job.generationId, job.sub)) || (job.continuation?.from ? await isCancelled(job.continuation.from, job.sub) : false);
   const startedAt = Date.now();
   // Without a Lambda deadline (local runs), assume a full worker timeout from now.
   const hard = job.hardDeadline ?? hardDeadline(startedAt, WORKER_TIMEOUT_SECONDS * 1000);
@@ -504,7 +506,7 @@ export async function runToolAgent(
         decision = d;
         break;
       }
-      if (await isCancelled(job.generationId, job.sub)) break;
+      if (await stopRequested()) break;
       await sleep(1_500);
     }
     permissions.push({ kind: req.kind, title: req.title, decision, auto: false });
@@ -528,7 +530,7 @@ export async function runToolAgent(
       pendingMessages.push(...(await pollSteer().catch(() => [])));
       answer = pendingMessages.shift();
       if (!answer) {
-        if (await isCancelled(job.generationId, job.sub)) break;
+        if (await stopRequested()) break;
         await sleep(1_500);
       }
     }
@@ -568,7 +570,7 @@ export async function runToolAgent(
     while (Date.now() < until) {
       outcome = await getSecretOutcome(job.sub, job.generationId, requestId).catch(() => null);
       if (outcome) break;
-      if (await isCancelled(job.generationId, job.sub)) break;
+      if (await stopRequested()) break;
       await sleep(1_500);
     }
     let saved = outcome === "saved";
@@ -890,7 +892,7 @@ export async function runToolAgent(
         converse: async (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => {
           // E6: Stop also aborts the in-flight model call (a call can run for a minute), not just the next turn.
           const stop = new AbortController();
-          const poll = setInterval(() => void isCancelled(job.generationId, job.sub).then((c) => c && stop.abort()).catch(() => undefined), 2_000);
+          const poll = setInterval(() => void stopRequested().then((c) => c && stop.abort()).catch(() => undefined), 2_000);
           try {
             const abortSignal = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
             // The customer's own provider (BYOK): same agent, translated to their API, on their key.
@@ -924,7 +926,7 @@ export async function runToolAgent(
         ctx,
         verify,
         onEvent,
-        isCancelled: () => isCancelled(job.generationId, job.sub),
+        isCancelled: () => stopRequested(),
         pollMessages,
         rate,
         securityOnly,

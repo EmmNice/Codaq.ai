@@ -70,7 +70,9 @@ try {
   console.log("  final message:", String(dones.at(-1)?.message ?? err?.message ?? "").replace(/\n/g, " ").slice(0, 500));
 
   if (process.env.LONG_STOP) {
-    check("Stop during the hand-off stopped the task before part 2 did any work", err?.code === "STOPPED" && gens.length === 1, { err: err?.code, parts: gens.length });
+    // Either part 2 sees the Stop before it starts, or within its first steps (then it saves nothing).
+    const p2 = gens[1];
+    check("Stop during the hand-off stopped the task (part 2 saved nothing)", (err?.code === "STOPPED" && gens.length === 1) || (gens.length === 2 && p2?.stopped === "user" && p2?.version === undefined), { err: err?.code, parts: gens.length, p2: p2 && { stopped: p2.stopped, version: p2.version, ms: p2.latencyMs } });
     check("part 1's work is kept", (gens[0]?.files ?? []).length > 0 && (gens[0]?.files ?? []).every((f: string) => f in files), (gens[0]?.files ?? []).length);
     const resv = await ddb.send(new GetCommand({ TableName: h.out.TableName, Key: { PK: `USER#${h.sub}`, SK: `RESV#${gens[0]?.generationId}` } }));
     check("nothing left reserved", !resv.Item, Boolean(resv.Item));
