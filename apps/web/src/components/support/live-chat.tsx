@@ -27,9 +27,11 @@ export function LiveChat() {
   const [state, setState] = useState<LiveState | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  // A failed poll clears itself on the next good one; a failed send stays until the next send.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
-  const load = useCallback(() => api<LiveState>("/support/live").then(setState, (e) => setError((e as Error).message)), []);
+  const load = useCallback(() => api<LiveState>("/support/live").then((s) => { setState(s); setLoadError(null); }, (e) => setLoadError((e as Error).message)), []);
   useEffect(() => {
     void load();
   }, [load]);
@@ -111,7 +113,7 @@ export function LiveChat() {
         ))}
         <div ref={bottom} />
       </div>
-      {error && <p className="px-5 pb-2 text-sm text-[#ffb3c1]">{error}</p>}
+      {(error ?? loadError) && <p className="px-5 pb-2 text-sm text-[#ffb3c1]">{error ?? loadError}</p>}
       <form
         onSubmit={(e) => {
           e.preventDefault();

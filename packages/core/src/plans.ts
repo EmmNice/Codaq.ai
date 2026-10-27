@@ -83,7 +83,7 @@ export const PLANS: Record<PlanId, Plan> = {
     features: [
       "$80.00 AI credits every month",
       "Codaq Fast and Codaq Pro modes",
-      "Invite up to 5 collaborators per workspace",
+      "5 collaborator seats per workspace (viewers are free)",
       "Boost agent: 4 tasks at once, bigger builds",
       "Up to 20 extra workspaces",
     ],
@@ -100,7 +100,7 @@ export const PLANS: Record<PlanId, Plan> = {
       "$250.00 AI credits every month",
       "Everything in Scale",
       "All 3 modes, including Codaq Max with Claude Opus",
-      "Up to 25 collaborators per workspace",
+      "25 collaborator seats per workspace",
       "6 tasks running at once",
       "Up to 100 extra workspaces",
     ],

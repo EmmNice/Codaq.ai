@@ -6,13 +6,14 @@ The assistant can't change anything on your account; it tells you where to do it
 
 ## Talking to a person
 
-When a question needs a person, the assistant offers to pass it on. Whether a person is included depends on your plan:
+When the assistant can't solve something, it passes it on to the team with a summary. Small questions it can answer are kept in the chat. Whether a person is included depends on your plan:
 
 | Plan | Help from a person |
 | --- | --- |
 | Free | No. The assistant and the docs are your support. |
-| Pay as you go, Plus | Billing questions |
-| Scale, Team | Anything |
+| Pay as you go, Plus, Scale, Team | Anything |
+
+Paid plans can also start a live chat with the team from the Support page.
 
 Passing a conversation to a person creates a support request with the conversation attached, and you get a reference like **#K7Q2M9**. You can do this up to 5 times a day. Replies appear on the **Support** page. There's no guaranteed response time.
 
@@ -20,7 +21,7 @@ Passing a conversation to a person creates a support request with the conversati
 
 On the **Support** page you can open a request directly, choose a category (Bug report, A build or the AI agent, Billing & credits, Account & sign-in, Feature request, Something else) and a priority (low, normal, high), and follow the conversation. Up to 10 requests a day.
 
-When our team replies, the request waits for you; your reply reopens it. You can close a request, and reopen it later.
+When our team replies, the request waits for you and your reply sends it back to the team. Once a request is resolved or closed it can't be reopened or replied to; open a new request if you need more help.
 
 ## Reporting a bug
 

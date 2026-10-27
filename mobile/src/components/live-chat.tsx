@@ -27,8 +27,10 @@ export function LiveChat() {
   const [state, setState] = useState<LiveState | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  // A failed poll clears itself on the next good one; a failed send stays until the next send.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const load = useCallback(() => api<LiveState>("/support/live").then(setState, (e: unknown) => setError(userMessage(e))), []);
+  const load = useCallback(() => api<LiveState>("/support/live").then((s) => { setState(s); setLoadError(null); }, (e: unknown) => setLoadError(userMessage(e))), []);
   useEffect(() => {
     void load();
   }, [load]);
@@ -88,7 +90,7 @@ export function LiveChat() {
             </View>
           );
         })}
-        {error ? <Text tone="danger" style={{ fontSize: 13 }}>{error}</Text> : null}
+        {error ?? loadError ? <Text tone="danger" style={{ fontSize: 13 }}>{error ?? loadError}</Text> : null}
       </View>
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, borderTopWidth: 1, borderTopColor: t.lineSoft, padding: 10 }}>
         <TextInput

@@ -6,8 +6,8 @@
  *          chat models Amazon Nova Pro, Llama 4, OpenAI gpt-oss · badge on
  *   PAYG   same as Plus, no subscription: bought credit, usage at the PAYG markup
  *   Plus   the agent; one strong Claude (Sonnet 4.6) plus Haiku 4.5; more workspaces; badge removable
- *   Scale  + Claude Opus 4.6 and, once AWS enables it, Claude Opus 5.5; team members; Boost agent
- *   Team   + every other newer model as AWS enables it (Sonnet 5.5, Fable 5.1, GPT-6.x); more seats
+ *   Scale  + Codaq Pro mode; team members; Boost agent
+ *   Team   + Claude Opus (Codaq Max) and every newer model as AWS enables it (Sonnet 5.5, Fable 5.1, GPT-6.x); more seats
  */
 import { MODELS, SELECTABLE_MODELS, modelReachable, type ModelId } from "./models.js";
 import type { PlanId } from "./plans.js";

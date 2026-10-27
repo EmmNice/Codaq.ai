@@ -94,9 +94,9 @@ export function SupportAssistant() {
     if (!last) return;
     setBusy(true);
     try {
-      const r = await api<{ ticket: { id: string; ref: string } }>("/assistant/handoff", { body: { sessionId: state.sessionId, topic: last.topic, turns: state.turns.filter((t) => t !== GREETING).slice(-20) } });
+      const r = await api<{ ticket: { id: string; ref: string }; emailed?: boolean }>("/assistant/handoff", { body: { sessionId: state.sessionId, topic: last.topic, turns: state.turns.filter((t) => t !== GREETING).slice(-20) } });
       setTicket(r.ticket.ref);
-      setState((s) => ({ ...s, turns: [...s.turns, { role: "assistant", text: `I've passed this to our team with a summary (request #${r.ticket.ref}). We've emailed you the request number; they'll reply by email and in Help & support.` }] }));
+      setState((s) => ({ ...s, turns: [...s.turns, { role: "assistant", text: `I've passed this to our team with a summary (request #${r.ticket.ref}). ${r.emailed ? "We've emailed you the request number. " : ""}The team will reply in Help & support.` }] }));
       setLast(null);
     } catch (err) {
       setState((s) => ({ ...s, turns: [...s.turns, { role: "assistant", text: err instanceof ApiError ? err.message : "That didn't work. Please try again." }] }));

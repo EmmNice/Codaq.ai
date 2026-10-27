@@ -24,7 +24,7 @@ const SECURE: FeatureItem[] = [
   { icon: ScanSearch, title: "Code scanning", body: "Every file the agent writes is checked for leaked keys, injection, unsafe HTML, insecure cookies, weak password hashing and more. Serious findings are fixed and block publishing." },
   { icon: Lock, title: "Account protection", body: "Two-factor sign-in with an authenticator app, sign-out of every device, and protection against bulk and duplicate sign-ups." },
   { icon: ShieldCheck, title: "Safety screening", body: "Requests are screened for prompt attacks and abuse, and anything that looks like a password, key or card number is removed before the AI sees it." },
-  { icon: Users, title: "Team workspaces", body: "Group projects in workspaces and, on Scale and Team, invite collaborators. Owners keep control of publishing, deploys, secrets and settings." },
+  { icon: Users, title: "Team workspaces", body: "Group projects in workspaces and, on Scale and Team, invite collaborators as Admin, Developer or Viewer. Viewers are free, and only the owner can make admins or delete the workspace." },
 ];
 
 const STACKS = [

@@ -167,7 +167,7 @@ export function heuristicIntent(
 // existing-file changes (change/debug sized "light") stay on Haiku for cost.
 //
 // Each entry is a preference list: Auto takes the first model the plan includes and AWS has
-// enabled. Newer models (Opus 5.5 for Scale, Sonnet 5.5 for Team) lead their lists so they're used
+// enabled. Newer models (Opus 5.5 and Sonnet 5.5, both Team) lead their lists so they're used
 // as soon as access arrives; until then the 4.x models run, exactly as before.
 const AUTO_MODELS: Record<Mode, Record<Complexity, ModelId[]>> = {
   chat: {
