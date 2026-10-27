@@ -86,6 +86,8 @@ export interface PlatformConfig {
    * (1 = never continues). Each part reserves and is charged like a task. Capability "longTasks".
    */
   longTaskParts: number;
+  /** Long tasks: no further part starts once the task's parts together have been charged this much. */
+  longTaskMaxUsd: number;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -109,7 +111,8 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   supportDailyCapUsd: 5,
   diagnosticsMarkupX: 3,
   videoClips: { enabled: true, maxPerTask: 2, allowHd: true, paidPlansOnly: true, markupX: 3 },
-  longTaskParts: 3,
+  longTaskParts: 2,
+  longTaskMaxUsd: 15,
   regression: { afterDeploy: "quick", scheduled: "full", everyHours: 168, maxUsdPerRun: 15, retryFailures: true },
   spendingCaps: { enabled: true, presetsUsd: [50, 60, 100], minUsd: 5, maxUsd: 5000, allowCustom: true, defaultWarnPct: [50, 80, 100], maxWarnings: 5 },
 };
@@ -199,6 +202,7 @@ export function normalizeConfig(stored: Partial<PlatformConfig> | null | undefin
     diagnosticsMarkupX: typeof s.diagnosticsMarkupX === "number" && Number.isFinite(s.diagnosticsMarkupX) ? Math.min(10, Math.max(1, s.diagnosticsMarkupX)) : DEFAULT_PLATFORM_CONFIG.diagnosticsMarkupX,
     videoClips: normalizeVideoClips(s.videoClips),
     regression: normalizeRegression(s.regression),
+    longTaskMaxUsd: typeof s.longTaskMaxUsd === "number" && Number.isFinite(s.longTaskMaxUsd) ? Math.min(500, Math.max(1, s.longTaskMaxUsd)) : DEFAULT_PLATFORM_CONFIG.longTaskMaxUsd,
     longTaskParts: typeof s.longTaskParts === "number" && Number.isInteger(s.longTaskParts) ? Math.min(6, Math.max(1, s.longTaskParts)) : DEFAULT_PLATFORM_CONFIG.longTaskParts,
   };
 }

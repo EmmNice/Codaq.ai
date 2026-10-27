@@ -218,6 +218,21 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   let fellBack = false;
   const profile = await getProfile(job.sub);
   if (!profile) return void (await fail(job, "NO_PROFILE", "Account not found."));
+  // Live tests of long tasks (eval/long-task-live.ts) give their throwaway account a short time
+  // limit per part, so hand-offs can be tested on production without touching anyone else's
+  // tasks. Only the SES-simulator test addresses, and only written straight to the table.
+  const testPartMs = (profile as { testPartMs?: number }).testPartMs;
+  if (typeof testPartMs === "number" && testPartMs >= 120_000 && /@simulator\.amazonses\.com$/.test(String(profile.email ?? ""))) deadline = Math.min(deadline, startedAt + testPartMs);
+  if (job.continuation) {
+    // Each part runs once, even if the queue delivers it twice.
+    const claimed = await claimPart(job.continuation.taskId, job.continuation.part, job.generationId);
+    if (!claimed) return void console.warn(JSON.stringify({ event: "LONG_TASK_DUPLICATE_PART", taskId: job.continuation.taskId, part: job.continuation.part }));
+    // A Stop sent during the hand-off went to the previous part: it stops the task here.
+    if (job.continuation.from && (await isCancelled(job.continuation.from, job.sub))) {
+      await addStats({ long_task_stopped: 1 }).catch(() => undefined);
+      return void (await fail(job, "STOPPED", "You stopped this task. Everything done before that is saved."));
+    }
+  }
   // Plan mode and Autonomous mode are paid features: Free always gets Ask first and builds
   // directly, whatever the client sent (an old app or a crafted request).
   if (!isPaidPlan(profile.plan)) {
@@ -757,4 +772,21 @@ function byokStream(r: ConverseCommandOutput): { stream: AsyncIterable<ConverseS
     { metadata: { usage: r.usage, metrics: { latencyMs: 0 } } },
   ] as unknown as ConverseStreamOutput[];
   return { stream: (async function* () { yield* events; })() };
+}
+
+/** Long tasks: records that this part started; false if another delivery already ran it. */
+async function claimPart(taskId: string, part: number, generationId: string): Promise<boolean> {
+  try {
+    await ddb.send(
+      new PutCommand({
+        TableName: env.tableName,
+        Item: { PK: `LONGTASK#${taskId}`, SK: `PART#${part}`, generationId, startedAt: new Date().toISOString(), ttl: Math.floor(Date.now() / 1000) + 7 * 86400 },
+        ConditionExpression: "attribute_not_exists(PK)",
+      }),
+    );
+    return true;
+  } catch (e) {
+    if ((e as { name?: string }).name === "ConditionalCheckFailedException") return false;
+    throw e;
+  }
 }

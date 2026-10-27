@@ -467,7 +467,9 @@ export async function runToolAgent(
   const pendingMessages: { id: string; text: string }[] = [];
   // Credit check-in (Ask first): a long task pauses each time it crosses another CHECK_IN_MICRO of
   // credit and asks whether to keep going or wrap up, instead of quietly spending to the budget.
-  let nextCheckIn = CHECK_IN_MICRO;
+  // A later part of a long task continues the check-ins from what the earlier parts spent.
+  const priorCharged = job.continuation?.prior?.chargedMicro ?? 0;
+  let nextCheckIn = CHECK_IN_MICRO * (Math.floor(priorCharged / CHECK_IN_MICRO) + 1) - priorCharged;
   const pollMessages = async () => {
     pendingMessages.push(...(await pollSteer()));
     const spent = lastModelCharge + review.chargeMicro + media.chargeMicro;
@@ -1116,10 +1118,16 @@ export async function runToolAgent(
   // Long tasks (capability "longTasks"): a part that ran out of time with work under way carries on
   // in a fresh worker from a hand-off, up to the Console's part limit, instead of stopping.
   const part = job.continuation?.part ?? 1;
-  const maxParts = capability("longTasks") ? ((await platformConfig().catch(() => null))?.longTaskParts ?? 1) : 1;
+  // A hard total: the limit is fixed when the task starts; if staff lower it meanwhile, the lower one applies.
+  const longCfg = capability("longTasks") ? await platformConfig().catch(() => null) : null;
+  const maxParts = Math.min(job.continuation?.maxParts ?? longCfg?.longTaskParts ?? 1, longCfg?.longTaskParts ?? 1);
+  const prior = job.continuation?.prior ?? { chargedMicro: 0, rawMicro: 0, ms: 0 };
+  const thisRaw = result.rawMicro + result.securityFix.rawMicro + router.rawMicro + wsCharge.rawMicro + review.rawMicro + media.rawMicro;
+  const taskTotals = { parts: part, chargedMicro: prior.chargedMicro + settled.chargedMicro, rawMicro: prior.rawMicro + thisRaw, ms: prior.ms + (Date.now() - startedAt) };
+  const withinBudget = taskTotals.chargedMicro < Math.round((longCfg?.longTaskMaxUsd ?? 15) * 1_000_000);
   let next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[] } | null = null;
   if (
-    shouldContinue({ enabled: maxParts > 1, stopped: result.stopped, part, maxParts, agent: route.mode === "agent", readOnly, securityOnly: freeTask, progress: changed.length + ctx.deleted.size > 0 })
+    shouldContinue({ enabled: maxParts > 1, stopped: result.stopped, part, maxParts, agent: route.mode === "agent", readOnly, securityOnly: freeTask, progress: changed.length + ctx.deleted.size > 0, withinBudget })
   ) {
     const unread = [...pendingMessages.splice(0), ...(await pollSteer().catch(() => []))].map((m) => m.text);
     next = {
@@ -1133,7 +1141,8 @@ export async function runToolAgent(
   }
   // Out of time with nothing more to come: say so, never a bare "Done." (the long-task eval showed it).
   if (!next && result.stopped === "time" && !userStopped) {
-    notes.unshift(`This task ran out of time before it was finished${job.continuation ? ` (it used all ${maxParts} parts)` : ""}. What it did is saved${version !== undefined ? ` as version ${version}` : ""}; ask Codaq to continue and it will pick up from there.`);
+    const why = part > 1 && part >= maxParts ? ` (it used all ${maxParts} parts)` : part > 1 || maxParts > 1 ? (withinBudget ? "" : " (it reached this task's credit limit)") : "";
+    notes.unshift(`This task ran out of time before it was finished${why}. What it did is saved${version !== undefined ? ` as version ${version}` : ""}; ask Codaq to continue and it will pick up from there.`);
   }
   // Out of time without a <summary>, the last text is a half-finished step ("Now wire…"): leave it out.
   const unfinished = result.stopped === "time" && !/<summary>/.test(result.finalText);
@@ -1219,7 +1228,7 @@ export async function runToolAgent(
         modelCalls: result.calls.length,
         workspaceSeconds: Math.round(workspaceSeconds),
         stopped: result.stopped,
-        ...(job.continuation || next ? { part, taskId: job.continuation?.taskId ?? job.generationId, ...(next ? { continuedAs: next.generationId } : {}) } : {}),
+        ...(job.continuation || next ? { part, taskId: job.continuation?.taskId ?? job.generationId, taskTotals, ...(next ? { continuedAs: next.generationId } : {}) } : {}),
         version,
         security,
         checks,
@@ -1251,6 +1260,18 @@ export async function runToolAgent(
     ...(autoFix?.fixed ? { security_fixed: autoFix.fixed } : {}),
     unverified_claims: unverifiedClaims(message).length ? 1 : 0,
     [`stopped_${result.stopped ?? "ok"}`]: 1,
+    // Long tasks: hand-offs, how multi-part tasks ended, and their whole cost and time (on the last part).
+    ...(next ? { long_task_handoffs: 1 } : {}),
+    ...(job.continuation || next ? { long_task_parts: 1 } : {}),
+    ...(job.continuation && !next
+      ? {
+          [result.stopped === "time" ? "long_task_unfinished" : userStopped ? "long_task_stopped" : "long_task_finished"]: 1,
+          long_task_charged_micro: taskTotals.chargedMicro,
+          long_task_raw_micro: taskTotals.rawMicro,
+          long_task_ms: taskTotals.ms,
+          long_task_total_parts: part,
+        }
+      : {}),
     workspace_seconds: Math.round(workspaceSeconds),
     // Cost by model and task type, for the AI-operations cost report.
     ...Object.fromEntries(
@@ -1279,7 +1300,7 @@ export async function runToolAgent(
     intent: route.intent,
     ...(next ? { continues: { generationId: next.generationId, part: next.part, maxParts: next.maxParts } } : {}),
   });
-  if (next) await startNextPart(job, next, route, followers);
+  if (next) await startNextPart(job, { ...next, prior: { chargedMicro: taskTotals.chargedMicro, rawMicro: taskTotals.rawMicro, ms: taskTotals.ms } }, route, followers);
 
   // What happened, for the weekly recap; the in-app notification; and the "agent run complete" email
   // (only for real build work that took a while, so a quick question doesn't send an email).
@@ -1371,8 +1392,8 @@ export function withRules(rules: string | undefined, text: string): string {
  * Long tasks: queues the next part (a fresh worker with the full time limit) and moves every
  * editor that followed this part onto it, so the user sees it carry on without doing anything.
  */
-async function startNextPart(job: AgentJob, next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[] }, route: RouteDecision, followers: string[]) {
-  const continuation: Continuation = { part: next.part, taskId: job.continuation?.taskId ?? job.generationId, route: `${route.intent} ${route.complexity}`, handoff: next.handoff, recent: [...new Set([...next.changed, ...(job.continuation?.recent ?? [])])].slice(0, 80) };
+async function startNextPart(job: AgentJob, next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[]; prior: { chargedMicro: number; rawMicro: number; ms: number } }, route: RouteDecision, followers: string[]) {
+  const continuation: Continuation = { part: next.part, taskId: job.continuation?.taskId ?? job.generationId, route: `${route.intent} ${route.complexity}`, handoff: next.handoff, recent: [...new Set([...next.changed, ...(job.continuation?.recent ?? [])])].slice(0, 80), maxParts: next.maxParts, from: job.generationId, prior: next.prior };
   const nextJob = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: next.generationId, projectId: job.projectId, prompt: job.prompt, model: job.requestedModel ?? "auto", autonomy: job.autonomy, continuation };
   try {
     await startLive({ generationId: next.generationId, projectId: job.projectId, sub: job.sub, prompt: job.prompt, connectionId: job.connectionId, alsoConnections: followers });

@@ -39,7 +39,7 @@ describe("long-task hand-off", () => {
     expect(t).toMatch(/and 440 more/);
   });
   it("continues only real agent work that ran out of time, within the part limit", () => {
-    const ok = { enabled: true, stopped: "time", part: 1, maxParts: 3, agent: true, readOnly: false, securityOnly: false, progress: true };
+    const ok = { enabled: true, stopped: "time", part: 1, maxParts: 3, agent: true, readOnly: false, securityOnly: false, progress: true, withinBudget: true };
     expect(shouldContinue(ok)).toBe(true);
     expect(shouldContinue({ ...ok, enabled: false })).toBe(false);
     expect(shouldContinue({ ...ok, stopped: "user" })).toBe(false);
@@ -48,5 +48,6 @@ describe("long-task hand-off", () => {
     expect(shouldContinue({ ...ok, readOnly: true })).toBe(false);
     expect(shouldContinue({ ...ok, securityOnly: true })).toBe(false);
     expect(shouldContinue({ ...ok, progress: false })).toBe(false);
+    expect(shouldContinue({ ...ok, withinBudget: false })).toBe(false);
   });
 });
