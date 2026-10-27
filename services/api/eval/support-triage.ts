@@ -89,6 +89,14 @@ try {
   const detail = await staff("GET", `/v1/support/tickets/${chatId}`);
   const c = detail.body.customer;
   check("the agent sees the customer's details (name, email, plan, customer ID, credit, projects)", Boolean(c && c.email && c.plan === "PRO" && "customerId" in c && typeof c.balanceMicro === "number" && "projects" in c), c);
+  const early = await staff("POST", `/v1/support/tickets/${chatId}/reply`, { body: "Hi!", internal: false });
+  check("an agent can't message the customer before taking the case", early.status === 403 && early.body.error === "TAKE_CASE_FIRST", early.body);
+  const note = await staff("POST", `/v1/support/tickets/${chatId}/reply`, { body: "Checking their project first.", internal: true });
+  check("…but can leave an internal note", note.status === 200);
+  const peek = await h.api("GET", "/support/live");
+  check("the customer sees neither the blocked message nor the note", (peek.body.chat?.messages ?? []).every((m: { author: string }) => m.author === "customer"));
+  const take = await staff("POST", `/v1/support/tickets/${chatId}/update`, { assignToMe: true });
+  check("the agent takes the case", take.status === 200 && take.body.ticket?.assigneeName === "Grace Hopper", take.body.ticket?.assigneeName);
   await staff("POST", `/v1/support/tickets/${chatId}/reply`, { body: "Hi! I'm Grace, happy to help. What's the question?", internal: false });
   const after = await h.api("GET", "/support/live");
   check("the customer now sees who is helping: Grace", after.body.chat?.agent?.firstName === "Grace", after.body.chat?.agent);
@@ -96,7 +104,7 @@ try {
   check("…the reply shows 'Grace from Codaq Support' (first name only)", staffMsg?.authorName === "Grace from Codaq Support", staffMsg?.authorName);
   check("…and never the agent's email or surname", !JSON.stringify(after.body).includes("Hopper") && !JSON.stringify(after.body).includes(AGENT.email));
   const assigned = await staff("GET", `/v1/support/tickets/${chatId}`);
-  check("the first agent to reply takes the chat (shown in history)", assigned.body.ticket?.assigneeName === "Grace Hopper" && (assigned.body.events ?? []).some((e: { kind: string }) => e.kind === "assigned"), assigned.body.ticket?.assigneeName);
+  check("taking the case is recorded in the history", assigned.body.ticket?.assigneeName === "Grace Hopper" && (assigned.body.events ?? []).some((e: { kind: string }) => e.kind === "assigned"), assigned.body.ticket?.assigneeName);
 } finally {
   await ddb.send(new DeleteCommand({ TableName: h.out.TableName!, Key: { PK: `STAFF#${AGENT.sub}`, SK: "PROFILE" } })).catch(() => undefined);
   await h.teardown();
