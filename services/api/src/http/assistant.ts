@@ -114,11 +114,12 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
         context: `assistant session ${body.sessionId}`,
       });
       // The customer gets the ticket number by email straight away.
-      await sendEmail({ to: p.email, category: "support", content: supportConfirmation({ ticketId: ticket.ref, subject, summary }, emailLinks()), idempotencyKey: `ticket-confirm-${ticket.id}` }).catch((e) =>
-        console.warn("handoff confirmation email failed", (e as Error).message),
-      );
+      const sent = await sendEmail({ to: p.email, category: "support", content: supportConfirmation({ ticketId: ticket.ref, subject, summary }, emailLinks()), idempotencyKey: `ticket-confirm-${ticket.id}` }).catch((e) => {
+        console.warn("handoff confirmation email failed", (e as Error).message);
+        return { sent: false };
+      });
       await notifyStaff(`Codaq support: assistant hand-off (#${ticket.ref})`, `${p.email} (${p.plan}) needs the team. Topic: ${body.topic}.\n\n${summary}`);
-      return json(201, { ticket: { id: ticket.id, ref: ticket.ref } });
+      return json(201, { ticket: { id: ticket.id, ref: ticket.ref }, emailed: sent.sent });
     }
 
     // Contact form on the website: lands in the staff support inbox and is emailed to the team.
@@ -148,12 +149,16 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
       }).catch((e) => console.warn("contact email failed", (e as Error).message));
       // The address isn't verified, so the confirmation carries no text the visitor typed (no relay
       // for phishing) and is capped platform-wide per day.
-      if ((await hit("CONTACT_CONFIRM_ALL", "all", DAY)) <= 300)
-        await sendEmail({ to: body.email.toLowerCase(), category: "support", content: supportConfirmation({ ticketId: ticket.ref, subject: "Your message to Codaq" }, emailLinks()), idempotencyKey: `ticket-confirm-${ticket.id}` }).catch((e) =>
-        console.warn("contact confirmation email failed", (e as Error).message),
-      );
+      let emailed = false;
+      if ((await hit("CONTACT_CONFIRM_ALL", "all", DAY)) <= 300) {
+        const r = await sendEmail({ to: body.email.toLowerCase(), category: "support", content: supportConfirmation({ ticketId: ticket.ref, subject: "Your message to Codaq" }, emailLinks()), idempotencyKey: `ticket-confirm-${ticket.id}` }).catch((e) => {
+          console.warn("contact confirmation email failed", (e as Error).message);
+          return { sent: false };
+        });
+        emailed = r.sent;
+      }
       await notifyStaff(`Codaq contact (#${ticket.ref}): ${body.subject}`, `${lines.join("\n")}\n\nReply to ${body.email}. Ticket #${ticket.ref} is in the console's support inbox.`);
-      return json(201, { ok: true, ref: ticket.ref });
+      return json(201, { ok: true, ref: ticket.ref, emailed });
     }
 
     default:

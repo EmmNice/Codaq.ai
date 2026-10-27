@@ -1,7 +1,7 @@
 import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { keys } from "@codaq/core";
-import { ddb, newId, nowIso } from "./db.js";
+import { ddb, newId, nowIso, queryFill } from "./db.js";
 import { env } from "./env.js";
 import { HttpError } from "./http.js";
 
@@ -62,15 +62,18 @@ export async function getProject(sub: string, projectId: string): Promise<Projec
 }
 
 export async function listProjects(sub: string): Promise<Project[]> {
-  const res = await ddb.send(
-    new QueryCommand({
+  // Every page (a query page stops at 1 MB), so the project limit and lists see all projects.
+  const res = await queryFill(
+    {
       TableName: env.tableName,
       KeyConditionExpression: "PK = :pk AND begins_with(SK, :p)",
       FilterExpression: "attribute_not_exists(deleted)",
       ExpressionAttributeValues: { ":pk": `USER#${sub}`, ":p": "PROJECT#" },
-    }),
+    },
+    Number.POSITIVE_INFINITY,
+    20,
   );
-  return ((res.Items ?? []) as Project[]).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return (res.items as unknown as Project[]).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 export async function createProject(sub: string, name: string, description: string | undefined, maxProjects: number) {

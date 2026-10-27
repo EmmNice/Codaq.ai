@@ -23,7 +23,7 @@ If the amount is charged in a currency other than US dollars, the checkout page 
 
 ## When your plan ends
 
-When a plan ends (you cancelled it, or a renewal couldn't be paid), plan credit is removed but bought credit stays. An account with bought credit left stays on Pay as you go and keeps the agent and the Plus models (Claude Sonnet 4.6 and Haiku 4.5, plus the Free models), with the same limits as Pro: 2 tasks at once, 5 extra workspaces, 180 Console minutes a day and the option to remove the badge. There are no collaborators, and billing questions go to a person.
+When a plan ends (you cancelled it, or a renewal couldn't be paid), plan credit is removed but bought credit stays. An account with bought credit left stays on Pay as you go and keeps the agent and the Plus models (Claude Sonnet 4.6 and Haiku 4.5, plus the Free models), with the same limits as Plus: Codaq Fast mode, 2 tasks at once, 5 extra workspaces, 180 Console minutes a day and the option to remove the badge. There are no collaborators, and you can ask a person about anything.
 
 You can buy more credit while you're on Pay as you go. If you subscribe to a plan again, your bought credit comes with you, on top of the plan's credit. See [Resets and renewals](/docs/billing/credits-and-usage#resets-and-renewals).
 
