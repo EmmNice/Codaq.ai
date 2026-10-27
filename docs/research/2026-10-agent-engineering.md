@@ -88,3 +88,9 @@ Measured with `eval/scope-live.ts` (prompt: change the footer text; the app has 
 | After (prod) | 0 | 5 | $0.173 | 83 s | left alone, mentioned |
 
 The charge for this task dropped by about half and the agent stopped changing things nobody asked for.
+
+## Decision: no semantic code search yet (fix 4)
+
+Measured on prod (2026-10-27): 298 projects, median 1 KB, 90th percentile 13 KB, largest 182 KB in 61 files. Imports are capped at 200 files and 2 MB (`packages/core/src/import.ts`). The largest project is about 45,000 tokens, which the agent can list and search with its existing tools (`list_files`, `search_files`) in a few calls, so an embedding index would add cost and a stale-index risk without a measurable gain.
+
+Revisit when the import limit is raised or the largest projects pass about 500 files or 2 MB. Long tasks (fix 1) already give later parts a file map with exports and routes, which covers most of the "where is it" need on bigger projects.
