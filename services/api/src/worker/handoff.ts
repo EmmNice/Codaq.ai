@@ -15,6 +15,31 @@ export interface Continuation {
   route: string;
   /** The text the next part's agent reads after the original request. */
   handoff: string;
+  /** Files the earlier parts created or changed: the next part gets their current contents up front. */
+  recent?: string[];
+}
+
+const PRELOAD_CHARS = 30_000;
+const PRELOAD_FILE_CHARS = 9_000;
+
+/**
+ * The current contents of the files a later part will most likely touch, so it doesn't spend its
+ * first minutes re-reading them (the edit tools require a read first). Read from the project at
+ * the start of the part, so they're current. Smallest first, within a size budget.
+ */
+export function preloadFiles(files: Record<string, string>, recent: string[]): { text: string; paths: string[] } {
+  const wanted = [...new Set([...recent, "package.json", "src/App.jsx", "src/App.tsx", "src/main.jsx", "src/main.tsx"])].filter((p) => p in files && files[p]!.length <= PRELOAD_FILE_CHARS && !/(^|\/)package-lock\.json$/.test(p));
+  wanted.sort((a, b) => files[a]!.length - files[b]!.length);
+  const paths: string[] = [];
+  let used = 0;
+  for (const p of wanted) {
+    if (used + files[p]!.length > PRELOAD_CHARS) continue;
+    used += files[p]!.length;
+    paths.push(p);
+  }
+  if (!paths.length) return { text: "", paths };
+  const blocks = paths.sort().map((p) => `<file path="${p}">\n${files[p]}\n</file>`);
+  return { text: `Current contents of the files you're working on (already read for you; edit them directly):\n${blocks.join("\n")}`, paths };
 }
 
 export interface HandoffInput {

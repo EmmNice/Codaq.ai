@@ -22,6 +22,14 @@ describe("long-task hand-off", () => {
     expect(t).not.toContain("package-lock.json (");
     expect(t).toMatch(/don't re-read files/);
   });
+  it("preloads the working files (current contents, smallest first, within budget)", async () => {
+    const { preloadFiles } = await import("./handoff.js");
+    const files = { "src/a.jsx": "a", "src/big.jsx": "x".repeat(9_500), "package.json": "{}", "package-lock.json": "{}", "src/other.jsx": "o" };
+    const r = preloadFiles(files, ["src/a.jsx", "src/big.jsx", "package-lock.json"]);
+    expect(r.paths.sort()).toEqual(["package.json", "src/a.jsx"]);
+    expect(r.text).toContain('<file path="src/a.jsx">\na\n</file>');
+    expect(preloadFiles({}, ["x"]).text).toBe("");
+  });
   it("the last part is told to wrap up and say what's left", () => {
     expect(handoffText({ ...base, part: 2 })).toMatch(/last part/);
   });
