@@ -13,9 +13,10 @@
 import { GetCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { departmentForCategory, isDepartment, keys, statusAfterMessage, SUPPORT_LIMITS, ticketRef, type Department, type TicketCategory, type TicketPriority, type TicketStatus } from "@codaq/core";
 import { PutCommand } from "@aws-sdk/lib-dynamodb";
-import { ddb, encodeCursor, newId, nowIso, queryFill, ttlIn } from "./db.js";
+import { ddb, newId, nowIso, queryFill, ttlIn } from "./db.js";
 import { env } from "./env.js";
 import { HttpError } from "./http.js";
+import { queryShards, sharded } from "./shards.js";
 
 const TTL_DAYS = 730; // keep support history 2 years
 
@@ -110,7 +111,7 @@ export async function createTicket(input: {
     updatedAt: iso,
     GSI1PK: `USER#${input.sub}`,
     GSI1SK: `TICKET#${iso}`,
-    GSI2PK: "TICKETS",
+    GSI2PK: sharded("TICKETS", id),
     GSI2SK: `${iso}#${id}`,
     ttl: ttlIn(TTL_DAYS * 86_400),
   };
@@ -321,22 +322,18 @@ export async function listInbox(status: string | undefined, cursor?: string, cha
     ...(dep ? { ":dep": dep, ...Object.fromEntries(legacyCats.map((c, i) => [`:lc${i}`, c])) } : {}),
     ...(opts.assigneeSub ? { ":me": opts.assigneeSub } : {}),
   };
-  // Filters apply after Limit, so keep reading until the page has tickets (or the index ends).
-  const res = await queryFill(
-    {
-      TableName: env.tableName,
-      IndexName: "GSI2",
-      KeyConditionExpression: "GSI2PK = :pk",
-      FilterExpression: filters.length ? filters.join(" AND ") : undefined,
-      ExpressionAttributeNames: valid || live ? { ...(valid ? { "#s": "status" } : {}), ...(live ? { "#c": "channel" } : {}) } : undefined,
-      ExpressionAttributeValues: { ":pk": "TICKETS", ...(valid ? { ":st": status } : {}), ...(live ? { ":live": "live" } : {}), ...extra },
-      ScanIndexForward: false,
-      Limit: 100,
-      ExclusiveStartKey: cursor ? JSON.parse(Buffer.from(cursor, "base64url").toString()) : undefined,
-    },
-    filters.length ? 50 : 1,
-  );
-  return { tickets: res.items.map(headerView), cursor: encodeCursor(res.lastKey) };
+  // Every inbox shard, newest activity first; filters apply after each read, so shards keep
+  // reading until the page has tickets (or they run out).
+  const res = await queryShards({
+    index: "GSI2",
+    base: "TICKETS",
+    limit: 100,
+    cursor,
+    filter: filters.length ? filters.join(" AND ") : undefined,
+    names: valid || live ? { ...(valid ? { "#s": "status" } : {}), ...(live ? { "#c": "channel" } : {}) } : undefined,
+    values: { ...(valid ? { ":st": status } : {}), ...(live ? { ":live": "live" } : {}), ...extra },
+  });
+  return { tickets: res.items.map(headerView), cursor: res.cursor };
 }
 
 /** Counter of new tickets for the abuse guard. Returns the count after incrementing. */
