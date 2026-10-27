@@ -18,6 +18,7 @@ import { capsFor, platformConfig, savePlatformConfig, spendCaps } from "../lib/p
 import { appSecret } from "../lib/secrets.js";
 import { blockIp, unblockIp } from "../lib/waf.js";
 import { dailyCounters, globalCounters, gsi2Page, isDay, page, Reason, staffAudit } from "./common.js";
+import { queryShards } from "../lib/shards.js";
 import { ASSIGNABLE_ROLES, REGRESSION_SUITES } from "@codaq/core";
 import type { Staff } from "./rbac.js";
 
@@ -169,17 +170,7 @@ export async function billing(kind: string | undefined, cursor?: string) {
     globalCounters(),
     dailyCounters(30),
     customerTotals(),
-    page(
-      {
-        IndexName: "GSI1",
-        KeyConditionExpression: "GSI1PK = :pk",
-        FilterExpression: kind ? "kind = :k" : undefined,
-        ExpressionAttributeValues: { ":pk": "LEDGER", ...(kind ? { ":k": kind } : {}) },
-        ScanIndexForward: false,
-        Limit: 100,
-      },
-      cursor,
-    ),
+    queryShards({ index: "GSI1", base: "LEDGER", limit: 100, cursor, ...(kind ? { filter: "kind = :k", values: { ":k": kind } } : {}) }),
     appSecret().catch(() => ({}) as { bachsSecretKey?: string }),
   ]);
   return {

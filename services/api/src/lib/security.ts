@@ -38,6 +38,7 @@ import { ddb, isConditionalFailure, newId, nowIso, ttlIn } from "./db.js";
 import { env } from "./env.js";
 import { notifyStaff } from "./notify.js";
 import { hit, MINUTE } from "./rate.js";
+import { sharded } from "./shards.js";
 
 // ───────────────────────── Policy ─────────────────────────
 
@@ -123,7 +124,7 @@ export async function bumpRisk(subject: string, kind: SignalKind, policy: Securi
             ...cur,
             ...next,
             subject,
-            ...(elevated ? { GSI2PK: "RISK", GSI2SK: next.updatedAt } : {}),
+            ...(elevated ? { GSI2PK: sharded("RISK", subject), GSI2SK: next.updatedAt } : {}),
             ttl: ttlIn(policy.retention.riskStateDays * 86400),
           },
           ConditionExpression: cur.version ? "version = :v" : "attribute_not_exists(PK)",

@@ -157,7 +157,7 @@ export const main = handler(async (event: AuthedEvent) => {
         status: p.status,
         balanceMicro: p.balanceMicro,
         periodCreditsMicro: p.periodCreditsMicro,
-        purchasedMicro: purchasedCreditKept(p.purchasedMicro, p.balanceMicro),
+        purchasedMicro: purchasedCreditKept(p.purchasedMicro, p.balanceMicro, p.heldPurchasedMicro),
         currentPeriodEnd: p.currentPeriodEnd,
         promptCount: p.promptCount,
         // Tasks reserved and not yet settled. Clients that lost the live stream (mobile after
@@ -382,7 +382,7 @@ export const main = handler(async (event: AuthedEvent) => {
       return json(200, { projects: [...own.map((p) => ({ ...p, role: "owner" })), ...shared].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) });
     }
     case "GET /workspaces":
-      return json(200, { workspaces: await listWorkspaces(me.sub) });
+      return json(200, { workspaces: (await listWorkspaces(me.sub)).map(({ ownerSub: _o, ...w }) => w) });
     case "POST /workspaces": {
       const { name } = parseBody(event, WorkspaceBody);
       return json(201, { workspace: await createWorkspace(me.sub, name) });

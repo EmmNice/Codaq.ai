@@ -16,6 +16,7 @@ import {
   aws_events as events,
   aws_events_targets as targets,
   aws_iam as iam,
+  aws_lambda as lambda,
   aws_logs as logs,
   aws_s3 as s3,
   aws_sns as sns,
@@ -31,6 +32,7 @@ import { CustomerAuth } from "./constructs/customer-auth.js";
 import { Backups } from "./constructs/backups.js";
 import { MediaStack } from "./constructs/media-stack.js";
 import { Monitoring } from "./constructs/monitoring.js";
+import { JobAlarms } from "./constructs/job-alarms.js";
 import { Data } from "./constructs/data.js";
 import { SesEmail } from "./constructs/email.js";
 import { BEDROCK_MODELS, PlatformApi } from "./constructs/platform-api.js";
@@ -328,6 +330,17 @@ export class CodaqStack extends Stack {
     alarm("WorkerErrors", platform.functions.worker.metricErrors({ period: Duration.minutes(5) }), 5, "AI generation worker: 5+ errors in 5 minutes");
     alarm("WorkerThrottles", platform.functions.worker.metricThrottles({ period: Duration.minutes(5) }), 5, "AI generation worker throttled (Lambda concurrency)");
     alarm("AppErrors", platform.functions.app.metricErrors({ period: Duration.minutes(5) }), 10, "Customer API: 10+ errors in 5 minutes");
+    // Billing, support and scheduled-job alarms (nested inside Media: no room left in this stack).
+    new JobAlarms(media, "JobAlarms", { config });
+
+    // Reserved concurrency (a setting, not a resource):
+    //  - the payment webhook always has room to credit payments, however busy the AI functions are
+    //    (25 at once is far above the payment provider's delivery rate; it retries anything throttled);
+    //  - renewals and the sweeper run one at a time, so an overlapping schedule never double-processes.
+    const reserve = (fn: lambda.IFunction, n: number) => ((fn.node.defaultChild as lambda.CfnFunction).reservedConcurrentExecutions = n);
+    reserve(platform.functions.webhook, 25);
+    reserve(platform.functions.renewals, 1);
+    reserve(platform.functions.sweeper, 1);
 
     // Stages without alarms (lab): every alarm, in this stack and its nested stacks, is left out
     // with a false condition, so nothing referencing them has to change.

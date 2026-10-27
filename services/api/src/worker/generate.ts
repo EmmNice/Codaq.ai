@@ -119,6 +119,7 @@ export interface GenerateJob {
 
 export { cancelKey } from "../lib/cancel.js";
 import { isCancelled } from "../lib/cancel.js";
+import { sharded } from "../lib/shards.js";
 
 /** How many earlier turns the model sees. Enough for follow-ups, small enough to keep cost flat. */
 const HISTORY_TURNS = 4;
@@ -659,7 +660,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
       Item: {
         ...keys.generation(job.projectId, iso, job.generationId),
         // Global, time-ordered listing per UTC day for the staff console (Agent monitoring).
-        GSI2PK: `GEN#${iso.slice(0, 10)}`,
+        GSI2PK: sharded(`GEN#${iso.slice(0, 10)}`, job.generationId),
         GSI2SK: `${iso}#${job.generationId}`,
         type: "GENERATION",
         sub: job.sub,

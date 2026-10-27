@@ -14,6 +14,7 @@ import { aiGate, analyseSubject, applyAssessment } from "../lib/security-ai.js";
 import { clearRisk, getRestriction, getRisk, liftRestriction, restrictAccount, saveSecurityPolicy, securityPolicy, subjectEvents } from "../lib/security.js";
 import { Reason, staffAudit } from "./common.js";
 import { requirePermission, type Staff } from "./rbac.js";
+import { queryShards } from "../lib/shards.js";
 
 const SUBJECT = /^(user:[\w-]{6,64}|ip:[0-9a-fA-F:.]{3,45}|net:[0-9a-fA-F:.]{3,45}\/\d{1,3})$/;
 export function parseSubject(raw: string): string {
@@ -28,7 +29,7 @@ export async function securityOverview() {
   const policy = await securityPolicy();
   const day = nowIso().slice(0, 10);
   const [risky, restricted, events, usage, breaker, gate] = await Promise.all([
-    query({ IndexName: "GSI2", KeyConditionExpression: "GSI2PK = :pk", ExpressionAttributeValues: { ":pk": "RISK" }, ScanIndexForward: false, Limit: 100 }),
+    queryShards({ index: "GSI2", base: "RISK", limit: 100 }).then((r) => r.items),
     query({ IndexName: "GSI1", KeyConditionExpression: "GSI1PK = :pk", ExpressionAttributeValues: { ":pk": "RESTRICTED" }, ScanIndexForward: false, Limit: 100 }),
     query({ KeyConditionExpression: "PK = :pk", ExpressionAttributeValues: { ":pk": `SECEVT#${day}` }, ScanIndexForward: false, Limit: 300 }),
     ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: "SECAI", SK: `USAGE#${day}` } })).then((r) => r.Item ?? {}),

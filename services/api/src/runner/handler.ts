@@ -32,6 +32,7 @@ import { addStats } from "../lib/ledger.js";
 import { ACTIVE_RUNS, describeTask, finishRun, getRun, privateIpOf, RUNNER_MODEL_ID, runKey, tokenKey, touch, type RunRecord, appContainer } from "./runs.js";
 import { tarGz } from "./tar.js";
 import { platformConfig, requireFeature } from "../lib/platform-config.js";
+import { sharded } from "../lib/shards.js";
 
 const ecs = new ECSClient({});
 const s3 = new S3Client({});
@@ -223,7 +224,7 @@ async function startRun(sub: string, projectId: string, ownerSub = sub): Promise
       lastActivityAt: iso,
       maxEndsAt: new Date(Date.now() + allowed * 60_000).toISOString(),
     };
-    await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...run, type: "RUN", GSI1PK: ACTIVE_RUNS, GSI1SK: iso, GSI2PK: "RUNS", GSI2SK: `${iso}#${runId}`, ttl: ttlIn(30 * 86400) } }));
+    await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...run, type: "RUN", GSI1PK: sharded(ACTIVE_RUNS, runId), GSI1SK: iso, GSI2PK: sharded("RUNS", runId), GSI2SK: `${iso}#${runId}`, ttl: ttlIn(30 * 86400) } }));
     await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...tokenKey(token), sub, runId, ttl: ttlIn(RUNNER_LIMITS.maxSessionMinutes * 60 + 3600) } }));
     await audit({ actor: sub, action: "RUN_START", target: projectId, details: { runId, language: plan.language, allowedMinutes: allowed } });
     return run;

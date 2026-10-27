@@ -38,6 +38,7 @@ import { notifyStaff } from "../lib/notify.js";
 import { Reason, staffAudit } from "./common.js";
 import { findCustomer } from "./users.js";
 import type { Staff } from "./rbac.js";
+import { sharded } from "../lib/shards.js";
 
 const GRANT_INDEX_PK = "CREDITGRANT";
 const REQUEST_LIST_PK = "CREDITREQS";
@@ -57,7 +58,7 @@ function ledgerItem(sub: string, kind: string, amountMicro: number, extra: Recor
   const id = newId();
   return {
     ...keys.ledger(sub, iso, id),
-    GSI1PK: "LEDGER",
+    GSI1PK: sharded("LEDGER", id),
     GSI1SK: `${iso}#${id}`,
     type: "LEDGER",
     sub,

@@ -36,7 +36,7 @@ async function billingView(sub: string) {
       available: Boolean(s) || (profile ? profile.plan !== "FREE" : false),
       ...PAYG_TOPUP,
       /** Bought credit still on the balance. It never resets. */
-      purchasedMicro: profile ? purchasedCreditKept(profile.purchasedMicro, profile.balanceMicro) : 0,
+      purchasedMicro: profile ? purchasedCreditKept(profile.purchasedMicro, profile.balanceMicro, profile.heldPurchasedMicro) : 0,
       currency: config.billingCurrency,
     },
     subscription: s && {

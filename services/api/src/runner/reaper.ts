@@ -5,25 +5,16 @@
  *  - whose container already exited or crashed,
  * and settles their billing.
  */
-import { QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { RUNNER_LIMITS } from "@codaq/core";
-import { ddb } from "../lib/db.js";
-import { env } from "../lib/env.js";
 import { ACTIVE_RUNS, describeTask, finishRun, type RunRecord, appContainer } from "./runs.js";
+import { queryAllShards } from "../lib/shards.js";
 
 export async function main() {
-  const res = await ddb.send(
-    new QueryCommand({
-      TableName: env.tableName,
-      IndexName: "GSI1",
-      KeyConditionExpression: "GSI1PK = :pk",
-      ExpressionAttributeValues: { ":pk": ACTIVE_RUNS },
-      Limit: 200,
-    }),
-  );
+  // Every active run, across all shards (and the old unsharded key).
+  const active = (await queryAllShards({ index: "GSI1", base: ACTIVE_RUNS })) as unknown as RunRecord[];
   const now = Date.now();
   let stopped = 0;
-  for (const run of (res.Items ?? []) as RunRecord[]) {
+  for (const run of active) {
     if (run.status !== "STARTING" && run.status !== "RUNNING") continue;
     const task = await describeTask(run.taskArn).catch(() => undefined);
     const idleMs = now - new Date(run.lastActivityAt).getTime();
@@ -36,6 +27,6 @@ export async function main() {
       stopped++;
     }
   }
-  console.log(JSON.stringify({ checked: res.Items?.length ?? 0, stopped }));
+  console.log(JSON.stringify({ checked: active.length, stopped }));
   return { stopped };
 }
