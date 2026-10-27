@@ -202,7 +202,7 @@ export class PlanModelError extends Error {
     public readonly requiredPlan: PlanId | null,
   ) {
     const label = MODELS[model as ModelId]?.label ?? model;
-    super(requiredPlan === "PAYG" || requiredPlan === "PRO" ? `${label} needs a paid plan.` : requiredPlan ? `${label} needs the ${PLANS[requiredPlan].name} plan or higher.` : `${label} isn't offered on any plan right now.`);
+    super(requiredPlan === "PAYG" || requiredPlan === "PRO" ? `${label} needs a paid plan.` : requiredPlan ? `${label} needs the ${PLANS[requiredPlan].name} plan${requiredPlan === "TEAM" ? "" : " or higher"}.` : `${label} isn't offered on any plan right now.`);
   }
 }
 
@@ -233,7 +233,7 @@ export class ModeNotInPlanError extends Error {
     public readonly codaqMode: CodaqMode,
     public readonly requiredPlan: PlanId,
   ) {
-    super(`${MODES[codaqMode].label} needs the ${PLANS[requiredPlan].name} plan or higher.`);
+    super(`${MODES[codaqMode].label} needs the ${PLANS[requiredPlan].name} plan${requiredPlan === "TEAM" ? "" : " or higher"}.`);
   }
 }
 
