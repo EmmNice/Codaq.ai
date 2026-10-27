@@ -332,7 +332,10 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       await deps.onEvent({ kind: "steer", text: incoming.map((m) => m.id).join(",") });
     }
     const stepsLeft = maxModelCalls - turn;
-    if (!warned && turn > 0 && (stepsLeft <= wrapUpAt || toolCalls >= maxToolCalls - wrapUpAt * 2)) {
+    // The credit budget runs out too (live: two builds hit it mid-step and had no summary): warn at 80%
+    // of it, the same way as near the step limit, so the agent finishes and reports.
+    const nearBudget = !freeMode && charge >= 0.8 * deps.budgetMicro();
+    if (!warned && turn > 0 && (stepsLeft <= wrapUpAt || toolCalls >= maxToolCalls - wrapUpAt * 2 || nearBudget)) {
       warned = true;
       const block = { text: wrapUpText(Math.min(stepsLeft, Math.max(1, Math.floor((maxToolCalls - toolCalls) / 2)))) } as ContentBlock;
       const last = messages.at(-1);

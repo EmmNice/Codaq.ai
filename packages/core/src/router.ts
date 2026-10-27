@@ -310,6 +310,8 @@ export function decideRoute(input: {
   // project. The classifier sometimes reads it as a plan to discuss (live: it answered that decks
   // can't be built); it's work for the agent, unless it's phrased as a question.
   if (["question", "conversation", "clarify", "plan"].includes(finalIntent) && NEW_DELIVERABLE.test(input.prompt) && !QUESTION_START.test(input.prompt.trim()) && !/\?\s*$/.test(input.prompt)) finalIntent = input.fileCount > 0 ? "change" : "build";
+  // …and it's a change to this project (keep the site), not a fresh build, when the project has files.
+  if (finalIntent === "build" && input.fileCount > 0 && NEW_DELIVERABLE.test(input.prompt) && !/\bnew (project|app|site|website)\b/i.test(input.prompt)) finalIntent = "change";
   // Changing, debugging, testing or deploying a project with no files is really a build.
   if ((finalIntent === "change" || finalIntent === "debug" || finalIntent === "test") && input.fileCount === 0) finalIntent = "build";
   if (finalIntent === "deploy" && input.fileCount === 0) finalIntent = "clarify";
