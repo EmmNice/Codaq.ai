@@ -139,6 +139,10 @@ export async function staffReply(staff: Staff, id: string, body: z.infer<typeof 
   // Internal notes stay open to colleagues, since the customer never sees them.
   if (!body.internal) {
     const { header: current } = await getTicket(id);
+    // A finished case stays finished: reopen it first if the customer really needs another answer.
+    if (current.status === "resolved" || current.status === "closed") {
+      throw new HttpError(409, "TICKET_FINISHED", `This case is ${current.status}. Reopen it before replying to the customer.`);
+    }
     const mine = current.assigneeSub ? current.assigneeSub === staff.sub : Boolean(current.assignee) && current.assignee === staff.email;
     if (!mine) {
       throw new HttpError(

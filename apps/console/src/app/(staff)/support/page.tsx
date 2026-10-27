@@ -158,6 +158,7 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
   // A case someone else holds stays theirs until they release or hand it over; supervisors can reassign with a reason.
   const supervisor = can.manageStaff(staff.role);
   const mayManage = !held || takenByMe || supervisor;
+  const finished = t.status === "resolved" || t.status === "closed";
 
   const openCase = async () => {
     setOpening(true);
@@ -201,7 +202,12 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
               </li>
             ))}
           </ol>
-          {canWrite && !takenByMe && (
+          {canWrite && finished && (
+            <div className="border-t border-line-soft bg-white/[0.03] px-4 py-3 text-xs text-slate-2">
+              This case is {t.status}, so nobody can reply to the customer. Reopen it (Details) if they really need another answer; internal notes are still allowed.
+            </div>
+          )}
+          {canWrite && !finished && !takenByMe && (
             <div className="flex flex-wrap items-center gap-3 border-t border-line-soft bg-accent/[0.06] px-4 py-3">
               <p className="min-w-0 flex-1 text-xs text-slate-2">
                 {held ? (
@@ -225,14 +231,14 @@ function TicketView({ id, canWrite, canCase, onBack }: { id: string; canWrite: b
           )}
           {canWrite ? (
             <div className="border-t border-line-soft p-4">
-              <textarea value={reply} rows={4} maxLength={8000} disabled={!takenByMe && !internal} onChange={(e) => setReply(e.target.value)} placeholder={internal ? "Internal note (customer won't see this)…" : !takenByMe ? "Take the case to reply to the customer (or tick Internal note to leave a note)" : t.channel === "live" ? "Reply in the live chat (the customer sees it within seconds)…" : "Reply to the customer (they'll get it by email)…"} className={cn(inputClass, "resize-y")} />
+              <textarea value={reply} rows={4} maxLength={8000} disabled={(!takenByMe || finished) && !internal} onChange={(e) => setReply(e.target.value)} placeholder={internal ? "Internal note (customer won't see this)…" : finished ? "This case is finished. Reopen it to reply (or tick Internal note)" : !takenByMe ? "Take the case to reply to the customer (or tick Internal note to leave a note)" : t.channel === "live" ? "Reply in the live chat (the customer sees it within seconds)…" : "Reply to the customer (they'll get it by email)…"} className={cn(inputClass, "resize-y")} />
               <div className="mt-2 flex items-center justify-between gap-2">
                 <label className="flex items-center gap-2 text-xs text-slate-2">
                   <input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> Internal note
                 </label>
                 <button
                   type="button"
-                  disabled={busy || !reply.trim() || (!takenByMe && !internal)}
+                  disabled={busy || !reply.trim() || ((!takenByMe || finished) && !internal)}
                   onClick={() => act(async () => { const r = await adminApi.replyTicket(id, reply.trim(), internal); setReply(""); return r; })}
                   className="btn-primary px-3 py-1.5 text-xs disabled:opacity-50"
                 >

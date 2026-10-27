@@ -68,6 +68,10 @@ try {
   // ── Resolved is final for the customer ──────────────────────────────────
   const resolved = await as(BEN, "POST", `/v1/support/tickets/${id}/update`, { status: "resolved" });
   check("Ben resolves it", resolved.status === 200 && resolved.body.ticket?.status === "resolved");
+  const staffAfter = await as(BEN, "POST", `/v1/support/tickets/${id}/reply`, { body: "One more thing…", internal: false });
+  check("staff can't reply to the customer on a resolved case", staffAfter.status === 409 && staffAfter.body.error === "TICKET_FINISHED", staffAfter.body);
+  const noteAfter = await as(BEN, "POST", `/v1/support/tickets/${id}/reply`, { body: "Closed after the customer confirmed.", internal: true });
+  check("…internal notes are still allowed for the record", noteAfter.status === 200);
   const reply = await h.api("POST", `/support/tickets/${id}/messages`, { body: "Actually one more thing" });
   check("the customer can't reply to a resolved request", reply.status === 409 && reply.body.error === "TICKET_CLOSED", reply.body);
   const reopen = await h.api("POST", `/support/tickets/${id}/status`, { status: "open" });
