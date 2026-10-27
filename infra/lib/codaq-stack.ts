@@ -274,6 +274,9 @@ export class CodaqStack extends Stack {
 
     // Hourly check for newer models AWS has enabled (Claude 5.5, GPT-6.x); see lib/model-access.ts.
     const modelAccess = new ServiceFunction(this, "ModelAccess", { config, table: data.table, entry: "jobs/model-access.ts", handler: "main", timeout: Duration.minutes(3) });
+    // Emails staff when AWS enables (or removes) a model, or a new one starts answering.
+    alerts.grantPublish(modelAccess);
+    modelAccess.addEnvironment("ALERT_TOPIC_ARN", alerts.topicArn);
     modelAccess.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ["bedrock:InvokeModel"],

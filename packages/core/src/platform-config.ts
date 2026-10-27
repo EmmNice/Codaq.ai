@@ -55,6 +55,8 @@ export interface PlatformConfig {
   maintenanceMessage: string;
   /** Plan → models, when staff changed it (Plans & models). null = the defaults in entitlements.ts. */
   planModels: PlanModels | null;
+  /** The models that existed when staff last saved Plans & models (newer ones go on their default plans). */
+  planModelsSeen: string[] | null;
   /** Where bug reports are emailed, besides landing in the console. */
   bugReportEmail: string;
   /** Where messages from the website's contact form are emailed, besides landing in the console. */
@@ -105,6 +107,7 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   modeMarkupX: { fast: 2, pro: 3, max: 5 },
   maintenanceMessage: "This feature is temporarily unavailable. Please try again soon.",
   planModels: null,
+  planModelsSeen: null,
   bugReportEmail: "bugs@getcodaq.com",
   contactEmail: "support@getcodaq.com",
   billingCurrency: "USD",
@@ -114,7 +117,7 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   diagnosticsMarkupX: 3,
   videoClips: { enabled: true, maxPerTask: 2, allowHd: true, paidPlansOnly: true, markupX: 3 },
   longTaskParts: 2,
-  outreach: { companyName: "ENICE Technology Limited", postalAddress: "", maxRecipientsPerCampaign: 2000, maxPerSenderPerDay: 500 },
+  outreach: { companyName: "ENICE Technology Limited", postalAddress: "", maxRecipientsPerCampaign: 2000, maxPerSenderPerDay: 500, maxPromoPerCustomerPerWeek: 3, announcementFrom: "" },
   longTaskMaxUsd: 15,
   regression: { afterDeploy: "quick", scheduled: "full", everyHours: 168, maxUsdPerRun: 15, retryFailures: true },
   spendingCaps: { enabled: true, presetsUsd: [50, 60, 100], minUsd: 5, maxUsd: 5000, allowCustom: true, defaultWarnPct: [50, 80, 100], maxWarnings: 5 },
@@ -128,6 +131,10 @@ export interface OutreachPolicy {
   maxRecipientsPerCampaign: number;
   /** Emails one staff member may send in 24 hours, across campaigns. */
   maxPerSenderPerDay: number;
+  /** Promotional emails one customer gets at most in 7 days (important notices don't count). */
+  maxPromoPerCustomerPerWeek: number;
+  /** From address of branded announcements ("Codaq <news@…>"); empty = news@ on the email domain. */
+  announcementFrom: string;
 }
 
 function normalizeOutreach(v: Partial<OutreachPolicy> | undefined): OutreachPolicy {
@@ -138,6 +145,8 @@ function normalizeOutreach(v: Partial<OutreachPolicy> | undefined): OutreachPoli
     postalAddress: typeof v?.postalAddress === "string" ? v.postalAddress.trim().slice(0, 300) : d.postalAddress,
     maxRecipientsPerCampaign: int(v?.maxRecipientsPerCampaign, 1, 50_000, d.maxRecipientsPerCampaign),
     maxPerSenderPerDay: int(v?.maxPerSenderPerDay, 1, 50_000, d.maxPerSenderPerDay),
+    maxPromoPerCustomerPerWeek: int(v?.maxPromoPerCustomerPerWeek, 1, 20, d.maxPromoPerCustomerPerWeek),
+    announcementFrom: typeof v?.announcementFrom === "string" && /^[^@\s<>"]+@[^@\s<>"]+\.[^@\s<>"]+$/.test(v.announcementFrom.trim()) ? v.announcementFrom.trim().toLowerCase() : "",
   };
 }
 
@@ -217,7 +226,8 @@ export function normalizeConfig(stored: Partial<PlatformConfig> | null | undefin
         return [m, Math.min(MAX_MARKUP_X, Math.max(minMarkupX, typeof v === "number" && Number.isFinite(v) ? v : DEFAULT_PLATFORM_CONFIG.modeMarkupX[m]))];
       }),
     ) as PlatformConfig["modeMarkupX"],
-    planModels: s.planModels ? normalizePlanModels(s.planModels) : null,
+    planModels: s.planModels ? normalizePlanModels(s.planModels, Array.isArray(s.planModelsSeen) ? s.planModelsSeen : null) : null,
+    planModelsSeen: Array.isArray(s.planModelsSeen) ? s.planModelsSeen.filter((x): x is string => typeof x === "string") : null,
     billingCurrency: (BILLING_CURRENCIES as readonly string[]).includes(String(s.billingCurrency)) ? (s.billingCurrency as BillingCurrency) : "USD",
     usdExchangeRate: typeof s.usdExchangeRate === "number" && s.usdExchangeRate > 0 ? s.usdExchangeRate : 1,
     supportModel: s.supportModel && s.supportModel in MODELS && MODELS[s.supportModel].selectable ? s.supportModel : DEFAULT_PLATFORM_CONFIG.supportModel,

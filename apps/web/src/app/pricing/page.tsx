@@ -4,12 +4,16 @@ import { Check, Minus } from "lucide-react";
 import { defaultPlanModels, FREE_SIGNUP_CREDIT, MODELS, PAID_PLANS, PLAN_LIMITS, PLANS, RUNNER_LIMITS, toUsd, YEARLY_DISCOUNT, yearlyPriceMicro, type PlanId } from "@codaq/core";
 import { cn } from "@codaq/ui";
 import { MarketingPage } from "@/components/marketing/page-shell";
+import { PricingModelRows } from "@/components/marketing/pricing-model-rows";
 
 export const metadata: Metadata = { title: "Pricing", description: "Start free with $5 of AI credit. Paid plans include monthly AI credit, the building agent, stronger models and team features." };
 
 const SHOWN: PlanId[] = ["FREE", ...PAID_PLANS];
 const usd = (micro: number) => `$${toUsd(micro).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
 const models = defaultPlanModels();
+const MODEL_ROWS = Object.values(MODELS)
+  .filter((m) => m.selectable && m.access !== "pending")
+  .map((m) => ({ id: m.id, label: m.label, plans: SHOWN.filter((p) => models[p].includes(m.id)) }));
 const HUMAN: Record<PlanId, string> = { FREE: "Help assistant", PAYG: "Billing questions", PRO: "Billing questions", SCALE: "Everything", TEAM: "Everything" };
 
 type Cell = string | number | boolean;
@@ -32,12 +36,8 @@ const ROWS: { group: string; rows: [string, (p: PlanId) => Cell][] }[] = [
       ["Projects", (p) => (p === "FREE" ? 10 : 200)],
     ],
   },
-  {
-    group: "AI models",
-    rows: Object.values(MODELS)
-      .filter((m) => m.selectable && m.access !== "pending")
-      .map((m) => [m.label, (p: PlanId) => models[p].includes(m.id)] as [string, (p: PlanId) => Cell]),
-  },
+  // Rendered by PricingModelRows (live from the server, this list until it answers).
+  { group: "AI models", rows: [] },
   {
     group: "Publishing",
     rows: [
@@ -116,6 +116,7 @@ export default function PricingPage() {
                 <tr className="bg-obsidian/40">
                   <th colSpan={SHOWN.length + 1} className="px-4 pt-5 pb-2 text-left text-xs font-semibold tracking-wide text-pink uppercase">{g.group}</th>
                 </tr>
+                {g.group === "AI models" && <PricingModelRows shown={SHOWN} fallback={MODEL_ROWS} />}
                 {g.rows.map(([label, fn]) => (
                   <tr key={label}>
                     <td className="px-4 py-3 text-white">{label}</td>

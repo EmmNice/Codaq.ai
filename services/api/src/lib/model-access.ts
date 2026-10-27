@@ -24,10 +24,30 @@ export interface ModelAccessEntry {
   /** When the model first answered. */
   since?: string;
   error?: string;
+  /**
+   * The id that actually answered, when AWS published the model under a different id than the one
+   * in Codaq's catalog (e.g. with a date or version suffix). Calls use it from then on.
+   */
+  callId?: string;
 }
 export type ModelAccess = Record<string, ModelAccessEntry>;
 
 let cached: { at: number; value: ModelAccess } | null = null;
+
+/** The catalog's own ids, before any resolved id replaced them in this process. */
+const CATALOG_IDS: Record<string, string> = Object.fromEntries(PENDING_MODELS.map((m) => [m.id, m.bedrockModelId]));
+
+/**
+ * Points each approved model at the id that answered (every caller reads MODELS[id].bedrockModelId),
+ * and back at the catalog id when there is none.
+ */
+export function applyResolvedIds(access: ModelAccess): void {
+  for (const m of PENDING_MODELS) {
+    const e = access[m.id];
+    const id = e?.ok && e.callId ? e.callId : CATALOG_IDS[m.id]!;
+    if (m.bedrockModelId !== id) (MODELS[m.id] as { bedrockModelId: string }).bedrockModelId = id;
+  }
+}
 
 export async function modelAccess(): Promise<ModelAccess> {
   if (cached && Date.now() - cached.at < CACHE_MS) return cached.value;
@@ -38,7 +58,29 @@ export async function modelAccess(): Promise<ModelAccess> {
     console.warn("model access unavailable, keeping last known", e);
     cached = { at: Date.now(), value: cached?.value ?? {} };
   }
+  applyResolvedIds(cached.value);
   return cached.value;
+}
+
+/** Comparable form of a Bedrock id: no region prefix, dots as dashes ("us.openai.gpt-6.1-sol" → "openai.gpt-6-1-sol"). */
+const bare = (id: string) => id.replace(/^(us|global|eu|apac)\./, "").replace(/\./g, "-").toLowerCase();
+
+/**
+ * Ids AWS lists that are this catalog model under another name: the same id with a date or
+ * version suffix ("anthropic.claude-opus-4-8-20261101-v1:0"), newest first, region profile first
+ * when the model needs one. Never a different model ("claude-opus-5" is not "claude-opus-5-5").
+ */
+export function matchingIds(catalogId: string, listed: readonly { id: string; callId: string }[]): string[] {
+  const want = bare(catalogId);
+  // Only a date and/or a version: "-20261101", "-20261101-v1:0", "-v1", "-v1:0", "-1:0".
+  const suffix = /^(-\d{8})?(-v\d+(:\d+)?|-\d+:\d+)?$/;
+  return listed
+    .filter((l) => {
+      const b = bare(l.id);
+      return b === want || (b.startsWith(want) && b.length > want.length && suffix.test(b.slice(want.length)));
+    })
+    .sort((a, b) => b.id.localeCompare(a.id))
+    .map((l) => l.callId);
 }
 
 /** Pending models confirmed callable. Empty if unknown, so nothing unverified is ever offered. */
@@ -105,12 +147,10 @@ export async function uncataloguedModels(): Promise<{ id: string; name: string; 
     }));
 }
 
-async function discover(before: Discovered, now: string): Promise<{ discovered: Discovered; newlyCallable: string[] }> {
-  const list = await uncataloguedModels().catch((e) => {
-    console.warn("model discovery unavailable", (e as Error).name);
-    return null;
-  });
+async function discover(before: Discovered, now: string, list: Awaited<ReturnType<typeof uncataloguedModels>> | null, claimed: ReadonlySet<string>): Promise<{ discovered: Discovered; newlyCallable: string[] }> {
   if (!list) return { discovered: before, newlyCallable: [] };
+  // Ids that turned out to be a catalog model under another name aren't "new models".
+  list = list.filter((m) => !claimed.has(m.callId));
   const discovered: Discovered = {};
   const newlyCallable: string[] = [];
   // Providers Codaq already offers come first (a new Claude matters more than an unknown vendor),
@@ -144,22 +184,42 @@ export async function checkModelAccess(): Promise<{ access: ModelAccess; granted
   const next: ModelAccess = {};
   const granted: string[] = [];
   const lost: string[] = [];
+  const listed = await uncataloguedModels().catch((e) => {
+    console.warn("model discovery unavailable", (e as Error).name);
+    return null;
+  });
+  const claimed = new Set<string>();
   for (const m of PENDING_MODELS) {
     const prev = before[m.id];
-    const r = await probe(m.bedrockModelId);
+    const catalogId = CATALOG_IDS[m.id]!;
+    // The catalog id first; when AWS refuses it as unknown, the same model under the id AWS lists.
+    let r = await probe(catalogId);
+    let callId: string | undefined;
+    if (!r.ok && !r.transient && listed) {
+      for (const alt of matchingIds(catalogId, listed).filter((id) => id !== catalogId).slice(0, 3)) {
+        claimed.add(alt);
+        const a = await probe(alt);
+        if (a.ok) {
+          r = a;
+          callId = alt;
+          break;
+        }
+      }
+    }
     // A throttle or timeout says nothing about access: keep the previous verdict.
     if (!r.ok && r.transient && prev) {
       next[m.id] = { ...prev, checkedAt: now, error: r.error };
       continue;
     }
-    next[m.id] = { ok: r.ok, checkedAt: now, ...(r.ok ? { since: prev?.ok ? prev.since : now } : { error: r.error }) };
+    next[m.id] = { ok: r.ok, checkedAt: now, ...(callId ? { callId } : {}), ...(r.ok ? { since: prev?.ok ? prev.since : now } : { error: r.error }) };
     if (r.ok && !prev?.ok) granted.push(m.id);
     if (!r.ok && prev?.ok) lost.push(m.id);
   }
-  const { discovered, newlyCallable } = await discover(beforeDiscovered, now);
+  const { discovered, newlyCallable } = await discover(beforeDiscovered, now, listed, claimed);
   await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...MODEL_ACCESS_KEY, type: "CONFIG", models: next, discovered, updatedAt: now } }));
   cached = { at: Date.now(), value: next };
-  for (const id of granted) await audit({ actor: "system:model-access", action: "MODEL_ACCESS_GRANTED", target: id, details: {} }).catch(() => undefined);
+  applyResolvedIds(next);
+  for (const id of granted) await audit({ actor: "system:model-access", action: "MODEL_ACCESS_GRANTED", target: id, details: next[id]?.callId ? { callId: next[id]!.callId } : {} }).catch(() => undefined);
   for (const id of lost) await audit({ actor: "system:model-access", action: "MODEL_ACCESS_LOST", target: id, details: { error: next[id]?.error } }).catch(() => undefined);
   for (const id of newlyCallable) await audit({ actor: "system:model-access", action: "MODEL_DISCOVERED", target: id, details: { name: discovered[id]?.name } }).catch(() => undefined);
   return { access: next, granted, lost, discovered, newlyCallable };

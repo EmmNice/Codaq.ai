@@ -3,11 +3,11 @@
  * a model from a plan; the change applies to new requests within seconds (platform config cache)
  * and, unless they opt out, every customer is emailed what changed.
  */
-import { MODELS, PLAN_ORDER, PLANS, SELECTABLE_MODELS, defaultPlanModels, limitsFor, normalizePlanModels, planModelChanges, type ModelId, type PlanId, type PlanModels } from "@codaq/core";
+import { MODELS, PLAN_ORDER, PLANS, SELECTABLE_MODELS, defaultPlanModels, limitsFor, modelReachable, normalizePlanModels, planModelChanges, type ModelId, type PlanId, type PlanModels } from "@codaq/core";
 import { z } from "zod";
 import { recentBroadcasts, startBroadcast } from "../lib/broadcast.js";
 import { HttpError } from "../lib/http.js";
-import { modelAccess } from "../lib/model-access.js";
+import { approvedModels, modelAccess } from "../lib/model-access.js";
 import { platformConfig, savePlatformConfig } from "../lib/platform-config.js";
 import { Reason, staffAudit } from "./common.js";
 import type { Staff } from "./rbac.js";
@@ -44,14 +44,23 @@ export async function planModelsOverview() {
 export async function updatePlanModels(staff: Staff, body: z.infer<typeof PlanModelsBody>) {
   const before = await platformConfig();
   const previous: PlanModels = before.planModels ?? defaultPlanModels();
-  const next = normalizePlanModels(body.planModels);
+  // Staff saw every model in the list, so their choice stands for all of them (none is added back).
+  const seen = SELECTABLE_MODELS.map((m) => m.id);
+  const next = normalizePlanModels(body.planModels, seen);
   const changes = planModelChanges(previous, next);
   if (!changes.length) throw new HttpError(400, "NO_CHANGES", "Nothing changed.");
 
-  await savePlatformConfig({ ...before, planModels: next }, staff.email);
+  await savePlatformConfig({ ...before, planModels: next, planModelsSeen: seen }, staff.email);
   const label = (id: ModelId) => MODELS[id]?.label ?? id;
   const readable = changes.map((c) => ({ planName: PLANS[c.plan].name, added: c.added.map(label), removed: c.removed.map(label) }));
-  const broadcast = body.notifyCustomers ? await startBroadcast("plan-models", readable, staff.email) : null;
+  // Customers only hear about models they can actually see: one still waiting for AWS is left out
+  // of the email (it appears on its plans by itself once AWS enables it).
+  const approved = await approvedModels().catch(() => [] as string[]);
+  const visible = (id: ModelId) => modelReachable(id, approved);
+  const announced = changes
+    .map((c) => ({ planName: PLANS[c.plan].name, added: c.added.filter(visible).map(label), removed: c.removed.filter(visible).map(label) }))
+    .filter((c) => c.added.length || c.removed.length);
+  const broadcast = body.notifyCustomers && announced.length ? await startBroadcast("plan-models", announced, staff.email) : null;
   await staffAudit(staff, "PLAN_MODELS_CHANGE", "plans", { reason: body.reason, changes, notified: Boolean(broadcast), broadcastId: broadcast?.id });
   return { planModels: next, changes: readable, broadcast };
 }
