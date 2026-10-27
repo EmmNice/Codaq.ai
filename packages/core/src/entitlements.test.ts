@@ -16,9 +16,9 @@ describe("models by plan (current access)", () => {
     expect(sorted(claude(modelsForPlan("PRO")))).toEqual(["claude-haiku-4-5", "claude-sonnet-4-6"]);
     expect(planAllowsModel("PRO", "claude-opus-4-6")).toBe(false);
   });
-  it("Scale adds Opus 4.6; Team has the same today", () => {
-    expect(sorted(claude(modelsForPlan("SCALE")))).toEqual(["claude-haiku-4-5", "claude-opus-4-6", "claude-sonnet-4-6"]);
-    expect(sorted(modelsForPlan("TEAM"))).toEqual(sorted(modelsForPlan("SCALE")));
+  it("Opus is on Team only (Codaq Max's models); Scale has Sonnet and Haiku", () => {
+    expect(sorted(claude(modelsForPlan("SCALE")))).toEqual(["claude-haiku-4-5", "claude-sonnet-4-6"]);
+    expect(sorted(claude(modelsForPlan("TEAM")))).toEqual(["claude-haiku-4-5", "claude-opus-4-6", "claude-sonnet-4-6"]);
   });
   it("models awaiting AWS access are hidden from every plan", () => {
     for (const p of ["FREE", "PRO", "SCALE", "TEAM"] as const) for (const id of ALL_PENDING) expect(modelsForPlan(p)).not.toContain(id);
@@ -26,15 +26,15 @@ describe("models by plan (current access)", () => {
 });
 
 describe("newer models once AWS enables them", () => {
-  it("Scale gets the newer Opus models; Team gets all of them; Pro and Free get none", () => {
+  it("Team gets all the newer models; Scale, Pro and Free get none", () => {
     expect(modelsForPlan("PRO", ALL_PENDING).filter((id) => ALL_PENDING.includes(id as ModelId))).toEqual([]);
     expect(modelsForPlan("FREE", ALL_PENDING).filter((id) => ALL_PENDING.includes(id as ModelId))).toEqual([]);
-    expect(sorted(modelsForPlan("SCALE", ALL_PENDING).filter((id) => ALL_PENDING.includes(id as ModelId)))).toEqual(["claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5"]);
+    expect(modelsForPlan("SCALE", ALL_PENDING).filter((id) => ALL_PENDING.includes(id as ModelId))).toEqual([]);
     expect(sorted(modelsForPlan("TEAM", ALL_PENDING).filter((id) => ALL_PENDING.includes(id as ModelId)))).toEqual(sorted(ALL_PENDING));
   });
-  it("Auto moves Scale heavy builds to Opus 5.5 and Team standard builds to Sonnet 5.5 when approved", () => {
-    expect(autoModelFor("SCALE", "agent", "heavy")).toBe("claude-opus-4-6");
-    expect(autoModelFor("SCALE", "agent", "heavy", ["claude-opus-5-5"])).toBe("claude-opus-5-5");
+  it("plans without Opus never get it from Auto; Team heavy builds and standard builds use the newest when approved", () => {
+    expect(autoModelFor("SCALE", "agent", "heavy")).toBe("claude-sonnet-4-6");
+    expect(autoModelFor("TEAM", "agent", "heavy", ["claude-opus-5-5"])).toBe("claude-opus-5-5");
     expect(autoModelFor("SCALE", "agent", "standard", ALL_PENDING)).toBe("claude-sonnet-4-6");
     expect(autoModelFor("TEAM", "agent", "standard", ALL_PENDING)).toBe("claude-sonnet-5-5");
     expect(autoModelFor("PRO", "agent", "heavy", ALL_PENDING)).toBe("claude-sonnet-4-6");
@@ -61,9 +61,9 @@ describe("routing respects the plan", () => {
     for (const mode of ["chat", "agent"] as const)
       for (const c of ["light", "standard", "heavy"] as const) expect(planAllowsModel("PRO", autoModelFor("PRO", mode, c, ALL_PENDING))).toBe(true);
     expect(decideRoute({ ...base, plan: "PRO" }).model).toBe("claude-sonnet-4-6");
-    // Auto is Codaq Pro on every plan: Opus only when Scale/Team choose Codaq Max.
+    // Auto is Codaq Pro on every plan: Opus only when Team chooses Codaq Max.
     expect(decideRoute({ ...base, plan: "SCALE" }).model).toBe("claude-sonnet-4-6");
-    expect(decideRoute({ ...base, plan: "SCALE", requestedModel: "codaq-max" }).model).toBe("claude-opus-4-6");
+    expect(decideRoute({ ...base, plan: "TEAM", requestedModel: "codaq-max" }).model).toBe("claude-opus-4-6");
   });
   it("requesting a locked model is refused with the plan it needs", () => {
     expect(() => decideRoute({ ...base, plan: "FREE", requestedModel: "claude-sonnet-4-6" })).toThrow(PlanModelError);
@@ -71,7 +71,7 @@ describe("routing respects the plan", () => {
       decideRoute({ ...base, plan: "PRO", requestedModel: "claude-opus-4-6" });
       throw new Error("should have thrown");
     } catch (e) {
-      expect((e as PlanModelError).requiredPlan).toBe("SCALE");
+      expect((e as PlanModelError).requiredPlan).toBe("TEAM");
     }
     expect(decideRoute({ ...base, plan: "PRO", requestedModel: "claude-haiku-4-5" }).model).toBe("claude-haiku-4-5");
   });
