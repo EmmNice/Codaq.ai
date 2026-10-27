@@ -73,7 +73,7 @@ import { vetDependencies, weeklyDownloads } from "../agent/packages.js";
 import type { BrowserReport, BrowserRequest } from "../agent/browser-check.js";
 import { plainToolNames, runAgentLoop, securityFixText, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
 import { featureFailures, testFeatures, TESTER_MODEL, type FeatureTestReport } from "../agent/feature-test.js";
-import { formatUsd, libraryNotes, taskChanges } from "@codaq/core";
+import { formatUsd, libraryNotes, rateForPlan, taskChanges } from "@codaq/core";
 import { TOOL_AGENT_SYSTEM_PROMPT } from "../agent/tool-prompt.js";
 import { gitCredential } from "../lib/git-auth.js";
 import { recordActivity } from "../lib/activity.js";
@@ -283,8 +283,10 @@ export async function runToolAgent(
   const media = { chargeMicro: 0, rawMicro: 0, images: 0, edits: 0, designs: [] as { url: string; name: string; format: string; width: number; height: number }[] };
   const logos = { count: 0, calls: 0, inputTokens: 0, outputTokens: 0, rawMicro: 0, chargeMicro: 0 };
   let lastModelCharge = 0; // latest cumulative model charge reported by the loop (onCharge)
+  // Media made after the last model call must still be billed if the worker dies: meter it now.
+  const meterNow = () => void recordMetered(job.sub, job.generationId, Math.min(reservedMicro, spentSoFar()));
   const spentSoFar = () =>
-    lastModelCharge + review.chargeMicro + media.chargeMicro + (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0);
+    lastModelCharge + router.chargeMicro + review.chargeMicro + media.chargeMicro + (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0);
   const imageTools =
     !byok && capability("imageGeneration") && imageGenerationConfigured()
       ? {
@@ -298,6 +300,7 @@ export async function runToolAgent(
             const img = await generateImage({ ...req, aspectRatio: req.aspectRatio as AspectRatio, projectId: job.projectId, rate });
             media.chargeMicro += img.chargeMicro;
             media.rawMicro += img.rawMicro;
+            meterNow();
             return { url: img.url };
           },
           editImage: async (req: { action: ImageEdit; image: string; search?: string; prompt?: string }) => {
@@ -308,6 +311,7 @@ export async function runToolAgent(
             const out = await editImage({ action: req.action, image: bytes, search: req.search, prompt: req.prompt, projectId: job.projectId, rate });
             media.chargeMicro += out.chargeMicro;
             media.rawMicro += out.rawMicro;
+            meterNow();
             return { url: out.url };
           },
           // Rendering a design is free (our browser check); only the images in it are billed.
@@ -408,7 +412,10 @@ export async function runToolAgent(
         }
       : {};
   // Realistic clips (Luma Ray2): Console policy, real cost × markup, Ask-first asks before each one.
-  const clipPolicy = (await platformConfig().catch(() => null))?.videoClips;
+  const clipCfg = await platformConfig().catch(() => null);
+  const clipPolicy = clipCfg?.videoClips;
+  // Clips never sell below the plan's own rate (Pay as you go 4×) or the margin floor.
+  const clipMarkupX = clipCfg ? Math.max(clipCfg.videoClips.markupX, multiplierOf(rateForPlan(clipCfg, config.plan))) : 3;
   const clips = { count: 0 };
   const clipTools =
     !byok && clipConfigured() && clipPolicy?.enabled && clipPolicy.maxPerTask > 0 && (!clipPolicy.paidPlansOnly || isPaidPlan(config.plan))
@@ -418,12 +425,13 @@ export async function runToolAgent(
             if (clips.count >= clipPolicy.maxPerTask) throw new Error(`Clip limit for this task reached (${clipPolicy.maxPerTask}).`);
             // Standard by default: 5 s at 540p, unless the customer asked for HD or a longer clip.
             Object.assign(req, clipSpec(job.prompt, req, clipPolicy.allowHd));
-            const price = clipCharge(req.duration, req.resolution, clipPolicy.markupX);
+            const price = clipCharge(req.duration, req.resolution, clipMarkupX);
             // Clips are paid as their own line from the balance (they cost more than a task's budget).
             // Autonomous mode only makes one when the user asked for video in this request.
             if (autonomous && !/\b(video|clip|footage|reel|b-?roll|animation|animate|commercial|ad)\b/i.test(job.prompt)) throw new Error("The user didn't ask for a video in this request, so don't generate a paid clip.");
             const balance = (await getProfile(job.sub))?.balanceMicro ?? 0;
-            if (balance - reservedMicro < price.chargeMicro) throw new Error(`This clip costs ${formatUsd(price.chargeMicro)} and the balance doesn't cover it. Tell the user, and offer a create_video motion video instead (a few cents).`);
+            // The task's reservation is already out of balanceMicro, so compare directly.
+            if (balance < price.chargeMicro) throw new Error(`This clip costs ${formatUsd(price.chargeMicro)} and the balance doesn't cover it. Tell the user, and offer a create_video motion video instead (a few cents).`);
             const decision = await approve({ key: `clip:${clips.count}`, kind: "paid-media", title: `Generate a ${req.duration.replace("s", "-second")} AI video clip (${req.resolution}) for ${formatUsd(price.chargeMicro)}`, detail: req.prompt.slice(0, 300) });
             if (decision !== "approved") throw new Error("The user didn't approve the clip. Don't generate it; offer a create_video motion video instead.");
             clips.count++;
@@ -441,8 +449,8 @@ export async function runToolAgent(
               if (paid.charged > 0) await refundUsage(job.sub, paid.charged, chargeKey, "video clip not affordable");
               throw new Error(`This clip costs ${formatUsd(price.chargeMicro)} and the balance doesn't cover it.`);
             }
-            await stream(`+ Generating a ${req.duration} video clip (takes 1-5 minutes)\n`);
             try {
+              await stream(`+ Generating a ${req.duration} video clip (takes 1-5 minutes)\n`);
               const r = await generateClip({ ...req, aspectRatio: req.aspectRatio as (typeof CLIP_ASPECTS)[number], startImage: start, projectId: job.projectId, deadline: Math.min(hard - 120_000, Date.now() + 9 * 60_000) });
               await addStats({ video_clips: 1, video_clip_raw_micro: price.rawMicro }).catch(() => undefined);
               return { url: r.url, seconds: r.seconds, resolution: req.resolution, chargedMicro: price.chargeMicro };
@@ -934,8 +942,9 @@ export async function runToolAgent(
         // Crash-safe metering: if the function is stopped mid-task, the sweeper settles at this amount
         // (model work so far + workspace time + design reviews) instead of $0.
         onCharge: (modelCharge) =>
-          recordMetered(job.sub, job.generationId, Math.min(reservedMicro, (lastModelCharge = modelCharge) + review.chargeMicro + media.chargeMicro + (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0))),
-        budgetMicro: () => reservedMicro - (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0) - review.chargeMicro - usedMicro(),
+          recordMetered(job.sub, job.generationId, Math.min(reservedMicro, (lastModelCharge = modelCharge) + router.chargeMicro + review.chargeMicro + media.chargeMicro + (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0))),
+        // The routing call is part of the bill, so it comes out of the task's budget too.
+        budgetMicro: () => reservedMicro - router.chargeMicro - (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0) - review.chargeMicro - usedMicro(),
         deadline: Math.min(startedAt + AGENT_DEADLINE_MS[complexity], hard),
         hardDeadline: hard,
         // Heavy (full-stack/commerce/dashboard) builds were hitting the 40-step cap mid-build in the
