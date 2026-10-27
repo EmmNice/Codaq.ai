@@ -36,5 +36,5 @@ Because this branch auto-deploys to `CodaqDev`, every new capability is **off by
 
 ## Waiting for a mobile OTA (2026-10-27)
 
-- Commit `8f0e94a`: model logos in the mobile unlock sheet, model picker and reply details (`mobile/src/components/model-logo.tsx`, react-native-svg only, no native change). Typecheck, lint and tests pass. Needs `node scripts/publish-update.mjs preview "Model logos"` by the agent holding the Expo token, then production when the owner says so.
+- Commit `8f0e94a` (model logos) shipped to `preview` on 2026-10-27 with commit `55db841` (workspace roles, design cards), update group `77fc07c6-b69c-4087-a43a-3a8e1f0d6dc0`. Production channel still waits for the owner.
 - The owner wants every change that affects the app to ship to mobile by OTA too: `.kiro/steering/mobile-ota.md`.
