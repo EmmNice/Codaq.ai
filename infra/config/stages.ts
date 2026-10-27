@@ -49,6 +49,8 @@ export interface StageConfig {
    * (docs/COORDINATION.md). Read by the services from the CODAQ_CAPABILITIES variable.
    */
   capabilities: Capabilities;
+  /** CloudWatch alarms (each one past AWS's free 10 costs $0.10 a month). Off for the lab test stack. */
+  alarms?: boolean;
   /**
    * Infrastructure-enforced egress lockdown for untrusted tasks (C1): isolated subnets + an
    * allowlisting proxy + VPC endpoints. Off until verified on a stage, because it's a VPC
@@ -160,6 +162,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     emailDomain: "lab.getcodaq.com",
     emailEnabled: false,
     capabilities: ALL,
+    alarms: false,
     egressLockdown: false,
     cognitoThreatProtection: "off",
     securityDefaultMode: "monitor",

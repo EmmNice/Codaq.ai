@@ -1,5 +1,8 @@
 import * as path from "node:path";
 import {
+  Aspects,
+  CfnCondition,
+  Fn,
   Aws,
   CfnOutput,
   Duration,
@@ -303,6 +306,21 @@ export class CodaqStack extends Stack {
     alarm("WorkerErrors", platform.functions.worker.metricErrors({ period: Duration.minutes(5) }), 5, "AI generation worker: 5+ errors in 5 minutes");
     alarm("WorkerThrottles", platform.functions.worker.metricThrottles({ period: Duration.minutes(5) }), 5, "AI generation worker throttled (Lambda concurrency)");
     alarm("AppErrors", platform.functions.app.metricErrors({ period: Duration.minutes(5) }), 10, "Customer API: 10+ errors in 5 minutes");
+
+    // Stages without alarms (lab): every alarm, in this stack and its nested stacks, is left out
+    // with a false condition, so nothing referencing them has to change.
+    if (config.alarms === false) {
+      const offIn = new Map<Stack, CfnCondition>();
+      Aspects.of(this).add({
+        visit(n) {
+          if (!(n instanceof cw.CfnAlarm || n instanceof cw.CfnCompositeAlarm)) return;
+          const st = Stack.of(n);
+          let c = offIn.get(st);
+          if (!c) offIn.set(st, (c = new CfnCondition(st, "AlarmsOff", { expression: Fn.conditionEquals("alarms", "off-on-this-stage") })));
+          n.cfnOptions.condition = c;
+        },
+      });
+    }
 
     // Alert delivery (email + automated delivery check) and the remaining alarms.
     const workerLogs = platform.functions.worker.logGroup;
