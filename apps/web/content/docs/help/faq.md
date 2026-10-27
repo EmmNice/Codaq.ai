@@ -48,7 +48,7 @@ The web app's API is documented in [API overview](/docs/developers/api-overview)
 
 ## Is there a mobile app?
 
-Yes, a companion app for iOS and Android with the core loop: chat with the agent, preview and publish. Billing, the code editor, workspaces and integrations are on the web.
+Yes, a companion mobile app (coming soon) with the core loop: chat with the agent, preview and publish. Billing, the code editor, workspaces and integrations are on the web.
 
 ## Which countries can pay?
 

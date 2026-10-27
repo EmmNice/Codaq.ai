@@ -98,7 +98,7 @@ export async function submitApplication(sub: string, who: { email: string; usern
           muted("You can check your application any time on the Ambassadors page."),
         ].join("\n"),
       }),
-      text: `Thank you, ${first}!\n\nWe're so happy you want to be a Codaq Ambassador. Our team reads every application personally and will get back to you by email soon.\n\nJoin the community: ${COMMUNITY_URL}\n\nYou can check your application on the Ambassadors page. ${links.appUrl}/ambassadors`,
+      text: `Thank you, ${first}!\n\nWe're so happy you want to be a Codaq Ambassador. Our team reads every application personally and will get back to you by email soon.\n\nJoin the community: ${COMMUNITY_URL}\n\nYou can check your application on the Ambassadors page. ${links.appUrl}/ambassadors/apply`,
     },
   }).catch(() => undefined);
   return view(item);
