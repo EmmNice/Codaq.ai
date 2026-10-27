@@ -6,7 +6,7 @@
  */
 import { SendEmailCommand, SESv2Client } from "@aws-sdk/client-sesv2";
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { OUTREACH_LIMITS, OUTREACH_VARIABLES, renderOutreach, templateProblems, type OutreachSegment } from "@codaq/core";
+import { OUTREACH_EXAMPLE, OUTREACH_LIMITS, OUTREACH_STARTERS, OUTREACH_VARIABLES, renderOutreach, templateProblems, type OutreachSegment } from "@codaq/core";
 import { z } from "zod";
 import { ddb, newId, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
@@ -93,6 +93,7 @@ export async function outreachHome(staff: Staff) {
     canManage: staff.perms.has("staff:manage"),
     policy: config.outreach,
     variables: OUTREACH_VARIABLES,
+    starters: OUTREACH_STARTERS,
     templates: (tpls.Items ?? []).map(({ PK: _p, SK: _s, GSI2PK: _g, GSI2SK: _k, ...t }) => t),
     campaigns: campaigns.map(({ body: _b, ...c }) => c),
   };
@@ -122,14 +123,24 @@ export async function previewOutreach(staff: Staff, b: z.infer<typeof PreviewBod
   const sender = profile?.outreachSender ?? { name: staff.name ?? "Codaq team", email: "", replyTo: staff.email };
   const audience = await previewAudience(b.segment as OutreachSegment);
   const policy = (await platformConfig()).outreach;
-  const samples = problems.length
-    ? []
-    : await Promise.all(audience.sample.map(async (p) => ({ to: p.email, ...(await renderFor({ id: "preview", subject: b.subject, body: b.body, sender }, p)) })));
+  // Nobody matches (or a brand-new stage): still show the email, filled in for an example customer.
+  const people = audience.sample.length ? audience.sample : [{ sub: "example", email: "ada@example.com", name: OUTREACH_EXAMPLE.name, customerId: OUTREACH_EXAMPLE.customerId, plan: OUTREACH_EXAMPLE.plan, company: OUTREACH_EXAMPLE.company }];
+  const samples = problems.length ? [] : await Promise.all(people.map(async (p) => ({ to: p.email, example: !audience.sample.length, ...(await renderFor({ id: "preview", subject: b.subject, body: b.body, sender }, p)) })));
   return {
     problems,
-    audience: { count: Math.min(audience.count, policy.maxRecipientsPerCampaign), matched: audience.count, complete: audience.complete, excluded: audience.excluded, cappedAt: audience.count > policy.maxRecipientsPerCampaign ? policy.maxRecipientsPerCampaign : null },
+    blockers: await sendBlockers(profile?.outreachSender, policy.postalAddress),
+    audience: { count: Math.min(audience.count, policy.maxRecipientsPerCampaign), matched: audience.count, complete: audience.complete, excluded: audience.excluded, cappedAt: audience.count > policy.maxRecipientsPerCampaign ? policy.maxRecipientsPerCampaign : null, customers: audience.scanned },
     samples: samples.map(({ unsubscribeUrl: _u, ...s }) => s),
   };
+}
+
+/** What still stops this person from sending, in plain words (empty when they can send). */
+async function sendBlockers(sender: { email: string } | undefined, postalAddress: string): Promise<string[]> {
+  const out: string[] = [];
+  if (!sender) out.push("You don't have a sender identity yet: a super admin sets it in Outreach → Senders & access.");
+  else if (!(await senderVerified(sender.email).catch(() => false))) out.push(`${sender.email} isn't verified for sending yet: its domain needs its email DNS records (DKIM) set up.`);
+  if (!postalAddress) out.push("The company's postal address is missing: add it in Platform settings → Outreach.");
+  return out;
 }
 
 /** Sends the email to the caller's own reply-to inbox, rendered with their own details. */

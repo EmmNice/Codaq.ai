@@ -192,7 +192,7 @@ export async function previewAudience(segment: OutreachSegment, maxScan = 5000) 
     scanned += page.rows.length;
     cursor = page.next ?? undefined;
   } while (cursor && scanned < maxScan);
-  return { count, sample, excluded, complete: !cursor };
+  return { count, sample, excluded, complete: !cursor, scanned };
 }
 
 // ── Rendering ──────────────────────────────────────────────────────────────────────

@@ -55,3 +55,16 @@ describe("outreach permission", () => {
     expect(hasPermission(permissionsForRoles(["GROWTH_ADMIN"]), "staff:manage")).toBe(false);
   });
 });
+
+describe("starter templates", () => {
+  it("every starter is valid and reads like a personal note", async () => {
+    const { OUTREACH_STARTERS } = await import("./outreach.js");
+    expect(OUTREACH_STARTERS.length).toBeGreaterThanOrEqual(5);
+    for (const t of OUTREACH_STARTERS) {
+      expect(templateProblems(t.subject, t.body), t.id).toEqual([]);
+      expect(t.body.length).toBeLessThan(900);
+      expect(t.body).toMatch(/\{\{sender_first_name\}\}\s*$/);
+      expect(t.body).not.toMatch(/—/);
+    }
+  });
+});
