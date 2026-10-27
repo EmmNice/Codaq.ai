@@ -7,7 +7,7 @@
  * any workspace container time. Everything that stops the task (budget, time, limit, loop, model
  * error) is reported, never hidden.
  */
-import { brandBlock, readBrand } from "../agent/brand.js";
+import { BRAND_FILE, brandBlock, brandFile, deriveBrand, readBrand } from "../agent/brand.js";
 import { customerSecurity } from "@codaq/core";
 import { wantsNoFileChanges } from "../agent/scope.js";
 import { chargeUsage, refundUsage } from "../lib/ledger.js";
@@ -863,7 +863,9 @@ export async function runToolAgent(
   const libNotes = libraryNotes(job.prompt, files);
   if (libNotes) userText = `${userText}\n\n${libNotes}`;
   // The brand the project already has, so a deck or graphics made later match the website.
-  const brand = readBrand(files);
+  // A project with a website but no kit yet (older projects): read it from the site so a deck or
+  // graphics still match.
+  const brand = readBrand(files) ?? deriveBrand(files);
   if (brand) userText = `${userText}\n\n${brandBlock(brand, files)}`;
   if (job.attached?.preamble) userText = `${userText}\n\n${job.attached.preamble}`;
   if (job.continuation) {
@@ -1055,6 +1057,15 @@ export async function runToolAgent(
     reason: result.stopped,
   });
 
+  // Every website leaves with a brand kit (the agent usually writes it; if not, it's read from the site),
+  // so the next deck, graphic or video matches without guessing.
+  if (!readOnly && result.stopped !== "user" && hasWebEntry(ctx.files) && !readBrand(ctx.files)) {
+    const kit = deriveBrand(ctx.files);
+    if (kit) {
+      ctx.files[BRAND_FILE] = brandFile(kit);
+      ctx.changed.add(BRAND_FILE);
+    }
+  }
   // Save changed files as a new version (dependency vetting adds pinned-version patches).
   const changed = [...ctx.changed].filter((p) => startFiles[p] !== ctx.files[p]);
   const manifests = Object.fromEntries(Object.entries(ctx.files).filter(([p]) => /(^|\/)(package\.json|requirements(-\w+)?\.txt)$/.test(p)));
