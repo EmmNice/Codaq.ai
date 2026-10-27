@@ -47,7 +47,20 @@ export function steerPoller(sub: string, generationId: string) {
 export type PermissionDecision = "approved" | "denied";
 
 export async function putDecision(sub: string, generationId: string, requestId: string, decision: PermissionDecision) {
-  await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...permKey(generationId, requestId), sub, decision, decidedAt: nowIso(), ttl: ttlIn(6 * 3600) } }));
+  // Only the task's own user can answer, and another account can't overwrite their answer.
+  await ddb
+    .send(
+      new PutCommand({
+        TableName: env.tableName,
+        Item: { ...permKey(generationId, requestId), sub, decision, decidedAt: nowIso(), ttl: ttlIn(6 * 3600) },
+        ConditionExpression: "attribute_not_exists(PK) OR #s = :sub",
+        ExpressionAttributeNames: { "#s": "sub" },
+        ExpressionAttributeValues: { ":sub": sub },
+      }),
+    )
+    .catch((e) => {
+      if ((e as { name?: string }).name !== "ConditionalCheckFailedException") throw e;
+    });
 }
 
 /**
