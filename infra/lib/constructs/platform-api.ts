@@ -297,6 +297,9 @@ export class PlatformApi extends Construct {
     // Timeout and agent deadlines both come from @codaq/core (limits.ts), so they can't drift apart.
     const worker = fn("Worker", "worker/generate.ts", "main", { timeout: Duration.seconds(WORKER_TIMEOUT_SECONDS), memorySize: 1024 })
       .addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName, SECRETS_KEY_ID: props.userSecretsKey.keyArn, ...gitEnv });
+    // Long tasks: a part that runs out of time starts the next part itself (worker/handoff.ts). By
+    // name, so the function doesn't depend on its own ARN.
+    worker.addToRolePolicy(new iam.PolicyStatement({ actions: ["lambda:InvokeFunction"], resources: [`arn:aws:lambda:${Aws.REGION}:${Aws.ACCOUNT_ID}:function:${resourceName(config, "worker")}`] }));
     props.projectsBucket.grantReadWrite(worker);
     // request_secret: the worker reads a key the user just saved back into the workspace env.
     // push_to_repo refreshes the owner's GitHub/GitLab sign-in (encrypt) with the app secret.

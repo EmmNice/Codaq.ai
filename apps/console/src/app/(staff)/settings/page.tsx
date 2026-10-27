@@ -378,6 +378,11 @@ export default function SettingsPage() {
                       Real cost per second of video: $0.75 at 540p, $1.50 at 720p. A 5-second 540p clip is ${(3.75 * draft.videoClips.markupX).toFixed(2)} to the customer at this price. Its own line on their balance; Ask-first tasks ask before each clip. Clips are 5 s at 540p unless the customer asks for longer or HD.
                     </span>
                   </fieldset>
+                  <label className="block max-w-xs">
+                    <span className="text-xs font-medium text-slate-2">Long tasks: parts per task</span>
+                    <input type="number" min={1} max={6} step={1} value={draft.longTaskParts} onChange={(e) => setDraft({ ...draft, longTaskParts: Number(e.target.value) })} className={cn(inputClass, "mt-1.5 font-mono")} />
+                    <span className="mt-1 block text-[11px] text-slate">A task that runs out of time (about 15 minutes) carries on in a new run, up to this many runs in all. Each run is reserved and charged like a task and counts toward spending limits. 1 = never continue.</span>
+                  </label>
                   <fieldset className="space-y-2 rounded-lg border border-line-soft p-3">
                     <legend className="px-1 text-xs font-medium text-slate-2">Regression runs (recorded agent tasks)</legend>
                     {(

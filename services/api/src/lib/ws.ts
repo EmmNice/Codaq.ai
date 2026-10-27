@@ -18,9 +18,11 @@ export type ServerMessage =
       chargedMicro: number;
       balanceMicro: number;
       files: string[];
-      stopped?: "balance" | "user" | "limit";
+      stopped?: "balance" | "user" | "limit" | "time";
       mode?: "chat" | "agent";
       message?: string;
+      /** Long tasks: this part ran out of time and the task carries on as `generationId` (a resume follows). */
+      continues?: { generationId: string; part: number; maxParts: number };
       /** Security gate report for the saved files (chat-mode replies keep the older { findings, summary }). */
       security?: GateReportView | { findings: Finding[]; summary: { high: number; medium: number; low: number } };
       /** Verified by the platform after the reply (build check), never claimed by the model. */

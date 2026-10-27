@@ -13,7 +13,9 @@ export type ServerMessage =
       chargedMicro: number;
       balanceMicro: number;
       files: string[];
-      stopped?: "balance" | "user" | "limit";
+      stopped?: "balance" | "user" | "limit" | "time";
+      /** Long tasks: this part ran out of time; the task carries on as `generationId` (a resume follows). */
+      continues?: { generationId: string; part: number; maxParts: number };
       mode?: "chat" | "agent";
       message?: string;
       security?: SecurityReport;

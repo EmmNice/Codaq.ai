@@ -338,6 +338,21 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
           return;
         }
         case "done": {
+          if (m.continues) {
+            // A long task carries on in a new part: show this part's saved turn and follow the
+            // next one (its resume fills it in). Unread messages went to the next part on the server.
+            setBalance(m.balanceMicro);
+            setPermission(null);
+            setQuestion(null);
+            setSecret(null);
+            setSteers([]);
+            await load().catch(() => undefined);
+            streamText.current = "";
+            lastEventAt.current = Date.now();
+            task.current = { generationId: m.continues.generationId, baselineCreatedAt: latestCreatedAt.current, startedAt: Date.now() };
+            setStream({ ...cur, generationId: m.continues.generationId, stage: "routing", plan: [], message: "", writing: null, filesWritten: [], created: [], summarizing: false, costMicro: 0 });
+            return;
+          }
           setBalance(m.balanceMicro);
           const unapplied = m.stopped === "user" ? [] : steersRef.current.filter((s) => s.status !== "applied");
           if (m.stopped === "balance") setNotice({ kind: "upgrade", text: "Generation paused: your balance ran out." });
