@@ -278,7 +278,7 @@ export function decideRoute(input: {
   /** Staff's plan → model lists, when changed from the defaults. */
   planModels?: PlanModels;
 }): RouteDecision {
-  const plan = input.plan ?? "SCALE";
+  const plan = input.plan ?? "TEAM"; // only tests omit it; the worker always passes the real plan
   const approved = input.approvedModels ?? [];
   // A Codaq mode is a manual choice and the plan must include it. Auto is separate: Codaq picks the
   // best model for each task, capped below Max (Auto never runs at full capacity by default).

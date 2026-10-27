@@ -51,7 +51,7 @@ Every error has a stable `error` code and a `message` written for people. This l
 | `NO_CREDIT` / `INVALID_KEY` | Your own API key is out of credit or was rejected by the provider. Fix it with the provider, or switch to Codaq's models. |
 | `PAYG_NOT_AVAILABLE` | Pay as you go is available once you've had a paid plan. Choose a plan first. |
 | `MODEL_NOT_IN_PLAN` | The model you chose isn't on your plan. Choose a mode or upgrade. |
-| `MODE_NOT_IN_PLAN` | The AI mode you chose isn't on your plan (for example Codaq Max needs Scale). Choose another mode or upgrade. |
+| `MODE_NOT_IN_PLAN` | The AI mode you chose isn't on your plan (for example Codaq Max needs Team). Choose another mode or upgrade. |
 | `WORKSPACE_LIMIT`, `MEMBER_LIMIT` (admins and developers), `PROJECT_LIMIT`, `PUBLISH_LIMIT`, `RUN_LIMIT` | A plan limit is reached. |
 | `ROLE_FORBIDDEN` | Your workspace role doesn't allow this (for example a Viewer editing, or a Developer publishing). `details.role` and `details.permission` say which. |
 | `VIEWER_LIMIT` | The workspace already has 50 viewers. |
