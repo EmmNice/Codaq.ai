@@ -7,6 +7,7 @@
  * any workspace container time. Everything that stops the task (budget, time, limit, loop, model
  * error) is reported, never hidden.
  */
+import { brandBlock, readBrand } from "../agent/brand.js";
 import { customerSecurity } from "@codaq/core";
 import { wantsNoFileChanges } from "../agent/scope.js";
 import { chargeUsage, refundUsage } from "../lib/ledger.js";
@@ -861,6 +862,9 @@ export async function runToolAgent(
   // Current library versions and usage for what this request needs (only those; keeps it short).
   const libNotes = libraryNotes(job.prompt, files);
   if (libNotes) userText = `${userText}\n\n${libNotes}`;
+  // The brand the project already has, so a deck or graphics made later match the website.
+  const brand = readBrand(files);
+  if (brand) userText = `${userText}\n\n${brandBlock(brand, files)}`;
   if (job.attached?.preamble) userText = `${userText}\n\n${job.attached.preamble}`;
   if (job.continuation) {
     userText = `${userText}\n\n${job.continuation.handoff}`;

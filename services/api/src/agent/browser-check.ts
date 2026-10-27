@@ -21,7 +21,9 @@ export type BrowserAction =
   | { type: "clickText"; text: string; optional?: boolean }
   | { type: "fill"; selector: string; value: string }
   | { type: "press"; key: string }
-  | { type: "wait"; ms: number };
+  | { type: "wait"; ms: number }
+  /** Open an in-app route (HashRouter), e.g. "/deck" for a page nothing links to. */
+  | { type: "route"; path: string };
 
 export interface BrowserRequest {
   files: FileMap;
@@ -140,7 +142,9 @@ export function resolvesPrivate(hostname: string): Promise<boolean> {
 
 export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport> {
   const started = Date.now();
-  const build = buildApp(req.files, "preview");
+  // The preview swaps HashRouter for in-memory history (no real URL in the editor), so a check
+  // that opens a route directly builds the app the way it's published (hash history) instead.
+  const build = buildApp(req.files, req.actions?.some((a) => a.type === "route") ? "publish" : "preview");
   const buildErrors = build.errors.map((e) => `${e.file}: ${e.message}`);
   const empty = { pageErrors: [], consoleErrors: [], failedRequests: [], rendered: false, text: "", actionErrors: [], horizontalOverflowPx: 0, imageCount: 0, brokenImages: [] };
   if (buildErrors.length || !build.entry) {
@@ -210,6 +214,13 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
     for (const a of (req.actions ?? []).slice(0, 20)) {
       try {
         if (a.type === "click") await page.click(a.selector, { timeout: 5000 } as never);
+        else if (a.type === "route") {
+          if (!/^\/[\w\-/]{0,100}$/.test(a.path)) throw new Error(`Not an in-app route: ${a.path}`);
+          await page.evaluate((path) => {
+            location.hash = `#${path}`;
+          }, a.path);
+          await new Promise((r) => setTimeout(r, 800));
+        }
         else if (a.type === "clickText") {
           const clicked = await page.evaluate((pattern) => {
             const re = new RegExp(pattern, "i");
