@@ -232,8 +232,9 @@ export class CodaqStack extends Stack {
       staffPoolId: staff.userPool.userPoolId,
       emailEnv: email.env(config),
       siteOrigins: [web.url, ...config.extraPlatformOrigins],
+      siteUrl: web.url,
     });
-    outreach.grantAdmin(admin.handler, config);
+    outreach.grantAdmin(admin.handler, config, web.url);
     admin.handler.addToRolePolicy(new iam.PolicyStatement({ actions: ["lambda:InvokeFunction"], resources: [`arn:aws:lambda:${Aws.REGION}:${Aws.ACCOUNT_ID}:function:${regressionFunctionName(config)}`] }));
     // Connect Bachs registers <PUBLIC_API_URL>/billing/webhook.
     admin.handler.addEnvironment("PUBLIC_API_URL", platform.httpUrl);

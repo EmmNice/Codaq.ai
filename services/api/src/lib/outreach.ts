@@ -69,6 +69,8 @@ const campaignKey = (id: string) => ({ PK: `OUTREACH#${id}`, SK: "META" });
 const recipientKey = (id: string, sub: string) => ({ PK: `OUTREACH#${id}`, SK: `R#${sub}` });
 const emailHash = (email: string) => createHash("sha256").update(email.trim().toLowerCase()).digest("hex").slice(0, 32);
 const unsubKey = (email: string) => ({ PK: `OUTREACH_UNSUB#${emailHash(email)}`, SK: "UNSUB" });
+/** Where outreach links point: the address the Codaq site is served on today (getcodaq.com isn't live yet). */
+export const outreachSiteUrl = () => (process.env.OUTREACH_SITE_URL || env.publicSiteUrl).replace(/\/$/, "");
 export const outreachQueueUrl = () => `https://sqs.${process.env.AWS_REGION ?? "us-east-1"}.amazonaws.com/${env.required("OUTREACH_ACCOUNT_ID")}/${env.required("OUTREACH_QUEUE_NAME")}`;
 
 // ── Sender identity ───────────────────────────────────────────────────────────────
@@ -183,13 +185,13 @@ export function valuesFor(p: ProfileRow, sender: OutreachSender): Partial<Record
     plan_name: PLANS[(p.plan as PlanId) ?? "FREE"]?.name ?? "",
     sender_name: sender.name,
     sender_first_name: firstNameOf(sender.name),
-    app_url: env.publicSiteUrl,
+    app_url: outreachSiteUrl(),
   };
 }
 
 export async function renderFor(c: Pick<Campaign, "id" | "subject" | "body" | "sender">, p: ProfileRow) {
   const policy = (await platformConfig()).outreach;
-  const url = `${env.publicSiteUrl}/unsubscribe?t=${encodeURIComponent(await unsubscribeToken(p.sub, c.id))}`;
+  const url = `${outreachSiteUrl()}/unsubscribe?t=${encodeURIComponent(await unsubscribeToken(p.sub, c.id))}`;
   return { ...renderOutreach({ subject: c.subject, body: c.body }, valuesFor(p, c.sender), policy, url), unsubscribeUrl: url };
 }
 
