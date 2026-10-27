@@ -166,3 +166,9 @@ export function settlementOf(heldMicro: number, shareMicro: number, chargeMicro:
   const expiredMicro = stale ? Math.max(0, heldMicro - chargeMicro) - (share - boughtUsed) : 0;
   return { balanceDelta, purchasedDelta: -boughtUsed, heldDelta: -share, expiredMicro: Math.max(0, expiredMicro) };
 }
+
+/** Yearly billing: 12 months at 10% off, charged once a year. */
+export const YEARLY_DISCOUNT = 0.1;
+export function yearlyPriceMicro(monthlyMicro: number): number {
+  return Math.round(monthlyMicro * 12 * (1 - YEARLY_DISCOUNT));
+}

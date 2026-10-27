@@ -97,9 +97,14 @@ export async function queryShards(opts: {
       return { pk, at, items: r.items, lastKey: r.lastKey };
     }),
   );
+  // Merge in sort-key order (plain code-unit order, like DynamoDB's for these ASCII keys). Ties go
+  // by partition, then by the order DynamoDB returned them in, so the items of each partition on a
+  // page are always a prefix of what was read from it (the cursor relies on that).
   const dir = opts.forward ? 1 : -1;
-  const order = (x: Item, y: Item) => String(x[skAttr] ?? "").localeCompare(String(y[skAttr] ?? "")) * dir || `${x.PK}|${x.SK}`.localeCompare(`${y.PK}|${y.SK}`) * dir;
-  const merged = reads.flatMap((r) => r.items.map((item) => ({ pk: r.pk, item }))).sort((a, b) => order(a.item, b.item));
+  const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const merged = reads
+    .flatMap((r, pi) => r.items.map((item, idx) => ({ pk: r.pk, item, pi, idx })))
+    .sort((a, b) => cmp(String(a.item[skAttr] ?? ""), String(b.item[skAttr] ?? "")) * dir || a.pi - b.pi || a.idx - b.idx);
   const page = merged.slice(0, opts.limit);
   const keyOf = (it: Item): Item => ({ PK: it.PK, SK: it.SK, [pkAttr]: it[pkAttr], [skAttr]: it[skAttr] });
   const next: ShardCursor = { v: 1, s: {} };

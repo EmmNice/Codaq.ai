@@ -1,5 +1,5 @@
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { canonicalEmail, FREE_SIGNUP_CREDIT, keys, purchasedShareOf, safeRate, staleSettlement, type LedgerKind, type UserProfile } from "@codaq/core";
+import { canonicalEmail, FREE_SIGNUP_CREDIT, keys, purchasedShareOf, safeRate, settlementOf, type LedgerKind, type UserProfile } from "@codaq/core";
 import { ddb, isConditionalFailure, newId, nowIso, today, ttlIn } from "./db.js";
 import { customerIdReservation, generateCustomerId } from "./customer-id.js";
 import { env } from "./env.js";
@@ -203,6 +203,26 @@ const SPEND_DAY_KEY = (sub: string, day: string) => ({ PK: `SPEND#${sub}`, SK: `
 export const SPEND_MONTH_KEY = (sub: string, month: string) => ({ PK: `SPEND#${sub}`, SK: `MONTH#${month}` });
 export const thisMonth = (d = new Date()) => d.toISOString().slice(0, 7);
 
+export type CreditState = Pick<UserProfile, "balanceMicro" | "purchasedMicro" | "heldPurchasedMicro" | "creditEpoch">;
+/** Bought credit on hold by running tasks (part of purchasedMicro, not in the balance). */
+export const heldOf = (p: Pick<UserProfile, "heldPurchasedMicro"> | null | undefined) => Math.max(0, Number(p?.heldPurchasedMicro ?? 0));
+
+/**
+ * A condition that the credit figures are still the ones a bought share was worked out from (so
+ * two tasks starting at once can't both count the same bought credit). Accounts without bought
+ * credit only need it to stay that way, so their writes don't conflict with each other.
+ */
+export function sameCreditState(p: CreditState): { expr: string; values: Record<string, number> } {
+  if (!(Number(p.purchasedMicro ?? 0) > 0)) return { expr: "(attribute_not_exists(purchasedMicro) OR purchasedMicro <= :csP)", values: { ":csP": 0 } };
+  const h = heldOf(p);
+  return {
+    expr: `balanceMicro = :csB AND purchasedMicro = :csP AND ${h > 0 ? "heldPurchasedMicro = :csH" : "(attribute_not_exists(heldPurchasedMicro) OR heldPurchasedMicro = :csH)"}`,
+    values: { ":csB": p.balanceMicro, ":csP": Number(p.purchasedMicro), ":csH": h },
+  };
+}
+const sameState = (a: CreditState | null | undefined, b: CreditState | null | undefined) =>
+  Boolean(a && b) && a!.balanceMicro === b!.balanceMicro && Number(a!.purchasedMicro ?? 0) === Number(b!.purchasedMicro ?? 0) && heldOf(a) === heldOf(b) && Number(a!.creditEpoch ?? 0) === Number(b!.creditEpoch ?? 0);
+
 export class SpendingCapError extends Error {
   readonly code = "SPENDING_CAP";
   constructor(public readonly capMicro: number, public readonly usedMicro: number) {
@@ -325,7 +345,8 @@ export async function reserve(input: {
   let held = profileNow;
   for (let attempt = 0; ; attempt++) {
   const epoch = Number(held?.creditEpoch ?? 0);
-  const purchasedShareMicro = input.free || !held ? 0 : purchasedShareOf(amountMicro, held.balanceMicro, held.purchasedMicro);
+  const purchasedShareMicro = input.free || !held ? 0 : purchasedShareOf(amountMicro, held.balanceMicro, held.purchasedMicro, heldOf(held));
+  const cs = held ? sameCreditState(held) : { expr: "attribute_exists(PK)", values: {} };
   try {
     await ddb.send(
       new TransactWriteCommand({
@@ -334,14 +355,18 @@ export async function reserve(input: {
             Update: {
               TableName: env.tableName,
               Key: keys.user(sub),
+              // The hold's bought share stays counted as bought credit (heldPurchasedMicro) until it settles.
               UpdateExpression:
-                "SET balanceMicro = balanceMicro - :amt, reservedMicro = reservedMicro + :amt, activeGenerations = activeGenerations + :one, updatedAt = :now",
+                "SET balanceMicro = balanceMicro - :amt, reservedMicro = reservedMicro + :amt, activeGenerations = activeGenerations + :one, updatedAt = :now ADD heldPurchasedMicro :share",
               // Restricted accounts can't start work; throttled ones run one task at a time.
-              // The period check makes a renewal landing mid-reservation retry with fresh values.
+              // The period and credit-state checks make a renewal or another task landing in
+              // between retry with fresh values.
               ConditionExpression:
-                "#status = :active AND balanceMicro >= :amt AND balanceMicro >= :min AND activeGenerations < :maxc AND (attribute_not_exists(restrictedUntil) OR restrictedUntil < :now OR (restrictionLevel = :thr AND activeGenerations < :one)) AND (attribute_not_exists(creditEpoch) OR creditEpoch = :ep)",
+                `#status = :active AND balanceMicro >= :amt AND balanceMicro >= :min AND activeGenerations < :maxc AND (attribute_not_exists(restrictedUntil) OR restrictedUntil < :now OR (restrictionLevel = :thr AND activeGenerations < :one)) AND (attribute_not_exists(creditEpoch) OR creditEpoch = :ep) AND ${cs.expr}`,
               ExpressionAttributeNames: { "#status": "status" },
               ExpressionAttributeValues: {
+                ...cs.values,
+                ":share": purchasedShareMicro,
                 ":ep": epoch,
                 ":amt": amountMicro,
                 ":min": input.minBalanceMicro,
@@ -433,11 +458,14 @@ export async function reserve(input: {
       await new Promise((r) => setTimeout(r, 25 + Math.random() * 75 * (attempt + 1)));
       continue;
     }
-    if (attempt < 5 && rs[0]?.Code === "ConditionalCheckFailed") {
-      // The plan renewed (or ended) between reading the profile and reserving: retry on the new period.
+    if (attempt < 6 && rs[0]?.Code === "ConditionalCheckFailed") {
+      // The credit figures moved (a renewal, another task) between reading and reserving: retry
+      // with fresh values. A real refusal (out of credit, daily ceiling, too many tasks…) then
+      // fails again on unchanged figures and is reported for what it is.
       const fresh = await getProfile(sub);
-      if (fresh && Number(fresh.creditEpoch ?? 0) !== epoch) {
+      if (fresh && !sameState(fresh, held)) {
         held = fresh;
+        await new Promise((r) => setTimeout(r, 10 + Math.random() * 40 * (attempt + 1)));
         continue;
       }
     }
@@ -549,7 +577,7 @@ export async function settle(input: {
   let shortfall = 0;
   const resvItem = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: keys.reservation(sub, generationId), ConsistentRead: true }))).Item;
 
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     const profile = await getProfile(sub);
     if (!profile) throw new Error("Profile missing at settle");
     const extra = charge - reservedMicro;
@@ -559,11 +587,14 @@ export async function settle(input: {
     }
     // A hold from an earlier plan period (the plan renewed or ended while it ran): that period's
     // plan credit is gone, so only the unused bought share comes back, still as bought credit.
+    // The hold's bought share is released: what the task used is no longer bought credit, the
+    // rest is bought credit in the balance again.
     const epoch = Number(profile.creditEpoch ?? 0);
     const stale = typeof resvItem?.creditEpoch === "number" && resvItem.creditEpoch !== epoch;
-    const st = stale ? staleSettlement(reservedMicro, Number(resvItem?.purchasedShareMicro ?? 0), charge) : null;
-    const delta = st ? st.balanceDelta : reservedMicro - charge; // refund (+) or extra charge (−) to balance
-    const expiredMicro = st ? Math.max(0, reservedMicro - charge - st.purchasedDelta) : 0;
+    const st = settlementOf(reservedMicro, Number(resvItem?.purchasedShareMicro ?? 0), charge, stale);
+    const delta = st.balanceDelta; // refund (+) or extra charge (−) to balance
+    const expiredMicro = st.expiredMicro;
+    const shareMoves = st.purchasedDelta !== 0 || st.heldDelta !== 0;
     try {
       await ddb.send(
         new TransactWriteCommand({
@@ -581,13 +612,13 @@ export async function settle(input: {
                 Key: keys.user(sub),
                 UpdateExpression:
                   "SET balanceMicro = balanceMicro + :delta, reservedMicro = reservedMicro - :resv, activeGenerations = activeGenerations - :one, updatedAt = :now ADD lifetimeSpendMicro :charge, lifetimeRawCostMicro :raw, promptCount :one" +
-                  (st?.purchasedDelta ? ", purchasedMicro :pd" : ""),
+                  (shareMoves ? ", purchasedMicro :pd, heldPurchasedMicro :hd" : ""),
                 // DynamoDB conditions can't do arithmetic: "balance + delta >= 0" ⇔ "balance >= -delta".
                 // The period check makes a renewal landing mid-settle retry with the new period.
                 ConditionExpression: "balanceMicro >= :need AND (attribute_not_exists(creditEpoch) OR creditEpoch = :ep)",
                 ExpressionAttributeValues: {
                   ":ep": epoch,
-                  ...(st?.purchasedDelta ? { ":pd": st.purchasedDelta } : {}),
+                  ...(shareMoves ? { ":pd": st.purchasedDelta, ":hd": st.heldDelta } : {}),
                   ":delta": delta,
                   ":need": Math.max(0, -delta),
                   ":resv": reservedMicro,
@@ -779,10 +810,20 @@ export async function chargeUsage(input: { sub: string; kind: LedgerKind; charge
     ddb.send(new UpdateCommand({ TableName: env.tableName, Key: keys.statsDay(day), UpdateExpression: rawExpr, ExpressionAttributeValues: { ":e": -raw } })).catch((e) => console.error("usage cap rollback failed", e));
 
   let profile = first;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    // Charged before the work (enforce): all or nothing, so nothing is charged and refunded for
+    // work that won't happen. After the work: what the balance allows, the rest is shortfall.
+    if (enforce && profile.balanceMicro < input.chargeMicro) {
+      await rollbackRaw();
+      return { charged: 0, shortfall: input.chargeMicro, duplicate: false };
+    }
     const take = Math.max(0, Math.min(profile.balanceMicro, input.chargeMicro));
     const shortfall = input.chargeMicro - take;
     const now = nowIso();
+    // Plan credit is spent first; the bought credit this uses is spent (no longer bought credit).
+    const epoch = Number(profile.creditEpoch ?? 0);
+    const share = purchasedShareOf(take, profile.balanceMicro, profile.purchasedMicro, heldOf(profile));
+    const cs = sameCreditState(profile);
     try {
       await ddb.send(
         new TransactWriteCommand({
@@ -791,7 +832,7 @@ export async function chargeUsage(input: { sub: string; kind: LedgerKind; charge
               Put: {
                 TableName: env.tableName,
                 // What a refund needs to undo this charge exactly (period, bought share, counters).
-                Item: { PK: `USAGECHARGE#${input.idempotencyKey}`, SK: "CHARGE", sub: input.sub, kind: input.kind, takenMicro: take, creditEpoch: Number(profile.creditEpoch ?? 0), purchasedShareMicro: purchasedShareOf(take, profile.balanceMicro, profile.purchasedMicro), spendDay: day, ...(capMonth ? { capMonth } : {}), createdAt: now, ttl: ttlIn(400 * 86400) },
+                Item: { PK: `USAGECHARGE#${input.idempotencyKey}`, SK: "CHARGE", sub: input.sub, kind: input.kind, takenMicro: take, creditEpoch: epoch, purchasedShareMicro: share, spendDay: day, ...(capMonth ? { capMonth } : {}), createdAt: now, ttl: ttlIn(400 * 86400) },
                 ConditionExpression: "attribute_not_exists(PK)",
               },
             },
@@ -799,12 +840,14 @@ export async function chargeUsage(input: { sub: string; kind: LedgerKind; charge
               Update: {
                 TableName: env.tableName,
                 Key: keys.user(input.sub),
-                UpdateExpression: "SET balanceMicro = balanceMicro - :take, updatedAt = :now ADD lifetimeSpendMicro :take, lifetimeRawCostMicro :raw",
-                ConditionExpression: enforce
-                  ? "attribute_exists(PK) AND balanceMicro >= :take AND #status = :active AND (attribute_not_exists(restrictedUntil) OR restrictedUntil < :now OR restrictionLevel = :thr)"
-                  : "attribute_exists(PK) AND balanceMicro >= :take",
+                UpdateExpression: "SET balanceMicro = balanceMicro - :take, updatedAt = :now ADD lifetimeSpendMicro :take, lifetimeRawCostMicro :raw" + (share ? ", purchasedMicro :negShare" : ""),
+                // Same plan period and credit figures as read (a renewal or a task settling in
+                // between makes this retry with fresh values).
+                ConditionExpression:
+                  `attribute_exists(PK) AND balanceMicro >= :take AND (attribute_not_exists(creditEpoch) OR creditEpoch = :ep) AND ${cs.expr}` +
+                  (enforce ? " AND #status = :active AND (attribute_not_exists(restrictedUntil) OR restrictedUntil < :now OR restrictionLevel = :thr)" : ""),
                 ...(enforce ? { ExpressionAttributeNames: { "#status": "status" } } : {}),
-                ExpressionAttributeValues: { ":take": take, ":raw": raw, ":now": now, ...(enforce ? { ":active": "ACTIVE", ":thr": "throttled" } : {}) },
+                ExpressionAttributeValues: { ":take": take, ":raw": raw, ":now": now, ":ep": epoch, ...cs.values, ...(share ? { ":negShare": -share } : {}), ...(enforce ? { ":active": "ACTIVE", ":thr": "throttled" } : {}) },
               },
             },
             { Put: { TableName: env.tableName, Item: ledgerItem(input.sub, input.kind, -take, { ...input.details, rawMicro: raw, shortfallMicro: shortfall }) } },
@@ -880,6 +923,7 @@ export async function chargeUsage(input: { sub: string; kind: LedgerKind; charge
       }
       // The balance changed between the read and the write (a task settled): retry with the new balance.
       profile = p;
+      await new Promise((r) => setTimeout(r, 10 + Math.random() * 40 * (attempt + 1)));
     }
   }
   await rollbackRaw();
@@ -898,10 +942,12 @@ export async function refundUsage(sub: string, amountMicro: number, chargeKey: s
   for (let attempt = 0; attempt < 4; attempt++) {
     const profile = await getProfile(sub);
     if (!profile) return;
+    // The bought credit the charge used becomes bought credit again. After a renewal or plan end
+    // only that bought share comes back: the old period's plan credit is gone.
     const epoch = Number(profile.creditEpoch ?? 0);
     const stale = typeof charge?.creditEpoch === "number" && charge.creditEpoch !== epoch;
-    const st = stale ? staleSettlement(amountMicro, Number(charge?.purchasedShareMicro ?? 0), 0) : null;
-    const back = st ? st.balanceDelta : amountMicro;
+    const share = Math.max(0, Math.min(amountMicro, Number(charge?.purchasedShareMicro ?? 0)));
+    const back = stale ? share : amountMicro;
     try {
       await ddb.send(
         new TransactWriteCommand({
@@ -911,12 +957,12 @@ export async function refundUsage(sub: string, amountMicro: number, chargeKey: s
               Update: {
                 TableName: env.tableName,
                 Key: keys.user(sub),
-                UpdateExpression: "SET balanceMicro = balanceMicro + :amt, updatedAt = :now ADD lifetimeSpendMicro :neg" + (st?.purchasedDelta ? ", purchasedMicro :pd" : ""),
+                UpdateExpression: "SET balanceMicro = balanceMicro + :amt, updatedAt = :now ADD lifetimeSpendMicro :neg" + (share ? ", purchasedMicro :pd" : ""),
                 ConditionExpression: "attribute_exists(PK) AND (attribute_not_exists(creditEpoch) OR creditEpoch = :ep)",
-                ExpressionAttributeValues: { ":amt": back, ":neg": -amountMicro, ":ep": epoch, ":now": nowIso(), ...(st?.purchasedDelta ? { ":pd": st.purchasedDelta } : {}) },
+                ExpressionAttributeValues: { ":amt": back, ":neg": -amountMicro, ":ep": epoch, ":now": nowIso(), ...(share ? { ":pd": share } : {}) },
               },
             },
-            { Put: { TableName: env.tableName, Item: ledgerItem(sub, "USAGE_REFUND", back, { chargeKey, reason, ...(st ? { expiredPlanCreditMicro: amountMicro - back || undefined } : {}) }) } },
+            { Put: { TableName: env.tableName, Item: ledgerItem(sub, "USAGE_REFUND", back, { chargeKey, reason, ...(stale ? { expiredPlanCreditMicro: amountMicro - back || undefined } : {}) }) } },
           ],
         }),
       );
@@ -977,11 +1023,11 @@ export async function grantPlanCredits(input: {
   /** Bought pay-as-you-go credit that stays on top of the plan credit (see purchasedCreditKept). */
   purchasedKeptMicro?: number;
   /**
-   * The balance `purchasedKeptMicro` was worked out from. When given, the grant only applies if the
-   * balance is still that (a task settling in between would otherwise be overwritten) and throws
-   * BalanceMovedError so the caller recomputes.
+   * The credit figures `purchasedKeptMicro` was worked out from. When given, the grant only applies
+   * if they are unchanged (a task settling in between would otherwise be overwritten) and throws
+   * BalanceMovedError so the caller recomputes. Bought credit running tasks hold stays bought credit.
    */
-  expectBalanceMicro?: number;
+  expect?: CreditState;
   /**
    * A new credit period (renewal, new plan): holds from before it settle without returning old plan
    * credit. False for a switch between paid plans, where the old plan's credit carries over.
@@ -989,7 +1035,9 @@ export async function grantPlanCredits(input: {
   newPeriod?: boolean;
 }) {
   const kept = Math.max(0, input.purchasedKeptMicro ?? 0);
-  const expect = input.expectBalanceMicro;
+  const expect = input.expect;
+  const cs = expect ? sameCreditState(expect) : null;
+  const held = expect ? heldOf(expect) : 0;
   try {
   await ddb.send(
     new TransactWriteCommand({
@@ -1010,14 +1058,14 @@ export async function grantPlanCredits(input: {
             UpdateExpression:
               "SET balanceMicro = :bal, periodCreditsMicro = :c, purchasedMicro = :kept, #plan = :plan, GSI2PK = :g, currentPeriodEnd = :end, updatedAt = :now" +
               (input.newPeriod === false ? "" : " ADD creditEpoch :one"),
-            ConditionExpression: expect === undefined ? "attribute_exists(PK)" : "attribute_exists(PK) AND balanceMicro = :eb",
+            ConditionExpression: cs ? `attribute_exists(PK) AND balanceMicro = :eb AND (attribute_not_exists(creditEpoch) OR creditEpoch = :eEp) AND ${cs.expr}` : "attribute_exists(PK)",
             ExpressionAttributeNames: { "#plan": "plan" },
             ExpressionAttributeValues: {
               ...(input.newPeriod === false ? {} : { ":one": 1 }),
-              ...(expect === undefined ? {} : { ":eb": expect }),
+              ...(cs && expect ? { ":eb": expect.balanceMicro, ":eEp": Number(expect.creditEpoch ?? 0), ...cs.values } : {}),
               ":c": input.creditsMicro,
               ":bal": input.creditsMicro + kept,
-              ":kept": kept,
+              ":kept": kept + held,
               ":plan": input.plan,
               ":g": "USERS",
               ":end": input.periodEnd ?? null,
