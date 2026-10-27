@@ -1,5 +1,6 @@
 "use client";
 
+import { CustomerPicker } from "@/components/customer-picker";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -146,8 +147,8 @@ function NewCase({ onCancel }: { onCancel: () => void }) {
         </label>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block">
-            <span className="text-xs font-medium text-slate-2">Customer ID or email (optional)</span>
-            <input value={form.customer} onChange={(e) => setForm({ ...form, customer: e.target.value })} className={cn(inputClass, "mt-1.5 font-mono")} placeholder="cdq_… or name@example.com" />
+            <span className="text-xs font-medium text-slate-2">Customer (optional)</span>
+            <CustomerPicker value={form.customer} onChange={(v) => setForm({ ...form, customer: v })} />
           </label>
           <label className="block">
             <span className="text-xs font-medium text-slate-2">Support ticket ID (optional)</span>
