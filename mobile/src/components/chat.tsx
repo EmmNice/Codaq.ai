@@ -1,8 +1,9 @@
-import { formatCredits, formatElapsed, MODELS, MODES } from "@codaq/core";
+import { formatCredits, formatElapsed, MODELS, MODES, specOfPaths, type SpecSummary, type TimelineItem } from "@codaq/core";
 import { ModelLogo } from "./model-logo";
 import * as Clipboard from "expo-clipboard";
 import { timeAgo } from "@/lib/time";
 import { PlanPill, PlusMenu } from "./plus-menu";
+import { SpecBar, SpecCard } from "./spec-card";
 import { ArrowDown, ArrowUp, Check, ChevronDown, ClipboardList, Hammer, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, Share2, ShieldAlert, ShieldCheck, Sparkles, Copy } from "lucide-react-native";
 import { AttachmentChips, useAttachments } from "@/components/attachments";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -14,7 +15,6 @@ import { config } from "@/lib/config";
 import { useSession } from "@/lib/session";
 import { VoiceButton } from "@/components/voice-button";
 import { fonts, radius, useTheme } from "@/lib/theme";
-import type { TimelineItem } from "@codaq/core";
 import type { Notice, PendingPermission, PendingQuestion, PendingSecret, SentMessage, StreamState } from "@/lib/use-agent";
 import { LogoMark } from "./logo";
 import { Markdown } from "./markdown";
@@ -492,6 +492,8 @@ export function Chat({
   onBuildPlan,
   projectId,
   onStillBroken,
+  specs = [],
+  onRunSpec,
 }: {
   generations: Generation[];
   stream: StreamState | null;
@@ -510,8 +512,12 @@ export function Chat({
   paid: boolean;
   /** Plan mode starts on (Settings → AI & agent). */
   planDefault: boolean;
-  /** plan: Plan mode (a plan to approve, nothing is changed). */
-  onSend: (prompt: string, plan?: boolean, attachments?: string[]) => void;
+  /** plan: Plan mode (a plan to approve, nothing is changed). spec: Spec mode (requirements, design, tasks). */
+  onSend: (prompt: string, plan?: boolean, attachments?: string[], spec?: boolean) => void;
+  /** The project's specs (from its files), for the spec cards and the next-task bar. */
+  specs?: SpecSummary[];
+  /** Runs a spec task (prompt from @codaq/core runTaskPrompt / runAllTasksPrompt). */
+  onRunSpec?: (prompt: string) => void;
   onSteer: (text: string) => void;
   onStop: () => void;
   onDecide: (requestId: string, decision: "approved" | "denied") => void;
@@ -536,7 +542,17 @@ export function Chat({
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [prompt, setPrompt] = useState("");
-  const [planMode, setPlanMode] = useState(() => paid && planDefault);
+  const [planMode, setPlanModeRaw] = useState(() => paid && planDefault);
+  const [specMode, setSpecModeRaw] = useState(false);
+  // One or the other: a spec already contains its plan.
+  const setPlanMode = (on: boolean) => {
+    setPlanModeRaw(on);
+    if (on) setSpecModeRaw(false);
+  };
+  const setSpecMode = (on: boolean) => {
+    setSpecModeRaw(on);
+    if (on) setPlanModeRaw(false);
+  };
   const [details, setDetails] = useState<Generation | null>(null);
   const [fixed, setFixed] = useState<string | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
@@ -574,7 +590,7 @@ export function Chat({
     if (!p || disabled || attach.uploading) return;
     if (busy) onSteer(p);
     else {
-      onSend(p, paid && planMode, attach.ready.length ? attach.ready : undefined);
+      onSend(p, paid && planMode && !specMode, attach.ready.length ? attach.ready : undefined, paid && specMode);
       attach.clear();
     }
     // You sent something: show it and follow the reply.
@@ -685,6 +701,13 @@ export function Chat({
                 footer={<ReplyFooter g={g} onDetails={projectId && ((g.files ?? []).length > 0 || (g.steps?.length ?? 0) > 0) ? () => setDetails(g) : undefined} />}
               />
               )}
+              {g.intent === "spec"
+                ? (() => {
+                    const spec = specs.find((s) => s.name === specOfPaths(g.files ?? []));
+                    const latest = gi === generations.length - 1 && !stream;
+                    return spec ? <SpecCard spec={spec} onOpenFile={onOpenFile} onRun={latest && canBuild && onRunSpec ? onRunSpec : undefined} onEdit={latest && paid ? () => (setSpecMode(true), setPrompt(`Change the ${spec.name} spec: `)) : undefined} /> : null;
+                  })()
+                : null}
               {g.intent === "debug" && gi === generations.length - 1 && !stream && onStillBroken ? (
                 fixed === g.generationId ? (
                   <Text tone="success" style={{ fontSize: 12 }}>Great, marked as fixed.</Text>
@@ -794,6 +817,16 @@ export function Chat({
       ) : null}
       </View>
 
+      {!busy
+        ? (() => {
+            // The spec the conversation last worked on, else the first with open tasks; hidden when the latest reply's card offers it.
+            const recent = [...generations].reverse().map((g) => specOfPaths(g.files ?? [])).find(Boolean);
+            const spec = specs.find((s) => s.name === recent && s.next) ?? specs.find((s) => s.next);
+            const last = generations.at(-1);
+            if (!spec || (last?.intent === "spec" && specOfPaths(last.files ?? []) === spec.name)) return null;
+            return <SpecBar spec={spec} onRun={canBuild && !disabled ? onRunSpec : undefined} onOpen={() => onOpenFile(`${spec.dir}tasks.md`)} />;
+          })()
+        : null}
       <View style={{ padding: 12 }}>
         <View style={{ borderRadius: radius["2xl"], borderWidth: 1, borderColor: t.line, backgroundColor: t.obsidian, padding: 10 }}>
           <AttachmentChips items={attach.items} onRemove={attach.remove} />
@@ -818,10 +851,13 @@ export function Chat({
                 attachDisabled={attach.items.length >= 4}
                 planMode={planMode}
                 onPlanModeChange={paid && !busy ? setPlanMode : undefined}
+                specMode={specMode}
+                onSpecModeChange={paid && !busy ? setSpecMode : undefined}
                 onRepo={busy ? undefined : onPickRepo}
               />
               <ModelPicker value={model} onChange={onModelChange} disabled={busy} />
               {paid && planMode && !busy ? <PlanPill onOff={() => setPlanMode(false)} /> : null}
+              {paid && specMode && !busy ? <PlanPill label="Spec" onOff={() => setSpecMode(false)} /> : null}
             </View>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
             <VoiceButton disabled={busy} onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />

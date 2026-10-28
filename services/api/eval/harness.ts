@@ -214,7 +214,7 @@ export class Harness {
   }
 
   /** Sends one message the way the editor does and waits for the final result. */
-  async generate(projectId: string, prompt: string, opts: { model?: string; fixError?: string; securityFix?: boolean; timeoutMs?: number; stopAfterMs?: number } = {}) {
+  async generate(projectId: string, prompt: string, opts: { model?: string; fixError?: string; securityFix?: boolean; timeoutMs?: number; stopAfterMs?: number; extra?: Record<string, unknown> } = {}) {
     // Slowed down by the prompt-rate limit: wait it out like a person would, then send again.
     for (let attempt = 0; ; attempt++) {
       const r = await this.generateOnce(projectId, prompt, opts);
@@ -223,13 +223,13 @@ export class Harness {
     }
   }
 
-  private async generateOnce(projectId: string, prompt: string, opts: { model?: string; fixError?: string; securityFix?: boolean; timeoutMs?: number; stopAfterMs?: number }) {
+  private async generateOnce(projectId: string, prompt: string, opts: { model?: string; fixError?: string; securityFix?: boolean; timeoutMs?: number; stopAfterMs?: number; extra?: Record<string, unknown> }) {
     const wait = this.lastPrompt + MIN_GAP_MS - Date.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     this.lastPrompt = Date.now();
     const started = Date.now();
     const msgs = await this.ws(
-      [{ action: "generate", projectId, model: opts.model ?? "auto", prompt, ...(opts.fixError ? { fixError: opts.fixError } : {}), ...(opts.securityFix ? { securityFix: true } : {}) }],
+      [{ action: "generate", projectId, model: opts.model ?? "auto", prompt, ...(opts.fixError ? { fixError: opts.fixError } : {}), ...(opts.securityFix ? { securityFix: true } : {}), ...(opts.extra ?? {}) }],
       (m) => m.type === "done" || m.type === "error",
       opts.timeoutMs ?? 300_000,
       opts.stopAfterMs,

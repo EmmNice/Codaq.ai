@@ -11,7 +11,7 @@ import { BRAND_FILE, brandBlock, brandFile, deriveBrand, readBrand } from "../ag
 import { customerSecurity } from "@codaq/core";
 import { wantsNoFileChanges } from "../agent/scope.js";
 import { chargeUsage, refundUsage } from "../lib/ledger.js";
-import { isPaidPlan } from "@codaq/core";
+import { isPaidPlan, listSpecs, SPEC_ROOT } from "@codaq/core";
 import { platformConfig } from "../lib/platform-config.js";
 import { clipCharge, clipConfigured, clipSpec, generateClip, type CLIP_ASPECTS } from "../lib/video-clips.js";
 import { imageBlocks, type Attachment, type AttachmentInput } from "../lib/attachments.js";
@@ -91,7 +91,10 @@ import { plainProblems } from "./plain-problems.js";
 import { handoffText, preloadFiles, shouldContinue, type Continuation } from "./handoff.js";
 import { startLive, targets as liveTargets } from "../lib/live.js";
 import { sendTo } from "../lib/ws.js";
-import { applyAutofix, clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext } from "../agent/tools.js";
+import { applyAutofix, clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext, type WebTools } from "../agent/tools.js";
+import { SPEC_TASK_RULES, SPEC_TOOLS, specWriteBrief } from "../agent/spec.js";
+import { projectMap } from "../agent/project-map.js";
+import { maxSearchChargeMicro, packageInfo, readPage, SEARCH_MODEL, UNTRUSTED_NOTE, WEB_LIMITS, webSearch } from "../agent/web.js";
 import { appDatabaseEnv, countAppDatabases, DB_HELPER_JS, DSQL_RULES, provisionAppDatabase, sandboxDbVars } from "../lib/app-db.js";
 import { Workspace } from "../agent/sandbox.js";
 import { emailLinks, sendEmail } from "../lib/email.js";
@@ -147,6 +150,10 @@ export interface AgentJob {
   requestedModel?: string;
   /** Long tasks: this run continues a task that ran out of time (worker/handoff.ts). */
   continuation?: Continuation;
+  /** Spec mode: write a spec under .codaq/specs/ only (agent/spec.ts). */
+  spec?: boolean;
+  /** Running a spec's task(s) ("Run task 2…" or "Run all remaining tasks…"). */
+  specTask?: boolean;
 }
 
 const WEB_LANGS = /\.(jsx|tsx)$/;
@@ -162,6 +169,20 @@ const VIDEO_BUDGET_MICRO = 150_000;
 const USER_ENV_LIMIT = 40;
 /** Same failure in two runs: numbers (pixel sizes, counts) may differ slightly. */
 const normFailure = (f: string) => f.replace(/\d+/g, "#").toLowerCase();
+
+/** Lines added or changed across the project (new lines that weren't in the file before). */
+export function changedLines(before: Record<string, string>, after: Record<string, string>): number {
+  let n = 0;
+  for (const [p, c] of Object.entries(after)) {
+    const old = before[p];
+    if (old === c) continue;
+    const had = new Set((old ?? "").split("\n").map((l) => l.trim()));
+    for (const l of c.split("\n")) if (l.trim() && !had.has(l.trim())) n++;
+  }
+  return n;
+}
+/** A change this small (a text, a colour, a link) is judged on doing what was asked, not on a design review. */
+export const DESIGN_REVIEW_MIN_CHANGED_LINES = 25;
 const hasWebEntry = (files: FileMap) => Boolean(buildApp(files, "preview").entry);
 const workspaceLanguage = (files: FileMap): "node" | "python" | "go" =>
   Object.keys(files).some((p) => p.endsWith("go.mod")) ? "go" : Object.keys(files).some((p) => p.endsWith("requirements.txt") || p.endsWith(".py")) ? "python" : "node";
@@ -374,6 +395,48 @@ export async function runToolAgent(
           },
         }
       : {};
+  // Web search, page reading and package lookups (capability "webTools", agent/web.ts). Reading
+  // pages and registries is free; searches are billed like images (Codaq pays Bedrock for them,
+  // so not on a task paid with the user's own key, and not in Codaq-paid security rounds).
+  const webUse = { searches: 0, reads: 0, inputTokens: 0, outputTokens: 0, rawMicro: 0, chargeMicro: 0 };
+  const pageCache = new Map<string, { title: string; text: string; status: number; url: string }>();
+  const countRead = (key: string) => {
+    if (pageCache.has(key)) return;
+    if (webUse.reads >= WEB_LIMITS.fetches) throw new Error(`Page read limit for this task reached (${WEB_LIMITS.fetches}). Work with what you've read.`);
+    webUse.reads++;
+  };
+  const webTools: WebTools | undefined = capability("webTools")
+    ? {
+        ...(!freeTask && !byok
+          ? {
+              search: async (query: string) => {
+                if (webUse.searches >= WEB_LIMITS.searches) throw new Error(`Web search limit for this task reached (${WEB_LIMITS.searches}). Read the sources you already have with fetch_url.`);
+                if (spentSoFar() + maxSearchChargeMicro(rate) > reservedMicro) throw new Error("Not enough task budget left for a web search.");
+                webUse.searches++;
+                const r = await webSearch(query, { rate, signal: AbortSignal.timeout(Math.max(5_000, Math.min(45_000, hard - Date.now() - 30_000))) });
+                media.chargeMicro += r.usage.chargeMicro;
+                media.rawMicro += r.usage.rawMicro;
+                webUse.chargeMicro += r.usage.chargeMicro;
+                webUse.rawMicro += r.usage.rawMicro;
+                webUse.inputTokens += r.usage.inputTokens;
+                webUse.outputTokens += r.usage.outputTokens;
+                meterNow();
+                return { answer: r.answer, sources: r.sources };
+              },
+            }
+          : {}),
+        fetch: async (url: string, offset: number) => {
+          countRead(url);
+          const page = await readPage(url, offset, pageCache);
+          return { ...page, note: UNTRUSTED_NOTE };
+        },
+        packageInfo: async (name: string, ecosystem: "npm" | "pypi", version?: string) => {
+          countRead(`pkg:${ecosystem}:${name}:${version ?? ""}`);
+          pageCache.set(`pkg:${ecosystem}:${name}:${version ?? ""}`, { title: "", text: "", status: 200, url: "" });
+          return { ...(await packageInfo(name, ecosystem, version)), note: UNTRUSTED_NOTE };
+        },
+      }
+    : undefined;
   // A project linked to a repository the owner connected by signing in: the agent can push.
   const link = (project as { importedFrom?: { host?: string; repo?: string; ref?: string } }).importedFrom;
   const repoTools =
@@ -603,6 +666,8 @@ export async function runToolAgent(
 
   // "Don't change the app's files": project files are read-only for this task (agent/scope.ts).
   const readOnly = !freeTask && !job.securityFix && wantsNoFileChanges(job.prompt);
+  // Spec mode: only the spec's Markdown changes, so the app's checks, design review and brand kit don't apply.
+  const specMode = Boolean(job.spec) && !freeTask;
   const ctx: ToolContext = {
     readOnly,
     media: mediaTools,
@@ -620,6 +685,8 @@ export async function runToolAgent(
     popularity: weeklyDownloads,
     ask: (q) => ask(q),
     requestSecret,
+    web: webTools,
+    ...(specMode ? { allowTools: SPEC_TOOLS, writeScope: SPEC_ROOT } : {}),
   };
   // Component docs over MCP: only staff-allowlisted servers, only with the capability on.
   if (capability("componentDocs")) {
@@ -644,6 +711,7 @@ export async function runToolAgent(
     run_command: "Running", start_server: "Starting the server", http_request: "Testing an endpoint", server_logs: "Reading server logs",
     check_build: "Checking the build", check_in_browser: "Opening it in a browser", prepare_deployment: "Checking deployment readiness", git_status: "Reviewing changes",
     find_images: "Choosing images", generate_image: "Creating an image", edit_image: "Editing an image", create_graphic: "Designing your graphic", create_logo: "Designing your logo", rename_file: "Renaming", look_at_page: "Looking at the page", ask_user: "Asking you", request_permission: "Asking for permission", provision_database: "Setting up your database", request_secret: "Asking for a key", add_module: "Adding a tested module", use_template: "Starting from a tested template",
+    web_search: "Searching the web", fetch_url: "Reading a web page", package_info: "Looking up a package",
   };
   // The customer's timeline (shared by web and mobile): sent live and saved with the task.
   const timeline: TimelineItem[] = [];
@@ -715,8 +783,11 @@ export async function runToolAgent(
   const fixTask = route.intent === "debug" || Boolean(job.prompt.match(/\b(fix|bug|broken|error|not working|doesn'?t work)\b/i));
   // A fix is judged on the error going away, not on looks: a design review there turns "fix the
   // routes" into a redesign nobody asked for (eval dbg-routes, 2026-10-27).
-  const wantsDesignReview = !freeTask && !byok && !fixTask && !job.fix && (modeSpec ? modeSpec.designReview : true) && planOk(REVIEW_MODEL) && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
-  const wantsHeal = capability("visualHeal") && !freeTask && !byok && !job.fix && planOk(REVIEW_MODEL) && (route.intent === "build" || route.intent === "change");
+  // One task of a spec is a step towards the feature, not the finished app: judging its looks or
+  // its features pushed a "set up the data" task into building every page (eval spec-live, 2026-10-28).
+  const partialSpecTask = Boolean(job.specTask) && !/^Run all remaining tasks/i.test(job.prompt);
+  const wantsDesignReview = !freeTask && !specMode && !partialSpecTask && !byok && !fixTask && !job.fix && (modeSpec ? modeSpec.designReview : true) && planOk(REVIEW_MODEL) && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
+  const wantsHeal = capability("visualHeal") && !freeTask && !specMode && !partialSpecTask && !byok && !job.fix && planOk(REVIEW_MODEL) && (route.intent === "build" || route.intent === "change");
   const restoreHeal = (snap: { files: FileMap; changed: Set<string>; deleted: Set<string> }) => {
     ctx.files = { ...snap.files };
     ctx.changed = new Set(snap.changed);
@@ -763,23 +834,37 @@ export async function runToolAgent(
   };
   /** The same checks on the files as they were when the task started (once per task). */
   let baseline: Promise<string[]> | null = null;
-  const baselineUiFailures = () =>
-    (baseline ??= (async () => {
-      if (!hasWebEntry(startFiles) || buildApp(startFiles, "preview").errors.length) return [];
-      const [b, mobile] = await Promise.all([
-        browserCheck({ files: startFiles, audit: true }),
-        browserCheck({ files: startFiles, viewport: { width: 390, height: 844 }, audit: true }).catch(() => null),
-      ]);
-      return uiFailures(b, mobile);
-    })().catch(() => [] as string[]));
+  const checkStart = async () => {
+    if (!hasWebEntry(startFiles) || buildApp(startFiles, "preview").errors.length) return [];
+    const [b, mobile] = await Promise.all([
+      browserCheck({ files: startFiles, audit: true }),
+      browserCheck({ files: startFiles, viewport: { width: 390, height: 844 }, audit: true }).catch(() => null),
+    ]);
+    return uiFailures(b, mobile);
+  };
+  const baselineUiFailures = () => (baseline ??= checkStart().catch(() => [] as string[]));
+  // Layout checks (overlaps, gaps, slow images) can differ between two runs of the same page. Before
+  // a failure the start didn't show becomes this task's repair round, the start is checked once
+  // more, so a flaky reading of an old problem doesn't send the agent rewriting code nobody asked about
+  // (eval scope-preexisting, 2026-10-28: 2 repair rounds on a footer-text change).
+  let rechecked = false;
+  const recheckBaseline = async (): Promise<string[]> => {
+    const first = await baselineUiFailures();
+    if (rechecked) return first;
+    rechecked = true;
+    const again = await checkStart().catch(() => [] as string[]);
+    const merged = [...new Set([...first, ...again])];
+    baseline = Promise.resolve(merged);
+    return merged;
+  };
 
   const verify = async (): Promise<Verification> => {
     const failures: string[] = [];
     const report: Record<string, unknown> = {};
     // Nothing in the project changed and the task wasn't a fix: the app is exactly what the user
     // already had, so checking it would only push repair rounds (and edits) nobody asked for.
-    if ((ctx.changed.size === 0 && ctx.deleted.size === 0 && route.intent !== "debug" && route.intent !== "test" && !job.prompt.match(/\b(fix|bug|broken|error|not working)\b/i)) || readOnly) {
-      report.skipped = readOnly ? "read-only request" : "no project changes";
+    if ((ctx.changed.size === 0 && ctx.deleted.size === 0 && route.intent !== "debug" && route.intent !== "test" && !job.prompt.match(/\b(fix|bug|broken|error|not working)\b/i)) || readOnly || specMode) {
+      report.skipped = readOnly ? "read-only request" : specMode ? "spec only" : "no project changes";
       return { ok: true, failures: [], report };
     }
     // Instant fixes first, so the platform never fails a build over a slip it can fix itself.
@@ -811,7 +896,8 @@ export async function runToolAgent(
           // is a fix): they're reported to the user instead of pushing repair rounds.
           // A preview-error fix (job.fix) is about that error only, so it's scoped the same way.
           if (ui.length && (!fixTask || job.fix)) {
-            const before = await baselineUiFailures();
+            let before = await baselineUiFailures();
+            if (ui.some((f) => !before.map(normFailure).includes(normFailure(f)))) before = await recheckBaseline();
             const known = new Set(before.map(normFailure));
             const preexisting = ui.filter((f) => known.has(normFailure(f)));
             if (preexisting.length) {
@@ -862,7 +948,7 @@ export async function runToolAgent(
 
           // Feature test: a tester uses the app like a visitor and reports features that look done
           // but don't work. Only once the page is mechanically clean, at most twice per task.
-          const wantsFeatureTest = !freeTask && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
+          const wantsFeatureTest = !freeTask && !partialSpecTask && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
           if (failures.length === 0 && wantsFeatureTest && qa.runs < 2 && hard - Date.now() > 150_000) {
             qa.runs++;
             await stream("Testing the features like a visitor would…\n");
@@ -886,7 +972,10 @@ export async function runToolAgent(
 
           // Design review on the real screenshots — only once the mechanical checks are clean, and
           // at most twice per task (initial + after one repair) to keep cost bounded.
-          if (failures.length === 0 && wantsDesignReview && review.runs < 2 && b.screenshot && mobile?.screenshot) {
+          // A small edit to an existing app (a footer text, a colour) isn't a redesign: no design review,
+          // which otherwise pushed full restyles onto one-line changes (eval scope-preexisting, 2026-10-28).
+          const designScope = route.intent === "build" || Object.keys(startFiles).length === 0 || changedLines(startFiles, ctx.files) >= DESIGN_REVIEW_MIN_CHANGED_LINES;
+          if (failures.length === 0 && wantsDesignReview && designScope && review.runs < 2 && b.screenshot && mobile?.screenshot) {
             review.runs++;
             // Long pages: also show the reviewer the middle, so weak sections below the hero are caught.
             const long = (b.pageHeight ?? 0) > 1600;
@@ -962,12 +1051,17 @@ export async function runToolAgent(
   const brand = readBrand(files) ?? deriveBrand(files);
   if (brand) userText = `${userText}\n\n${brandBlock(brand, files)}`;
   if (job.attached?.preamble) userText = `${userText}\n\n${job.attached.preamble}`;
+  // Project map (stack, entry points, exports, routes, endpoints, local imports): the agent orients
+  // without a round of list/read calls. A long task's later part has the hand-off's map instead.
+  const map = job.continuation ? "" : projectMap(files);
+  if (map) userText = `${userText}\n\n${map}`;
   if (job.continuation) {
     userText = `${userText}\n\n${job.continuation.handoff}`;
     const pre = preloadFiles(ctx.files, job.continuation.recent ?? []);
     if (pre.text) userText = `${userText}\n\n${pre.text}`;
     for (const p of pre.paths) ctx.read.add(p);
   }
+  if (specMode) userText = `${userText}\n\n${specWriteBrief(files)}`;
   if (readOnly) userText = `${userText}\n\n(Codaq: the user asked for no changes to the project, so its files are read-only in this task. Deliver what they asked without editing files.)`;
   if (freeTask) {
     await onEvent({ kind: "verify", text: "Scanning for security problems" });
@@ -996,7 +1090,7 @@ export async function runToolAgent(
   try {
    try {
     result = await runAgentLoop(
-      { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish"), designSystem: capability("visualEditor") }), history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
+      { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish"), designSystem: capability("visualEditor"), webTools: Boolean(webTools) }) + (specMode || listSpecs(files).length ? SPEC_TASK_RULES : ""), history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
       {
         converse: async (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => {
           // E6: Stop also aborts the in-flight model call (a call can run for a minute), not just the next turn.
@@ -1036,7 +1130,7 @@ export async function runToolAgent(
         verify,
         onEvent,
         // Verified finish (capability): the agent checks its own last change before the platform does.
-        ...(capability("verifiedFinish") && !readOnly && !securityOnly ? { beforeFinish: () => selfCheckPrompt(ctx) } : {}),
+        ...(capability("verifiedFinish") && !readOnly && !securityOnly && !specMode ? { beforeFinish: () => selfCheckPrompt(ctx) } : {}),
         isCancelled: () => stopRequested(),
         pollMessages,
         rate,
@@ -1144,8 +1238,9 @@ export async function runToolAgent(
   if (review.runs) addCost(`review:${REVIEW_MODEL}`, { inputTokens: review.inputTokens, outputTokens: review.outputTokens, rawMicro: review.rawMicro - qa.rawMicro - heal.rawMicro, chargeMicro: review.chargeMicro - qa.chargeMicro - heal.chargeMicro }, review.runs);
   if (heal.detections) addCost(`visual-check:${REVIEW_MODEL}`, { inputTokens: heal.inputTokens, outputTokens: heal.outputTokens, rawMicro: heal.rawMicro, chargeMicro: heal.chargeMicro }, heal.detections);
   if (qa.runs) addCost(`featuretest:${TESTER_MODEL}`, { inputTokens: qa.inputTokens, outputTokens: qa.outputTokens, rawMicro: qa.rawMicro, chargeMicro: qa.chargeMicro }, qa.runs);
-  const imageRaw = media.rawMicro - logos.rawMicro;
-  if (media.images) addCost(`image:${IMAGE_MODEL}`, { inputTokens: 0, outputTokens: 0, rawMicro: imageRaw, chargeMicro: media.chargeMicro - logos.chargeMicro }, media.images);
+  const imageRaw = media.rawMicro - logos.rawMicro - webUse.rawMicro;
+  if (media.images) addCost(`image:${IMAGE_MODEL}`, { inputTokens: 0, outputTokens: 0, rawMicro: imageRaw, chargeMicro: media.chargeMicro - logos.chargeMicro - webUse.chargeMicro }, media.images);
+  if (webUse.searches) addCost(`websearch:${SEARCH_MODEL}`, { inputTokens: webUse.inputTokens, outputTokens: webUse.outputTokens, rawMicro: webUse.rawMicro, chargeMicro: webUse.chargeMicro }, webUse.searches);
   if (logos.count) addCost(`logo:${LOGO_MODEL}`, { inputTokens: logos.inputTokens, outputTokens: logos.outputTokens, rawMicro: logos.rawMicro, chargeMicro: logos.chargeMicro }, logos.calls);
   if (wsCharge.rawMicro) addCost("workspace:fargate", { inputTokens: 0, outputTokens: 0, rawMicro: wsCharge.rawMicro, chargeMicro: wsCharge.chargeMicro }, 1);
 
@@ -1166,7 +1261,7 @@ export async function runToolAgent(
 
   // Every website leaves with a brand kit (the agent usually writes it; if not, it's read from the site),
   // so the next deck, graphic or video matches without guessing.
-  if (!readOnly && result.stopped !== "user" && hasWebEntry(ctx.files) && !readBrand(ctx.files)) {
+  if (!readOnly && !specMode && result.stopped !== "user" && hasWebEntry(ctx.files) && !readBrand(ctx.files)) {
     const kit = deriveBrand(ctx.files);
     if (kit) {
       ctx.files[BRAND_FILE] = brandFile(kit);
@@ -1355,7 +1450,7 @@ export async function runToolAgent(
         model: result.modelsUsed[0] ?? model.id,
         modelsUsed: result.modelsUsed,
         routeReason: route.reason,
-        intent: route.intent,
+        intent: specMode ? "spec" : route.intent,
         mode: "agent",
         agent: "tools",
         inputTokens: result.calls.reduce((s, c) => s + c.inputTokens, 0),
@@ -1396,6 +1491,7 @@ export async function runToolAgent(
     agent_tool_calls: result.toolCalls,
     agent_repair_rounds: result.repairRounds,
     agent_self_checks: result.selfCheckRounds ?? 0,
+    ...(result.keptBest ? { agent_kept_best: 1 } : {}),
     build_passed: checks.build.status === "passed" ? 1 : 0,
     build_failed: checks.build.status === "failed" ? 1 : 0,
     browser_verified: checks.evidence.browserVerified ? 1 : 0,
@@ -1445,7 +1541,7 @@ export async function runToolAgent(
     message: redact(message),
     security: customerSecurity(security),
     checks,
-    intent: route.intent,
+    intent: specMode ? "spec" : route.intent,
     ...(next ? { continues: { generationId: next.generationId, part: next.part, maxParts: next.maxParts } } : {}),
   });
   if (next) await startNextPart(job, { ...next, prior: { chargedMicro: taskTotals.chargedMicro, rawMicro: taskTotals.rawMicro, ms: taskTotals.ms } }, route, followers);
@@ -1542,7 +1638,7 @@ export function withRules(rules: string | undefined, text: string): string {
  */
 async function startNextPart(job: AgentJob, next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[]; prior: { chargedMicro: number; rawMicro: number; ms: number } }, route: RouteDecision, followers: string[]) {
   const continuation: Continuation = { part: next.part, taskId: job.continuation?.taskId ?? job.generationId, route: `${route.intent} ${route.complexity}`, handoff: next.handoff, recent: [...new Set([...next.changed, ...(job.continuation?.recent ?? [])])].slice(0, 80), maxParts: next.maxParts, from: job.generationId, prior: next.prior };
-  const nextJob = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: next.generationId, projectId: job.projectId, prompt: job.prompt, model: job.requestedModel ?? "auto", autonomy: job.autonomy, continuation };
+  const nextJob = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: next.generationId, projectId: job.projectId, prompt: job.prompt, model: job.requestedModel ?? "auto", autonomy: job.autonomy, continuation, ...(job.spec ? { specOnly: true } : {}), ...(job.specTask ? { specTask: true } : {}) };
   try {
     await startLive({ generationId: next.generationId, projectId: job.projectId, sub: job.sub, prompt: job.prompt, connectionId: job.connectionId, alsoConnections: followers });
     await lambda.send(new InvokeCommand({ FunctionName: env.required("AWS_LAMBDA_FUNCTION_NAME"), InvocationType: "Event", Payload: Buffer.from(JSON.stringify(nextJob)) }));

@@ -15,8 +15,15 @@ const NO_CHANGES = [
   /\b(leave|keep)\s+(the|my)\s+(app|code|files|project|site)\s+(as it is|as is|unchanged|alone)\b/i,
 ];
 
+/**
+ * "Add a Setup section to README.md. Don't change the app's code": the user protects the app but
+ * names a file to write, so the task isn't read-only (the README must be writable). Only notes,
+ * docs and config files count; code files named this way stay protected by the rest of the prompt.
+ */
+const EXPLICIT_DOC_WRITE = /\b(add|write|update|create|put|append|edit|save)\b[^.!?\n]{0,80}?(\breadme(\.md)?\b|\.gitignore\b|\b[\w/-]+\.(md|mdx|txt)\b|\bdocs?\b|\bchangelog\b)/i;
+
 export function wantsNoFileChanges(prompt: string): boolean {
-  return NO_CHANGES.some((re) => re.test(prompt));
+  return NO_CHANGES.some((re) => re.test(prompt)) && !EXPLICIT_DOC_WRITE.test(prompt);
 }
 
 /** Tools that create, change or delete project files (or push them). */

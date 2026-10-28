@@ -87,6 +87,10 @@ const Generate = z.object({
   securityFix: z.boolean().optional(),
   /** Plan mode: a plan to approve, nothing is changed. */
   plan: z.boolean().optional(),
+  /** Spec mode: write requirements, design and tasks under .codaq/specs/ (nothing else changes). */
+  spec: z.boolean().optional(),
+  /** Running a task of a spec ("Run task 2…" / "Run all remaining tasks…"): always the agent. */
+  specTask: z.boolean().optional(),
   /** Images/videos uploaded with POST /attachments (ids). */
   attachments: z.array(z.string().regex(/^[0-9a-f]{20}$/)).max(4).optional(),
 });
@@ -380,7 +384,8 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     fix: Boolean(req.fixError),
     autonomy: req.autonomy,
     ...(attachments.length ? { attachments } : {}),
-    ...(req.plan && !req.securityFix && !req.fixError ? { planOnly: true } : {}),
+    ...(req.spec && !req.securityFix && !req.fixError ? { specOnly: true } : req.plan && !req.securityFix && !req.fixError ? { planOnly: true } : {}),
+    ...(req.specTask && !req.spec && !req.securityFix && !req.fixError ? { specTask: true } : {}),
     ...(req.securityFix ? { securityFix: true, model: "auto" } : {}),
   };
   if (masked.found) await send(connectionId, { type: "notice", generationId: job.generationId, message: SECRET_REMOVED_MESSAGE });

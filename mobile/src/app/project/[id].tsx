@@ -1,4 +1,4 @@
-import { can, ROLE_LABELS } from "@codaq/core";
+import { can, listSpecs, ROLE_LABELS } from "@codaq/core";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { CloudSheet } from "@/components/cloud-sheet";
 import * as WebBrowser from "expo-web-browser";
@@ -99,6 +99,7 @@ export default function ProjectScreen() {
   const { wide, width } = useDeviceLayout();
   const appCfg = useAppConfig();
   const [openFile, setOpenFile] = useState<string | null>(null);
+  const specs = useMemo(() => listSpecs(agent.files), [agent.files]);
   const [publishing, setPublishing] = useState(false);
   const [repoPicker, setRepoPicker] = useState(false);
   const [pushing, setPushing] = useState(false);
@@ -319,7 +320,9 @@ export default function ProjectScreen() {
             onModelChange={setModel}
             paid={paid}
             planDefault={planDefault}
-            onSend={(p, plan, attachments) => void send(p, { ...(plan ? { plan: true } : {}), ...(attachments ? { attachments } : {}) })}
+            onSend={(p, plan, attachments, spec) => void send(p, { ...(spec ? { spec: true } : plan ? { plan: true } : {}), ...(attachments ? { attachments } : {}) })}
+            specs={specs}
+            onRunSpec={(prompt) => void send(prompt, { specTask: true })}
             onBuildPlan={(plan) => void send(`Build this plan.\n\n${plan}`)}
             projectId={projectId}
             onStillBroken={(g) => void send(`It's still broken after your last fix ("${g.prompt.slice(0, 200)}"). Don't guess: reproduce it again, add temporary logging around the suspect code, read the values, find the real cause, then make the smallest fix and check it.`)}
