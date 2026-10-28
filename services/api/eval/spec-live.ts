@@ -28,7 +28,7 @@ try {
 
   // 1. Write the spec.
   const r1 = await h.generate(pid, "Online appointment booking: customers pick a service (cut, colour, styling, with prices in naira), a day in the next 2 weeks and a free time slot, then leave their name and phone. The owner sees today's bookings and can cancel one. Keep the data in the browser for now.", { timeoutMs: 600_000, extra: { spec: true } });
-  const g1 = ((await h.generations(pid)) as Record<string, any>[])[0] ?? {};
+  const g1 = ((await h.generations(pid)) as Record<string, any>[]).at(-1) ?? {};
   const files1 = (await h.project(pid)).files;
   const specs = listSpecs(files1);
   const spec = specs[0];
@@ -46,7 +46,7 @@ try {
   if (spec?.next) {
     const first = spec.next;
     const r2 = await h.generate(pid, runTaskPrompt(spec.name, first), { timeoutMs: 840_000, extra: { specTask: true } });
-    const g2 = ((await h.generations(pid)) as Record<string, any>[])[0] ?? {};
+    const g2 = ((await h.generations(pid)) as Record<string, any>[]).at(-1) ?? {};
     const files2 = (await h.project(pid)).files;
     const after = listSpecs(files2).find((s) => s.name === spec.name);
     const ticked = after?.tasks.filter((t) => t.done).map((t) => t.id) ?? [];

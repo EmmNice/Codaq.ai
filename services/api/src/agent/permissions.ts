@@ -14,6 +14,7 @@
  * feature or a full redesign. In autonomous mode every request is approved without asking.
  */
 import { POPULAR_NPM, POPULAR_PYPI } from "./packages.js";
+import { applyEdit } from "./edit.js";
 
 export type PermissionKind = "delete" | "rewrite" | "dependency" | "destructive-data" | "destructive-command" | "agent" | "git-push" | "paid-media";
 
@@ -127,7 +128,15 @@ export async function assessRisk(tool: string, input: Record<string, unknown>, c
   if (tool === "write_file" || tool === "edit_file") {
     const path = String(input.path ?? "");
     const before = ctx.files[path];
-    const after = tool === "write_file" ? String(input.content ?? "") : before === undefined ? "" : before.replace(String(input.oldText ?? ""), () => String(input.newText ?? ""));
+    // The file as the tool would leave it (every edit of a multi-edit, with the same matching rules).
+    let after = tool === "write_file" ? String(input.content ?? "") : before ?? "";
+    if (tool === "edit_file" && before !== undefined) {
+      const list = Array.isArray(input.edits) && input.edits.length ? (input.edits as { oldText?: unknown; newText?: unknown }[]) : [{ oldText: input.oldText, newText: input.newText }];
+      for (const e of list) {
+        const r = applyEdit(after, String(e.oldText ?? ""), String(e.newText ?? ""));
+        if (r.ok) after = r.after;
+      }
+    }
 
     const deps = newDependencies(path, before, after);
     const risky = await riskyPackages(deps.names, deps.python, ctx);
