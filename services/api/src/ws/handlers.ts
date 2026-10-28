@@ -1,7 +1,7 @@
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { resolveAttachments, type Attachment } from "../lib/attachments.js";
 import type { HttpError } from "../lib/http.js";
-import { DeleteCommand, GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { activeRestriction, AUP_BLOCK_MESSAGE, maskChatSecrets, onlySecrets, SECRET_REMOVED_MESSAGE, errorSignature, isModeChoice, promptInjection, screenPrompt, isModelId, parseByokChoice, keys, modelReachable, MODELS, shouldBreakLoop } from "@codaq/core";
 import type { APIGatewayProxyResultV2, APIGatewayProxyWebsocketEventV2 } from "aws-lambda";
 import { CognitoJwtVerifier } from "aws-jwt-verify";
@@ -69,6 +69,13 @@ export async function disconnect(event: APIGatewayProxyWebsocketEventV2): Promis
   return ok;
 }
 
+/** The text of a Plan-mode reply on this project (one of its recent turns), or null. */
+async function planText(projectId: string, generationId: string): Promise<string | null> {
+  const r = await ddb.send(new QueryCommand({ TableName: env.tableName, KeyConditionExpression: "PK = :pk AND begins_with(SK, :g)", ExpressionAttributeValues: { ":pk": `PROJECT#${projectId}`, ":g": "GEN#" }, ScanIndexForward: false, Limit: 20 }));
+  const g = (r.Items ?? []).find((i) => i.generationId === generationId && i.intent === "plan");
+  return typeof g?.message === "string" && g.message.trim() ? g.message.slice(0, 8000) : null;
+}
+
 async function connectionSub(connectionId: string): Promise<string | null> {
   const r = await ddb.send(new GetCommand({ TableName: env.tableName, Key: keys.connection(connectionId) }));
   return (r.Item?.sub as string | undefined) ?? null;
@@ -91,6 +98,8 @@ const Generate = z.object({
   spec: z.boolean().optional(),
   /** Running a task of a spec ("Run task 2…" / "Run all remaining tasks…"): always the agent. */
   specTask: z.boolean().optional(),
+  /** "Build this plan": the Plan-mode reply to build. The chat shows only the short prompt. */
+  planFrom: z.string().min(1).max(64).optional(),
   /** Images/videos uploaded with POST /attachments (ids). */
   attachments: z.array(z.string().regex(/^[0-9a-f]{20}$/)).max(4).optional(),
 });
@@ -373,13 +382,24 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     }
   }
 
+  // "Build this plan": the agent gets the approved plan's full text; the chat keeps the short prompt.
+  let approvedPlan: string | null = null;
+  if (req.planFrom && !req.securityFix && !req.fixError) {
+    approvedPlan = await planText(req.projectId, req.planFrom);
+    if (!approvedPlan) {
+      await send(connectionId, { type: "error", code: "PLAN_NOT_FOUND", message: "That plan isn't available any more. Ask Codaq for a new plan." });
+      return ok;
+    }
+  }
+
   const job: GenerateJob = {
     sub,
     ownerSub: access.ownerSub,
     connectionId,
     generationId: newId(),
     projectId: req.projectId,
-    prompt: req.securityFix ? "Fix the security problems Codaq's security gate found." : req.fixError ? `${req.prompt}\n\nError to fix:\n${req.fixError}` : req.prompt,
+    prompt: req.securityFix ? "Fix the security problems Codaq's security gate found." : req.fixError ? `${req.prompt}\n\nError to fix:\n${req.fixError}` : approvedPlan ? `${req.prompt}\n\n${approvedPlan}` : req.prompt,
+    ...(approvedPlan ? { displayPrompt: req.prompt } : {}),
     model: req.model,
     fix: Boolean(req.fixError),
     autonomy: req.autonomy,
