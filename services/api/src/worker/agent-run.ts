@@ -149,6 +149,8 @@ export interface AgentJob {
   continuation?: Continuation;
   /** Spec mode: write a spec under .codaq/specs/ only (agent/spec.ts). */
   spec?: boolean;
+  /** Running a spec's task(s) ("Run task 2…" or "Run all remaining tasks…"). */
+  specTask?: boolean;
 }
 
 const WEB_LANGS = /\.(jsx|tsx)$/;
@@ -761,7 +763,10 @@ export async function runToolAgent(
   const fixTask = route.intent === "debug" || Boolean(job.prompt.match(/\b(fix|bug|broken|error|not working|doesn'?t work)\b/i));
   // A fix is judged on the error going away, not on looks: a design review there turns "fix the
   // routes" into a redesign nobody asked for (eval dbg-routes, 2026-10-27).
-  const wantsDesignReview = !freeTask && !specMode && !byok && !fixTask && !job.fix && (modeSpec ? modeSpec.designReview : true) && planOk(REVIEW_MODEL) && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
+  // One task of a spec is a step towards the feature, not the finished app: judging its looks or
+  // its features pushed a "set up the data" task into building every page (eval spec-live, 2026-10-28).
+  const partialSpecTask = Boolean(job.specTask) && !/^Run all remaining tasks/i.test(job.prompt);
+  const wantsDesignReview = !freeTask && !specMode && !partialSpecTask && !byok && !fixTask && !job.fix && (modeSpec ? modeSpec.designReview : true) && planOk(REVIEW_MODEL) && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
 
   // Amazon Inspector in the agent's own checks too, so the free fix rounds see everything that
   // would block publishing (it knows advisories OSV may rate lower). Once per dependency set.
@@ -864,7 +869,7 @@ export async function runToolAgent(
 
           // Feature test: a tester uses the app like a visitor and reports features that look done
           // but don't work. Only once the page is mechanically clean, at most twice per task.
-          const wantsFeatureTest = !freeTask && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
+          const wantsFeatureTest = !freeTask && !partialSpecTask && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
           if (failures.length === 0 && wantsFeatureTest && qa.runs < 2 && hard - Date.now() > 150_000) {
             qa.runs++;
             await stream("Testing the features like a visitor would…\n");
@@ -1542,7 +1547,7 @@ export function withRules(rules: string | undefined, text: string): string {
  */
 async function startNextPart(job: AgentJob, next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[]; prior: { chargedMicro: number; rawMicro: number; ms: number } }, route: RouteDecision, followers: string[]) {
   const continuation: Continuation = { part: next.part, taskId: job.continuation?.taskId ?? job.generationId, route: `${route.intent} ${route.complexity}`, handoff: next.handoff, recent: [...new Set([...next.changed, ...(job.continuation?.recent ?? [])])].slice(0, 80), maxParts: next.maxParts, from: job.generationId, prior: next.prior };
-  const nextJob = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: next.generationId, projectId: job.projectId, prompt: job.prompt, model: job.requestedModel ?? "auto", autonomy: job.autonomy, continuation, ...(job.spec ? { specOnly: true } : {}) };
+  const nextJob = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: next.generationId, projectId: job.projectId, prompt: job.prompt, model: job.requestedModel ?? "auto", autonomy: job.autonomy, continuation, ...(job.spec ? { specOnly: true } : {}), ...(job.specTask ? { specTask: true } : {}) };
   try {
     await startLive({ generationId: next.generationId, projectId: job.projectId, sub: job.sub, prompt: job.prompt, connectionId: job.connectionId, alsoConnections: followers });
     await lambda.send(new InvokeCommand({ FunctionName: env.required("AWS_LAMBDA_FUNCTION_NAME"), InvocationType: "Event", Payload: Buffer.from(JSON.stringify(nextJob)) }));

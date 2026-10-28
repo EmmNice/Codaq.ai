@@ -55,6 +55,7 @@ try {
     check(`2: ticked task ${first.id} (and nothing past it)`, ticked.includes(first.id) && ticked.every((id) => id === first.id || id.startsWith(`${first.id}.`) || first.id.startsWith(`${id}.`)), ticked);
     check("2: changed app code", (g2.files as string[]).some((f) => !f.startsWith(".codaq/")), g2.files);
     check("2: build passed", g2.checks?.build?.status === "passed", g2.checks?.build);
+    check("2: one task isn't judged as the finished app (no design review push)", !/design review/i.test(String(g2.message ?? "")), String(g2.message ?? "").slice(0, 300));
   }
 } catch (e) {
   check("no unexpected error", false, (e as Error).stack);
