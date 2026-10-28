@@ -55,6 +55,8 @@ const cspBlocks: string[] = [];
 const apiHosts = new Set<string>();
 page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) cspBlocks.push(m.text().slice(0, 200)); });
 page.on("request", (r) => { if (new URL(r.url()).pathname.startsWith("/v1/")) apiHosts.add(new URL(r.url()).origin); });
+if (process.env.TRACE) page.on("console", (m) => console.log("BROWSER", m.type(), m.text().slice(0, 300)));
+if (process.env.TRACE) page.on("framenavigated", (f) => f === page.mainFrame() && console.log("NAV", f.url()));
 page.on("response", (r) => {
   if (r.url().includes("/v1/") && r.status() >= 400) apiErrors.push(`${r.status()} ${new URL(r.url()).pathname}`);
 });
@@ -73,6 +75,7 @@ try {
   await page.getByRole("button", { name: "Continue" }).click();
   await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 30_000 });
   await page.waitForTimeout(3000);
+  if (process.env.TRACE) console.log("TRACE", await page.evaluate(() => JSON.stringify({ url: location.href, keys: Object.keys(sessionStorage), stamp: sessionStorage.getItem("codaq-console-last-active"), now: Date.now() })));
   check("a staff member signs in with password and authenticator, and stays in (even after an old idle sign-out in this tab)", !page.url().includes("/login"), page.url());
 
   const stored = await page.evaluate(() => ({ local: Object.keys(localStorage).filter((k) => k.includes("Cognito")).length, session: Object.keys(sessionStorage).filter((k) => k.includes("Cognito")).length }));

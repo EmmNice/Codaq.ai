@@ -3,7 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { Alert, Input, LogoMark, SubmitButton } from "@codaq/ui";
-import { signIn, type SignInStep, markSignedIn } from "@/lib/auth";
+import { signIn, type SignInStep, markSignedIn, signInError } from "@/lib/auth";
 
 function safeNext(next: string | null) {
   return next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
@@ -32,7 +32,7 @@ function LoginForm() {
       }
       setStep(s);
     } catch (e) {
-      setError((e as Error).message);
+      setError(signInError(e).message);
     }
     setBusy(false);
   }

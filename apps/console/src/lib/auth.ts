@@ -77,6 +77,19 @@ function callbacks(user: CognitoUser, email: string, resolve: (s: SignInStep) =>
   };
 }
 
+/** Cognito's raw errors in plain words ("User does not exist." confused staff who used another console). */
+export function signInError(e: unknown): Error {
+  const code = (e as { code?: string; name?: string })?.code ?? (e as { name?: string })?.name ?? "";
+  const msg = (e as Error)?.message ?? "";
+  if (code === "UserNotFoundException" || /does not exist/i.test(msg)) return new Error("No staff account with that email on this console. Check the address, and that this is the right console (dev and production have separate staff accounts).");
+  if (code === "NotAuthorizedException" && /attempts exceeded/i.test(msg)) return new Error("Too many attempts. Wait 15 minutes, then try again.");
+  if (code === "NotAuthorizedException" && /expired/i.test(msg)) return new Error("Your temporary password has expired. Ask a super admin to resend your invitation.");
+  if (code === "NotAuthorizedException") return new Error("Email or password is incorrect.");
+  if (code === "CodeMismatchException" || code === "EnableSoftwareTokenMFAException") return new Error("That code didn't match. Use the newest 6-digit code from your authenticator app.");
+  if (code === "ExpiredCodeException" || /session is expired|Invalid session/i.test(msg)) return new Error("This sign-in took too long. Start again with your email and password.");
+  return e instanceof Error ? e : new Error(String(msg || "Sign-in failed. Try again."));
+}
+
 export async function signIn(email: string, password: string): Promise<SignInStep> {
   const normalized = email.trim().toLowerCase();
   const user = new CognitoUser({ Username: normalized, Pool: await staffPool(), Storage: window.sessionStorage });
