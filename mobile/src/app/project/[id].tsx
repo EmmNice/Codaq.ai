@@ -323,7 +323,8 @@ export default function ProjectScreen() {
             onSend={(p, plan, attachments, spec) => void send(p, { ...(spec ? { spec: true } : plan ? { plan: true } : {}), ...(attachments ? { attachments } : {}) })}
             specs={specs}
             onRunSpec={(prompt) => void send(prompt, { specTask: true })}
-            onBuildPlan={(plan) => void send(`Build this plan.\n\n${plan}`)}
+            // The server reads the approved plan by its id: the chat shows only "Build this plan."
+            onBuildPlan={(plan) => void send("Build this plan.", { planFrom: plan.generationId })}
             projectId={projectId}
             onStillBroken={(g) => void send(`It's still broken after your last fix ("${g.prompt.slice(0, 200)}"). Don't guess: reproduce it again, add temporary logging around the suspect code, read the values, find the real cause, then make the smallest fix and check it.`)}
             onSteer={(text) => agent.steer(text, { queue: sendBehavior === "queue" && !agent.question })}

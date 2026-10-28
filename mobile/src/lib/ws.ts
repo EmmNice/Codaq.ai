@@ -55,7 +55,7 @@ export type ServerMessage =
   | { type: "idle"; projectId: string };
 
 export type ClientMessage =
-  | { action: "generate"; projectId: string; prompt: string; model: string; fixError?: string; autonomy: "ask" | "auto"; plan?: boolean; spec?: boolean; specTask?: boolean; attachments?: string[] }
+  | { action: "generate"; projectId: string; prompt: string; model: string; fixError?: string; autonomy: "ask" | "auto"; plan?: boolean; spec?: boolean; specTask?: boolean; planFrom?: string; attachments?: string[] }
   | { action: "stop"; generationId: string }
   /** Follow a project: the server answers resume (a task is running, with what it did so far) or idle. */
   | { action: "subscribe"; projectId: string }
