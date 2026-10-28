@@ -153,7 +153,8 @@ export type Capability =
   | "visualEditor"
   | "figmaImport"
   | "visualHeal"
-  | "componentDocs";
+  | "componentDocs"
+  | "strictWrites";
 
 /** Capabilities the web app needs to know about (returned by GET /me). */
 export const CLIENT_CAPABILITIES = ["visualEditor", "figmaImport"] as const satisfies readonly Capability[];

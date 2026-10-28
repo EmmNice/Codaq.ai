@@ -394,6 +394,19 @@ Design system (new React web apps only):
 - Write each element's classes as one string literal (className="…" or cn("…", condition && "…")): the
   visual editor can then change them in place. Don't build class strings from variables you don't need.`;
 
-export function toolAgentSystemPrompt(opts: { verifiedFinish: boolean; designSystem?: boolean }): string {
-  return TOOL_AGENT_SYSTEM_PROMPT + (opts.verifiedFinish ? VERIFIED_FINISH_RULES : "") + (opts.designSystem ? DESIGN_SYSTEM_RULES : "");
+/** Platform write checks (capability strictWrites). */
+const STRICT_WRITE_RULES = `
+
+Write checks (enforced by Codaq):
+- Work file by file in the order of your plan. After every write_file or edit_file to a web app, Codaq
+  builds the app and returns "buildCheck" in the result. If it failed, fix exactly those errors next,
+  with edit_file, before writing any other file. After 4 failed attempts on one file, leave it and
+  say so in your summary.
+- Never leave placeholders instead of code ("// rest of the code here", "// ...", "...existing code...",
+  "// TODO: implement"). Such writes are refused. Change part of a file with edit_file instead of
+  rewriting it with gaps.
+- Use repo_map to see where things are, then read_file with a line range for the part you need.`;
+
+export function toolAgentSystemPrompt(opts: { verifiedFinish: boolean; designSystem?: boolean; strictWrites?: boolean }): string {
+  return TOOL_AGENT_SYSTEM_PROMPT + (opts.verifiedFinish ? VERIFIED_FINISH_RULES : "") + (opts.designSystem ? DESIGN_SYSTEM_RULES : "") + (opts.strictWrites ? STRICT_WRITE_RULES : "");
 }
