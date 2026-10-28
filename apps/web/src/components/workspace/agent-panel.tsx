@@ -161,7 +161,7 @@ export function AgentPanel({
   /** Plan mode: Codaq replies with a plan to approve; nothing changes until "Build this plan". */
   planMode?: boolean;
   onPlanModeChange?: (on: boolean) => void;
-  onBuildPlan?: (plan: string) => void;
+  onBuildPlan?: (plan: Generation) => void;
   /** Details of a finished task: its steps and the changes it made. */
   onDetails?: (g: Generation) => void;
   /** After a bug fix: "Still broken" sends Codaq back with the evidence (Debug mode follow-up). */
@@ -277,7 +277,7 @@ export function AgentPanel({
               <PlanCard
                 clean={clean}
                 plan={g.message}
-                onBuild={i === generations.length - 1 && !stream && canBuild && onBuildPlan ? () => onBuildPlan(g.message) : undefined}
+                onBuild={i === generations.length - 1 && !stream && canBuild && onBuildPlan ? () => onBuildPlan(g) : undefined}
                 onEdit={i === generations.length - 1 && !stream ? () => setPrompt("Change the plan: ") : undefined}
               />
             ) : (
@@ -574,7 +574,7 @@ function Turn({ prompt, children, clean, meta }: { prompt: string; children: Rea
   );
 }
 
-/** Long messages (a pasted brief, "Build this plan" with the plan) fold after a few lines. */
+/** Long messages (a pasted brief) fold after a few lines. */
 function LongText({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   const long = text.length > 420 || text.split("\n").length > 8;

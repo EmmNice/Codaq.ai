@@ -156,7 +156,7 @@ function Workspace() {
   /** True between a finished build and the preview reporting whether it runs. */
   const awaitingCheck = useRef(false);
   const autoFixRef = useRef<((problems: string[]) => void) | null>(null);
-  const sendRef = useRef<((prompt: string, model: ModelChoice, fixError?: string, auto?: boolean, securityFix?: boolean, plan?: SendKind, attachments?: string[], opts?: SendOpts) => Promise<void>) | null>(null);
+  const sendRef = useRef<((prompt: string, model: ModelChoice, fixError?: string, auto?: boolean, securityFix?: boolean, plan?: SendKind, attachments?: string[], planFrom?: string, opts?: SendOpts) => Promise<void>) | null>(null);
   /** Plan mode: the next message gets a plan to approve instead of a build. */
   const [planMode, setPlanModeRaw] = useState(() => paid && planDefault);
   /** Spec mode: the next message gets a spec (requirements, design, tasks) instead of a build. */
@@ -566,7 +566,7 @@ function Workspace() {
   }, [projectId, settleMissed]);
 
   const send = useCallback(
-    async (rawPrompt: string, model: ModelChoice, fixError?: string, auto = false, securityFix = false, plan: SendKind = false, attachments?: string[], opts: SendOpts = {}) => {
+    async (rawPrompt: string, model: ModelChoice, fixError?: string, auto = false, securityFix = false, plan: SendKind = false, attachments?: string[], planFrom?: string, opts: SendOpts = {}) => {
       if (streamRef.current) return;
       // A pasted key never leaves the browser (the server checks again).
       if (onlySecrets(rawPrompt)) {
@@ -606,7 +606,7 @@ function Workspace() {
       if (autoPreview) setTab("preview");
       setMobilePane("chat");
       try {
-        await socket.current!.send({ action: "generate", projectId, prompt, model, fixError, autonomy: autonomyRef.current, ...(securityFix ? { securityFix: true } : {}), ...(plan === "spec" ? { spec: true } : plan === "specTask" ? { specTask: true } : plan ? { plan: true } : {}), ...(attachments?.length ? { attachments } : {}), ...(opts.draftId ? { draftId: opts.draftId } : {}) });
+        await socket.current!.send({ action: "generate", projectId, prompt, model, fixError, autonomy: autonomyRef.current, ...(securityFix ? { securityFix: true } : {}), ...(plan === "spec" ? { spec: true } : plan === "specTask" ? { specTask: true } : plan ? { plan: true } : {}), ...(attachments?.length ? { attachments } : {}), ...(planFrom ? { planFrom } : {}), ...(opts.draftId ? { draftId: opts.draftId } : {}) });
       } catch (e) {
         updateStream(null);
         setNotice({ kind: "error", text: (e as Error).message });
@@ -893,7 +893,7 @@ function Workspace() {
   const keepFixingDraft = (d: DraftMeta) => {
     setDraftView(null);
     const ask = d.kind === "failed" ? "Keep fixing this draft until its checks pass." : "Carry on with this draft from where the task stopped.";
-    void sendRef.current?.(`${ask}${d.prompt ? ` What was asked: ${d.prompt}` : ""}`, modelRef.current, undefined, false, false, false, undefined, { draftId: d.draftId });
+    void sendRef.current?.(`${ask}${d.prompt ? ` What was asked: ${d.prompt}` : ""}`, modelRef.current, undefined, false, false, false, undefined, undefined, { draftId: d.draftId });
   };
   const applyDraftNow = async (d: DraftMeta) => {
     setDraftBusy(d.draftId);
@@ -1172,7 +1172,8 @@ function Workspace() {
             }}
             onBuildPlan={(plan) => {
               setPlanMode(false);
-              void send(`Build this plan.\n\n${plan}`, modelRef.current);
+              // The server reads the approved plan by its id: the chat shows only "Build this plan."
+              void send("Build this plan.", modelRef.current, undefined, false, false, false, undefined, plan.generationId);
             }}
             starting={starting}
             onPickRepo={role === "owner" && paths.length === 0 && !project.importedFrom?.repo ? () => setRepoPicker(true) : undefined}
