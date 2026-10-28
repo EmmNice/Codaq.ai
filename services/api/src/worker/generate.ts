@@ -410,7 +410,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   if (!chat) {
     await addStats({ router_micro: routerCharge?.userChargeMicro ?? 0 }).catch(() => undefined);
     return runToolAgent(
-      { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", attached: attached ?? undefined, attachments: job.attachments, balanceMicro: profile.balanceMicro, hardDeadline: deadline, autonomy: job.autonomy ?? "ask", securityFix: job.securityFix, fix: job.fix, requestedModel: job.model, continuation: job.continuation, ...(job.specOnly ? { spec: true } : {}) },
+      { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", attached: attached ?? undefined, attachments: job.attachments, balanceMicro: profile.balanceMicro, hardDeadline: deadline, autonomy: job.autonomy ?? "ask", securityFix: job.securityFix, fix: job.fix, requestedModel: job.model, continuation: job.continuation, ...(job.specOnly ? { spec: true } : {}), ...(job.specTask ? { specTask: true } : {}) },
       route,
       model,
       priorMessages,
