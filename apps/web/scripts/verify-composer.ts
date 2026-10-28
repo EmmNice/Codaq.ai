@@ -84,6 +84,9 @@ try {
       await sw.waitFor({ timeout: 10_000 });
       const before = await sw.getAttribute("aria-label");
       await sw.click();
+      // The open menu must be fully on screen (it ran off the right edge on phones).
+      const menu = await page.locator('[role="menu"]').last().boundingBox();
+      check(Boolean(menu && menu.x >= 0 && menu.x + menu.width <= width && menu.y >= 0), `${width}px: the mode menu is fully on screen`, menu);
       await page.getByRole("menuitemradio", { name: new RegExp(`^${mode}`) }).click();
       await page.getByRole("button", { name: `Mode: ${mode}. Change mode` }).waitFor({ timeout: 5_000 });
       check(/^Mode: (Build|Plan|Spec)\. Change mode$/.test(before ?? ""), `${width}px: the mode switch is visible from the start (${before})`, before);
