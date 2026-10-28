@@ -155,6 +155,8 @@ export interface ToolContext {
    */
   allowTools?: ReadonlySet<string>;
   writeScope?: string;
+  /** Docs-only tasks: which paths may be written (others are refused). */
+  writeAllowed?: { test: (path: string) => boolean; label: string };
 }
 
 export interface WebTools {
@@ -1495,6 +1497,14 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
   if (ctx.readOnly && FILE_WRITE_TOOLS.has(name)) {
     ctx.log({ tool: name, summary: `${summary} (read-only request)`, ok: false, durationMs: 0 });
     return { result: { ok: false, error: READ_ONLY_REFUSAL }, ok: false, summary: `${summary} (read-only request)` };
+  }
+  if (ctx.writeAllowed && FILE_WRITE_TOOLS.has(name)) {
+    const paths = ["path", "from", "to"].map((k) => (parsed.data as Record<string, unknown>)[k]).filter((v): v is string => typeof v === "string");
+    const bad = paths.length ? paths.find((p) => !ctx.writeAllowed!.test(p.replace(/^\.?\/+/, ""))) : "this tool";
+    if (bad !== undefined) {
+      ctx.log({ tool: name, summary: `${summary} (not allowed in this task)`, ok: false, durationMs: 0 });
+      return { result: { ok: false, error: `The user asked for no changes to the app's code in this request: only ${ctx.writeAllowed.label} may be written (${bad} isn't one). Leave the app's code as it is.` }, ok: false, summary: `${summary} (not allowed in this task)` };
+    }
   }
   if (ctx.writeScope && FILE_WRITE_TOOLS.has(name)) {
     const target = outsideScope(parsed.data as Record<string, unknown>, ctx.writeScope);

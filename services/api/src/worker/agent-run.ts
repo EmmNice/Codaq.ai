@@ -9,7 +9,7 @@
  */
 import { BRAND_FILE, brandBlock, brandFile, deriveBrand, readBrand } from "../agent/brand.js";
 import { customerSecurity } from "@codaq/core";
-import { wantsNoFileChanges } from "../agent/scope.js";
+import { wantsNoFileChanges, wantsDocsOnly, isDocsPath } from "../agent/scope.js";
 import { chargeUsage, refundUsage } from "../lib/ledger.js";
 import { isPaidPlan, listSpecs, SPEC_ROOT } from "@codaq/core";
 import { platformConfig } from "../lib/platform-config.js";
@@ -668,6 +668,8 @@ export async function runToolAgent(
   const readOnly = !freeTask && !job.securityFix && wantsNoFileChanges(job.prompt);
   // Spec mode: only the spec's Markdown changes, so the app's checks, design review and brand kit don't apply.
   const specMode = Boolean(job.spec) && !freeTask;
+  // "Add a section to the README. Don't change the app's code": notes and docs only, no app checks.
+  const docsOnly = !freeTask && !specMode && !job.securityFix && wantsDocsOnly(job.prompt);
   const ctx: ToolContext = {
     readOnly,
     media: mediaTools,
@@ -687,6 +689,7 @@ export async function runToolAgent(
     requestSecret,
     web: webTools,
     ...(specMode ? { allowTools: SPEC_TOOLS, writeScope: SPEC_ROOT } : {}),
+    ...(docsOnly ? { writeAllowed: { test: isDocsPath, label: "notes and docs (Markdown, text, docs/, .gitignore)" } } : {}),
   };
   // Component docs over MCP: only staff-allowlisted servers, only with the capability on.
   if (capability("componentDocs")) {
@@ -863,8 +866,8 @@ export async function runToolAgent(
     const report: Record<string, unknown> = {};
     // Nothing in the project changed and the task wasn't a fix: the app is exactly what the user
     // already had, so checking it would only push repair rounds (and edits) nobody asked for.
-    if ((ctx.changed.size === 0 && ctx.deleted.size === 0 && route.intent !== "debug" && route.intent !== "test" && !job.prompt.match(/\b(fix|bug|broken|error|not working)\b/i)) || readOnly || specMode) {
-      report.skipped = readOnly ? "read-only request" : specMode ? "spec only" : "no project changes";
+    if ((ctx.changed.size === 0 && ctx.deleted.size === 0 && route.intent !== "debug" && route.intent !== "test" && !job.prompt.match(/\b(fix|bug|broken|error|not working)\b/i)) || readOnly || specMode || docsOnly) {
+      report.skipped = readOnly ? "read-only request" : specMode ? "spec only" : docsOnly ? "docs only" : "no project changes";
       return { ok: true, failures: [], report };
     }
     // Instant fixes first, so the platform never fails a build over a slip it can fix itself.
