@@ -11,6 +11,8 @@
     "lint": "eslint .",
     "test": "vitest --run --passWithNoTests",
     "verify:preview": "tsx scripts/verify-preview.ts",
+    "verify:visual": "tsx scripts/verify-visual.ts",
+    "verify:workspace-ui": "tsx scripts/verify-workspace-ui.ts",
     "export:docs": "tsx scripts/export-docs-knowledge.ts"
   },
   "dependencies": {

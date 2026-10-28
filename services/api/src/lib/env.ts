@@ -141,7 +141,22 @@ export const env = {
   },
 };
 
-export type Capability = "extendedThinking" | "imageGeneration" | "logoKit" | "guardrails" | "appDatabases" | "longTasks" | "supportAgent" | "verifiedFinish";
+export type Capability =
+  | "extendedThinking"
+  | "imageGeneration"
+  | "logoKit"
+  | "guardrails"
+  | "appDatabases"
+  | "longTasks"
+  | "supportAgent"
+  | "verifiedFinish"
+  | "visualEditor"
+  | "figmaImport"
+  | "visualHeal"
+  | "componentDocs";
+
+/** Capabilities the web app needs to know about (returned by GET /me). */
+export const CLIENT_CAPABILITIES = ["visualEditor", "figmaImport"] as const satisfies readonly Capability[];
 
 /** Capabilities enabled on this stage (infra/config/stages.ts). Off unless explicitly listed. */
 export function capability(name: Capability): boolean {

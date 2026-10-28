@@ -306,6 +306,11 @@ export const SettingsBody = z.object({
   diagnosticsMarkupX: z.number().min(1).max(10).optional(),
   videoClips: z.object({ enabled: z.boolean(), maxPerTask: z.number().int().min(0).max(6), allowHd: z.boolean(), paidPlansOnly: z.boolean(), markupX: z.number().min(1).max(10) }).optional(),
   longTaskParts: z.number().int().min(1).max(6).optional(),
+  /** MCP servers the agent may query for component docs (capability componentDocs). Normalized again on save. */
+  docsServers: z
+    .array(z.object({ id: z.string().regex(/^[a-z0-9-]{2,40}$/), label: z.string().trim().max(60), url: z.string().url().max(300), tool: z.string().regex(/^[\w.-]{1,64}$/), args: z.record(z.string(), z.string().max(200)) }))
+    .max(5)
+    .optional(),
   outreach: z.object({ companyName: z.string().trim().min(2).max(120), postalAddress: z.string().trim().max(300), maxRecipientsPerCampaign: z.number().int().min(1).max(50_000), maxPerSenderPerDay: z.number().int().min(1).max(50_000), maxPromoPerCustomerPerWeek: z.number().int().min(1).max(20).optional(), announcementFrom: z.union([z.literal(""), z.email().max(254)]).optional() }).optional(),
   longTaskMaxUsd: z.number().min(1).max(500).optional(),
   regression: z.object({ afterDeploy: z.enum(REGRESSION_SUITES), scheduled: z.enum(REGRESSION_SUITES), everyHours: z.number().int().min(6).max(720), maxUsdPerRun: z.number().min(1).max(200), retryFailures: z.boolean() }).optional(),
