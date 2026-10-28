@@ -157,7 +157,7 @@ export interface WebTools {
   /** One window of a public HTTPS page as text. Throws with a model-readable reason. */
   fetch: (url: string, offset: number) => Promise<Record<string, unknown>>;
   /** Registry facts about an npm or PyPI package. */
-  packageInfo: (name: string, ecosystem: "npm" | "pypi") => Promise<Record<string, unknown>>;
+  packageInfo: (name: string, ecosystem: "npm" | "pypi", version?: string) => Promise<Record<string, unknown>>;
 }
 
 export type Decision = "approved" | "denied" | "timeout";
@@ -1220,18 +1220,22 @@ export const TOOLS = [
   define({
     name: "package_info",
     description:
-      "Look up an npm or PyPI package in its registry: latest version, peer dependencies, supported Node/Python versions, entry points, deprecation and the README. Use it before adding a dependency you aren't sure about, and when a build fails on a version or an import. Free.",
-    schema: z.object({ name: z.string().min(1).max(214), ecosystem: z.enum(["npm", "pypi"]).optional() }),
+      "Look up an npm or PyPI package: latest version, known vulnerabilities (OSV, the same data Codaq's security gate blocks publishing on), peer dependencies, supported Node/Python versions, entry points, deprecation and the README. Use it for every dependency you add, and when a build fails on a version or an import. Free.",
+    schema: z.object({ name: z.string().min(1).max(214), ecosystem: z.enum(["npm", "pypi"]).optional(), version: z.string().max(64).regex(/^[\w.+-]+$/).optional() }),
     jsonSchema: {
       type: "object",
-      properties: { name: { type: "string", description: "Package name, e.g. 'react-router-dom', '@tanstack/react-query', 'fastapi'" }, ecosystem: { type: "string", enum: ["npm", "pypi"], description: "Default npm" } },
+      properties: {
+        name: { type: "string", description: "Package name, e.g. 'react-router-dom', '@tanstack/react-query', 'fastapi'" },
+        ecosystem: { type: "string", enum: ["npm", "pypi"], description: "Default npm" },
+        version: { type: "string", description: "A specific version you plan to use (exact, e.g. 3.24.0): its known vulnerabilities are checked too" },
+      },
       required: ["name"],
     },
     summary: (i) => `package ${i.name}${i.ecosystem === "pypi" ? " (PyPI)" : ""}`,
     available: (ctx) => Boolean(ctx.web),
-    handler: async ({ name, ecosystem }, ctx) => {
+    handler: async ({ name, ecosystem, version }, ctx) => {
       try {
-        return { ok: true, ...(await ctx.web!.packageInfo(name, ecosystem ?? "npm")) };
+        return { ok: true, ...(await ctx.web!.packageInfo(name, ecosystem ?? "npm", version)) };
       } catch (e) {
         return { ok: false, error: (e as Error).message };
       }

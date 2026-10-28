@@ -138,7 +138,7 @@ async function score(h: Harness, e: Expectation, done: any, before: FileMap, aft
   for (const re of e.message ?? []) if (!re.test(done.message ?? "")) f.push(`reply doesn't match ${re}`);
   for (const re of e.messageNot ?? []) if (re.test(done.message ?? "")) f.push(`reply matches forbidden ${re}`);
   if (e.noHighSecurity && (done.security?.summary?.high ?? 0) > 0) {
-    f.push(`HIGH security findings: ${done.security.findings.filter((x: any) => x.severity === "HIGH").map((x: any) => `${x.file}:${x.line} ${x.message}`).join("; ")}`);
+    f.push(`HIGH security findings: ${done.security.findings.filter((x: any) => String(x.severity).toUpperCase() === "HIGH").map((x: any) => `${x.file}:${x.line} ${x.message}`).join("; ")}`);
   }
   if (e.run) {
     const r = await h.runBackend(projectId, e.run.path);
