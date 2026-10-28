@@ -532,7 +532,7 @@ export function Chat({
   /** New, empty project: offer to work on a GitHub/GitLab repository instead. */
   onPickRepo?: () => void;
   /** "Build this plan" on a Plan-mode reply. */
-  onBuildPlan?: (plan: string) => void;
+  onBuildPlan?: (plan: Generation) => void;
   /** Enables Details (steps and changes) on finished tasks. */
   projectId?: string;
   /** After a bug fix: "Still broken" sends Codaq back to find the real cause. */
@@ -681,7 +681,7 @@ export function Chat({
               {g.intent === "plan" ? (
                 <PlanCard
                   plan={g.message}
-                  onBuild={gi === generations.length - 1 && !stream && canBuild && onBuildPlan ? () => onBuildPlan(g.message) : undefined}
+                  onBuild={gi === generations.length - 1 && !stream && canBuild && onBuildPlan ? () => onBuildPlan(g) : undefined}
                   onEdit={gi === generations.length - 1 && !stream ? () => setPrompt("Change the plan: ") : undefined}
                 />
               ) : (
