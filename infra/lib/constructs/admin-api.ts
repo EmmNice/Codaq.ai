@@ -132,6 +132,8 @@ export class AdminApi extends Construct {
     allow(["bedrock:InvokeModel"], [
       ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:*::foundation-model/${m}`),
       ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.${m}`),
+      // Same models through the global profile (lib/bedrock.ts: used when a US daily quota runs out).
+      ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/global.${m}`),
     ]);
     // Support agent: the function starts investigations by invoking itself asynchronously (by name, no cycle).
     allow(["lambda:InvokeFunction"], [`arn:aws:lambda:${Aws.REGION}:${Aws.ACCOUNT_ID}:function:${resourceName(config, "adminapi")}`]);
