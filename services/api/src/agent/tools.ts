@@ -283,6 +283,13 @@ function recentlyRead(ctx: ToolContext, path: string): boolean {
   return at !== undefined && ctx.evidence.seq - at <= REREAD_AFTER_CALLS;
 }
 
+/** A file whose contents the model already has (preloaded into the message): editable, and not re-sent on read. */
+export function markRead(ctx: ToolContext, path: string) {
+  ctx.read.add(path);
+  markSeen(ctx, path);
+  noteRead(ctx, path);
+}
+
 export function staleSinceRead(ctx: ToolContext, path: string): string | null {
   const seen = seenHashes.get(ctx)?.get(path);
   const cur = ctx.files[path];

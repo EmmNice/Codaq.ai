@@ -91,7 +91,7 @@ import { plainProblems } from "./plain-problems.js";
 import { handoffText, lastResume, preloadFiles, resumeText, shouldContinue, type Continuation } from "./handoff.js";
 import { startLive, targets as liveTargets } from "../lib/live.js";
 import { sendTo } from "../lib/ws.js";
-import { applyAutofix, clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext, type WebTools } from "../agent/tools.js";
+import { applyAutofix, clearSecrets, markRead, redact, registerSecret, syncBack, syncWorkspace, type ToolContext, type WebTools } from "../agent/tools.js";
 import { SPEC_TASK_RULES, SPEC_TOOLS, specWriteBrief } from "../agent/spec.js";
 import { projectMap } from "../agent/project-map.js";
 import { unfinishedWork, unservedApiCalls } from "../agent/consistency.js";
@@ -126,7 +126,13 @@ const lambda = new LambdaClient({});
  * Credit reserved up front per complexity (unused credit is refunded). Sized so a quality build is
  * never cut short by a premature budget stop — standard runs on Sonnet, heavy on Opus.
  */
-const BUDGET_MICRO = { light: usd(0.75), standard: usd(3), heavy: usd(10) } as const;
+/**
+ * Credit one part of a task may use. A heavy build that ran out at $10 restarted in a fresh part
+ * every ~6 minutes and spent much of each part re-reading the project (eval big-build, 2026-10-28:
+ * 6 parts, $57); at $25 a part usually runs until its time limit instead. The customer's balance,
+ * spending limit and the task's total cap (longTaskMaxUsd) still apply.
+ */
+const BUDGET_MICRO = { light: usd(0.75), standard: usd(3), heavy: usd(25) } as const;
 
 export interface AgentJob {
   sub: string;
@@ -1169,13 +1175,13 @@ export async function runToolAgent(
     userText = `${userText}\n\n${resumed.text}`;
     const pre = preloadFiles(ctx.files, resumed.changed);
     if (pre.text) userText = `${userText}\n\n${pre.text}`;
-    for (const p of pre.paths) ctx.read.add(p);
+    for (const p of pre.paths) markRead(ctx, p);
   }
   if (job.continuation) {
     userText = `${userText}\n\n${job.continuation.handoff}`;
     const pre = preloadFiles(ctx.files, job.continuation.recent ?? []);
     if (pre.text) userText = `${userText}\n\n${pre.text}`;
-    for (const p of pre.paths) ctx.read.add(p);
+    for (const p of pre.paths) markRead(ctx, p);
   }
   if (specMode) userText = `${userText}\n\n${specWriteBrief(files)}`;
   if (fromDraft) userText = `${userText}\n\n(Codaq: this continues from a draft of earlier work that isn't applied yet because its checks failed. Its files are loaded. Fix these first, with the smallest changes:\n${fromDraft.failures.slice(0, 8).map((f) => `- ${f}`).join("\n") || "- (run check_build and fix what it reports)"})`;
