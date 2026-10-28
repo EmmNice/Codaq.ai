@@ -94,6 +94,7 @@ import { sendTo } from "../lib/ws.js";
 import { applyAutofix, clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext, type WebTools } from "../agent/tools.js";
 import { SPEC_TASK_RULES, SPEC_TOOLS, specWriteBrief } from "../agent/spec.js";
 import { projectMap } from "../agent/project-map.js";
+import { unfinishedWork, unservedApiCalls } from "../agent/consistency.js";
 import { maxSearchChargeMicro, packageInfo, readPage, SEARCH_MODEL, UNTRUSTED_NOTE, WEB_LIMITS, webSearch } from "../agent/web.js";
 import { appDatabaseEnv, countAppDatabases, DB_HELPER_JS, DSQL_RULES, provisionAppDatabase, sandboxDbVars } from "../lib/app-db.js";
 import { Workspace } from "../agent/sandbox.js";
@@ -963,6 +964,18 @@ export async function runToolAgent(
     // pipeline): send it back to be structured as the React app the platform expects.
     const staticPage = !hasWebEntry(ctx.files) && route.intent === "build" && (ctx.files["index.html"]?.length ?? 0) > 2_000 && !Object.keys(ctx.files).some((p) => /^(server|api|backend)\//.test(p) || /\.(py|go)$/.test(p));
     if (staticPage) failures.push("The app was written as a single static index.html. Rebuild it as a React app (index.html with <div id=\"root\">, src/main.jsx, src/App.jsx, components in src/components/), keeping the same design and content, so the preview, checks and publishing work.");
+    // Unfinished work this task left ("coming soon", TODO) and front-end calls to API routes the
+    // project's own server doesn't have: both looked "done" to the other checks.
+    const unfinished = unfinishedWork(startFiles, ctx.files, ctx.changed);
+    if (unfinished.length) {
+      report.unfinished = unfinished;
+      failures.push(`These lines look unfinished: ${unfinished.slice(0, 6).join(" | ")}. Implement what they stand for (the user asked for a working app), or remove them if they aren't needed.`);
+    }
+    const unserved = unservedApiCalls(ctx.files);
+    if (unserved.length) {
+      report.unservedApiCalls = unserved;
+      failures.push(`The front end calls API routes the server doesn't have: ${unserved.join("; ")}. Add the routes to the server, or change the calls to routes it has.`);
+    }
     if (hasWebEntry(ctx.files)) {
       const build = buildApp(ctx.files, "preview");
       report.build = build.errors.map((e) => `${e.file}: ${e.message}`);

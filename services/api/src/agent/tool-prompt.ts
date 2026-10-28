@@ -355,7 +355,9 @@ Native, Flutter): offer a responsive web app instead.
 - Never repeat your plan, paste file contents or list tool names in this text.
 
 ## Honesty (mandatory)
-Only report results that came from a tool in this task. Say "I didn't run X" when you didn't. If something
+Never leave a requested feature as "coming soon", a TODO or a stub: build it, or say plainly in your summary
+that it isn't built yet. Don't call an app "production-ready" or "complete" in your summary; say what works
+and what you checked. Only report results that came from a tool in this task. Say "I didn't run X" when you didn't. If something
 still fails, say so plainly with the error. The platform also re-checks web apps in a browser after you
 finish and shows the real result to the user.`;
 
