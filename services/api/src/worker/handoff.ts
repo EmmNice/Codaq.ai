@@ -85,7 +85,7 @@ const MAX_CHARS = 6_000;
 export function handoffText(i: HandoffInput): string {
   const lines: string[] = [];
   lines.push(
-    `(Codaq: this is part ${i.part + 1} of up to ${i.maxParts} of one task. Part ${i.part} ran out of time; everything it did is saved, so the project files you see are the current state. Carry on from where it stopped. Don't redo work that's done and don't start over. Skip the plan and the design brief (they're below): go straight to the first unfinished step and write code.)`,
+    `(Codaq: this is part ${i.part + 1} of up to ${i.maxParts} of one task. Part ${i.part} reached its time or credit limit for one part; everything it did is saved, so the project files you see are the current state. Carry on from where it stopped. Don't redo work that's done and don't start over. Skip the plan and the design brief (they're below): go straight to the first unfinished step and write code.)`,
   );
   if (i.plan.length) lines.push("", "The plan for the whole task:", ...i.plan.map((s, n) => `${n + 1}. ${s}`));
   const said = summaryText(i.finalText).trim();
@@ -125,7 +125,9 @@ export function shouldContinue(c: {
   /** The task's parts so far are below the Console's per-task cost cap. */
   withinBudget: boolean;
 }): boolean {
-  return c.enabled && c.stopped === "time" && c.part < c.maxParts && c.agent && !c.readOnly && !c.securityOnly && c.progress && c.withinBudget;
+  // Out of time, or out of this part's credit budget: a big build carries on in a fresh part (each
+  // part reserves its own budget, so the customer's balance and spending limit still apply).
+  return c.enabled && (c.stopped === "time" || c.stopped === "budget") && c.part < c.maxParts && c.agent && !c.readOnly && !c.securityOnly && c.progress && c.withinBudget;
 }
 
 

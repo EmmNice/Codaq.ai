@@ -38,12 +38,12 @@ describe("long-task hand-off", () => {
     expect(t.length).toBeLessThanOrEqual(6_000);
     expect(t).toMatch(/and 440 more/);
   });
-  it("continues only real agent work that ran out of time, within the part limit", () => {
+  it("continues only real agent work that ran out of time or part budget, within the part limit", () => {
     const ok = { enabled: true, stopped: "time", part: 1, maxParts: 3, agent: true, readOnly: false, securityOnly: false, progress: true, withinBudget: true };
     expect(shouldContinue(ok)).toBe(true);
     expect(shouldContinue({ ...ok, enabled: false })).toBe(false);
     expect(shouldContinue({ ...ok, stopped: "user" })).toBe(false);
-    expect(shouldContinue({ ...ok, stopped: "budget" })).toBe(false);
+    expect(shouldContinue({ ...ok, stopped: "budget" })).toBe(true); // this part's budget: the next part reserves its own, within the task cap
     expect(shouldContinue({ ...ok, part: 3 })).toBe(false);
     expect(shouldContinue({ ...ok, readOnly: true })).toBe(false);
     expect(shouldContinue({ ...ok, securityOnly: true })).toBe(false);
@@ -62,5 +62,24 @@ describe("resume note for 'continue'", () => {
     expect(t).toContain("2. Booking page");
     expect(t).toContain("src/App.jsx");
     expect(t).toContain("runtime error: x is undefined");
+  });
+});
+
+describe("big builds", () => {
+  it("continue in a fresh part when a part runs out of credit budget, not only time", async () => {
+    const { shouldContinue } = await import("./handoff.js");
+    const base = { enabled: true, part: 1, maxParts: 4, agent: true, readOnly: false, securityOnly: false, progress: true, withinBudget: true };
+    expect(shouldContinue({ ...base, stopped: "budget" })).toBe(true);
+    expect(shouldContinue({ ...base, stopped: "budget", withinBudget: false })).toBe(false);
+    expect(shouldContinue({ ...base, stopped: "user" })).toBe(false);
+  });
+  it("drop 'nothing left to do' claims when the final check failed", async () => {
+    const { withoutDoneClaims } = await import("./agent-run.js");
+    const s = "Built the clinic app.\n\n**Still to do:**\n- None — the app is complete and working. All four screens are fully functional in demo mode.\n\nThe README has the demo logins.";
+    const out = withoutDoneClaims(s);
+    expect(out).not.toMatch(/None — the app is complete/);
+    expect(out).not.toMatch(/fully functional/);
+    expect(out).toContain("Built the clinic app.");
+    expect(out).toContain("README has the demo logins");
   });
 });
