@@ -181,7 +181,7 @@ export function AgentPanel({
   const canBuild = me.limits?.agent !== false;
   // Paid plans get the clean conversation layout: plain replies on the page, quiet user messages,
   // the agent's steps folded away (like a code assistant), instead of chat bubbles.
-  // One clean layout for everyone (like Replit). Thought/Tools cards and Plan mode are paid features.
+  // One clean layout for everyone. Thought/Tools cards and Plan mode are paid features.
   const clean = true;
   const paid = me.plan !== "FREE";
   const [prompt, setPrompt] = useState("");
@@ -597,7 +597,7 @@ function modelLabel(id?: string): string {
 }
 
 /**
- * Under each reply: "Copy · more ›" (like Replit). "more" opens the details that used to stack
+ * Under each reply: "Copy · more ›". "more" opens the details that used to stack
  * under every message: credits used, time, the task's Details and Restore.
  */
 function ReplyFooter({ g, onDetails, onRestore }: { g: Generation; onDetails?: () => void; onRestore?: () => void }) {
@@ -740,7 +740,7 @@ function WorkingBar({ stream, onStop }: { stream: StreamState; onStop: () => voi
 }
 
 /**
- * Paid plans: what Codaq did, like Kiro's "Thought + Tools (N)" cards. One folded card per task:
+ * Paid plans: what Codaq did, as "Thought + Tools (N)" cards. One folded card per task:
  * live it shows the current step in italics with "Thinking (N)"; finished, "Tools (N)". Open it for
  * every step. Never code or raw output.
  */

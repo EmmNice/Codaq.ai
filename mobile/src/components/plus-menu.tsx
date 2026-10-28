@@ -6,14 +6,14 @@ import { radius, useTheme } from "@/lib/theme";
 import { Text } from "./ui";
 
 /**
- * The chat box's "+" (like Replit, and the web's PlusMenu): attach, Plan mode (paid) and work on a
- * repository in one sheet, so the box keeps only the model, the mic and send.
+ * The chat box's "+" (same as the web's PlusMenu): attach files and work on a repository, in one
+ * sheet. Build / Plan / Spec is its own always-visible switch (ModeSwitch, below).
  */
-export function PlusMenu({ onAttach, attachDisabled, planMode, onPlanModeChange, specMode, onSpecModeChange, onRepo, disabled }: { onAttach?: () => void; attachDisabled?: boolean; planMode?: boolean; onPlanModeChange?: (v: boolean) => void; specMode?: boolean; onSpecModeChange?: (v: boolean) => void; onRepo?: () => void; disabled?: boolean }) {
+export function PlusMenu({ onAttach, attachDisabled, onRepo, disabled }: { onAttach?: () => void; attachDisabled?: boolean; onRepo?: () => void; disabled?: boolean }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
-  if (!onAttach && !onPlanModeChange && !onSpecModeChange && !onRepo) return null;
+  if (!onAttach && !onRepo) return null;
   const run = (fn: () => void) => () => {
     setOpen(false);
     // Let the sheet close before the picker opens (Android drops a second modal opened at once).
@@ -28,8 +28,6 @@ export function PlusMenu({ onAttach, attachDisabled, planMode, onPlanModeChange,
         <Pressable style={{ flex: 1, backgroundColor: t.scrim }} onPress={() => setOpen(false)} accessibilityLabel="Close" />
         <View accessibilityViewIsModal style={{ backgroundColor: t.charcoal, borderTopLeftRadius: radius["2xl"], borderTopRightRadius: radius["2xl"], borderWidth: 1, borderColor: t.line, padding: 8, paddingBottom: 8 + insets.bottom }}>
           {onAttach ? <Row testID="plus-attach" icon={<Paperclip size={18} color={t.slate2} />} title="Attach images or a video" off={attachDisabled} onPress={run(onAttach)} /> : null}
-          {onPlanModeChange ? <Row testID="plus-plan" icon={<ClipboardList size={18} color={t.slate2} />} title="Plan mode" hint="Review a plan before anything is built" checked={Boolean(planMode)} onPress={() => (setOpen(false), onPlanModeChange(!planMode))} /> : null}
-          {onSpecModeChange ? <Row testID="plus-spec" icon={<ListChecks size={18} color={t.slate2} />} title="Spec mode" hint="Requirements, design and tasks, then build task by task" checked={Boolean(specMode)} onPress={() => (setOpen(false), onSpecModeChange(!specMode))} /> : null}
           {onRepo ? <Row testID="plus-repo" icon={<GitPullRequest size={18} color={t.slate2} />} title="Work on a repository" onPress={run(onRepo)} /> : null}
         </View>
       </Modal>

@@ -1213,26 +1213,22 @@ export async function runToolAgent(
       ? `The build ran into a problem and was stopped. What it did so far is saved as version ${kept}; ask Codaq to continue and it will pick up from there. You were only charged for the work completed; the rest is refunded.`
       : "The build ran into a problem and was stopped. You were only charged for the work completed; the rest is refunded.";
     if (kept !== undefined) {
-      const iso = nowIso();
       const changedNow = [...ctx.changed];
-      await ddb
-        .send(
-          new PutCommand({
-            TableName: env.tableName,
-            Item: {
-              ...keys.generation(job.projectId, iso, job.generationId),
-              GSI2PK: sharded(`GEN#${iso.slice(0, 10)}`, job.generationId),
-              GSI2SK: `${iso}#${job.generationId}`,
-              type: "GENERATION", sub: job.sub, generationId: job.generationId, prompt: job.prompt.slice(0, 8000), message: crashMessage,
-              files: changedNow, created: changedNow.filter((f) => !(f in startFiles)), deletes: [...ctx.deleted], plan: [], steps: activityLog.slice(0, 300),
-              timeline: compactTimeline(timeline), model: model.id, intent: route.intent, mode: "agent", agent: "tools",
-              chargedMicro: lastModelCharge + router.chargeMicro + ws.chargeMicro + review.chargeMicro + media.chargeMicro, version: kept, stopped: "error",
-              resume: resumeText({ plan: planSteps, finalText: "", changed: changedNow, deleted: [...ctx.deleted], activity: activityLog, failures: [], files: ctx.files, why: "error", prompt: job.prompt }),
-              latencyMs: Date.now() - startedAt, createdAt: iso, ttl: ttlIn(365 * 86400),
-            },
-          }),
-        )
-        .catch((e) => console.warn("crash record not saved", (e as Error).name));
+      await recordInterruptedTask({
+        job,
+        version: kept,
+        message: crashMessage,
+        changed: changedNow,
+        created: changedNow.filter((f) => !(f in startFiles)),
+        deleted: [...ctx.deleted],
+        steps: activityLog,
+        timeline: compactTimeline(timeline),
+        model: model.id,
+        intent: route.intent,
+        chargedMicro: lastModelCharge + router.chargeMicro + ws.chargeMicro + review.chargeMicro + media.chargeMicro,
+        latencyMs: Date.now() - startedAt,
+        resume: resumeText({ plan: planSteps, finalText: "", changed: changedNow, deleted: [...ctx.deleted], activity: activityLog, failures: [], files: ctx.files, why: "error", prompt: job.prompt }),
+      }).catch((e) => console.warn("crash record not saved", (e as Error).name));
     }
     await send(job.connectionId, {
       type: "error", generationId: job.generationId, code: "AGENT_ERROR",
@@ -1678,6 +1674,60 @@ export function activityLine(tool: string, summary: string | undefined, labels: 
 }
 
 /** The model doesn't know today's date: sample content (issue lines, bylines, bookings) uses it. */
+/**
+ * The generation record for a task that crashed after saving partial work, so the chat shows what
+ * happened and "continue" can pick it up (the normal record is written at the end of a task).
+ */
+async function recordInterruptedTask(t: {
+  job: AgentJob;
+  version: number;
+  message: string;
+  changed: string[];
+  created: string[];
+  deleted: string[];
+  steps: string[];
+  timeline: ReturnType<typeof compactTimeline>;
+  model: string;
+  intent: string;
+  chargedMicro: number;
+  latencyMs: number;
+  resume: string;
+}): Promise<void> {
+  const iso = nowIso();
+  await ddb.send(
+    new PutCommand({
+      TableName: env.tableName,
+      Item: {
+        ...keys.generation(t.job.projectId, iso, t.job.generationId),
+        GSI2PK: sharded(`GEN#${iso.slice(0, 10)}`, t.job.generationId),
+        GSI2SK: `${iso}#${t.job.generationId}`,
+        type: "GENERATION",
+        sub: t.job.sub,
+        generationId: t.job.generationId,
+        prompt: t.job.prompt.slice(0, 8000),
+        message: t.message,
+        files: t.changed,
+        created: t.created,
+        deletes: t.deleted,
+        plan: [],
+        steps: t.steps.slice(0, 300),
+        timeline: t.timeline,
+        model: t.model,
+        intent: t.intent,
+        mode: "agent",
+        agent: "tools",
+        chargedMicro: t.chargedMicro,
+        version: t.version,
+        stopped: "error",
+        resume: t.resume,
+        latencyMs: t.latencyMs,
+        createdAt: iso,
+        ttl: ttlIn(365 * 86400),
+      },
+    }),
+  );
+}
+
 export function withToday(text: string, now = new Date()): string {
   const day = now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   return `${text}\n\n[Codaq note: today is ${day} (${now.toISOString().slice(0, 10)}). Date sample content around today, never years in the past.]`;

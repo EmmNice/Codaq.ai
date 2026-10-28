@@ -1,5 +1,5 @@
 /**
- * The task timeline, like Kiro (same data and grouping as the web app, @codaq/core timeline): the
+ * The task timeline (same data and grouping as the web app, @codaq/core timeline): the
  * agent's short narration, then a "Thought (N) + Tools (M)" card per stretch of work. Tap a card for
  * the reasoning (italic) and the tools; tap a tool to see what it did (the code it wrote, the diff,
  * the command and its output, what a check found).
