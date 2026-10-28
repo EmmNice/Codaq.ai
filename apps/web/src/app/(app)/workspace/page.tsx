@@ -153,7 +153,7 @@ function Workspace() {
   /** True between a finished build and the preview reporting whether it runs. */
   const awaitingCheck = useRef(false);
   const autoFixRef = useRef<((problems: string[]) => void) | null>(null);
-  const sendRef = useRef<((prompt: string, model: ModelChoice, fixError?: string, auto?: boolean, securityFix?: boolean, plan?: SendKind, attachments?: string[]) => Promise<void>) | null>(null);
+  const sendRef = useRef<((prompt: string, model: ModelChoice, fixError?: string, auto?: boolean, securityFix?: boolean, plan?: SendKind, attachments?: string[], planFrom?: string) => Promise<void>) | null>(null);
   /** Plan mode: the next message gets a plan to approve instead of a build. */
   const [planMode, setPlanModeRaw] = useState(() => paid && planDefault);
   /** Spec mode: the next message gets a spec (requirements, design, tasks) instead of a build. */
@@ -501,7 +501,7 @@ function Workspace() {
   }, [projectId, settleMissed]);
 
   const send = useCallback(
-    async (rawPrompt: string, model: ModelChoice, fixError?: string, auto = false, securityFix = false, plan: SendKind = false, attachments?: string[]) => {
+    async (rawPrompt: string, model: ModelChoice, fixError?: string, auto = false, securityFix = false, plan: SendKind = false, attachments?: string[], planFrom?: string) => {
       if (streamRef.current) return;
       // A pasted key never leaves the browser (the server checks again).
       if (onlySecrets(rawPrompt)) {
@@ -539,7 +539,7 @@ function Workspace() {
       if (autoPreview) setTab("preview");
       setMobilePane("chat");
       try {
-        await socket.current!.send({ action: "generate", projectId, prompt, model, fixError, autonomy: autonomyRef.current, ...(securityFix ? { securityFix: true } : {}), ...(plan === "spec" ? { spec: true } : plan === "specTask" ? { specTask: true } : plan ? { plan: true } : {}), ...(attachments?.length ? { attachments } : {}) });
+        await socket.current!.send({ action: "generate", projectId, prompt, model, fixError, autonomy: autonomyRef.current, ...(securityFix ? { securityFix: true } : {}), ...(plan === "spec" ? { spec: true } : plan === "specTask" ? { specTask: true } : plan ? { plan: true } : {}), ...(attachments?.length ? { attachments } : {}), ...(planFrom ? { planFrom } : {}) });
       } catch (e) {
         updateStream(null);
         setNotice({ kind: "error", text: (e as Error).message });
@@ -1000,7 +1000,8 @@ function Workspace() {
             }}
             onBuildPlan={(plan) => {
               setPlanMode(false);
-              void send(`Build this plan.\n\n${plan}`, modelRef.current);
+              // The server reads the approved plan by its id: the chat shows only "Build this plan."
+              void send("Build this plan.", modelRef.current, undefined, false, false, false, undefined, plan.generationId);
             }}
             starting={starting}
             onPickRepo={role === "owner" && paths.length === 0 && !project.importedFrom?.repo ? () => setRepoPicker(true) : undefined}
