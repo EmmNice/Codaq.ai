@@ -220,7 +220,9 @@ export const DEFAULT_SECURITY_POLICY: SecurityPolicy = {
   },
   login: { attemptsPerAccountPerHour: 30, resetEmailsPerHour: 5, globalFailuresPer10Min: 300 },
   usage: { promptsPerMinute: 10, throttledPromptsPerMinute: 4, checkoutsPerHour: 10, crossTenantDenialsPerHour: 20 },
-  dailyCeilingUsd: { FREE: 6, PAYG: 150, PRO: 75, SCALE: 250, TEAM: 750 },
+  // Paid plans are limited by their prepaid balance, not a daily reset — these are only a runaway
+  // backstop, set well above any normal day's use so a paying customer never hits a daily wall.
+  dailyCeilingUsd: { FREE: 20, PAYG: 2000, PRO: 2000, SCALE: 5000, TEAM: 10000 },
   warnAtPct: 80,
   emergencyStop: false,
   pauseFreeAi: false,
