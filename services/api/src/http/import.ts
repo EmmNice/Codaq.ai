@@ -5,6 +5,9 @@
  *   POST /import/git                     { provider, repo, ref?, name?, projectId? } → new project, or
  *                                        into an empty project (picking a repo in the chat)
  *   POST /projects/{projectId}/repo/push { title?, description? } → push to Codaq's branch + PR
+ *   POST /import/figma                   { url, projectId?, baseVersion?, name? } → a Figma frame as
+ *                                        React + Tailwind: a new runnable project, an empty project,
+ *                                        or src/figma/<Name>.tsx added to an existing one
  *
  * Public repositories import without connecting an account. Private ones use the token the
  * user connected on the Integrations page (stored encrypted; see http/deploy.ts). The repo is
@@ -22,7 +25,10 @@ import { ddb, nowIso } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { caller, liveCaller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
 import { getProfile } from "../lib/ledger.js";
-import { createProject, LIMITS, saveVersion, validateFiles } from "../lib/projects.js";
+import { createProject, LIMITS, saveVersion, validateFiles, VersionConflictError } from "../lib/projects.js";
+import { figmaAppFiles, figmaToReact, parseFigmaUrl } from "@codaq/core/figma";
+import { fetchFigmaFrame, FigmaError, figmaToken } from "../lib/figma.js";
+import { capability } from "../lib/env.js";
 import { hit, HOUR, MINUTE } from "../lib/rate.js";
 import { gitCredential } from "../lib/git-auth.js";
 import { pushProjectToRepo } from "../lib/repo-link.js";
@@ -39,6 +45,13 @@ const ImportBody = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   /** Import into this (empty) project instead of creating one. */
   projectId: z.string().min(1).max(64).optional(),
+});
+const FigmaBody = z.object({
+  url: z.string().trim().min(20).max(500),
+  /** Import into this project (empty → a runnable app; otherwise one component file is added). */
+  projectId: z.string().min(1).max(64).optional(),
+  baseVersion: z.number().int().min(0).optional(),
+  name: z.string().trim().min(1).max(80).optional(),
 });
 const PushBody = z.object({ title: z.string().trim().min(3).max(200).optional(), description: z.string().trim().max(6000).optional() });
 
@@ -166,6 +179,78 @@ export const main = handler(async (event: AuthedEvent) => {
         skippedCount: skipped.length,
         skippedSummary: describeSkipped(skipped),
         source: { host, repo: info.fullName, ref },
+      });
+    }
+
+    case "POST /import/figma": {
+      if (!capability("figmaImport")) throw new HttpError(404, "NOT_FOUND");
+      const body = parseBody(event, FigmaBody);
+      if ((await hit("FIGMAIMPORT", me.sub, HOUR)) > 20) throw new HttpError(429, "RATE_LIMITED", "Too many Figma imports. Try again in an hour.");
+      const profile = await getProfile(me.sub);
+      if (!profile || profile.status !== "ACTIVE") throw new HttpError(403, "ACCOUNT_BLOCKED");
+      const ref = parseFigmaUrl(body.url);
+      if (!ref) throw new HttpError(400, "INVALID_FIGMA_URL", "Paste a Figma link (figma.com/design/… or figma.com/file/…). In Figma: right-click a frame → Copy link to selection.");
+      const token = await figmaToken(me.sub);
+      if (!token) throw new HttpError(400, "FIGMA_NOT_CONNECTED", "Connect Figma on the Integrations page first (a personal access token with read access to files).");
+      const frame = await fetchFigmaFrame(token, ref).catch((e) => {
+        if (e instanceof FigmaError) throw new HttpError(e.status, e.code, e.message);
+        throw e;
+      });
+      const conv = figmaToReact(frame.node);
+      if (conv.stats.nodes === 0) throw new HttpError(400, "FIGMA_NO_FRAME", "That frame is empty or hidden in Figma.");
+
+      let projectId: string;
+      let projectName: string;
+      let ownerSub = me.sub;
+      let files: Record<string, string>;
+      let expectedVersion: number | undefined;
+      let mode: "new" | "empty" | "component";
+      if (body.projectId) {
+        const access = await projectWith(me.sub, body.projectId, "edit");
+        ownerSub = access.ownerSub;
+        const project = await getProject(ownerSub, body.projectId);
+        const current = await getFiles(ownerSub, body.projectId);
+        projectId = project.projectId;
+        projectName = project.name;
+        expectedVersion = body.baseVersion ?? Number((project as { version?: number }).version ?? 0);
+        if (Object.keys(current).length === 0) {
+          mode = "empty";
+          files = figmaAppFiles(conv, body.name ?? frame.node.name);
+        } else {
+          // Never overwrite: a second import of the same frame gets a numbered file.
+          mode = "component";
+          let name = conv.component;
+          for (let n = 2; `src/figma/${name}.tsx` in current; n++) name = `${conv.component}${n}`;
+          const code = name === conv.component ? conv.code : conv.code.replace(`export default function ${conv.component}(`, `export default function ${name}(`);
+          files = { ...current, [`src/figma/${name}.tsx`]: code };
+          conv.component = name;
+        }
+      } else {
+        mode = "new";
+        const max = isPaidPlan(profile.plan) ? LIMITS.maxProjectsPaid : LIMITS.maxProjectsFree;
+        const created = await createProject(me.sub, (body.name ?? (frame.node.name || frame.fileName || "Figma design")).slice(0, 80), `Imported from Figma: ${frame.fileName}`.slice(0, 500), max);
+        projectId = created.projectId;
+        projectName = created.name;
+        expectedVersion = 0;
+        files = figmaAppFiles(conv, body.name ?? frame.node.name);
+      }
+      let version: number;
+      try {
+        version = await saveVersion(ownerSub, projectId, validateFiles(files), { expectedVersion, model: "figma-import" });
+      } catch (e) {
+        if (e instanceof VersionConflictError) throw new HttpError(409, "VERSION_CONFLICT", "This project changed while the design was importing. Reload and import again.");
+        throw e;
+      }
+      const componentPath = `src/figma/${conv.component}.tsx`;
+      await audit({ actor: me.sub, action: "FIGMA_IMPORT", target: projectId, details: { fileKey: ref.fileKey, nodeId: frame.node.id, mode, nodes: conv.stats.nodes, ...(ownerSub !== me.sub ? { owner: ownerSub } : {}) } });
+      await recordActivity({ sub: me.sub, kind: "imported", projectId, projectName, detail: `Figma: ${frame.node.name}`.slice(0, 120), count: 1 });
+      return json(mode === "new" ? 201 : 200, {
+        project: { projectId, name: projectName, version },
+        mode,
+        component: conv.component,
+        path: componentPath,
+        warnings: conv.warnings,
+        stats: conv.stats,
       });
     }
 

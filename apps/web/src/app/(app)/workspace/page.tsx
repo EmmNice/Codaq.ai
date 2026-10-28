@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Bug, Check, Code2, Download, Eye, GitPullRequest, Loader2, MessageSquare, Rocket, Stethoscope, TerminalSquare, UploadCloud, Wrench } from "lucide-react";
+import { ArrowLeft, Bug, Check, Code2, Download, Eye, Frame, GitPullRequest, Loader2, MessageSquare, MousePointer2, Redo2, Rocket, Stethoscope, TerminalSquare, Undo2, UploadCloud, Wrench } from "lucide-react";
+import { agentRequestFor, applyVisualPatches, findNode, parseNodeId, VisualHistory, type PreviewSelection, type VisualPatch } from "@codaq/core/visual";
+import { VisualInspector, type InspectorEdit } from "@/components/workspace/visual-inspector";
+import { FigmaImportDialog } from "@/components/workspace/figma-import";
 import { ProjectCheck } from "@/components/workspace/project-check";
 import { RepoPicker } from "@/components/workspace/repo-picker";
 import { importApi } from "@/lib/integrations";
@@ -89,6 +92,7 @@ function Workspace() {
   useEffect(() => {
     filesRef.current = files;
   }, [files]);
+  const projectVersion = useRef<number | undefined>(undefined);
   const [generations, setGenerations] = useState<Generation[]>([]);
   const [activeFile, setActiveFile] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("preview");
@@ -175,6 +179,19 @@ function Workspace() {
 
   /** When the last event of the running task arrived (the watchdog checks on silent tasks). */
   const lastEvent = useRef(0);
+  useEffect(() => {
+    projectVersion.current = project?.version;
+  }, [project?.version]);
+
+  // ── Visual editing (capability visualEditor) ────────────────────────
+  const [visualMode, setVisualMode] = useState(false);
+  /** The selected element (data-codaq-loc) and the exact files the preview was built from. */
+  const [selection, setSelection] = useState<{ id: string; chain: string[]; builtFrom: FileMap } | null>(null);
+  const visualHistory = useRef(new VisualHistory(50));
+  const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
+  const syncHistory = () => setHistoryState({ canUndo: visualHistory.current.canUndo, canRedo: visualHistory.current.canRedo });
+  const [figmaOpen, setFigmaOpen] = useState(false);
+
   const load = useCallback(async () => {
     const [p, g] = await Promise.all([
       api<{ project: Project; files: FileMap; active?: ActiveTask }>(`/projects/${projectId}`),
@@ -582,26 +599,105 @@ function Workspace() {
   }, [projectId]);
 
   // ── Manual edits: debounced autosave ─────────────────────────────────
-  const onEdit = (value: string) => {
-    if (!activeFile || stream) return;
-    const next = { ...files, [activeFile]: value };
-    setFiles(next);
+  /**
+   * Saves the whole file map, guarded by the version it was based on: the server refuses to
+   * overwrite a newer save (another tab, a Codaq task). `onConflict` handles that refusal.
+   */
+  const queueSave = (next: FileMap, delayMs: number, onConflict?: () => void) => {
     setSaveState("dirty");
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(async () => {
       setSaveState("saving");
       try {
-        // baseVersion: the server refuses to overwrite a newer save (another tab, a Codaq task).
-        const r = await api<{ version: number }>(`/projects/${projectId}/files`, { method: "PUT", body: { files: next, baseVersion: project?.version } });
+        const r = await api<{ version: number }>(`/projects/${projectId}/files`, { method: "PUT", body: { files: next, baseVersion: projectVersion.current } });
         baseFiles.current = next;
+        projectVersion.current = r.version;
         setProject((p) => (p ? { ...p, version: r.version } : p));
         setSaveState("saved");
       } catch (e) {
         setSaveState("dirty");
-        setNotice({ kind: "error", text: `Couldn't save: ${(e as Error).message}` });
+        if (onConflict && e instanceof ApiError && e.code === "VERSION_CONFLICT") onConflict();
+        else setNotice({ kind: "error", text: `Couldn't save: ${(e as Error).message}` });
       }
-    }, 1200);
+    }, delayMs);
   };
+
+  const onEdit = (value: string) => {
+    if (!activeFile || stream) return;
+    const next = { ...files, [activeFile]: value };
+    setFiles(next);
+    queueSave(next, 1200);
+  };
+
+  /** A visual change was refused by the server: the project moved on. Never overwrite it. */
+  const visualConflict = () => {
+    visualHistory.current.clear();
+    syncHistory();
+    setSelection(null);
+    setNotice({ kind: "error", text: "This project changed somewhere else (Codaq or another tab), so your last visual change wasn't saved. The latest version is loaded; make the change again." });
+    void load();
+  };
+
+  const commitVisual = (next: FileMap) => {
+    setFiles(next);
+    setSelection((sel) => (sel ? { ...sel, builtFrom: next } : sel));
+    syncHistory();
+    queueSave(next, 800, visualConflict);
+  };
+
+  const canVisualEdit = Boolean(me.capabilities?.visualEditor) && can(project?.role ?? "owner", "edit");
+  const selected = useMemo(() => {
+    if (!selection) return { node: null, hash: "", problem: null as string | null };
+    const file = parseNodeId(selection.id)?.file ?? "";
+    const found = findNode(files, selection.id);
+    if (!found) return { node: null, hash: "", problem: "That element isn't in the code any more. Click it again in the preview." };
+    const stale = selection.builtFrom[file] !== files[file];
+    return { node: found.node, hash: found.hash, problem: stale ? `${file} changed since the preview loaded. Wait for the preview to refresh, then click the element again.` : null };
+  }, [selection, files]);
+
+  const applyVisual = (edit: InspectorEdit) => {
+    const node = selected.node;
+    if (!node || stream) return;
+    if (selected.problem) {
+      setNotice({ kind: "info", text: selected.problem });
+      return;
+    }
+    const target = { file: node.file, start: node.start, hash: selected.hash };
+    const patch: VisualPatch = edit.op === "style" ? { op: "style", target, set: edit.set, variant: edit.variant || undefined } : edit.op === "text" ? { op: "text", target, text: edit.text } : { op: "classes", target, className: edit.className };
+    const r = applyVisualPatches(files, [patch]);
+    const res = r.results[0];
+    if (!res || !res.ok) {
+      setNotice({ kind: res && res.code === "UNSAFE_VALUE" ? "error" : "info", text: res?.message ?? "That change couldn't be applied." });
+      return;
+    }
+    if (!r.changed.length) return;
+    const label = edit.op === "text" ? "Edit text" : edit.op === "classes" ? "Edit classes" : `Change ${Object.keys(edit.set).join(", ")}`;
+    visualHistory.current.push(label, files, r.files);
+    commitVisual(r.files);
+  };
+
+  const stepHistory = (dir: "undo" | "redo") => {
+    if (stream) return;
+    const r = dir === "undo" ? visualHistory.current.undo(filesRef.current) : visualHistory.current.redo(filesRef.current);
+    if (r.ok) commitVisual(r.files);
+    else if ("conflict" in r) setNotice({ kind: "info", text: `Can't ${dir}: ${r.conflict.join(", ")} changed after that edit (a code edit or Codaq). Nothing was overwritten.` });
+  };
+  const stepRef = useRef(stepHistory);
+  useEffect(() => {
+    stepRef.current = stepHistory;
+  });
+  useEffect(() => {
+    if (!visualMode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z") return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
+      e.preventDefault();
+      stepRef.current(e.shiftKey ? "redo" : "undo");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [visualMode]);
 
   const download = () => {
     const zip = zipSync(Object.fromEntries(Object.entries(files).map(([p, c]) => [p, strToU8(c)])), { level: 6 });
@@ -755,6 +851,11 @@ function Workspace() {
           <button type="button" onClick={download} disabled={paths.length === 0} className="btn-ghost p-2" title="Download as ZIP" aria-label="Download as ZIP">
             <Download className="size-4" />
           </button>
+          {me.capabilities?.figmaImport && canEdit && (
+            <button type="button" onClick={() => setFigmaOpen(true)} disabled={Boolean(stream)} className="btn-ghost px-3 py-2 text-sm" title="Import a frame from Figma" aria-label="Import from Figma">
+              <Frame className="size-4" /> <span className="hidden xl:inline">Figma</span>
+            </button>
+          )}
           <button type="button" onClick={() => setCheckOpen(true)} disabled={paths.length === 0 || !canEdit} className="btn-ghost px-3 py-2 text-sm" title="Check my project for errors and security problems" aria-label="Check project">
             <Stethoscope className="size-4" /> <span className="hidden xl:inline">Check</span>
           </button>
@@ -802,6 +903,28 @@ function Workspace() {
           )}
         </div>
       </header>
+      {figmaOpen && projectId && (
+        <FigmaImportDialog
+          projectId={projectId}
+          baseVersion={project?.version}
+          onClose={() => setFigmaOpen(false)}
+          onImported={(r) => {
+            setFigmaOpen(false);
+            visualHistory.current.clear();
+            syncHistory();
+            setSelection(null);
+            void load().then(() => {
+              setActiveFile(r.path);
+              show("preview");
+            });
+            const notes = r.warnings.length ? ` Notes: ${r.warnings.join(" ")}` : "";
+            setNotice({
+              kind: "info",
+              text: r.mode === "component" ? `Imported the design as ${r.path} (${r.stats.nodes} layers). Ask Codaq to place <${r.component} /> where it belongs, or import it yourself.${notes}` : `Imported the design as a new app (${r.stats.nodes} layers).${notes}`,
+            });
+          }}
+        />
+      )}
       {checkOpen && projectId && (
         <ProjectCheck
           projectId={projectId}
@@ -936,13 +1059,67 @@ function Workspace() {
 
           <div className="relative min-h-0 flex-1">
             <div className={cn("absolute inset-0", tab !== "preview" && "invisible")}>
-              <Preview
-                files={previewFiles}
-                badge={!(me.limits.removeBadge && project?.hideBadge === true)}
-                streaming={Boolean(stream)}
-                onProblems={onPreviewProblems}
-                onFix={(err) => void send("Fix the errors shown in the preview so the app runs correctly.", "auto", err)}
-              />
+              <div className="flex h-full">
+                <div className="min-w-0 flex-1">
+                  <Preview
+                    files={previewFiles}
+                    badge={!(me.limits.removeBadge && project?.hideBadge === true)}
+                    streaming={Boolean(stream)}
+                    onProblems={onPreviewProblems}
+                    onFix={(err) => void send("Fix the errors shown in the preview so the app runs correctly.", "auto", err)}
+                    visualEdit={visualMode && canVisualEdit}
+                    highlight={visualMode ? (selection?.id ?? null) : null}
+                    onSelect={(sel: PreviewSelection, builtFrom) => setSelection({ id: sel.loc, chain: sel.chain, builtFrom })}
+                    toolbar={
+                      canVisualEdit && paths.length > 0 ? (
+                        <div className="hidden items-center gap-1 lg:flex">
+                          {visualMode && (
+                            <>
+                              <button type="button" className="btn-ghost p-1.5" aria-label="Undo visual change" title="Undo (Ctrl/Cmd+Z)" disabled={!historyState.canUndo || Boolean(stream)} onClick={() => stepHistory("undo")}>
+                                <Undo2 className="size-3.5" />
+                              </button>
+                              <button type="button" className="btn-ghost p-1.5" aria-label="Redo visual change" title="Redo (Shift+Ctrl/Cmd+Z)" disabled={!historyState.canRedo || Boolean(stream)} onClick={() => stepHistory("redo")}>
+                                <Redo2 className="size-3.5" />
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            aria-pressed={visualMode}
+                            disabled={Boolean(stream)}
+                            title={stream ? "Visual editing is paused while Codaq works on this project" : "Click elements in the preview to edit them"}
+                            onClick={() => {
+                              setVisualMode((v) => !v);
+                              setSelection(null);
+                            }}
+                            className={cn("flex items-center gap-1.5 rounded-md px-2 py-1 text-xs transition", visualMode ? "bg-pink/15 text-pink" : "text-slate hover:text-white")}
+                          >
+                            <MousePointer2 className="size-3.5" /> Edit visually
+                          </button>
+                        </div>
+                      ) : null
+                    }
+                  />
+                </div>
+                {visualMode && canVisualEdit && !stream && (
+                  <div className="hidden lg:flex">
+                    <VisualInspector
+                      node={selected.node}
+                      problem={selected.problem}
+                      canParent={Boolean(selection?.chain.length)}
+                      onEdit={applyVisual}
+                      onSelectParent={() => setSelection((sel) => (sel && sel.chain[0] ? { id: sel.chain[0], chain: sel.chain.slice(1), builtFrom: sel.builtFrom } : sel))}
+                      onAsk={(change) => {
+                        if (selected.node) void send(agentRequestFor(selected.node, change), modelRef.current);
+                      }}
+                      onClose={() => {
+                        setVisualMode(false);
+                        setSelection(null);
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
             </div>
             {tab === "code" && (
               <div className="absolute inset-0 flex">
