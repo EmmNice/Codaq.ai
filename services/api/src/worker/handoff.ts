@@ -23,6 +23,8 @@ export interface Continuation {
   from?: string;
   /** What the earlier parts were charged and cost, and how long they took. */
   prior?: { chargedMicro: number; rawMicro: number; ms: number };
+  /** safeDrafts: the previous part's work was held as a draft (checks failing); continue from it. */
+  draftId?: string;
 }
 
 const PRELOAD_CHARS = 30_000;

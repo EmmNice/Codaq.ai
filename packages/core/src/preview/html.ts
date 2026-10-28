@@ -1,4 +1,5 @@
 import type { BuildOutput } from "./build.js";
+import { liveRuntime, type PreviewState } from "./live.js";
 
 /**
  * Turns a build into one self-contained HTML document.
@@ -9,9 +10,18 @@ import type { BuildOutput } from "./build.js";
  *  - shows a readable error panel instead of a blank page when the app crashes,
  *  - tells the parent window when the app is ready, crashed, or rendered nothing.
  */
-export function previewDocument(build: BuildOutput, opts: { reportErrors: boolean; quietErrors?: boolean; visualEdit?: boolean }): string {
+export function previewDocument(
+  build: BuildOutput,
+  opts: {
+    reportErrors: boolean;
+    quietErrors?: boolean;
+    visualEdit?: boolean;
+    /** Editor only (never a published app): lifecycle/state messages, and the previous build's state to restore. */
+    live?: { restore: PreviewState | null; id?: string };
+  },
+): string {
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
-  const runtime = `<script>${RUNTIME.replace("__REPORT__", String(opts.reportErrors)).replace("__QUIET__", String(Boolean(opts.quietErrors)))}</script>`;
+  const runtime = `<script>${RUNTIME.replace("__REPORT__", String(opts.reportErrors)).replace("__QUIET__", String(Boolean(opts.quietErrors)))}</script>${opts.live ? `\n<script>${liveRuntime(opts.live.restore, opts.live.id)}</script>` : ""}`;
 
   if (!build.entry && build.html.document) {
     // Plain HTML app: its own page, with the error runtime first so its scripts are covered.
@@ -29,7 +39,7 @@ export function previewDocument(build: BuildOutput, opts: { reportErrors: boolea
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${escapeHtml(build.html.title)}</title>
 ${build.html.head}
-<script>${RUNTIME.replace("__REPORT__", String(opts.reportErrors)).replace("__QUIET__", String(Boolean(opts.quietErrors)))}</script>
+${runtime}
 <script src="https://cdn.tailwindcss.com"></script>${build.html.tailwindConfig ? `\n<script>tailwind.config = ${json(build.html.tailwindConfig)};</script>` : ""}${opts.visualEdit ? `\n<script>${VISUAL_RUNTIME}</script>` : ""}
 <style>html,body{margin:0}#__codaq_error{position:fixed;inset:0;z-index:2147483647;display:none;overflow:auto;background:#0b0b0e;color:#e4e4e7;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;padding:24px}#__codaq_error h1{font:600 15px system-ui,sans-serif;color:#fff;margin:0 0 4px}#__codaq_error p{font:13px system-ui,sans-serif;color:#a1a1aa;margin:0 0 16px}#__codaq_error pre{white-space:pre-wrap;background:#16161d;border:1px solid #2a2a36;border-radius:8px;padding:12px;margin:0;color:#ff8fa3}</style>
 <script>
@@ -142,6 +152,7 @@ const RUNTIME = `
   // While the agent is still writing, half-finished apps can throw; don't cover the page.
   var quiet = __QUIET__;
   function post(type, message, stack) {
+    if (window.__codaqLive) window.__codaqLive(type, message);
     if (!report) return;
     try { parent.postMessage({ source: "codaq-preview", type: type, message: String(message || "").slice(0, 2000), stack: String(stack || "").slice(0, 2000) }, "*"); } catch (e) {}
   }
@@ -159,6 +170,7 @@ const RUNTIME = `
     }
     if (failed) return;
     failed = true;
+    if (window.__codaqLive) window.__codaqLive("crashed", msg);
     if (quiet) return;
     show(msg + (err && err.stack ? "\\n\\n" + err.stack : ""));
     post("error", msg, err && err.stack);
@@ -193,6 +205,7 @@ const RUNTIME = `
   function memoryStorage() {
     var m = new Map();
     return {
+      __codaqMemory: true,
       get length() { return m.size; },
       key: function (i) { return Array.from(m.keys())[i] || null; },
       getItem: function (k) { return m.has(String(k)) ? m.get(String(k)) : null; },

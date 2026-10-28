@@ -102,10 +102,20 @@ export interface Capabilities {
   componentDocs: boolean;
   /** web_search (Bedrock web grounding, billed), fetch_url and package_info tools for the building agent. */
   webTools: boolean;
+  /**
+   * A result that fails required checks (build, runtime) while the project's last version worked is
+   * kept as a recoverable draft instead of replacing it; tasks save checkpoints as they run, so an
+   * interrupted task leaves its work behind.
+   */
+  safeDrafts: boolean;
+  /** The editor stays editable while the agent works; the agent takes the edits in at its next step. */
+  liveEdits: boolean;
+  /** The preview updates while the agent works, whenever its latest checkpoint builds. */
+  livePreview: boolean;
 }
 
-const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, webTools: false };
-const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, webTools: true };
+const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, webTools: false, safeDrafts: false, liveEdits: false, livePreview: false };
+const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, webTools: true, safeDrafts: true, liveEdits: true, livePreview: true };
 
 export const STAGES: Record<StageConfig["stage"], StageConfig> = {
   dev: {
