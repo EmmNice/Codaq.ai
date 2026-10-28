@@ -2,7 +2,7 @@ import { formatCredits, formatElapsed, MODELS, MODES, specOfPaths, type SpecSumm
 import { ModelLogo } from "./model-logo";
 import * as Clipboard from "expo-clipboard";
 import { timeAgo } from "@/lib/time";
-import { PlanPill, PlusMenu } from "./plus-menu";
+import { ModeSwitch, PlusMenu } from "./plus-menu";
 import { SpecBar, SpecCard } from "./spec-card";
 import { ArrowDown, ArrowUp, Check, ChevronDown, ClipboardList, Hammer, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, Share2, ShieldAlert, ShieldCheck, Sparkles, Copy } from "lucide-react-native";
 import { AttachmentChips, useAttachments } from "@/components/attachments";
@@ -849,15 +849,16 @@ export function Chat({
                 disabled={disabled}
                 onAttach={busy ? undefined : () => void attach.pick()}
                 attachDisabled={attach.items.length >= 4}
-                planMode={planMode}
-                onPlanModeChange={paid && !busy ? setPlanMode : undefined}
-                specMode={specMode}
-                onSpecModeChange={paid && !busy ? setSpecMode : undefined}
                 onRepo={busy ? undefined : onPickRepo}
               />
               <ModelPicker value={model} onChange={onModelChange} disabled={busy} />
-              {paid && planMode && !busy ? <PlanPill onOff={() => setPlanMode(false)} /> : null}
-              {paid && specMode && !busy ? <PlanPill label="Spec" onOff={() => setSpecMode(false)} /> : null}
+              {paid ? (
+                <ModeSwitch
+                  mode={specMode ? "spec" : planMode ? "plan" : "build"}
+                  disabled={busy || disabled}
+                  onChange={(m) => (m === "plan" ? setPlanMode(true) : m === "spec" ? setSpecMode(true) : (setPlanMode(false), setSpecMode(false)))}
+                />
+              ) : null}
             </View>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
             <VoiceButton disabled={busy} onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />

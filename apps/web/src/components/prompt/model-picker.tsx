@@ -99,20 +99,21 @@ export function ModelPicker({
   }, [open]);
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative min-w-0 shrink">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="inline-flex items-center gap-1.5 rounded-full border border-line bg-obsidian/60 px-3 py-1.5 text-xs font-medium text-white transition hover:border-pink/60"
+        title={chosen.label}
+        className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-line bg-obsidian/60 px-3 py-1.5 text-xs font-medium text-white transition hover:border-pink/60"
       >
-        <span className="relative flex size-2">
+        <span className="relative flex size-2 shrink-0">
           <span className="absolute inline-flex size-full animate-ping rounded-full bg-pink opacity-60" />
           <span className="relative inline-flex size-2 rounded-full bg-pink" />
         </span>
-        {chosen.label}
-        <ChevronDown className={cn("size-3.5 text-slate transition", open && "rotate-180")} />
+        <span className="min-w-0 truncate whitespace-nowrap">{chosen.label}</span>
+        <ChevronDown className={cn("size-3.5 shrink-0 text-slate transition", open && "rotate-180")} />
       </button>
 
       {open && (
