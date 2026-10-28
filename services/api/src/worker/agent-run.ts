@@ -91,7 +91,8 @@ import { plainProblems } from "./plain-problems.js";
 import { handoffText, preloadFiles, shouldContinue, type Continuation } from "./handoff.js";
 import { startLive, targets as liveTargets } from "../lib/live.js";
 import { sendTo } from "../lib/ws.js";
-import { applyAutofix, clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext } from "../agent/tools.js";
+import { applyAutofix, clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext, type WebTools } from "../agent/tools.js";
+import { maxSearchChargeMicro, packageInfo, readPage, SEARCH_MODEL, UNTRUSTED_NOTE, WEB_LIMITS, webSearch } from "../agent/web.js";
 import { appDatabaseEnv, countAppDatabases, DB_HELPER_JS, DSQL_RULES, provisionAppDatabase, sandboxDbVars } from "../lib/app-db.js";
 import { Workspace } from "../agent/sandbox.js";
 import { emailLinks, sendEmail } from "../lib/email.js";
@@ -371,6 +372,48 @@ export async function runToolAgent(
           },
         }
       : {};
+  // Web search, page reading and package lookups (capability "webTools", agent/web.ts). Reading
+  // pages and registries is free; searches are billed like images (Codaq pays Bedrock for them,
+  // so not on a task paid with the user's own key, and not in Codaq-paid security rounds).
+  const webUse = { searches: 0, reads: 0, inputTokens: 0, outputTokens: 0, rawMicro: 0, chargeMicro: 0 };
+  const pageCache = new Map<string, { title: string; text: string; status: number; url: string }>();
+  const countRead = (key: string) => {
+    if (pageCache.has(key)) return;
+    if (webUse.reads >= WEB_LIMITS.fetches) throw new Error(`Page read limit for this task reached (${WEB_LIMITS.fetches}). Work with what you've read.`);
+    webUse.reads++;
+  };
+  const webTools: WebTools | undefined = capability("webTools")
+    ? {
+        ...(!freeTask && !byok
+          ? {
+              search: async (query: string) => {
+                if (webUse.searches >= WEB_LIMITS.searches) throw new Error(`Web search limit for this task reached (${WEB_LIMITS.searches}). Read the sources you already have with fetch_url.`);
+                if (spentSoFar() + maxSearchChargeMicro(rate) > reservedMicro) throw new Error("Not enough task budget left for a web search.");
+                webUse.searches++;
+                const r = await webSearch(query, { rate, signal: AbortSignal.timeout(Math.max(5_000, Math.min(45_000, hard - Date.now() - 30_000))) });
+                media.chargeMicro += r.usage.chargeMicro;
+                media.rawMicro += r.usage.rawMicro;
+                webUse.chargeMicro += r.usage.chargeMicro;
+                webUse.rawMicro += r.usage.rawMicro;
+                webUse.inputTokens += r.usage.inputTokens;
+                webUse.outputTokens += r.usage.outputTokens;
+                meterNow();
+                return { answer: r.answer, sources: r.sources };
+              },
+            }
+          : {}),
+        fetch: async (url: string, offset: number) => {
+          countRead(url);
+          const page = await readPage(url, offset, pageCache);
+          return { ...page, note: UNTRUSTED_NOTE };
+        },
+        packageInfo: async (name: string, ecosystem: "npm" | "pypi") => {
+          countRead(`pkg:${ecosystem}:${name}`);
+          pageCache.set(`pkg:${ecosystem}:${name}`, { title: "", text: "", status: 200, url: "" });
+          return { ...(await packageInfo(name, ecosystem)), note: UNTRUSTED_NOTE };
+        },
+      }
+    : undefined;
   // A project linked to a repository the owner connected by signing in: the agent can push.
   const link = (project as { importedFrom?: { host?: string; repo?: string; ref?: string } }).importedFrom;
   const repoTools =
@@ -617,6 +660,7 @@ export async function runToolAgent(
     popularity: weeklyDownloads,
     ask: (q) => ask(q),
     requestSecret,
+    web: webTools,
   };
 
   // The editor only ever sees a clean activity feed — never the model's raw text, code blocks or
@@ -636,6 +680,7 @@ export async function runToolAgent(
     run_command: "Running", start_server: "Starting the server", http_request: "Testing an endpoint", server_logs: "Reading server logs",
     check_build: "Checking the build", check_in_browser: "Opening it in a browser", prepare_deployment: "Checking deployment readiness", git_status: "Reviewing changes",
     find_images: "Choosing images", generate_image: "Creating an image", edit_image: "Editing an image", create_graphic: "Designing your graphic", create_logo: "Designing your logo", rename_file: "Renaming", look_at_page: "Looking at the page", ask_user: "Asking you", request_permission: "Asking for permission", provision_database: "Setting up your database", request_secret: "Asking for a key", add_module: "Adding a tested module", use_template: "Starting from a tested template",
+    web_search: "Searching the web", fetch_url: "Reading a web page", package_info: "Looking up a package",
   };
   // The customer's timeline (shared by web and mobile): sent live and saved with the task.
   const timeline: TimelineItem[] = [];
@@ -917,7 +962,7 @@ export async function runToolAgent(
   try {
    try {
     result = await runAgentLoop(
-      { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish") }), history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
+      { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish"), webTools: Boolean(webTools) }), history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
       {
         converse: async (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => {
           // E6: Stop also aborts the in-flight model call (a call can run for a minute), not just the next turn.
@@ -1054,8 +1099,9 @@ export async function runToolAgent(
   for (const c of result.calls) addCost(`${c.securityFix ? "security-fix" : "build"}:${c.model}`, { inputTokens: c.inputTokens + c.cacheReadTokens + c.cacheWriteTokens, outputTokens: c.outputTokens, rawMicro: c.rawMicro, chargeMicro: c.chargeMicro });
   if (review.runs) addCost(`review:${REVIEW_MODEL}`, { inputTokens: review.inputTokens, outputTokens: review.outputTokens, rawMicro: review.rawMicro - qa.rawMicro, chargeMicro: review.chargeMicro - qa.chargeMicro }, review.runs);
   if (qa.runs) addCost(`featuretest:${TESTER_MODEL}`, { inputTokens: qa.inputTokens, outputTokens: qa.outputTokens, rawMicro: qa.rawMicro, chargeMicro: qa.chargeMicro }, qa.runs);
-  const imageRaw = media.rawMicro - logos.rawMicro;
-  if (media.images) addCost(`image:${IMAGE_MODEL}`, { inputTokens: 0, outputTokens: 0, rawMicro: imageRaw, chargeMicro: media.chargeMicro - logos.chargeMicro }, media.images);
+  const imageRaw = media.rawMicro - logos.rawMicro - webUse.rawMicro;
+  if (media.images) addCost(`image:${IMAGE_MODEL}`, { inputTokens: 0, outputTokens: 0, rawMicro: imageRaw, chargeMicro: media.chargeMicro - logos.chargeMicro - webUse.chargeMicro }, media.images);
+  if (webUse.searches) addCost(`websearch:${SEARCH_MODEL}`, { inputTokens: webUse.inputTokens, outputTokens: webUse.outputTokens, rawMicro: webUse.rawMicro, chargeMicro: webUse.chargeMicro }, webUse.searches);
   if (logos.count) addCost(`logo:${LOGO_MODEL}`, { inputTokens: logos.inputTokens, outputTokens: logos.outputTokens, rawMicro: logos.rawMicro, chargeMicro: logos.chargeMicro }, logos.calls);
   if (wsCharge.rawMicro) addCost("workspace:fargate", { inputTokens: 0, outputTokens: 0, rawMicro: wsCharge.rawMicro, chargeMicro: wsCharge.chargeMicro }, 1);
 

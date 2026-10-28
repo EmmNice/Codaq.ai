@@ -327,6 +327,11 @@ export class PlatformApi extends Construct {
         ],
       }),
     );
+    // web_search (capability "webTools", agent/web.ts): Bedrock's built-in web grounding tool,
+    // called through Nova 2 Lite (allowed above). The system-tool ARN has no Region.
+    if (config.capabilities?.webTools) {
+      worker.addToRolePolicy(new iam.PolicyStatement({ actions: ["bedrock:InvokeTool"], resources: [`arn:aws:bedrock::${Aws.ACCOUNT_ID}:system-tool/amazon.nova_grounding`] }));
+    }
     // Speech in attached videos (lib/attachments.ts).
     worker.addToRolePolicy(new iam.PolicyStatement({ actions: ["transcribe:StartTranscriptionJob", "transcribe:GetTranscriptionJob"], resources: ["*"] }));
 
