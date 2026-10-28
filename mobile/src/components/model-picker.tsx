@@ -80,10 +80,14 @@ export function ModelPicker({ value, onChange, disabled }: { value: string; onCh
           paddingHorizontal: 12,
           paddingVertical: 6,
           opacity: disabled ? 0.5 : 1,
+          // Gives way first on a narrow screen (the label truncates), so the Plan/Spec pill and the
+          // send button next to it are never cut off.
+          flexShrink: 1,
+          minWidth: 0,
         })}
       >
         <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: t.pink }} />
-        <Text tone="white" weight="500" style={{ fontSize: 12 }}>{current.label}</Text>
+        <Text tone="white" weight="500" numberOfLines={1} ellipsizeMode="tail" style={{ fontSize: 12, flexShrink: 1 }}>{current.label}</Text>
         <ChevronDown size={14} color={t.slate} />
       </Pressable>
       <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)} statusBarTranslucent>

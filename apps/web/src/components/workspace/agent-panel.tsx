@@ -3,7 +3,7 @@
 import { ModelLogo } from "@/components/prompt/model-logo";
 import { formatCredits, formatElapsed, MODELS, MODES } from "@codaq/core";
 import { AttachmentChips, useAttachments } from "@/components/prompt/attachments";
-import { PlanPill, PlusMenu } from "@/components/prompt/plus-menu";
+import { ModeSwitch, PlusMenu } from "@/components/prompt/plus-menu";
 import { timeAgo } from "@/lib/time";
 import { VoiceButton } from "@/components/prompt/voice-button";
 import { useByokKeys } from "@/lib/byok";
@@ -494,23 +494,34 @@ export function AgentPanel({
             placeholder={disabled && disabledReason ? disabledReason : busy ? (question ? "Type your answer…" : "Message Codaq while it works…") : specMode ? "Describe the feature to spec…" : planMode ? "What should we plan?" : !canBuild ? "Ask Codaq a question…" : generations.length ? "Ask for a change…" : "Describe your app…"}
             className="block w-full resize-none bg-transparent px-1.5 py-1 text-base text-white sm:text-[15px] outline-none placeholder:text-slate focus-visible:outline-none"
           />
-          <div className="mt-1.5 flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
+          <div className="mt-1.5 flex items-center justify-between gap-1.5">
+            {/* Gives way first on a narrow screen: the model name truncates; the mode pill and send stay whole. */}
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
               <PlusMenu
                 disabled={disabled}
                 onFiles={busy ? undefined : (f) => void attach.add(f)}
                 attachDisabled={attach.items.length >= 4}
-                planMode={planMode}
-                onPlanModeChange={busy ? undefined : onPlanModeChange}
-                specMode={specMode}
-                onSpecModeChange={busy ? undefined : onSpecModeChange}
+
                 onRepo={busy || !onPickRepo || generations.length > 0 ? undefined : onPickRepo}
               />
               <ModelPicker value={model} onChange={setModel} direction="up" modes={me.modes} models={me.models} byok={byokKeys ?? undefined} currentPlan={me.plan} />
-              {planMode && onPlanModeChange && !busy && <PlanPill onOff={() => onPlanModeChange(false)} />}
-              {specMode && onSpecModeChange && !busy && <PlanPill label="Spec" onOff={() => onSpecModeChange(false)} />}
+              {onPlanModeChange && (
+                <ModeSwitch
+                  mode={specMode ? "spec" : planMode ? "plan" : "build"}
+                  disabled={busy || disabled}
+                  specs={Boolean(onSpecModeChange)}
+                  onChange={(m) => {
+                    if (m === "plan") onPlanModeChange(true);
+                    else if (m === "spec") onSpecModeChange?.(true);
+                    else {
+                      onPlanModeChange(false);
+                      onSpecModeChange?.(false);
+                    }
+                  }}
+                />
+              )}
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
             <VoiceButton disabled={disabled} onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />
             {busy ? (
               <div className="flex items-center gap-1.5">
