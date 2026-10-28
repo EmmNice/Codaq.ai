@@ -10,7 +10,7 @@ import { useByokKeys } from "@/lib/byok";
 import { useSession } from "@/components/app/session";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { ClipboardList, Copy, Download, Hammer, GitPullRequest,
+import { ArrowDown, ClipboardList, Copy, Download, Hammer, GitPullRequest,
   MessageCircleQuestion,
   Zap,
   ArrowUp,
@@ -178,9 +178,41 @@ export function AgentPanel({
   const busy = Boolean(stream);
   const attach = useAttachments();
 
+  // Follow new output only while you're at the bottom. Scroll up to read and it stays put
+  // (a "Latest" button brings you back); sending a message follows again.
+  const content = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const [away, setAway] = useState(false);
+  // Instant, not smooth: a smooth scroll's in-between positions would read as "you scrolled up".
+  const toBottom = () => {
+    const el = scroller.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+  const onScroll = () => {
+    const el = scroller.current;
+    if (!el) return;
+    const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    follow.current = near;
+    setAway(!near);
+  };
+  const jumpToLatest = () => {
+    follow.current = true;
+    setAway(false);
+    toBottom();
+  };
   useEffect(() => {
-    scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
-  }, [generations.length, stream?.filesWritten.length, stream?.writing, stream?.message, notice]);
+    if (follow.current) toBottom();
+  }, [generations.length, stream?.filesWritten.length, stream?.writing, stream?.message, stream?.timeline?.length, notice]);
+  // Content also grows without a new message (streamed text, a card opening): keep pinned if following.
+  useEffect(() => {
+    const el = content.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (follow.current) toBottom();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const submit = () => {
     const p = prompt.trim();
@@ -192,12 +224,17 @@ export function AgentPanel({
       onSend(p, model, attach.ready.length ? attach.ready : undefined);
       attach.clear();
     }
+    // You sent something: show it and follow the reply.
+    follow.current = true;
+    setAway(false);
     setPrompt("");
   };
 
   return (
     <div className="flex h-full flex-col">
-      <div ref={scroller} className="flex-1 space-y-6 overflow-y-auto px-4 py-5">
+      <div className="relative min-h-0 flex-1">
+      <div ref={scroller} onScroll={onScroll} className="h-full overflow-y-auto px-4 py-5">
+      <div ref={content} className="space-y-6">
         {generations.length === 0 && !stream && !starting && (
           <div className="px-1 pt-6">
             <p className="text-lg font-medium text-white">{canBuild ? "What should we build?" : "Plan your app with Codaq"}</p>
@@ -364,6 +401,18 @@ export function AgentPanel({
             )}
           </div>
         )}
+      </div>
+      </div>
+      {away && (
+        <button
+          type="button"
+          onClick={jumpToLatest}
+          aria-label="Jump to the latest message"
+          className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/10 bg-charcoal-2/95 px-3 py-1.5 text-xs text-white shadow-lg backdrop-blur hover:bg-white/10"
+        >
+          <ArrowDown className="size-3.5" /> {busy ? "Latest" : "Jump to latest"}
+        </button>
+      )}
       </div>
 
       {busy && clean && stream && (

@@ -3,10 +3,10 @@ import { ModelLogo } from "./model-logo";
 import * as Clipboard from "expo-clipboard";
 import { timeAgo } from "@/lib/time";
 import { PlanPill, PlusMenu } from "./plus-menu";
-import { ArrowUp, Check, ChevronDown, ClipboardList, Hammer, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, Share2, ShieldAlert, ShieldCheck, Sparkles, Copy } from "lucide-react-native";
+import { ArrowDown, ArrowUp, Check, ChevronDown, ClipboardList, Hammer, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, Share2, ShieldAlert, ShieldCheck, Sparkles, Copy } from "lucide-react-native";
 import { AttachmentChips, useAttachments } from "@/components/attachments";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, Image, KeyboardAvoidingView, Linking, Modal, Pressable, ScrollView, Share, TextInput, View, type ScrollViewInstance } from "react-native";
+import { ActivityIndicator, Image, KeyboardAvoidingView, type NativeScrollEvent, type NativeSyntheticEvent, Linking, Modal, Pressable, ScrollView, Share, TextInput, View, type ScrollViewInstance } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { projectsApi, type BuildChecks, type Generation, type SecurityReport } from "@/lib/api";
@@ -543,8 +543,29 @@ export function Chat({
   const busy = Boolean(stream);
   const attach = useAttachments();
 
+  // Follow new output only while you're at the bottom. Drag up to read and it stays put (a
+  // "Latest" button brings you back); sending a message follows again. Only your own drags count:
+  // the follow scroll itself animates through positions that would otherwise read as "scrolled up".
+  const follow = useRef(true);
+  const dragging = useRef(false);
+  const momentum = useRef(false);
+  const [away, setAway] = useState(false);
+  const toEnd = (animated = true) => scroll.current?.scrollToEnd({ animated });
+  const onUserScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (!dragging.current) return;
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+    const near = contentSize.height - contentOffset.y - layoutMeasurement.height < 80;
+    follow.current = near;
+    setAway(!near);
+  };
+  const jumpToLatest = () => {
+    follow.current = true;
+    setAway(false);
+    toEnd();
+  };
   useEffect(() => {
-    const id = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50);
+    if (!follow.current) return;
+    const id = setTimeout(() => toEnd(), 50);
     return () => clearTimeout(id);
   }, [generations.length, stream?.message, stream?.filesWritten.length, stream?.writing, stream?.timeline?.length, steers.length, permission, question, secret, notice]);
 
@@ -556,6 +577,9 @@ export function Chat({
       onSend(p, paid && planMode, attach.ready.length ? attach.ready : undefined);
       attach.clear();
     }
+    // You sent something: show it and follow the reply.
+    follow.current = true;
+    setAway(false);
     setPrompt("");
   };
 
@@ -579,7 +603,37 @@ export function Chat({
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={insets.top + 57}>
       {details && projectId ? <TaskDetails projectId={projectId} generation={details} onClose={() => setDetails(null)} /> : null}
-      <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 20, gap: 24 }} keyboardShouldPersistTaps="handled">
+      <View style={{ flex: 1 }}>
+      <ScrollView
+        ref={scroll}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 20, gap: 24 }}
+        keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={32}
+        onScroll={onUserScroll}
+        onScrollBeginDrag={() => {
+          dragging.current = true;
+        }}
+        onScrollEndDrag={(e) => {
+          onUserScroll(e);
+          // A fling keeps moving and is still yours until it stops; without one, the drag is over.
+          setTimeout(() => {
+            if (!momentum.current) dragging.current = false;
+          }, 120);
+        }}
+        onMomentumScrollBegin={() => {
+          momentum.current = true;
+        }}
+        onMomentumScrollEnd={(e) => {
+          onUserScroll(e);
+          momentum.current = false;
+          dragging.current = false;
+        }}
+        // Streamed text and cards grow without a new message: stay pinned while following.
+        onContentSizeChange={() => {
+          if (follow.current) toEnd(false);
+        }}
+      >
         {pendingPrompt && !generations.length && !stream ? (
           <Turn prompt={pendingPrompt}>
             <AgentReply live status="Starting…" plan={[]} doneSteps={0} files={[]} created={[]} writing={null} message="" onOpenFile={onOpenFile} footer={null} />
@@ -725,6 +779,20 @@ export function Chat({
           </View>
         ) : null}
       </ScrollView>
+      {away ? (
+        <Pressable
+          testID="jump-to-latest"
+          accessibilityRole="button"
+          accessibilityLabel="Jump to the latest message"
+          onPress={jumpToLatest}
+          hitSlop={8}
+          style={{ position: "absolute", bottom: 10, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 6, borderRadius: radius.full, borderWidth: 1, borderColor: t.line, backgroundColor: t.charcoal2, paddingHorizontal: 14, paddingVertical: 8, elevation: 4, shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } }}
+        >
+          <ArrowDown size={14} color={t.white} />
+          <Text tone="white" style={{ fontSize: 13 }}>{busy ? "Latest" : "Jump to latest"}</Text>
+        </Pressable>
+      ) : null}
+      </View>
 
       <View style={{ padding: 12 }}>
         <View style={{ borderRadius: radius["2xl"], borderWidth: 1, borderColor: t.line, backgroundColor: t.obsidian, padding: 10 }}>
