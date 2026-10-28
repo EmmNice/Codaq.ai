@@ -5,6 +5,7 @@
  *   permission  the agent asks before a sensitive step; the user allows or declines
  *   answer      the agent asks a question (ask_user); the user's next message is the answer
  *   secret      the agent asks for an API key (request_secret); the user saves it or skips
+ *   details     before building a business website: name, address, phone… or "keep building"
  *
  * The WebSocket handler writes the user's side; the worker polls. Every record carries the
  * user's id and the worker only accepts records from the task's owner, so naming somebody
@@ -106,6 +107,43 @@ export async function getSecretOutcome(sub: string, generationId: string, reques
   const r = await ddb.send(new GetCommand({ TableName: env.tableName, Key: secretKey(generationId, requestId), ConsistentRead: true }));
   const status = r.Item && r.Item.sub === sub ? r.Item.status : null;
   return status === "saved" || status === "skipped" ? status : null;
+}
+
+/** The user's answer to a business-details request: values, or skip (keep building with placeholders). */
+export interface DetailsAnswer {
+  values: Record<string, string>;
+  skip: boolean;
+}
+const detailsKey = (generationId: string, requestId: string) => ({ PK: `PERM#${generationId}`, SK: `DETAILS#${requestId}` });
+
+export async function putDetails(sub: string, generationId: string, requestId: string, answer: DetailsAnswer) {
+  // First answer wins, and only the task's own user can answer.
+  await ddb
+    .send(
+      new PutCommand({
+        TableName: env.tableName,
+        Item: { ...detailsKey(generationId, requestId), sub, values: answer.values, skip: answer.skip, decidedAt: nowIso(), ttl: ttlIn(3600) },
+        ConditionExpression: "attribute_not_exists(PK)",
+      }),
+    )
+    .catch((e) => {
+      if ((e as { name?: string }).name !== "ConditionalCheckFailedException") throw e;
+    });
+}
+
+/** The user started typing: the worker gives them DETAILS_HOLD_SECONDS more (once). */
+export async function holdDetails(sub: string, generationId: string, requestId: string) {
+  await ddb.send(new PutCommand({ TableName: env.tableName, Item: { PK: `PERM#${generationId}`, SK: `DETAILSHOLD#${requestId}`, sub, at: nowIso(), ttl: ttlIn(3600) } }));
+}
+export async function detailsHeld(sub: string, generationId: string, requestId: string): Promise<boolean> {
+  const r = await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `PERM#${generationId}`, SK: `DETAILSHOLD#${requestId}` }, ConsistentRead: true }));
+  return Boolean(r.Item && r.Item.sub === sub);
+}
+
+export async function getDetails(sub: string, generationId: string, requestId: string): Promise<DetailsAnswer | null> {
+  const r = await ddb.send(new GetCommand({ TableName: env.tableName, Key: detailsKey(generationId, requestId), ConsistentRead: true }));
+  if (!r.Item || r.Item.sub !== sub) return null;
+  return { values: (r.Item.values as Record<string, string>) ?? {}, skip: Boolean(r.Item.skip) };
 }
 
 export async function getDecision(sub: string, generationId: string, requestId: string): Promise<PermissionDecision | null> {

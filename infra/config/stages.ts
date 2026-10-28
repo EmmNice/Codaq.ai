@@ -100,10 +100,15 @@ export interface Capabilities {
   visualHeal: boolean;
   /** component_docs tool: component-library docs from staff-allowlisted MCP servers (platform settings). */
   componentDocs: boolean;
+  /**
+   * Before building a business's website, ask for its name, address, phone… (15-second countdown);
+   * whatever isn't given becomes a visible placeholder in src/config/business.json, never invented.
+   */
+  askBusinessDetails: boolean;
 }
 
-const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false };
-const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true };
+const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, askBusinessDetails: false };
+const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, askBusinessDetails: true };
 
 export const STAGES: Record<StageConfig["stage"], StageConfig> = {
   dev: {
