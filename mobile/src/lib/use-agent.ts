@@ -179,7 +179,7 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
       setMe(profile);
       await load().catch(() => undefined);
       void refreshProjects();
-      if (outcome.kind === "ended-without-result") setNotice({ kind: "info", text: "This task ended without saving changes (it may have been stopped or interrupted). Your project is unchanged; send your request again to retry." });
+      if (outcome.kind === "ended-without-result") setNotice({ kind: "info", text: "This task ended without a reply (it may have been interrupted). Anything it saved is in your project; ask Codaq to continue to pick it up." });
       if (outcome.kind === "gave-up") setNotice({ kind: "info", text: "Lost track of this task. Pull to refresh later, or send your request again." });
     } catch {
       /* offline: the watchdog tries again */
@@ -398,6 +398,8 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
           setFiles(baseFiles.current);
           if (!byokProblem.current) setNotice({ kind: UPGRADE_CODES.has(m.code) ? "upgrade" : "error", text: m.message });
           byokProblem.current = false;
+          // A task that crashed keeps what it wrote before (saved as a version): show it.
+          if (m.code === "AGENT_ERROR") void load().catch(() => undefined);
       }
     },
     [autoFix, checkSaved, finish, load, projectId, refreshProjects, setBalance, setSteers, setStream],

@@ -457,6 +457,8 @@ function Workspace() {
         updateSteers([]);
         streamText.current = "";
         setFiles(baseFiles.current);
+        // A task that crashed keeps what it wrote before (saved as a version): show it.
+        if (m.code === "AGENT_ERROR") void load().catch(() => undefined);
         // A refused own key was already explained, with the switch button: keep that message.
         if (!byokNoticeRef.current) setNotice({ kind: ERROR_MESSAGES[m.code] ?? "error", text: m.message });
       }
