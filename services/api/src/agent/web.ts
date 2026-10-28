@@ -155,15 +155,21 @@ interface RawPage {
   body: string;
 }
 
-function getOnce(url: string, signal: AbortSignal): Promise<{ res: IncomingMessage; body: Buffer }> {
+function getOnce(url: string, signal: AbortSignal, json?: string): Promise<{ res: IncomingMessage; body: Buffer }> {
   return new Promise((resolve, reject) => {
     const req = request(
       url,
       {
-        method: "GET",
+        method: json === undefined ? "GET" : "POST",
         lookup: guardedLookup as never,
         signal,
-        headers: { "user-agent": UA, accept: "text/html,application/xhtml+xml,text/plain,text/markdown,application/json;q=0.9,*/*;q=0.1", "accept-encoding": "gzip, deflate, br", "accept-language": "en" },
+        headers: {
+          "user-agent": UA,
+          accept: "text/html,application/xhtml+xml,text/plain,text/markdown,application/json;q=0.9,*/*;q=0.1",
+          "accept-encoding": "gzip, deflate, br",
+          "accept-language": "en",
+          ...(json === undefined ? {} : { "content-type": "application/json", "content-length": String(Buffer.byteLength(json)) }),
+        },
       },
       (res) => {
         const chunks: Buffer[] = [];
@@ -181,7 +187,7 @@ function getOnce(url: string, signal: AbortSignal): Promise<{ res: IncomingMessa
       },
     );
     req.on("error", reject);
-    req.end();
+    req.end(json);
   });
 }
 
@@ -195,7 +201,7 @@ function decode(res: IncomingMessage, body: Buffer): string {
 const TEXT_TYPES = /^(text\/|application\/(json|xml|xhtml\+xml|javascript|x-yaml|yaml|toml|ld\+json)|[^;]*\+json|[^;]*\+xml)/i;
 
 /** GET with hand-followed, re-checked redirects. Throws FetchRefused with a model-readable reason. */
-export async function fetchPage(url: string): Promise<RawPage> {
+export async function fetchPage(url: string, postJson?: string): Promise<RawPage> {
   const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
   let current = url;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -203,7 +209,7 @@ export async function fetchPage(url: string): Promise<RawPage> {
     if (why) throw new FetchRefused(why);
     let got: { res: IncomingMessage; body: Buffer };
     try {
-      got = await getOnce(current, signal);
+      got = await getOnce(current, signal, hop === 0 ? postJson : undefined);
     } catch (e) {
       if (e instanceof FetchRefused) throw e;
       const code = (e as NodeJS.ErrnoException).code;
@@ -307,6 +313,17 @@ export async function readPage(url: string, offset: number, cache: Map<string, {
 
 // ── Package registries ──────────────────────────────────────────────────────
 
+/** What the agent sees about vulnerabilities: clean, or the advisories and the version that fixes them. */
+function vulnSection(latest: string, onLatest: Awaited<ReturnType<typeof knownVulns>>, asked: string | undefined, onAsked: Awaited<ReturnType<typeof knownVulns>>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (onLatest) out.vulnerabilitiesInLatest = onLatest.length ? onLatest : "none known";
+  if (asked && onAsked) {
+    out[`vulnerabilitiesIn_${asked}`] = onAsked.length ? onAsked : "none known";
+    if (onAsked.length) out.advice = `Version ${asked} has known vulnerabilities; Codaq's security gate blocks publishing with them. Use ${latest} (or the fixedIn version) and adapt the code to its API.`;
+  }
+  return out;
+}
+
 const NPM_NAME = /^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
 const PYPI_NAME = /^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 
@@ -319,22 +336,47 @@ async function getJson(url: string): Promise<Record<string, unknown> | null> {
 const pick = (o: unknown, max = 40) => (o && typeof o === "object" ? Object.fromEntries(Object.entries(o as Record<string, unknown>).slice(0, max)) : undefined);
 const trimReadme = (s: unknown, max = 5000) => (typeof s === "string" ? (s.length > max ? `${s.slice(0, max)}\n… (README continues; read it with fetch_url)` : s) : undefined);
 
-export async function packageInfo(name: string, ecosystem: "npm" | "pypi"): Promise<Record<string, unknown>> {
+/** Known vulnerabilities of one package version (OSV.dev, the database behind Codaq's security gate). */
+export async function knownVulns(name: string, ecosystem: "npm" | "pypi", version: string): Promise<{ id: string; severity?: string; summary: string; fixedIn?: string }[] | null> {
+  try {
+    const page = await fetchPage("https://api.osv.dev/v1/query", JSON.stringify({ package: { name, ecosystem: ecosystem === "npm" ? "npm" : "PyPI" }, version }));
+    if (page.status !== 200) return null;
+    const d = JSON.parse(page.body) as { vulns?: { id: string; aliases?: string[]; summary?: string; database_specific?: { severity?: string }; affected?: { ranges?: { events?: { fixed?: string }[] }[] }[] }[] };
+    return (d.vulns ?? []).slice(0, 8).map((v) => ({
+      id: v.aliases?.find((a) => a.startsWith("CVE-")) ?? v.id,
+      ...(v.database_specific?.severity ? { severity: v.database_specific.severity } : {}),
+      summary: (v.summary ?? "").slice(0, 160),
+      ...(() => {
+        const fixed = v.affected?.flatMap((a) => a.ranges ?? []).flatMap((r) => r.events ?? []).find((e) => e.fixed)?.fixed;
+        return fixed ? { fixedIn: fixed } : {};
+      })(),
+    }));
+  } catch {
+    return null; // OSV unreachable: the security gate still checks at build time
+  }
+}
+
+export async function packageInfo(name: string, ecosystem: "npm" | "pypi", version?: string): Promise<Record<string, unknown>> {
   if (ecosystem === "npm") {
     if (!NPM_NAME.test(name)) throw new FetchRefused("That isn't a valid npm package name.");
     const enc = name.replace("/", "%2F");
     const [latest, tags] = await Promise.all([getJson(`https://registry.npmjs.org/${enc}/latest`), getJson(`https://registry.npmjs.org/-/package/${enc}/dist-tags`).catch(() => null)]);
     if (!latest) return { found: false, note: `No npm package named "${name}". Don't install it.` };
-    const version = String(latest.version ?? "");
-    const readme = await fetchPage(`https://cdn.jsdelivr.net/npm/${name}@${version}/README.md`)
-      .then((p) => (p.status === 200 ? p.body : undefined))
-      .catch(() => undefined);
+    const latestVersion = String(latest.version ?? "");
+    const [readme, vulnsLatest, vulnsAsked] = await Promise.all([
+      fetchPage(`https://cdn.jsdelivr.net/npm/${name}@${latestVersion}/README.md`)
+        .then((p) => (p.status === 200 ? p.body : undefined))
+        .catch(() => undefined),
+      knownVulns(name, "npm", latestVersion),
+      version && version !== latestVersion ? knownVulns(name, "npm", version) : Promise.resolve(null),
+    ]);
     const repo = latest.repository as { url?: string } | string | undefined;
     return {
       found: true,
       name,
-      latest: version,
+      latest: latestVersion,
       distTags: tags ?? undefined,
+      ...vulnSection(latestVersion, vulnsLatest, version, vulnsAsked),
       description: latest.description,
       license: latest.license,
       homepage: latest.homepage,
@@ -353,6 +395,8 @@ export async function packageInfo(name: string, ecosystem: "npm" | "pypi"): Prom
   const meta = await getJson(`https://pypi.org/pypi/${encodeURIComponent(name)}/json`);
   if (!meta) return { found: false, note: `No PyPI package named "${name}". Don't install it.` };
   const info = (meta.info ?? {}) as Record<string, unknown>;
+  const latestPy = String(info.version ?? "");
+  const [vulnsLatestPy, vulnsAskedPy] = await Promise.all([knownVulns(name, "pypi", latestPy), version && version !== latestPy ? knownVulns(name, "pypi", version) : Promise.resolve(null)]);
   return {
     found: true,
     name: info.name ?? name,
@@ -360,6 +404,7 @@ export async function packageInfo(name: string, ecosystem: "npm" | "pypi"): Prom
     summary: info.summary,
     license: info.license_expression ?? info.license,
     requiresPython: info.requires_python,
+    ...vulnSection(latestPy, vulnsLatestPy, version, vulnsAskedPy),
     requiresDist: Array.isArray(info.requires_dist) ? (info.requires_dist as string[]).slice(0, 40) : undefined,
     projectUrls: info.project_urls,
     yanked: info.yanked || undefined,

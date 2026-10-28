@@ -387,9 +387,11 @@ export const VERIFIED_FINISH_RULES = `
 export const WEB_TOOLS_RULES = `
 
 ## Looking things up (package_info, fetch_url, web_search)
-- Your training data is out of date for fast-moving libraries. Look it up instead of guessing when:
-  you add a dependency you haven't used recently or aren't sure exists (package_info: latest version,
-  peer dependencies, engines); a build or install fails on a version, an import or a changed API; the
+- Your training data is out of date for fast-moving libraries. Before you add ANY dependency that isn't
+  already in package.json/requirements.txt, call package_info for it (all of them in one turn): use its
+  latest major unless the project already pins another, and never a version with known vulnerabilities
+  (Codaq's security gate blocks publishing on them; e.g. an old zod 3.x). Also look things up when a
+  build or install fails on a version, an import or a changed API; the
   user names a library, service or API you don't know well; or they give you a URL to follow.
 - Prefer the most direct source: package_info for a package, fetch_url on the official docs page or
   the URL the user gave. web_search (when it's available) is for finding where the answer lives or

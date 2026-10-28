@@ -411,10 +411,10 @@ export async function runToolAgent(
           const page = await readPage(url, offset, pageCache);
           return { ...page, note: UNTRUSTED_NOTE };
         },
-        packageInfo: async (name: string, ecosystem: "npm" | "pypi") => {
-          countRead(`pkg:${ecosystem}:${name}`);
-          pageCache.set(`pkg:${ecosystem}:${name}`, { title: "", text: "", status: 200, url: "" });
-          return { ...(await packageInfo(name, ecosystem)), note: UNTRUSTED_NOTE };
+        packageInfo: async (name: string, ecosystem: "npm" | "pypi", version?: string) => {
+          countRead(`pkg:${ecosystem}:${name}:${version ?? ""}`);
+          pageCache.set(`pkg:${ecosystem}:${name}:${version ?? ""}`, { title: "", text: "", status: 200, url: "" });
+          return { ...(await packageInfo(name, ecosystem, version)), note: UNTRUSTED_NOTE };
         },
       }
     : undefined;
