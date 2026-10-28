@@ -169,14 +169,13 @@ function Steps({ lines, live }: { lines: string[]; clean: boolean; live?: boolea
   if (!lines.length) return null;
   const last = lines[lines.length - 1]!.replace(/^[+!?]\s*/, "");
   const reads = lines.filter((l) => /^(Reading|Searching|Looking|Checking|Testing|Choosing)/i.test(l.replace(/^[+!?]\s*/, ""))).length;
-  const violet = "#a78bfa";
   return (
-    <View testID="tools-card" style={{ borderLeftWidth: 2, borderLeftColor: `${violet}b3`, backgroundColor: t.fill, borderRadius: radius.lg }}>
+    <View testID="tools-card" style={{ borderLeftWidth: 2, borderLeftColor: `${t.pink}b3`, backgroundColor: t.fill, borderRadius: radius.lg }}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((v) => !v)} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 10 }}>
-        <Sparkles size={14} color={violet} />
+        <Sparkles size={14} color={t.pink} />
         <Text numberOfLines={1} style={{ fontSize: 13, flex: 1, fontStyle: live ? "italic" : "normal" }}>{live ? last : ""}</Text>
-        <Text style={{ fontSize: 12, color: violet }}>{live ? `Thinking (${lines.length})` : reads ? `Thought (${reads}) + Tools (${lines.length - reads})` : `Tools (${lines.length})`}</Text>
-        <ChevronDown size={14} color={violet} style={{ transform: [{ rotate: open ? "0deg" : "-90deg" }] }} />
+        <Text style={{ fontSize: 12, color: t.pink }}>{live ? `Thinking (${lines.length})` : reads ? `Thought (${reads}) + Tools (${lines.length - reads})` : `Tools (${lines.length})`}</Text>
+        <ChevronDown size={14} color={t.pink} style={{ transform: [{ rotate: open ? "0deg" : "-90deg" }] }} />
       </Pressable>
       {open ? (
         <View style={{ paddingHorizontal: 12, paddingBottom: 8, gap: 4 }}>
@@ -325,7 +324,7 @@ function AgentReply({
           ) : null}
           {/* Narration, then "Thought + Tools" cards (tap a tool for its code, diff or output). Older tasks keep their steps card. */}
           {paid && timeline?.length ? (
-            <Timeline items={timeline} live={live} />
+            <Timeline items={timeline} live={live} clean={clean} />
           ) : (
             <>
               {live && paid ? <Steps lines={activityLines} clean={clean} live /> : null}

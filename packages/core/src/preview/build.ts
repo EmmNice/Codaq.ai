@@ -434,4 +434,5 @@ export function staticDocument(indexHtml: string, files: FileMap): string | unde
 }
 
 export { previewDocument } from "./html.js";
+export { MAX_RESTORED_STORAGE, liveRuntime, parseLiveMessage, planPreview, previewSignature, type LiveEvent, type PreviewPlan, type PreviewState } from "./live.js";
 export { BADGE_HTML, withBadge } from "./badge.js";

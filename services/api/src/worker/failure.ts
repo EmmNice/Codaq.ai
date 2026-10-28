@@ -14,6 +14,7 @@ import { addStats } from "../lib/ledger.js";
 import { send } from "../lib/ws.js";
 import { getReservation, settleOrphan } from "../jobs/orphans.js";
 import type { GenerateJob } from "./generate.js";
+import { s3Drafts } from "../lib/drafts.js";
 
 export interface FailureEvent {
   requestContext?: { requestId?: string; condition?: string; approximateInvokeCount?: number };
@@ -31,12 +32,18 @@ export async function main(event: FailureEvent) {
   }
   const resv = await getReservation(job.sub, job.generationId);
   const result = resv ? await settleOrphan(resv, "worker-failed") : null;
+  // Checkpoint recovery (safeDrafts): the work the task saved as it ran is kept as a draft.
+  const checkpointId = `cp-${job.generationId}`;
+  const kept = job.projectId ? await s3Drafts.mark(job.projectId, checkpointId, "interrupted").then(() => true).catch(() => false) : false;
   if (job.connectionId) {
     await send(job.connectionId, {
       type: "error",
       generationId: job.generationId,
       code: "TASK_INTERRUPTED",
-      message: "This task was stopped before it finished. You were only charged for the work completed; the rest is refunded. Your project wasn't changed — try again, perhaps with a smaller request.",
+      message: kept
+        ? "This task was stopped before it finished. You were only charged for the work completed; the rest is refunded. Your project wasn't changed, and the work it had done is kept as a draft: keep fixing it, apply it or discard it from the banner above the preview."
+        : "This task was stopped before it finished. You were only charged for the work completed; the rest is refunded. Your project wasn't changed — try again, perhaps with a smaller request.",
+      ...(kept ? { draftId: checkpointId } : {}),
       balanceMicro: result?.balanceMicro,
     }).catch(() => undefined);
   }
@@ -51,6 +58,7 @@ export async function main(event: FailureEvent) {
       chargedMicro: result?.chargedMicro ?? 0,
       alreadySettled: result?.alreadySettled ?? false,
       workspaceStopped: Boolean(resv?.workspaceTaskArn),
+      draftKept: kept,
     }),
   );
   return { settled: Boolean(result && !result.alreadySettled), chargedMicro: result?.chargedMicro ?? 0 };

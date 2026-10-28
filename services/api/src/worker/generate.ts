@@ -121,6 +121,8 @@ export interface GenerateJob {
   attachments?: Attachment[];
   /** Long tasks: a later part of a task that ran out of time (worker/handoff.ts). */
   continuation?: Continuation;
+  /** "Keep fixing" a draft (lib/drafts.ts): start from its files, on top of the current version. */
+  draftId?: string;
 }
 
 export { cancelKey } from "../lib/cancel.js";
@@ -327,7 +329,9 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   // nothing about whether the user wants code written.
   const fileCount = Object.keys(files).length;
   // A later part of a long task keeps the first part's route (no second classification).
-  const c = job.continuation ? { text: job.continuation.route, charge: null } : job.fix || job.securityFix || job.specOnly ? { text: "change standard", charge: null } : job.specTask ? { text: /^Run all remaining tasks/i.test(job.prompt) ? "change heavy" : "change standard", charge: null } : job.planOnly ? { text: "clarify standard", charge: null } : await classify(job.prompt, fileCount > 0, previous, rate);
+  // Plan mode still classifies the message: a greeting or question in Plan mode gets a plain reply,
+  // not a plan card with a Build button (only build/change requests become a plan).
+  const c = job.continuation ? { text: job.continuation.route, charge: null } : job.fix || job.securityFix || job.specOnly || job.draftId ? { text: "change standard", charge: null } : job.specTask ? { text: /^Run all remaining tasks/i.test(job.prompt) ? "change heavy" : "change standard", charge: null } : await classify(job.prompt, fileCount > 0, previous, rate);
   // BYOK: Codaq absorbs the tiny routing call, so the task charges no Codaq AI credit at all.
   let routerCharge: ChargeBreakdown | null = byok && c.charge ? { ...c.charge, userChargeMicro: 0, rawCostMicro: c.charge.rawCostMicro } : c.charge;
   const paths = Object.keys(files);
@@ -354,11 +358,14 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   }
   // Codaq modes are priced differently (Fast below the plan rate, Max above). Auto keeps the plan rate.
   rate = rateFor(config, profile.plan, route.codaqMode);
-  // Plan mode, or a request too vague to build: a plan card the user can build with one tap.
-  if (job.planOnly) route = { ...route, intent: "clarify", mode: "chat" };
+  // Plan mode produces a plan ONLY when the message asks to build or change something. A greeting,
+  // thanks or a question gets a plain chat reply — no plan card, no Build button (like Kiro). A
+  // request too vague to build (clarify) also gets a plan.
+  const planRequested = Boolean(job.planOnly) && (route.intent === "build" || route.intent === "change" || route.intent === "clarify" || route.intent === "deploy");
+  if (planRequested) route = { ...route, intent: "clarify", mode: "chat" };
   // A spec is written (and its tasks run) by the agent, whatever the classifier would say.
-  if (job.specOnly || job.specTask) route = { ...route, intent: "change", mode: "agent" };
-  const planning = route.mode === "chat" && (job.planOnly || route.intent === "clarify");
+  if (job.specOnly || job.specTask || job.draftId) route = { ...route, intent: "change", mode: "agent" };
+  const planning = route.mode === "chat" && (planRequested || route.intent === "clarify");
   const chat = route.mode === "chat";
   // Plans without the agent are refused before anything is reserved or charged (no plan is like this
   // by default; kept so staff or a future plan can switch the agent off).
@@ -412,7 +419,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   if (!chat) {
     await addStats({ router_micro: routerCharge?.userChargeMicro ?? 0 }).catch(() => undefined);
     return runToolAgent(
-      { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", attached: attached ?? undefined, attachments: job.attachments, balanceMicro: profile.balanceMicro, hardDeadline: deadline, autonomy: job.autonomy ?? "ask", securityFix: job.securityFix, fix: job.fix, requestedModel: job.model, continuation: job.continuation, ...(job.specOnly ? { spec: true } : {}), ...(job.specTask ? { specTask: true } : {}), ...(job.displayPrompt ? { displayPrompt: job.displayPrompt } : {}) },
+      { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", attached: attached ?? undefined, attachments: job.attachments, balanceMicro: profile.balanceMicro, hardDeadline: deadline, autonomy: job.autonomy ?? "ask", securityFix: job.securityFix, fix: job.fix, requestedModel: job.model, continuation: job.continuation, ...(job.draftId ? { draftId: job.draftId } : {}), ...(job.specOnly ? { spec: true } : {}), ...(job.specTask ? { specTask: true } : {}), ...(job.displayPrompt ? { displayPrompt: job.displayPrompt } : {}) },
       route,
       model,
       priorMessages,

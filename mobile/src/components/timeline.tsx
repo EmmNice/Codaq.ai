@@ -14,7 +14,7 @@ import { Text } from "./ui";
 
 const VIOLET = "#a78bfa";
 
-export function Timeline({ items, live }: { items: TimelineItem[]; live?: boolean }) {
+export function Timeline({ items, live, clean }: { items: TimelineItem[]; live?: boolean; clean?: boolean }) {
   const blocks = groupTimeline(items);
   if (!blocks.length) return null;
   return (
@@ -25,32 +25,32 @@ export function Timeline({ items, live }: { items: TimelineItem[]; live?: boolea
             <Markdown text={b.text} size={14.5} />
           </View>
         ) : (
-          <WorkCard key={b.id} block={b} live={Boolean(live) && i === blocks.length - 1} />
+          <WorkCard key={b.id} block={b} live={Boolean(live) && i === blocks.length - 1} clean={clean} />
         ),
       )}
     </View>
   );
 }
 
-function WorkCard({ block, live }: { block: Extract<TimelineBlock, { type: "work" }>; live: boolean }) {
+function WorkCard({ block, live, clean }: { block: Extract<TimelineBlock, { type: "work" }>; live: boolean; clean?: boolean }) {
   const t = useTheme();
   const [open, setOpen] = useState(false);
   const thinking = block.items[block.items.length - 1]?.kind === "think";
   const current = live ? (block.current ?? (thinking ? "Thinking" : undefined)) : undefined;
   return (
-    <View testID="tools-card" style={{ borderLeftWidth: 2, borderLeftColor: `${VIOLET}b3`, backgroundColor: t.fill, borderRadius: radius.lg, overflow: "hidden" }}>
+    <View testID="tools-card" style={{ borderLeftWidth: 2, borderLeftColor: `${t.pink}b3`, backgroundColor: t.fill, borderRadius: radius.lg, overflow: "hidden" }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={workTitle(block)}
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen((v) => !v)}
         hitSlop={4}
-        style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 10 }}
+        style={{ flexDirection: "row", alignItems: "flex-start", gap: 8, paddingHorizontal: 12, paddingVertical: 10 }}
       >
-        <Sparkles size={14} color={VIOLET} />
-        <Text numberOfLines={1} style={{ fontSize: 13, flex: 1, fontStyle: "italic" }}>{current ? `${current}…` : ""}</Text>
-        <Text style={{ fontSize: 12, color: VIOLET }}>{workTitle(block)}</Text>
-        <ChevronDown size={14} color={VIOLET} style={{ transform: [{ rotate: open ? "0deg" : "-90deg" }] }} />
+        <Sparkles size={14} color={t.pink} style={{ marginTop: 2 }} />
+        <Text numberOfLines={2} style={{ fontSize: 13, flex: 1, fontStyle: block.lead ? "normal" : "italic" }}>{block.lead || (current ? `${current}…` : "")}</Text>
+        <Text style={{ fontSize: 12, color: t.pink, marginTop: 2 }}>{workTitle(block)}</Text>
+        <ChevronDown size={14} color={t.pink} style={{ transform: [{ rotate: open ? "0deg" : "-90deg" }] }} />
       </Pressable>
       {open ? (
         <View style={{ borderTopWidth: 1, borderTopColor: t.lineSoft, paddingHorizontal: 12, paddingVertical: 8, gap: 2 }}>
@@ -58,7 +58,7 @@ function WorkCard({ block, live }: { block: Extract<TimelineBlock, { type: "work
             it.kind === "think" ? (
               <Text key={it.id} selectable tone="slate2" style={{ fontSize: 13, lineHeight: 19, fontStyle: "italic", paddingVertical: 4 }}>{it.text}</Text>
             ) : it.kind === "tool" ? (
-              <ToolRow key={it.id} item={it} />
+              <ToolRow key={it.id} item={it} clean={clean} />
             ) : (
               <View key={it.id} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 2 }}>
                 {it.ok === false ? <ShieldAlert size={14} color={t.warning} /> : <Check size={14} color={t.success} />}
@@ -94,11 +94,13 @@ const ICONS: Record<string, typeof Check> = {
   create_logo: ImageIcon,
 };
 
-function ToolRow({ item }: { item: Extract<TimelineItem, { kind: "tool" }> }) {
+function ToolRow({ item, clean }: { item: Extract<TimelineItem, { kind: "tool" }>; clean?: boolean }) {
   const t = useTheme();
   const [open, setOpen] = useState(false);
   const Icon = ICONS[item.tool] ?? SquareTerminal;
-  const can = Boolean(item.detail);
+  // Clean view (what a non-technical person sees): the plain step label only — never the raw
+  // command, terminal output, diff or code behind it.
+  const can = Boolean(item.detail) && !clean;
   return (
     <View>
       <Pressable

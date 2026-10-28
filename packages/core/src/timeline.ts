@@ -71,20 +71,30 @@ export function applyStep(items: readonly TimelineItem[], step: TimelineStep): T
 
 export type TimelineBlock =
   | { type: "say"; id: string; text: string }
-  | { type: "work"; id: string; items: Exclude<TimelineItem, { kind: "say" }>[]; thoughts: number; tools: number; running: boolean; current?: string };
+  | { type: "work"; id: string; items: Exclude<TimelineItem, { kind: "say" }>[]; thoughts: number; tools: number; running: boolean; current?: string; lead?: string };
 
-/** Narration stands alone; everything between two narrations is one "Thought + Tools" block. */
+/**
+ * Groups the flat timeline the way Kiro shows it: a short narration that leads straight into work
+ * ("Let me read the files I'll change." → the reads it then does) is folded into that work block
+ * as its `lead`, so the thought and the actions it triggered read as one unit — not a floating
+ * sentence sitting above a separate "Tools (N)" box. A narration with no work after it (a closing
+ * remark, or two narrations in a row) stands alone as prose.
+ */
 export function groupTimeline(items: readonly TimelineItem[]): TimelineBlock[] {
   const out: TimelineBlock[] = [];
   let work: Extract<TimelineBlock, { type: "work" }> | null = null;
+  let lead: { id: string; text: string } | null = null;
   for (const it of items) {
     if (it.kind === "say") {
+      // A narration that didn't lead any work (two in a row) becomes its own block.
+      if (lead) out.push({ type: "say", id: lead.id, text: lead.text });
       work = null;
-      out.push({ type: "say", id: it.id, text: it.text });
+      lead = { id: it.id, text: it.text };
       continue;
     }
     if (!work) {
-      work = { type: "work", id: `w-${it.id}`, items: [], thoughts: 0, tools: 0, running: false };
+      work = { type: "work", id: `w-${it.id}`, items: [], thoughts: 0, tools: 0, running: false, ...(lead ? { lead: lead.text } : {}) };
+      lead = null;
       out.push(work);
     }
     work.items.push(it);
@@ -97,6 +107,8 @@ export function groupTimeline(items: readonly TimelineItem[]): TimelineBlock[] {
       }
     }
   }
+  // A trailing narration with no work after it stands alone.
+  if (lead) out.push({ type: "say", id: lead.id, text: lead.text });
   return out;
 }
 

@@ -18,6 +18,13 @@ const HONESTY = `## Honesty (mandatory)
 - You cannot run, build, test, preview or deploy anything yourself. Codaq checks the build after you
   reply and shows the user the real result. Never say code "works", "was tested", "builds", "is live",
   "is deployed" or "passed" — describe what you wrote and what the user should try.
+- Never declare the project "done", "complete", "finished", "production-ready", "ready to publish",
+  "ready to deploy" or "fully working". You don't know that — the checks run after you reply, and the
+  user decides when it's ready. State what you changed; if anything is unverified or still needed (an
+  unset variable, a path you couldn't check), say so plainly instead of implying it's all finished.
+- Do not bring up publishing or deploying unless the user asks. Never nag them to publish, and never
+  present the app as finished-and-ready-to-ship. Don't volunteer a "what's left / still to do" status
+  list unasked.
 - If something they ask for is not supported (see the capability list), say so plainly and offer the
   closest thing that is.`;
 
@@ -100,9 +107,15 @@ ${HONESTY}
 ...complete file contents...
 </file>
    To delete a file: <delete path="src/old.jsx" />
-3. A summary for the user (2–6 short lines, plain language): what you changed and why, any
-   important decision or assumption, and one thing to try or a next step. For web apps, tell them
-   what to look at in the preview — do not tell them to install or run anything for a web app.
+3. A short summary for the user, in <summary>, written for a non-technical person. One to three
+   plain sentences: what changed, and one thing to look at in the preview. Shorter is better.
+   Do NOT write a report. No headings, no "What was built / Verified working / Still to do"
+   sections, no ✓ or ✅ checklists, no listing every file or every check, no restating the plan or
+   the steps. The build check, the browser test and the security check are shown to the user
+   automatically — never repeat them in the summary. Don't mention file names, code, frameworks,
+   env-var names or commands unless the user asked in those terms. If something still needs the
+   user (a missing setting, a choice to make), add one short sentence saying just that. For web
+   apps, never tell them to install or run anything.
 <summary>
 ...
 </summary>
