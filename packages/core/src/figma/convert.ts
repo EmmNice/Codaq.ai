@@ -121,7 +121,8 @@ export function inferStack(parent: FigmaNode, kids: FigmaNode[]): { axis: "row" 
     const center = bs.every((b) => Math.abs((axis === "col" ? b.x + b.width / 2 : b.y + b.height / 2) - mid) < 2) && bs.some((b) => (axis === "col" ? b.width : b.height) < (axis === "col" ? pb.width : pb.height) - 4);
     // A gap far larger than the usual one (logo … nav links) is a push, not spacing: the child after
     // it gets margin-auto, so the group sits at the far end as in the design.
-    const pushAfter = gaps.map((g, k) => (g > Math.max(48, gap * 3) ? k : -1)).filter((k) => k >= 0);
+    const smallest = gaps.length > 1 ? Math.min(...gaps) : gap;
+    const pushAfter = gaps.length > 1 ? gaps.map((g, k) => (g > Math.max(48, smallest * 3) ? k : -1)).filter((k) => k >= 0) : [];
     const usual = gaps.filter((_, k) => !pushAfter.includes(k)).sort((a, z) => a - z);
     const gapUsed = pushAfter.length ? (usual[Math.floor(usual.length / 2)] ?? 0) : gap;
     // Reorder children to reading order on the main axis.
