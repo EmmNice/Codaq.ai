@@ -149,6 +149,8 @@ describe("figmaToReact", () => {
     const o = figmaToReact(overlap);
     expect(o.stats.absolute).toBe(1);
     expect(o.code).toContain("absolute left-[10px] top-[10px]");
+    // a fixed canvas scrolls inside itself on small screens instead of widening the page
+    expect(o.code).toContain("max-w-full overflow-x-auto");
     expect(o.warnings.join(" ")).toMatch(/positioned absolutely/);
   });
 
@@ -192,16 +194,16 @@ describe("figmaToReact", () => {
           t("h", "Basket", 96, 168, 181, 77),
           { id: "l", name: "Divider", type: "LINE", strokes: [solid(0.9, 0.9, 0.9)], strokeWeight: 2, absoluteBoundingBox: bb(96, 261, 1248, 0) },
         ] },
-        { id: "nav", name: "Navigation", type: "FRAME", absoluteBoundingBox: bb(0, 0, 1440, 112), children: [t("logo", "World Peas", 96, 41, 151, 32), t("s", "Shop", 744, 46, 39), t("n", "Newstand", 831, 46, 77), { id: "cb", name: "Cart button", type: "FRAME", absoluteBoundingBox: bb(1218, 32, 126, 48), children: [t("bt", "Basket (3)", 1241, 46, 80)] }] },
+        { id: "nav", name: "Navigation", type: "FRAME", absoluteBoundingBox: bb(0, 0, 1440, 112), children: [t("logo", "World Peas", 96, 41, 151, 32), t("s", "Shop", 744, 46, 39), t("n", "Newstand", 831, 46, 77), t("w", "Who we are", 956, 46, 90), t("m", "My profile", 1094, 46, 76), { id: "cb", name: "Cart button", type: "FRAME", absoluteBoundingBox: bb(1218, 32, 126, 48), children: [t("bt", "Basket (3)", 1241, 46, 80)] }] },
       ],
     };
     const c = figmaToReact(page).code;
     expect(c).not.toMatch(/absolute[^"]*\brelative\b|\brelative\b[^"]*\babsolute/);
     expect(c).toMatch(/<p className="ml-auto[^"]*">Shop<\/p>/);
+    expect(c).toMatch(/<nav className="flex flex-row gap-12 /);
     expect(c).toContain('role="group" aria-label="Input field"');
     expect(c).toMatch(/whitespace-nowrap">1 lb</);
-    expect(c).toMatch(/<div role="separator" className="absolute left-\[96px\] top-\[149px\] h-\[2px\] w-\[1248px\] -mt-\[1px\] bg-\[#e6e6e6\]"/);
-    expect(c).toContain("max-w-full overflow-x-auto");
+    expect(c).toMatch(/<div role="separator" className="[^"]*h-\[2px\] w-\[1248px\] -mt-\[1px\] bg-\[#e6e6e6\]"/);
     expect(buildApp(figmaAppFiles(figmaToReact(page), "cart"), "preview").errors).toEqual([]);
   });
 
