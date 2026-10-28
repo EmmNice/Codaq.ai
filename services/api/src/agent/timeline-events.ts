@@ -26,6 +26,8 @@ export function toolLabel(tool: string, input: Record<string, unknown>, done: bo
       return verb("Looking at the project", "Looked at the project");
     case "read_file":
       return `${verb("Reading", "Read")} ${path ? base(path) : "a file"}`;
+    case "read_files":
+      return `${verb("Reading", "Read")} ${Array.isArray(input.paths) ? `${input.paths.length} files` : "files"}`;
     case "search_files":
       return `${verb("Searching", "Searched")} for "${String(input.pattern ?? input.query ?? "").slice(0, 40)}"`;
     case "write_file":

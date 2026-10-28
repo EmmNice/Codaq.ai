@@ -15,7 +15,7 @@ import { can } from "@codaq/core";
 import { DAY, HOUR, hit, MINUTE, slidingHit } from "../lib/rate.js";
 import { getSecurityReport } from "../lib/security-reports.js";
 import { send, sendTo } from "../lib/ws.js";
-import { attach, startLive } from "../lib/live.js";
+import { activeTask, attach, startLive } from "../lib/live.js";
 import { pendingSecretRequest, putDecision, putSteer, resolveSecretRequest, type SecretOutcome } from "../lib/interaction.js";
 import { MAX_VALUE, ProjectEnvError, setProjectVar } from "../lib/project-env.js";
 import { cancelKey, type GenerateJob } from "../worker/generate.js";
@@ -382,6 +382,14 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
       await send(connectionId, { type: "error", code: (e as HttpError).code ?? "ATTACHMENT_NOT_FOUND", message: (e as Error).message });
       return ok;
     }
+  }
+
+  // One task per project at a time: two tasks editing the same files race and waste credit (seen when
+  // "Continue" was sent twice). Messages for the running task go to it as live steering instead.
+  const running = await activeTask(req.projectId).catch(() => null);
+  if (running) {
+    await send(connectionId, { type: "error", code: "TASK_RUNNING", message: "Codaq is already working on this project. Send your message while it works and it will read it, or press Stop first." });
+    return ok;
   }
 
   // "Build this plan": the agent gets the approved plan's full text; the chat keeps the short prompt.

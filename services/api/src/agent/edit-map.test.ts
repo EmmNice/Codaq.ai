@@ -147,3 +147,35 @@ describe("design review scope", () => {
     expect(changedLines(before, before)).toBe(0);
   });
 });
+
+describe("re-reading unchanged files", () => {
+  it("doesn't send a whole unchanged file twice, but does after a change or with again", async () => {
+    const c = ctx({ "src/App.jsx": APP });
+    const first = await runTool("read_file", { path: "src/App.jsx" }, c);
+    expect(String(first.result.content)).toContain("Hello");
+    const second = await runTool("read_file", { path: "src/App.jsx" }, c);
+    expect(second.result).toMatchObject({ ok: true, unchanged: true });
+    expect(second.result.content).toBeUndefined();
+    const forced = await runTool("read_file", { path: "src/App.jsx", again: true }, c);
+    expect(String(forced.result.content)).toContain("Hello");
+    c.files["src/App.jsx"] = APP.replace("Hello", "Hi"); // a command changed it
+    const changed = await runTool("read_file", { path: "src/App.jsx" }, c);
+    expect(String(changed.result.content)).toContain("Hi");
+    const range = await runTool("read_file", { path: "src/App.jsx", startLine: 1, endLine: 2 }, c);
+    expect(range.result.content).toBeDefined(); // ranges are always served
+  });
+});
+
+describe("read_files", () => {
+  it("reads several files in one call and skips unchanged repeats", async () => {
+    const c = ctx({ "a.js": "export const a = 1;", "b.js": "export const b = 2;" });
+    const r = await runTool("read_files", { paths: ["a.js", "b.js", "missing.js"] }, c);
+    const files = r.result.files as Record<string, unknown>[];
+    expect(files.map((f) => f.path ?? f.error)).toEqual(["a.js", "b.js", "No such file: missing.js"]);
+    expect(String(files[0]!.content)).toContain("const a = 1");
+    const again = await runTool("read_files", { paths: ["a.js"] }, c);
+    expect((again.result.files as Record<string, unknown>[])[0]).toMatchObject({ unchanged: true });
+    // a read through read_files counts as read, so edits are allowed
+    expect((await runTool("edit_file", { path: "b.js", oldText: "2", newText: "3" }, c)).ok).toBe(true);
+  });
+});

@@ -185,7 +185,7 @@ describe("agent loop", () => {
     const ctx = context({ "a.txt": "x" });
     const { converse, seen } = scripted([
       { tools: [{ name: "read_file", input: { path: "a.txt" } }] },
-      ...Array.from({ length: 4 }, () => ({ error: "ThrottlingException" })),
+      ...Array.from({ length: 7 }, () => ({ error: "ThrottlingException" })), // past the throttle retries
       { text: "<summary>Finished on the fallback.</summary>" },
     ]);
     const r = await runAgentLoop({ system: "s", history: [], userText: "go" }, deps({ converse, ctx, models: [sonnet, haiku], retryBaseMs: 1 }));
@@ -195,10 +195,26 @@ describe("agent loop", () => {
     expect(r.modelsUsed).toEqual([sonnet.id, haiku.id]);
   });
 
+  it("goes back to the chosen model a few calls after a fallback", async () => {
+    const ctx = context({ "a.txt": "x" });
+    const steps = [
+      { tools: [{ name: "list_files", input: {} }] },
+      ...Array.from({ length: 7 }, () => ({ error: "ThrottlingException" })),
+      ...Array.from({ length: 8 }, () => ({ tools: [{ name: "list_files", input: {} }] })),
+      { text: "<summary>Done.</summary>" },
+    ];
+    const { converse, seen } = scripted(steps);
+    const r = await runAgentLoop({ system: "s", history: [], userText: "go" }, deps({ converse, ctx, models: [sonnet, haiku], retryBaseMs: 1 }));
+    expect(r.stopped).toBeUndefined();
+    const used = seen.map((x) => x.model);
+    expect(used).toContain(haiku.id);
+    expect(used.at(-1)).toBe(sonnet.id); // back on the chosen model
+  });
+
   it("does not switch to another provider mid-task", async () => {
     const ctx = context({ "a.txt": "x" });
     const nova = { ...haiku, id: "nova-pro", provider: "Amazon" } as ModelSpec;
-    const { converse } = scripted([{ tools: [{ name: "read_file", input: { path: "a.txt" } }] }, ...Array.from({ length: 4 }, () => ({ error: "ThrottlingException" }))]);
+    const { converse } = scripted([{ tools: [{ name: "read_file", input: { path: "a.txt" } }] }, ...Array.from({ length: 7 }, () => ({ error: "ThrottlingException" }))]);
     const r = await runAgentLoop({ system: "s", history: [], userText: "go" }, deps({ converse, ctx, models: [sonnet, nova], retryBaseMs: 1 }));
     expect(r.stopped).toBe("model_error");
   });
