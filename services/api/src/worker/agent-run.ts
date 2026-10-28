@@ -154,6 +154,8 @@ export interface AgentJob {
   spec?: boolean;
   /** Running a spec's task(s) ("Run task 2…" or "Run all remaining tasks…"). */
   specTask?: boolean;
+  /** What the chat shows when `prompt` carries more for the model ("Build this plan." + the plan). */
+  displayPrompt?: string;
 }
 
 const WEB_LANGS = /\.(jsx|tsx)$/;
@@ -1491,7 +1493,7 @@ export async function runToolAgent(
         type: "GENERATION",
         sub: job.sub,
         generationId: job.generationId,
-        prompt: job.prompt.slice(0, 8000),
+        prompt: (job.displayPrompt ?? job.prompt).slice(0, 8000),
         message,
         files: changed,
         created,
@@ -1704,7 +1706,7 @@ async function recordInterruptedTask(t: {
         type: "GENERATION",
         sub: t.job.sub,
         generationId: t.job.generationId,
-        prompt: t.job.prompt.slice(0, 8000),
+        prompt: (t.job.displayPrompt ?? t.job.prompt).slice(0, 8000),
         message: t.message,
         files: t.changed,
         created: t.created,
@@ -1747,9 +1749,9 @@ export function withRules(rules: string | undefined, text: string): string {
  */
 async function startNextPart(job: AgentJob, next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[]; prior: { chargedMicro: number; rawMicro: number; ms: number } }, route: RouteDecision, followers: string[]) {
   const continuation: Continuation = { part: next.part, taskId: job.continuation?.taskId ?? job.generationId, route: `${route.intent} ${route.complexity}`, handoff: next.handoff, recent: [...new Set([...next.changed, ...(job.continuation?.recent ?? [])])].slice(0, 80), maxParts: next.maxParts, from: job.generationId, prior: next.prior };
-  const nextJob = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: next.generationId, projectId: job.projectId, prompt: job.prompt, model: job.requestedModel ?? "auto", autonomy: job.autonomy, continuation, ...(job.spec ? { specOnly: true } : {}), ...(job.specTask ? { specTask: true } : {}) };
+  const nextJob = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: next.generationId, projectId: job.projectId, prompt: job.prompt, model: job.requestedModel ?? "auto", autonomy: job.autonomy, continuation, ...(job.spec ? { specOnly: true } : {}), ...(job.specTask ? { specTask: true } : {}), ...(job.displayPrompt ? { displayPrompt: job.displayPrompt } : {}) };
   try {
-    await startLive({ generationId: next.generationId, projectId: job.projectId, sub: job.sub, prompt: job.prompt, connectionId: job.connectionId, alsoConnections: followers });
+    await startLive({ generationId: next.generationId, projectId: job.projectId, sub: job.sub, prompt: job.displayPrompt ?? job.prompt, connectionId: job.connectionId, alsoConnections: followers });
     await lambda.send(new InvokeCommand({ FunctionName: env.required("AWS_LAMBDA_FUNCTION_NAME"), InvocationType: "Event", Payload: Buffer.from(JSON.stringify(nextJob)) }));
   } catch (e) {
     console.error("next part not started", { generationId: job.generationId, err: e });
@@ -1757,6 +1759,6 @@ async function startNextPart(job: AgentJob, next: { generationId: string; part: 
     return;
   }
   console.log(JSON.stringify({ event: "LONG_TASK_NEXT_PART", taskId: continuation.taskId, from: job.generationId, to: next.generationId, part: next.part, maxParts: next.maxParts }));
-  const resume = { type: "resume" as const, generationId: next.generationId, projectId: job.projectId, prompt: job.prompt, startedAt: new Date().toISOString(), mode: "agent" as const, stage: "routing", transcript: "", pending: [] };
+  const resume = { type: "resume" as const, generationId: next.generationId, projectId: job.projectId, prompt: job.displayPrompt ?? job.prompt, startedAt: new Date().toISOString(), mode: "agent" as const, stage: "routing", transcript: "", pending: [] };
   for (const c of new Set([job.connectionId, ...followers])) await sendTo(c, resume);
 }
