@@ -1538,7 +1538,7 @@ export async function runToolAgent(
       ...(heldDraft ? { draftId: heldDraft.draftId } : {}),
       handoff: handoffText({ part, maxParts, plan: result.plan, finalText: result.finalText, changed, deleted: [...ctx.deleted], activity: activityLog, failures: result.verification?.failures ?? [], unread, files: ctx.files }),
     };
-    notes.unshift(`This task needed more time. Everything so far is ${heldDraft ? "kept as a draft (its checks don't pass yet)" : `saved${version !== undefined ? ` (version ${version})` : ""}`}, and Codaq is carrying on with part ${next.part} of up to ${maxParts}.`);
+    notes.unshift(`This is a big task. Everything so far is ${heldDraft ? "kept as a draft (its checks don't pass yet)" : `saved${version !== undefined ? ` (version ${version})` : ""}`}, and Codaq is carrying on with part ${next.part} of up to ${maxParts}.`);
   }
   // Out of time with nothing more to come: say so, never a bare "Done." (the long-task eval showed it).
   if (!next && result.stopped === "time" && !userStopped) {
@@ -1555,7 +1555,11 @@ export async function runToolAgent(
   const lead = unfinished ? "" : summaryText(result.finalText) || (userStopped ? "Stopped." : result.stopped === "time" ? "" : "Done.");
   // Verified finish: problems the final check still found are told plainly, not only in the checks panel.
   const stillFailing = capability("verifiedFinish") && !userStopped && !next ? stillFailingNote(result.verification?.ok === false ? result.verification.failures : [], lead) : null;
-  const message = [lead, stillFailing, ...notes].filter(Boolean).join("\n\n");
+  // When the final check still fails, the reply leads with that, and the model's own "nothing left
+  // to do" (written before the check ran) is dropped: a big build said "None — the app is complete
+  // and working" above a note that booking lookup was broken (eval big-build, 2026-10-28).
+  const failing = result.verification?.ok === false && Boolean(stillFailing);
+  const message = (failing ? [stillFailing, withoutDoneClaims(lead), ...notes] : [lead, stillFailing, ...notes]).filter(Boolean).join("\n\n");
   const resume =
     !next && !readOnly && (userStopped || result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit" || result.stopped === "loop" || result.stopped === "model_error")
       ? resumeText({ plan: result.plan, finalText: result.finalText, changed, deleted: [...ctx.deleted], activity: activityLog, failures: result.verification?.failures ?? [], files: ctx.files, why: result.stopped ?? "stopped", prompt: job.prompt })
@@ -1849,6 +1853,16 @@ async function recordInterruptedTask(t: {
       },
     }),
   );
+}
+
+/** A summary without the lines that say nothing is left to do (used when a final check failed). */
+export function withoutDoneClaims(summary: string): string {
+  return summary
+    .split("\n")
+    .filter((l) => !/^\s*(?:[-*]\s*)?(?:\*\*)?\s*(?:still to do|left to do|remaining|known issues)?:?\s*(?:\*\*)?\s*(?:none|nothing)\b/i.test(l) && !/\b(?:everything|all (?:four |the )?(?:screens|features|pages|roles))\b[^.]*\b(?:fully (?:working|functional)|working end[- ]to[- ]end|complete and working)\b/i.test(l))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 export function withToday(text: string, now = new Date()): string {

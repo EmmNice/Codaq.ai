@@ -147,3 +147,21 @@ describe("design review scope", () => {
     expect(changedLines(before, before)).toBe(0);
   });
 });
+
+describe("re-reading unchanged files", () => {
+  it("doesn't send a whole unchanged file twice, but does after a change or with again", async () => {
+    const c = ctx({ "src/App.jsx": APP });
+    const first = await runTool("read_file", { path: "src/App.jsx" }, c);
+    expect(String(first.result.content)).toContain("Hello");
+    const second = await runTool("read_file", { path: "src/App.jsx" }, c);
+    expect(second.result).toMatchObject({ ok: true, unchanged: true });
+    expect(second.result.content).toBeUndefined();
+    const forced = await runTool("read_file", { path: "src/App.jsx", again: true }, c);
+    expect(String(forced.result.content)).toContain("Hello");
+    c.files["src/App.jsx"] = APP.replace("Hello", "Hi"); // a command changed it
+    const changed = await runTool("read_file", { path: "src/App.jsx" }, c);
+    expect(String(changed.result.content)).toContain("Hi");
+    const range = await runTool("read_file", { path: "src/App.jsx", startLine: 1, endLine: 2 }, c);
+    expect(range.result.content).toBeDefined(); // ranges are always served
+  });
+});

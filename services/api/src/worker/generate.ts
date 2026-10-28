@@ -365,7 +365,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     route = { ...route, intent: fileCount > 0 ? "change" : "build", mode: "agent" };
   }
   // Plan mode produces a plan ONLY when the message asks to build or change something. A greeting,
-  // thanks or a question gets a plain chat reply — no plan card, no Build button (like Kiro). A
+  // thanks or a question gets a plain chat reply — no plan card, no Build button. A
   // request too vague to build (clarify) also gets a plan.
   const planRequested = Boolean(job.planOnly) && (route.intent === "build" || route.intent === "change" || route.intent === "clarify" || route.intent === "deploy");
   if (planRequested) route = { ...route, intent: "clarify", mode: "chat" };
