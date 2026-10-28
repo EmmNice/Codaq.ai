@@ -283,6 +283,8 @@ export class CodaqStack extends Stack {
         resources: [
           ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:*::foundation-model/${m}`),
           ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.${m}`),
+          // Same models through the global profile (lib/bedrock.ts: used when a US daily quota runs out).
+          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/global.${m}`),
         ],
       }),
     );
@@ -292,7 +294,7 @@ export class CodaqStack extends Stack {
     modelAccess.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ["bedrock:InvokeModel"],
-        resources: ["arn:aws:bedrock:*::foundation-model/*", `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.*`],
+        resources: ["arn:aws:bedrock:*::foundation-model/*", `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.*`, `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/global.*`],
       }),
     );
     new events.Rule(this, "ModelAccessSchedule", { schedule: events.Schedule.rate(Duration.hours(1)), targets: [new targets.LambdaFunction(modelAccess, { retryAttempts: 1 })] });
