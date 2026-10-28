@@ -218,8 +218,18 @@ const COMPLEX_BUILD =
  *  - Codaq asked a clarifying question and the user answered it → build (never ask twice).
  *  - Codaq offered to build/change something and the user accepted → build/change.
  */
+/** "Continue", "carry on", "keep going", "finish it", "try again": pick up the previous task. */
+const CONTINUE = /^\s*(please\s+|ok(ay)?[,!.]?\s+|now\s+)?(continue|carry on|keep going|go on|resume|proceed|pick (it )?up|finish( it| up| the (task|job|work|rest))?|complete (it|the (task|rest))|try again|retry|do the rest)\b[^?]{0,120}$/i;
+export function isContinueRequest(prompt: string): boolean {
+  return CONTINUE.test(prompt.trim());
+}
+/** A previous reply that ended a task before it was finished (stopped, out of time, credit or steps, or a crash). */
+const UNFINISHED = /ask Codaq to continue|You stopped this task|ran out of time|reached its (credit budget|step limit)|ran into a problem and was stopped|carry on from|isn't finished/i;
+
 function followUpIntent(intent: Intent, prompt: string, hasFiles: boolean, previous?: PreviousTurn | null): Intent | null {
   const p = prompt.trim();
+  // "Continue" after a task that didn't finish is that task's work, whatever the classifier read.
+  if (previous && hasFiles && isContinueRequest(p) && (UNFINISHED.test(previous.assistant) || previous.intent === "build" || previous.intent === "change" || previous.intent === "debug")) return previous.intent === "build" || previous.intent === "debug" ? previous.intent : "change";
   // "…can Codaq deploy it to Vercel?" asks about the platform; writing code won't answer it.
   if ((intent === "build" || intent === "change" || intent === "deploy") && PLATFORM_QUESTION.test(p)) return "question";
   if (!previous || intent === "question" || intent === "build" || intent === "change" || intent === "debug" || intent === "test" || intent === "deploy") return null;

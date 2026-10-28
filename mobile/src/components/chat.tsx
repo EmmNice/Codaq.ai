@@ -2,7 +2,7 @@ import { formatCredits, formatElapsed, MODELS, MODES, specOfPaths, type SpecSumm
 import { ModelLogo } from "./model-logo";
 import * as Clipboard from "expo-clipboard";
 import { timeAgo } from "@/lib/time";
-import { PlanPill, PlusMenu } from "./plus-menu";
+import { ModeSwitch, PlusMenu } from "./plus-menu";
 import { SpecBar, SpecCard } from "./spec-card";
 import { ArrowDown, ArrowUp, Check, ChevronDown, ClipboardList, Hammer, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, Share2, ShieldAlert, ShieldCheck, Sparkles, Copy } from "lucide-react-native";
 import { AttachmentChips, useAttachments } from "@/components/attachments";
@@ -35,7 +35,7 @@ export function neutralUpgradeText(text: string): string {
 }
 
 /** Paid plans: the clean layout (quiet user messages, replies on the page, steps folded away). */
-/** One clean layout for everyone (like Replit); Thought/Tools cards and Plan mode are paid. */
+/** One clean layout for everyone; Thought/Tools cards and Plan mode are paid. */
 function useClean() {
   return true;
 }
@@ -162,7 +162,7 @@ function SecurityBadge({ report }: { report: SecurityReport }) {
 }
 
 /** What the agent is doing, folded into one line; tap to see every step. */
-/** Paid plans: what Codaq did, like Kiro's "Thought + Tools (N)" card (live: "Thinking (N)"). */
+/** Paid plans: what Codaq did, as a "Thought + Tools (N)" card (live: "Thinking (N)"). */
 function Steps({ lines, live }: { lines: string[]; clean: boolean; live?: boolean }) {
   const t = useTheme();
   const [open, setOpen] = useState(false);
@@ -322,7 +322,7 @@ function AgentReply({
               <Text tone="pink" testID="task-status" style={{ fontSize: 14 }}>{status}</Text>
             </View>
           ) : null}
-          {/* Like Kiro: narration, then "Thought + Tools" cards (tap a tool for its code, diff or output). Older tasks keep their steps card. */}
+          {/* Narration, then "Thought + Tools" cards (tap a tool for its code, diff or output). Older tasks keep their steps card. */}
           {paid && timeline?.length ? (
             <Timeline items={timeline} live={live} clean={clean} />
           ) : (
@@ -848,15 +848,16 @@ export function Chat({
                 disabled={disabled}
                 onAttach={busy ? undefined : () => void attach.pick()}
                 attachDisabled={attach.items.length >= 4}
-                planMode={planMode}
-                onPlanModeChange={paid && !busy ? setPlanMode : undefined}
-                specMode={specMode}
-                onSpecModeChange={paid && !busy ? setSpecMode : undefined}
                 onRepo={busy ? undefined : onPickRepo}
               />
               <ModelPicker value={model} onChange={onModelChange} disabled={busy} />
-              {paid && planMode && !busy ? <PlanPill onOff={() => setPlanMode(false)} /> : null}
-              {paid && specMode && !busy ? <PlanPill label="Spec" onOff={() => setSpecMode(false)} /> : null}
+              {paid ? (
+                <ModeSwitch
+                  mode={specMode ? "spec" : planMode ? "plan" : "build"}
+                  disabled={busy || disabled}
+                  onChange={(m) => (m === "plan" ? setPlanMode(true) : m === "spec" ? setSpecMode(true) : (setPlanMode(false), setSpecMode(false)))}
+                />
+              ) : null}
             </View>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
             <VoiceButton disabled={busy} onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />
@@ -901,7 +902,7 @@ export function Chat({
 }
 
 
-/** Under each reply: "Copy · more ›" (like Replit); "more" shows credits, time, model and Details. */
+/** Under each reply: "Copy · more ›"; "more" shows credits, time, model and Details. */
 function ReplyFooter({ g, onDetails }: { g: Generation; onDetails?: () => void }) {
   const t = useTheme();
   const [more, setMore] = useState(false);

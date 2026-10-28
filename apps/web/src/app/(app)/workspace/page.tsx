@@ -522,11 +522,13 @@ function Workspace() {
         endLiveTask();
         setFiles(baseFiles.current);
         void refreshDrafts();
+        // A task that crashed keeps what it wrote before (a draft, or a saved version): show it.
+        if (m.code === "AGENT_ERROR") void load().catch(() => undefined);
         // A refused own key was already explained, with the switch button: keep that message.
         if (!byokNoticeRef.current) setNotice({ kind: ERROR_MESSAGES[m.code] ?? "error", text: m.message });
       }
     },
-    [load, refreshProjects, setBalance, updateStream, updateSteers, flushSteers, projectId, resumeFrom, settleMissed, endLiveTask, refreshDrafts],
+    [load, refreshProjects, setBalance, setModel, updateStream, updateSteers, flushSteers, projectId, resumeFrom, settleMissed, endLiveTask, refreshDrafts],
   );
   const onServerMessageRef = useRef(onServerMessage);
   useEffect(() => {

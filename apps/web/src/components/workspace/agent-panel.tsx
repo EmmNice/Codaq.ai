@@ -3,7 +3,7 @@
 import { ModelLogo } from "@/components/prompt/model-logo";
 import { formatCredits, formatElapsed, MODELS, MODES } from "@codaq/core";
 import { AttachmentChips, useAttachments } from "@/components/prompt/attachments";
-import { PlanPill, PlusMenu } from "@/components/prompt/plus-menu";
+import { ModeSwitch, PlusMenu } from "@/components/prompt/plus-menu";
 import { timeAgo } from "@/lib/time";
 import { VoiceButton } from "@/components/prompt/voice-button";
 import { useByokKeys } from "@/lib/byok";
@@ -181,7 +181,7 @@ export function AgentPanel({
   const canBuild = me.limits?.agent !== false;
   // Paid plans get the clean conversation layout: plain replies on the page, quiet user messages,
   // the agent's steps folded away (like a code assistant), instead of chat bubbles.
-  // One clean layout for everyone (like Replit). Thought/Tools cards and Plan mode are paid features.
+  // One clean layout for everyone. Thought/Tools cards and Plan mode are paid features.
   const clean = true;
   const paid = me.plan !== "FREE";
   const [prompt, setPrompt] = useState("");
@@ -494,23 +494,34 @@ export function AgentPanel({
             placeholder={disabled && disabledReason ? disabledReason : busy ? (question ? "Type your answer…" : "Message Codaq while it works…") : specMode ? "Describe the feature to spec…" : planMode ? "What should we plan?" : !canBuild ? "Ask Codaq a question…" : generations.length ? "Ask for a change…" : "Describe your app…"}
             className="block w-full resize-none bg-transparent px-1.5 py-1 text-base text-white sm:text-[15px] outline-none placeholder:text-slate focus-visible:outline-none"
           />
-          <div className="mt-1.5 flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
+          <div className="mt-1.5 flex items-center justify-between gap-1.5">
+            {/* Gives way first on a narrow screen: the model name truncates; the mode pill and send stay whole. */}
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
               <PlusMenu
                 disabled={disabled}
                 onFiles={busy ? undefined : (f) => void attach.add(f)}
                 attachDisabled={attach.items.length >= 4}
-                planMode={planMode}
-                onPlanModeChange={busy ? undefined : onPlanModeChange}
-                specMode={specMode}
-                onSpecModeChange={busy ? undefined : onSpecModeChange}
+
                 onRepo={busy || !onPickRepo || generations.length > 0 ? undefined : onPickRepo}
               />
               <ModelPicker value={model} onChange={setModel} direction="up" modes={me.modes} models={me.models} byok={byokKeys ?? undefined} currentPlan={me.plan} />
-              {planMode && onPlanModeChange && !busy && <PlanPill onOff={() => onPlanModeChange(false)} />}
-              {specMode && onSpecModeChange && !busy && <PlanPill label="Spec" onOff={() => onSpecModeChange(false)} />}
+              {onPlanModeChange && (
+                <ModeSwitch
+                  mode={specMode ? "spec" : planMode ? "plan" : "build"}
+                  disabled={busy || disabled}
+                  specs={Boolean(onSpecModeChange)}
+                  onChange={(m) => {
+                    if (m === "plan") onPlanModeChange(true);
+                    else if (m === "spec") onSpecModeChange?.(true);
+                    else {
+                      onPlanModeChange(false);
+                      onSpecModeChange?.(false);
+                    }
+                  }}
+                />
+              )}
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
             <VoiceButton disabled={disabled} onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />
             {busy ? (
               <div className="flex items-center gap-1.5">
@@ -586,7 +597,7 @@ function modelLabel(id?: string): string {
 }
 
 /**
- * Under each reply: "Copy · more ›" (like Replit). "more" opens the details that used to stack
+ * Under each reply: "Copy · more ›". "more" opens the details that used to stack
  * under every message: credits used, time, the task's Details and Restore.
  */
 function ReplyFooter({ g, onDetails, onRestore }: { g: Generation; onDetails?: () => void; onRestore?: () => void }) {
@@ -729,7 +740,7 @@ function WorkingBar({ stream, onStop }: { stream: StreamState; onStop: () => voi
 }
 
 /**
- * Paid plans: what Codaq did, like Kiro's "Thought + Tools (N)" cards. One folded card per task:
+ * Paid plans: what Codaq did, as "Thought + Tools (N)" cards. One folded card per task:
  * live it shows the current step in italics with "Thinking (N)"; finished, "Tools (N)". Open it for
  * every step. Never code or raw output.
  */

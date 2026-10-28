@@ -51,3 +51,16 @@ describe("long-task hand-off", () => {
     expect(shouldContinue({ ...ok, withinBudget: false })).toBe(false);
   });
 });
+
+describe("resume note for 'continue'", () => {
+  it("says why it stopped, keeps the goal and plan, and maps the files", async () => {
+    const { resumeText } = await import("./handoff.js");
+    const t = resumeText({ prompt: "Build a salon booking site", plan: ["Data", "Booking page", "Owner page"], finalText: "", changed: ["src/App.jsx"], deleted: [], activity: ["+ Wrote App.jsx"], failures: ["runtime error: x is undefined"], files: { "src/App.jsx": "export default function App() {}" }, why: "budget" });
+    expect(t).toMatch(/reached its credit budget/);
+    expect(t).toMatch(/don't start over/);
+    expect(t).toContain("The task: Build a salon booking site");
+    expect(t).toContain("2. Booking page");
+    expect(t).toContain("src/App.jsx");
+    expect(t).toContain("runtime error: x is undefined");
+  });
+});
