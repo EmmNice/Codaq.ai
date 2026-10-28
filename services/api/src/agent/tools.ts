@@ -26,6 +26,7 @@ import type { BrowserReport, BrowserRequest } from "./browser-check.js";
 import type { ExecResult, Workspace } from "./sandbox.js";
 import { assessRisk, type PermissionRequest } from "./permissions.js";
 import { applyEdit } from "./edit.js";
+import { projectMap } from "./project-map.js";
 export { applyEdit } from "./edit.js";
 
 export type FileMap = Record<string, string>;
@@ -268,6 +269,20 @@ function markSeen(ctx: ToolContext, path: string) {
  * The file changed after the agent last read it (a command rewrote it, e.g. a formatter or a
  * package install, or the user saved it in the editor): editing from memory would undo that change.
  */
+/** When each file was last read in full (tool-call number), to skip repeats of an unchanged file. */
+const readAtSeq = new WeakMap<ToolContext, Map<string, number>>();
+/** Older reads may have been cut from the conversation (agent/loop.ts compacts long tool results). */
+const REREAD_AFTER_CALLS = 40;
+function noteRead(ctx: ToolContext, path: string) {
+  let m = readAtSeq.get(ctx);
+  if (!m) readAtSeq.set(ctx, (m = new Map()));
+  m.set(path, ctx.evidence.seq);
+}
+function recentlyRead(ctx: ToolContext, path: string): boolean {
+  const at = readAtSeq.get(ctx)?.get(path);
+  return at !== undefined && ctx.evidence.seq - at <= REREAD_AFTER_CALLS;
+}
+
 export function staleSinceRead(ctx: ToolContext, path: string): string | null {
   const seen = seenHashes.get(ctx)?.get(path);
   const cur = ctx.files[path];
@@ -356,17 +371,24 @@ export const TOOLS = [
 
   define({
     name: "read_file",
-    description: "Read one project file. Optionally a line range. Always read a file before editing it.",
-    schema: z.object({ path: z.string().min(1).max(200), startLine: z.number().int().min(1).optional(), endLine: z.number().int().min(1).optional() }),
+    description: "Read one project file. Optionally a line range. Always read a file before editing it. A whole file you already read in this task and that hasn't changed isn't sent again (use what you read, or pass again: true).",
+    schema: z.object({ path: z.string().min(1).max(200), startLine: z.number().int().min(1).optional(), endLine: z.number().int().min(1).optional(), again: z.boolean().optional() }),
     jsonSchema: {
       type: "object",
-      properties: { path: { type: "string" }, startLine: { type: "integer" }, endLine: { type: "integer" } },
+      properties: { path: { type: "string" }, startLine: { type: "integer" }, endLine: { type: "integer" }, again: { type: "boolean", description: "Send the whole file again even if it's unchanged since your last read" } },
       required: ["path"],
     },
     summary: (i) => `read ${i.path}`,
-    handler: async ({ path, startLine, endLine }, ctx) => {
+    handler: async ({ path, startLine, endLine, again }, ctx) => {
       const content = ctx.files[path];
       if (content === undefined) return { ok: false, error: `No such file: ${path}`, hint: "Use list_files to see what exists." };
+      // Re-reading an unchanged file costs a whole copy of it in every later model call. Big builds
+      // spent most of their budget this way (eval big-build, 2026-10-28: 188 reads, many repeats).
+      const whole = startLine === undefined && endLine === undefined;
+      if (whole && !again && ctx.read.has(path) && !staleSinceRead(ctx, path) && recentlyRead(ctx, path)) {
+        return { ok: true, path, unchanged: true, totalLines: content.split("\n").length, note: "Unchanged since you read it earlier in this task: use that copy. Pass again: true only if you no longer have it." };
+      }
+      if (whole) noteRead(ctx, path);
       const lines = content.split("\n");
       const from = (startLine ?? 1) - 1;
       const to = Math.min(endLine ?? lines.length, lines.length);
@@ -377,6 +399,28 @@ export const TOOLS = [
     },
   }),
 
+  define({
+    name: "read_files",
+    description: "Read several project files in one call (up to 8): use it instead of read_file one by one when you need a few files, e.g. a component and the files it imports. Same rules as read_file: unchanged files you already read aren't sent again.",
+    schema: z.object({ paths: z.array(z.string().min(1).max(200)).min(1).max(8) }),
+    jsonSchema: { type: "object", properties: { paths: { type: "array", items: { type: "string" }, description: "Up to 8 file paths" } }, required: ["paths"] },
+    summary: (i) => `read ${i.paths.length} files`,
+    handler: async ({ paths }, ctx) => {
+      const out: Record<string, unknown>[] = [];
+      let budget = MAX_READ * 2;
+      for (const path of [...new Set(paths)]) {
+        const r = (await (BY_NAME.get("read_file")!.handler as Handler<unknown>)({ path }, ctx)) as Record<string, unknown>;
+        if (typeof r.content === "string" && r.content.length > budget) {
+          out.push({ ok: true, path, totalLines: r.totalLines, content: `${r.content.slice(0, Math.max(0, budget))}\n… (truncated; read_file this one with a line range)` });
+          budget = 0;
+        } else {
+          out.push(r);
+          if (typeof r.content === "string") budget -= r.content.length;
+        }
+      }
+      return { ok: out.some((r) => r.ok !== false), files: out };
+    },
+  }),
   define({
     name: "search_files",
     description: "Search all project files for a regular expression. Returns matching lines with file and line number.",
@@ -1397,7 +1441,9 @@ export const TOOLS = [
         files: Object.keys(files).length,
         modules: t.modules,
         customizeNext: t.customize,
-        note: "Read README.md and src/config.js, then customize for the user's business. Keep the security rules (server-side prices, payment verification, role checks). The preview runs in demo mode; check it with check_build and check_in_browser.",
+        // What's in the starter, so the agent opens only what it will change.
+        map: projectMap(ctx.files).slice(0, 6000),
+        note: "Read README.md and src/config.js, then only the files you will change (the map shows what each file exports and links to). Customize for the user's business. Keep the security rules (server-side prices, payment verification, role checks). The preview runs in demo mode; check it with check_build and check_in_browser.",
       };
     },
   }),

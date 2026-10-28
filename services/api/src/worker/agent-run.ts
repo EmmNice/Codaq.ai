@@ -94,6 +94,7 @@ import { sendTo } from "../lib/ws.js";
 import { applyAutofix, clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext, type WebTools } from "../agent/tools.js";
 import { SPEC_TASK_RULES, SPEC_TOOLS, specWriteBrief } from "../agent/spec.js";
 import { projectMap } from "../agent/project-map.js";
+import { unfinishedWork, unservedApiCalls } from "../agent/consistency.js";
 import { maxSearchChargeMicro, packageInfo, readPage, SEARCH_MODEL, UNTRUSTED_NOTE, WEB_LIMITS, webSearch } from "../agent/web.js";
 import { appDatabaseEnv, countAppDatabases, DB_HELPER_JS, DSQL_RULES, provisionAppDatabase, sandboxDbVars } from "../lib/app-db.js";
 import { Workspace } from "../agent/sandbox.js";
@@ -293,7 +294,12 @@ export async function runToolAgent(
   let byokOk = false;
   let byokReported = false;
   // BYOK never falls back to Codaq's paid models.
-  const models = byok ? [model] : [model, ...FALLBACK_MODELS.filter((m: string) => !config.disabledModels.includes(m) && m !== model.id && planOk(m)).map(getModel).filter(cheaper)];
+  // A fallback never drops a real build below the chosen model's class: a heavy build that hit
+  // throttling on Sonnet carried on with Haiku for 61 of its 68 calls, and the result was sloppy
+  // (eval big-build, 2026-10-28). Light tasks may still step down to a fast model.
+  const TIER_RANK = { router: 0, fast: 1, balanced: 2, frontier: 3 } as const;
+  const sameClass = (m: ModelSpec) => route.complexity === "light" || TIER_RANK[m.tier] >= Math.min(TIER_RANK[model.tier], TIER_RANK.balanced);
+  const models = byok ? [model] : [model, ...FALLBACK_MODELS.filter((m: string) => !config.disabledModels.includes(m) && m !== model.id && planOk(m)).map(getModel).filter(cheaper).filter(sameClass)];
   const boost = limitsFor(config.plan).boost;
 
   // Lazily start one workspace container; stopped in the finally below.
@@ -791,7 +797,7 @@ export async function runToolAgent(
     return send(job.connectionId, { type: "delta", generationId: job.generationId, text, costMicro: 0 });
   };
   const toolLabel: Record<string, string> = {
-    list_files: "Looking at the project", read_file: "Reading", search_files: "Searching the code", write_file: "Writing", edit_file: "Editing", delete_file: "Deleting",
+    list_files: "Looking at the project", read_file: "Reading", read_files: "Reading files", search_files: "Searching the code", write_file: "Writing", edit_file: "Editing", delete_file: "Deleting",
     run_command: "Running", start_server: "Starting the server", http_request: "Testing an endpoint", server_logs: "Reading server logs",
     check_build: "Checking the build", check_in_browser: "Opening it in a browser", prepare_deployment: "Checking deployment readiness", git_status: "Reviewing changes",
     find_images: "Choosing images", generate_image: "Creating an image", edit_image: "Editing an image", create_graphic: "Designing your graphic", create_logo: "Designing your logo", rename_file: "Renaming", look_at_page: "Looking at the page", ask_user: "Asking you", request_permission: "Asking for permission", provision_database: "Setting up your database", request_secret: "Asking for a key", add_module: "Adding a tested module", use_template: "Starting from a tested template",
@@ -963,6 +969,18 @@ export async function runToolAgent(
     // pipeline): send it back to be structured as the React app the platform expects.
     const staticPage = !hasWebEntry(ctx.files) && route.intent === "build" && (ctx.files["index.html"]?.length ?? 0) > 2_000 && !Object.keys(ctx.files).some((p) => /^(server|api|backend)\//.test(p) || /\.(py|go)$/.test(p));
     if (staticPage) failures.push("The app was written as a single static index.html. Rebuild it as a React app (index.html with <div id=\"root\">, src/main.jsx, src/App.jsx, components in src/components/), keeping the same design and content, so the preview, checks and publishing work.");
+    // Unfinished work this task left ("coming soon", TODO) and front-end calls to API routes the
+    // project's own server doesn't have: both looked "done" to the other checks.
+    const unfinished = unfinishedWork(startFiles, ctx.files, ctx.changed);
+    if (unfinished.length) {
+      report.unfinished = unfinished;
+      failures.push(`These lines look unfinished: ${unfinished.slice(0, 6).join(" | ")}. Implement what they stand for (the user asked for a working app), or remove them if they aren't needed.`);
+    }
+    const unserved = unservedApiCalls(ctx.files);
+    if (unserved.length) {
+      report.unservedApiCalls = unserved;
+      failures.push(`The front end calls API routes the server doesn't have: ${unserved.join("; ")}. Add the routes to the server, or change the calls to routes it has.`);
+    }
     if (hasWebEntry(ctx.files)) {
       const build = buildApp(ctx.files, "preview");
       report.build = build.errors.map((e) => `${e.file}: ${e.message}`);
@@ -1538,7 +1556,7 @@ export async function runToolAgent(
       ...(heldDraft ? { draftId: heldDraft.draftId } : {}),
       handoff: handoffText({ part, maxParts, plan: result.plan, finalText: result.finalText, changed, deleted: [...ctx.deleted], activity: activityLog, failures: result.verification?.failures ?? [], unread, files: ctx.files }),
     };
-    notes.unshift(`This task needed more time. Everything so far is ${heldDraft ? "kept as a draft (its checks don't pass yet)" : `saved${version !== undefined ? ` (version ${version})` : ""}`}, and Codaq is carrying on with part ${next.part} of up to ${maxParts}.`);
+    notes.unshift(`This is a big task. Everything so far is ${heldDraft ? "kept as a draft (its checks don't pass yet)" : `saved${version !== undefined ? ` (version ${version})` : ""}`}, and Codaq is carrying on with part ${next.part} of up to ${maxParts}.`);
   }
   // Out of time with nothing more to come: say so, never a bare "Done." (the long-task eval showed it).
   if (!next && result.stopped === "time" && !userStopped) {
@@ -1555,7 +1573,11 @@ export async function runToolAgent(
   const lead = unfinished ? "" : summaryText(result.finalText) || (userStopped ? "Stopped." : result.stopped === "time" ? "" : "Done.");
   // Verified finish: problems the final check still found are told plainly, not only in the checks panel.
   const stillFailing = capability("verifiedFinish") && !userStopped && !next ? stillFailingNote(result.verification?.ok === false ? result.verification.failures : [], lead) : null;
-  const message = [lead, stillFailing, ...notes].filter(Boolean).join("\n\n");
+  // When the final check still fails, the reply leads with that, and the model's own "nothing left
+  // to do" (written before the check ran) is dropped: a big build said "None — the app is complete
+  // and working" above a note that booking lookup was broken (eval big-build, 2026-10-28).
+  const failing = result.verification?.ok === false && Boolean(stillFailing);
+  const message = (failing ? [stillFailing, withoutDoneClaims(lead), ...notes] : [lead, stillFailing, ...notes]).filter(Boolean).join("\n\n");
   const resume =
     !next && !readOnly && (userStopped || result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit" || result.stopped === "loop" || result.stopped === "model_error")
       ? resumeText({ plan: result.plan, finalText: result.finalText, changed, deleted: [...ctx.deleted], activity: activityLog, failures: result.verification?.failures ?? [], files: ctx.files, why: result.stopped ?? "stopped", prompt: job.prompt })
@@ -1849,6 +1871,16 @@ async function recordInterruptedTask(t: {
       },
     }),
   );
+}
+
+/** A summary without the lines that say nothing is left to do (used when a final check failed). */
+export function withoutDoneClaims(summary: string): string {
+  return summary
+    .split("\n")
+    .filter((l) => !/^\s*(?:[-*]\s*)?(?:\*\*)?\s*(?:still to do|left to do|remaining|known issues)?:?\s*(?:\*\*)?\s*(?:none|nothing)\b/i.test(l) && !/\b(?:everything|all (?:four |the )?(?:screens|features|pages|roles))\b[^.]*\b(?:fully (?:working|functional)|working end[- ]to[- ]end|complete and working)\b/i.test(l))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 export function withToday(text: string, now = new Date()): string {

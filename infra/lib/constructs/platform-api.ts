@@ -297,6 +297,8 @@ export class PlatformApi extends Construct {
         resources: [
           ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:*::foundation-model/${m}`),
           ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.${m}`),
+          // Same models through the global profile (lib/bedrock.ts: used when a US daily quota runs out).
+          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/global.${m}`),
         ],
       }),
     );
@@ -328,6 +330,8 @@ export class PlatformApi extends Construct {
         resources: [
           ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:*::foundation-model/${m}`),
           ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.${m}`),
+          // Same models through the global profile (lib/bedrock.ts: used when a US daily quota runs out).
+          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/global.${m}`),
           // Attached videos (and images for models without vision): Amazon Nova 2 Lite, lib/attachments.ts.
           "arn:aws:bedrock:*::foundation-model/amazon.nova-2-lite-v1:0",
           `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.amazon.nova-2-lite-v1:0`,

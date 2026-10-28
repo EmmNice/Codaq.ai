@@ -166,6 +166,10 @@ const UNAVAILABLE = new Set(["ResourceNotFoundException", "AccessDeniedException
 /** Temporary Bedrock conditions worth retrying. */
 const TRANSIENT = new Set(["ServiceUnavailableException", "ThrottlingException", "InternalServerException", "ModelTimeoutException", "ModelStreamErrorException"]);
 const TRANSIENT_RETRIES = 3;
+/** Throttling is a shared quota that clears in seconds to a minute: wait longer before switching model. */
+const THROTTLE_RETRIES = 6;
+/** After a fallback, the chosen model is tried again this many model calls later. */
+const RETRY_PRIMARY_AFTER = 6;
 
 /**
  * What to do after a reply hit its output limit. The limit can be small near the end of a part
@@ -279,6 +283,8 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
   const calls: ModelCall[] = [];
   const failures = new Map<string, number>();
   let modelIndex = 0;
+  /** Model calls made when the task last switched to a fallback (to try the chosen model again). */
+  let switchedAt = -1;
   let anySuccess = false;
   let charge = 0;
   let raw = 0;
@@ -359,6 +365,15 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
     }
     compact(messages);
 
+    // On a fallback for a while: go back to the chosen model (same provider, so the conversation
+    // carries over). Throttling usually clears in a minute; the rest of the task shouldn't pay for it.
+    if (modelIndex > 0 && switchedAt >= 0 && calls.length - switchedAt >= RETRY_PRIMARY_AFTER && deps.models[0]!.provider === deps.models[modelIndex]!.provider) {
+      modelIndex = 0;
+      switchedAt = -1;
+      for (const m of messages) if (m.content) m.content = m.content.filter((b) => !("reasoningContent" in b && b.reasoningContent));
+      await deps.onEvent({ kind: "model", model: deps.models[0]!.id, text: `${deps.models[0]!.label} is back, so it continues this task.` });
+    }
+
     const model = deps.models[modelIndex]!;
     // A call must be able to finish before the hard deadline, even at a slow output speed.
     const timeTokens = outputTokensForTime(hard - Date.now());
@@ -413,7 +428,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
           break;
         } catch (e) {
           const n = (e as { name?: string }).name ?? "";
-          if (!TRANSIENT.has(n) || attempt >= TRANSIENT_RETRIES || Date.now() > Math.min(deps.deadline, hard)) throw e;
+          if (!TRANSIENT.has(n) || attempt >= (n === "ThrottlingException" ? THROTTLE_RETRIES : TRANSIENT_RETRIES) || Date.now() > Math.min(deps.deadline, hard)) throw e;
           // Throttling is a shared account quota: back off longer (with jitter) than for a blip.
           const base = (deps.retryBaseMs ?? 1500) * (n === "ThrottlingException" ? 2 : 1);
           await new Promise((r) => setTimeout(r, base * 2 ** attempt * (0.75 + Math.random() * 0.5)));
@@ -432,6 +447,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       const canSwitch = next && (!anySuccess || (next.provider === model.provider && TRANSIENT.has(name)));
       if (canSwitch && (UNAVAILABLE.has(name) || TRANSIENT.has(name))) {
         modelIndex++;
+        switchedAt = calls.length;
         // Reasoning blocks are signed by the model that wrote them; another model must not get them.
         if (anySuccess) for (const m of messages) if (m.content) m.content = m.content.filter((b) => !("reasoningContent" in b && b.reasoningContent));
         await deps.onEvent({ kind: "model", model: deps.models[modelIndex]!.id, text: `${model.label} is unavailable right now, so ${deps.models[modelIndex]!.label} is continuing this task.` });
