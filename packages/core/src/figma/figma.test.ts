@@ -109,7 +109,7 @@ describe("figmaToReact", () => {
   });
 
   it("maps text to semantic headings and paragraphs with escaped content", () => {
-    expect(conv.code).toContain('<h1 className="text-4xl font-bold font-[Inter] text-[#121212]">Pro plan</h1>'.replace("text-4xl", "text-[32px]"));
+    expect(conv.code).toContain('<h1 className="text-4xl font-bold font-[Inter] text-[#121212] whitespace-nowrap">Pro plan</h1>'.replace("text-4xl", "text-[32px]"));
     expect(conv.code).toContain('{"Everything you need {to} <grow>"}<br />and more');
     expect(conv.code).toContain(">Get started</p>");
     expect(conv.code).not.toContain("nope");
@@ -170,12 +170,39 @@ describe("figmaToReact", () => {
     const g = figmaToReact(grid);
     expect(g.code).toContain("grid grid-cols-3 gap-x-6 gap-y-4");
     expect(g.code).toContain('role="img" aria-label="Photo"');
-    expect(g.code).toContain('<input type="text" placeholder="Search here"');
+    expect(g.code).toContain('<input type="text" defaultValue="Search here" aria-label="Search input" className="w-[280px] h-[40px]');
     expect(g.warnings.join(" ")).toMatch(/placeholders/);
 
     let deep: FigmaNode = text("d", "leaf", 12);
     for (let i = 0; i < 50; i++) deep = { id: `d${i}`, name: "f", type: "FRAME", layoutMode: "VERTICAL", children: [deep] };
     expect(figmaToReact(deep).warnings.join(" ")).toMatch(/larger than/);
+  });
+
+  it("real-file regressions (World Peas cart): placed frames stay absolute, nav links push right, fields keep their icon, dividers show", () => {
+    const t = (id: string, chars: string, x: number, y: number, w: number, h = 21): FigmaNode => ({ id, name: chars, type: "TEXT", characters: chars, style: { fontSize: 16, lineHeightPx: 20.8 }, absoluteBoundingBox: bb(x, y, w, h) });
+    const page: FigmaNode = {
+      id: "p", name: "Shopping cart", type: "FRAME", fills: [solid(1, 1, 1)], clipsContent: true, absoluteBoundingBox: bb(0, 0, 1440, 1024),
+      children: [
+        { id: "card", name: "Tomato", type: "FRAME", absoluteBoundingBox: bb(96, 301, 821, 159), children: [
+          t("a", "Heirloom tomato", 280, 325, 162, 26),
+          t("b", "$5.99", 836, 325, 57, 26),
+          { id: "f", name: "Input field", type: "FRAME", absoluteBoundingBox: bb(280, 396, 128, 40), children: [t("c", "1 lb", 296, 406, 26), { id: "i", name: "Icon", type: "FRAME", absoluteBoundingBox: bb(368, 400, 32, 32), children: [] }] },
+        ] },
+        { id: "head", name: "Page heading", type: "FRAME", absoluteBoundingBox: bb(0, 112, 1440, 149), children: [
+          t("h", "Basket", 96, 168, 181, 77),
+          { id: "l", name: "Divider", type: "LINE", strokes: [solid(0.9, 0.9, 0.9)], strokeWeight: 2, absoluteBoundingBox: bb(96, 261, 1248, 0) },
+        ] },
+        { id: "nav", name: "Navigation", type: "FRAME", absoluteBoundingBox: bb(0, 0, 1440, 112), children: [t("logo", "World Peas", 96, 41, 151, 32), t("s", "Shop", 744, 46, 39), t("n", "Newstand", 831, 46, 77), { id: "cb", name: "Cart button", type: "FRAME", absoluteBoundingBox: bb(1218, 32, 126, 48), children: [t("bt", "Basket (3)", 1241, 46, 80)] }] },
+      ],
+    };
+    const c = figmaToReact(page).code;
+    expect(c).not.toMatch(/absolute[^"]*\brelative\b|\brelative\b[^"]*\babsolute/);
+    expect(c).toMatch(/<p className="ml-auto[^"]*">Shop<\/p>/);
+    expect(c).toContain('role="group" aria-label="Input field"');
+    expect(c).toMatch(/whitespace-nowrap">1 lb</);
+    expect(c).toMatch(/<div role="separator" className="absolute left-\[96px\] top-\[149px\] h-\[2px\] w-\[1248px\] -mt-\[1px\] bg-\[#e6e6e6\]"/);
+    expect(c).toContain("max-w-full overflow-x-auto");
+    expect(buildApp(figmaAppFiles(figmaToReact(page), "cart"), "preview").errors).toEqual([]);
   });
 
   it("helpers: colours, names, fonts, inference guard", () => {
