@@ -26,6 +26,14 @@ export function wantsNoFileChanges(prompt: string): boolean {
   return NO_CHANGES.some((re) => re.test(prompt)) && !EXPLICIT_DOC_WRITE.test(prompt);
 }
 
+/** "Add a section to README.md. Don't change the app's code": only notes and docs may be written. */
+export function wantsDocsOnly(prompt: string): boolean {
+  return NO_CHANGES.some((re) => re.test(prompt)) && EXPLICIT_DOC_WRITE.test(prompt);
+}
+
+/** Files a docs-only task may write: Markdown/text notes, docs/, .gitignore. */
+export const isDocsPath = (p: string) => /\.(md|mdx|txt)$/i.test(p) || /(^|\/)\.gitignore$/.test(p) || /^docs\//.test(p);
+
 /** Tools that create, change or delete project files (or push them). */
 export const FILE_WRITE_TOOLS = new Set(["write_file", "edit_file", "delete_file", "rename_file", "add_module", "use_template", "create_logo", "push_to_repo"]);
 
