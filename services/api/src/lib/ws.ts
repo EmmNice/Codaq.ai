@@ -61,6 +61,9 @@ export type ServerMessage =
   /** The agent needs a secret (API key); the editor shows a secure box. The value goes back as {action:"secret"}. */
   | { type: "secret_request"; generationId: string; requestId: string; name: string; description: string; link?: string; expiresAt: string }
   | { type: "secret_resolved"; generationId: string; requestId: string; name: string; saved: boolean }
+  /** Ask first (capability askBusinessDetails): name, address, phone… with a countdown before placeholders. */
+  | { type: "details_request"; generationId: string; requestId: string; fields: { key: string; label: string; hint: string; value: string }[]; seconds: number; expiresAt: string }
+  | { type: "details_resolved"; generationId: string; requestId: string; outcome: "provided" | "skipped" | "timeout" }
   /** Answer to {action:"subscribe"}: the task running on the project, so far. */
   | {
       type: "resume";
