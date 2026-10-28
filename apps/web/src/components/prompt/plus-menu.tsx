@@ -124,15 +124,30 @@ const MODE_INFO: Record<ComposerMode, { label: string; hint: string; icon: typeo
 export function ModeSwitch({ mode, onChange, disabled, specs = true }: { mode: ComposerMode; onChange: (m: ComposerMode) => void; disabled?: boolean; specs?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  // The switch sits mid-row, so a menu anchored to it ran off the right edge on phones. It opens
+  // above the button, shifted left as far as needed to stay 12px inside the screen.
+  const [place, setPlace] = useState<{ left: number; bottom: number; width: number } | null>(null);
+  const toggle = () => {
+    if (!open && button.current) {
+      const r = button.current.getBoundingClientRect();
+      const width = Math.min(256, window.innerWidth - 24);
+      setPlace({ left: Math.max(12, Math.min(r.left, window.innerWidth - width - 12)), bottom: window.innerHeight - r.top + 8, width });
+    }
+    setOpen((v) => !v);
+  };
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
     const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const shut = () => setOpen(false);
     document.addEventListener("mousedown", close);
     document.addEventListener("keydown", esc);
+    window.addEventListener("resize", shut);
     return () => {
       document.removeEventListener("mousedown", close);
       document.removeEventListener("keydown", esc);
+      window.removeEventListener("resize", shut);
     };
   }, [open]);
   const cur = MODE_INFO[mode];
@@ -142,8 +157,9 @@ export function ModeSwitch({ mode, onChange, disabled, specs = true }: { mode: C
     <div ref={ref} className="relative shrink-0">
       <button
         type="button"
+        ref={button}
         disabled={disabled}
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggle}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Mode: ${cur.label}. Change mode`}
@@ -157,7 +173,7 @@ export function ModeSwitch({ mode, onChange, disabled, specs = true }: { mode: C
         <ChevronDown className={cn("size-3 text-white/60 transition", open && "rotate-180")} />
       </button>
       {open && (
-        <div role="menu" className="absolute bottom-full left-0 z-30 mb-2 w-64 rounded-xl border border-line bg-charcoal p-1 shadow-2xl shadow-black/60">
+        <div role="menu" style={place ?? undefined} className="fixed z-50 rounded-xl border border-line bg-charcoal p-1 shadow-2xl shadow-black/60">
           {options.map((m) => {
             const o = MODE_INFO[m];
             const I = o.icon;
