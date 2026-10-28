@@ -294,7 +294,12 @@ export async function runToolAgent(
   let byokOk = false;
   let byokReported = false;
   // BYOK never falls back to Codaq's paid models.
-  const models = byok ? [model] : [model, ...FALLBACK_MODELS.filter((m: string) => !config.disabledModels.includes(m) && m !== model.id && planOk(m)).map(getModel).filter(cheaper)];
+  // A fallback never drops a real build below the chosen model's class: a heavy build that hit
+  // throttling on Sonnet carried on with Haiku for 61 of its 68 calls, and the result was sloppy
+  // (eval big-build, 2026-10-28). Light tasks may still step down to a fast model.
+  const TIER_RANK = { router: 0, fast: 1, balanced: 2, frontier: 3 } as const;
+  const sameClass = (m: ModelSpec) => route.complexity === "light" || TIER_RANK[m.tier] >= Math.min(TIER_RANK[model.tier], TIER_RANK.balanced);
+  const models = byok ? [model] : [model, ...FALLBACK_MODELS.filter((m: string) => !config.disabledModels.includes(m) && m !== model.id && planOk(m)).map(getModel).filter(cheaper).filter(sameClass)];
   const boost = limitsFor(config.plan).boost;
 
   // Lazily start one workspace container; stopped in the finally below.
@@ -792,7 +797,7 @@ export async function runToolAgent(
     return send(job.connectionId, { type: "delta", generationId: job.generationId, text, costMicro: 0 });
   };
   const toolLabel: Record<string, string> = {
-    list_files: "Looking at the project", read_file: "Reading", search_files: "Searching the code", write_file: "Writing", edit_file: "Editing", delete_file: "Deleting",
+    list_files: "Looking at the project", read_file: "Reading", read_files: "Reading files", search_files: "Searching the code", write_file: "Writing", edit_file: "Editing", delete_file: "Deleting",
     run_command: "Running", start_server: "Starting the server", http_request: "Testing an endpoint", server_logs: "Reading server logs",
     check_build: "Checking the build", check_in_browser: "Opening it in a browser", prepare_deployment: "Checking deployment readiness", git_status: "Reviewing changes",
     find_images: "Choosing images", generate_image: "Creating an image", edit_image: "Editing an image", create_graphic: "Designing your graphic", create_logo: "Designing your logo", rename_file: "Renaming", look_at_page: "Looking at the page", ask_user: "Asking you", request_permission: "Asking for permission", provision_database: "Setting up your database", request_secret: "Asking for a key", add_module: "Adding a tested module", use_template: "Starting from a tested template",
