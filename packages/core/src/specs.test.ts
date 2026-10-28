@@ -91,3 +91,17 @@ describe("lookup-then-change routing", () => {
     expect(isLookupThenChange("How do I read a file and add it to the project?")).toBe(false);
   });
 });
+
+import { decideRoute, isContinueRequest } from "./router.js";
+describe("continue after an unfinished task", () => {
+  it("recognises continue requests, not other messages", () => {
+    for (const p of ["Continue", "continue please", "ok, carry on", "keep going", "Finish it", "try again", "resume where you stopped"]) expect(isContinueRequest(p), p).toBe(true);
+    for (const p of ["Can you continue to support Go?", "continuous deployment setup", "Add a footer"]) expect(isContinueRequest(p), p).toBe(false);
+  });
+  it("routes 'Continue' to the agent after a task stopped at its credit budget, even if the classifier says conversation", () => {
+    const previous = { user: "Build a CRM", assistant: "This task reached its credit budget before it was finished. What it did is saved as version 4; ask Codaq to continue and it will pick up from there.", intent: "build" as const };
+    const r = decideRoute({ plan: "PRO", classifierOutput: "conversation light", prompt: "Continue", fileCount: 12, previous });
+    expect(r.mode).toBe("agent");
+    expect(r.intent).toBe("build");
+  });
+});
