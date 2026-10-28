@@ -15,6 +15,7 @@ import { config } from "@/lib/config";
 import { useSession } from "@/lib/session";
 import { VoiceButton } from "@/components/voice-button";
 import { fonts, radius, useTheme } from "@/lib/theme";
+import { usePlanDefault } from "@/lib/prefs";
 import type { Notice, PendingPermission, PendingQuestion, PendingSecret, SentMessage, StreamState } from "@/lib/use-agent";
 import { LogoMark } from "./logo";
 import { Markdown } from "./markdown";
@@ -541,6 +542,7 @@ export function Chat({
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [prompt, setPrompt] = useState("");
+  const [, setPlanDefault] = usePlanDefault();
   const [planMode, setPlanModeRaw] = useState(() => paid && planDefault);
   const [specMode, setSpecModeRaw] = useState(false);
   // One or the other: a spec already contains its plan.
@@ -855,7 +857,12 @@ export function Chat({
                 <ModeSwitch
                   mode={specMode ? "spec" : planMode ? "plan" : "build"}
                   disabled={busy || disabled}
-                  onChange={(m) => (m === "plan" ? setPlanMode(true) : m === "spec" ? setSpecMode(true) : (setPlanMode(false), setSpecMode(false)))}
+                  onChange={(m) => {
+                    // Remember the choice so it sticks next time (no snapping back to Plan).
+                    if (m === "plan") { setPlanMode(true); setPlanDefault(true); }
+                    else if (m === "spec") setSpecMode(true);
+                    else { setPlanMode(false); setSpecMode(false); setPlanDefault(false); }
+                  }}
                 />
               ) : null}
             </View>
