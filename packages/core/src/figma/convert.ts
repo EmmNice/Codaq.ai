@@ -27,6 +27,8 @@ export interface FigmaConversion {
 type Axis = "row" | "col" | null;
 
 interface Ctx {
+  /** imageRef → permanent URL (Codaq's asset CDN); unresolved images stay grey placeholders. */
+  images: Record<string, string>;
   warnings: Set<string>;
   fonts: Set<string>;
   stats: FigmaConversion["stats"];
@@ -57,6 +59,20 @@ export function componentName(name: string, fallback = "FigmaDesign"): string {
   let out = words.map((w) => w[0]!.toUpperCase() + w.slice(1)).join("").slice(0, 60);
   if (!out || !/^[A-Za-z]/.test(out)) out = fallback + out;
   return out;
+}
+
+/** Only image URLs Codaq stored itself end up in code (https, plain path, no quotes). */
+const SAFE_IMAGE_URL = /^https:\/\/[A-Za-z0-9.-]+(?::\d+)?\/[A-Za-z0-9/._~-]+$/;
+function imageUrl(p: FigmaPaint | undefined, ctx: Ctx): string | null {
+  const u = p?.type === "IMAGE" && p.imageRef ? ctx.images[p.imageRef] : undefined;
+  return u && SAFE_IMAGE_URL.test(u) ? u : null;
+}
+/** The top visible image fill of a node, if it has a stored URL. */
+function topImage(node: FigmaNode, ctx: Ctx): { url: string; fit: "cover" | "contain" } | null {
+  const paints = visiblePaints(node.fills);
+  const top = paints[paints.length - 1];
+  const url = imageUrl(top, ctx);
+  return url ? { url, fit: top?.scaleMode === "FIT" ? "contain" : "cover" } : null;
 }
 
 /** Path data may only contain SVG path commands and numbers. */
@@ -174,7 +190,8 @@ function fillClasses(node: FigmaNode, ctx: Ctx, isText: boolean): string[] {
     const g = gradientClasses(top, op);
     if (g) return g;
     if (top.type === "IMAGE") {
-      ctx.warnings.add("Image fills were imported as grey placeholders. Replace them with your own images.");
+      if (imageUrl(top, ctx)) return []; // drawn as <img> or a background image by renderNode
+      ctx.warnings.add("Some images couldn't be copied from Figma and were imported as grey placeholders. Replace them with your own images.");
       return ["bg-gray-200"];
     }
     if (top.type.startsWith("GRADIENT")) ctx.warnings.add("Radial and angular gradients were simplified to their first colour.");
@@ -406,6 +423,7 @@ function renderNode(node: FigmaNode, depth: number, parentAxis: Axis, ctx: Ctx, 
     return `${pad}<input type="text" defaultValue="${value}" aria-label="${label}"${cls(own)} />`;
   }
   const finalTag = tag === "input" ? "div" : tag;
+  const img = topImage(node, ctx);
   const pb = box(node);
   const rendered = [
     ...flowKids.map((c) => renderNode(c, depth + 1, axis, ctx, childExtra(c))),
@@ -415,15 +433,46 @@ function renderNode(node: FigmaNode, depth: number, parentAxis: Axis, ctx: Ctx, 
     }),
   ].filter(Boolean);
   const open = `<${finalTag}${finalTag === "button" ? ' type="button"' : finalTag === "a" ? ' href="#"' : ""}${finalTag === "div" && tag === "input" ? ` role="group" aria-label="${attr(node.name) || "Field"}"` : ""}${cls(classes)}`;
+  if (!rendered.length && img) {
+    // A picture: the stored image, cropped like Figma's "Fill" (or fitted for "Fit").
+    return `${pad}<img src="${img.url}" alt="${attr(node.name) || "Image"}" loading="lazy"${cls([...classes, img.fit === "contain" ? "object-contain" : "object-cover"])} />`;
+  }
+  const bgStyle = img ? ` style={{ backgroundImage: "url(${img.url})", backgroundSize: "${img.fit}", backgroundPosition: "center" }}` : "";
   if (!rendered.length) {
     const isImage = visiblePaints(node.fills).some((p) => p.type === "IMAGE");
     return `${pad}${open}${isImage ? ` role="img" aria-label="${attr(node.name) || "Image"}"` : ""} />`;
   }
-  return `${pad}${open}>\n${rendered.join("\n")}\n${pad}</${finalTag}>`;
+  return `${pad}${open}${bgStyle}>\n${rendered.join("\n")}\n${pad}</${finalTag}>`;
 }
 
-export function figmaToReact(root: FigmaNode, opts: { name?: string } = {}): FigmaConversion {
-  const ctx: Ctx = { warnings: new Set(), fonts: new Set(), stats: { nodes: 0, textNodes: 0, vectors: 0, absolute: 0, inferredStacks: 0 }, truncated: false };
+/** Every image id used by visible image fills in a frame (to copy them before converting). */
+export function imageRefs(root: FigmaNode, limit = 50): string[] {
+  const out = new Set<string>();
+  const walk = (n: FigmaNode, depth: number) => {
+    if (n.visible === false || depth > FIGMA_LIMITS.maxDepth || out.size >= limit) return;
+    for (const p of visiblePaints(n.fills)) if (p.type === "IMAGE" && p.imageRef && /^[a-f0-9]{20,64}$/i.test(p.imageRef)) out.add(p.imageRef);
+    for (const c of n.children ?? []) walk(c, depth + 1);
+  };
+  walk(root, 0);
+  return [...out].slice(0, limit);
+}
+
+/** Picture layers (no children) per image id: Figma can render these at their displayed size. */
+export function imageLeafNodes(root: FigmaNode, refs: string[]): Record<string, string> {
+  const want = new Set(refs);
+  const out: Record<string, string> = {};
+  const walk = (n: FigmaNode, depth: number) => {
+    if (n.visible === false || depth > FIGMA_LIMITS.maxDepth) return;
+    const top = visiblePaints(n.fills).at(-1);
+    if (top?.type === "IMAGE" && top.imageRef && want.has(top.imageRef) && !n.children?.length && !(top.imageRef in out) && /^\d{1,10}:\d{1,10}$/.test(n.id)) out[top.imageRef] = n.id;
+    for (const c of n.children ?? []) walk(c, depth + 1);
+  };
+  walk(root, 0);
+  return out;
+}
+
+export function figmaToReact(root: FigmaNode, opts: { name?: string; images?: Record<string, string> } = {}): FigmaConversion {
+  const ctx: Ctx = { images: opts.images ?? {}, warnings: new Set(), fonts: new Set(), stats: { nodes: 0, textNodes: 0, vectors: 0, absolute: 0, inferredStacks: 0 }, truncated: false };
   const component = componentName(opts.name ?? root.name);
   const body = renderNode(root, 0, null, ctx) || "    <div />";
   if (ctx.truncated) ctx.warnings.add(`The design is larger than ${FIGMA_LIMITS.maxNodes} layers or ${FIGMA_LIMITS.maxDepth} levels deep; the rest was left out. Import a smaller frame.`);

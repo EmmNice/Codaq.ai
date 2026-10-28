@@ -14,6 +14,9 @@ export interface FigmaPaint {
   color?: FigmaColor;
   gradientStops?: { position: number; color: FigmaColor }[];
   gradientHandlePositions?: { x: number; y: number }[];
+  /** IMAGE paints: the file's image id (resolved to a URL by GET /v1/files/:key/images). */
+  imageRef?: string;
+  scaleMode?: "FILL" | "FIT" | "TILE" | "STRETCH" | string;
 }
 
 export interface FigmaEffect {

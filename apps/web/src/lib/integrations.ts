@@ -44,6 +44,10 @@ export interface FigmaImportResult {
   path: string;
   warnings: string[];
   stats: { nodes: number; textNodes: number; vectors: number; absolute: number; inferredStacks: number };
+  /** Photos copied from Figma to Codaq's storage, and how many couldn't be. */
+  images?: { copied: number; skipped: number };
+  /** Served from Codaq's 24-hour cache (no Figma read spent). */
+  fromCache?: boolean;
 }
 
 export const figmaApi = {
