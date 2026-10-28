@@ -62,6 +62,8 @@ export interface Me {
   username?: string;
   heardFrom?: string;
   role?: string;
+  /** Features enabled on this stage (absent on older API versions = off). */
+  capabilities?: { visualEditor?: boolean; figmaImport?: boolean };
 }
 
 export interface Project {

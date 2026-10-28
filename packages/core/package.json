@@ -14,6 +14,14 @@
       "types": "./dist/preview/build.d.ts",
       "default": "./dist/preview/build.js"
     },
+    "./visual": {
+      "types": "./dist/visual/index.d.ts",
+      "default": "./dist/visual/index.js"
+    },
+    "./figma": {
+      "types": "./dist/figma/index.d.ts",
+      "default": "./dist/figma/index.js"
+    },
     "./endpoints": {
       "types": "./dist/endpoints.d.ts",
       "default": "./dist/endpoints.js"

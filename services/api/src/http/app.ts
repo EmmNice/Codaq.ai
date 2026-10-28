@@ -59,7 +59,7 @@ import { ensureCustomerId } from "../lib/customer-id.js";
 import { workspaceInvite } from "@codaq/core";
 import { activeTask } from "../lib/live.js";
 import { maskChatSecrets } from "@codaq/core";
-import { capability } from "../lib/env.js";
+import { capability, CLIENT_CAPABILITIES } from "../lib/env.js";
 import { getAppDatabase, MAX_DATABASES } from "../lib/app-db.js";
 
 const CreateProject = z.object({
@@ -209,6 +209,8 @@ export const main = handler(async (event: AuthedEvent) => {
         username: (p as { username?: string }).username,
         // A temporary security restriction (null when none): clients explain it and offer an appeal.
         restriction: activeRestriction(p) ? await getRestriction(p.sub).then((r) => r && { level: r.level, until: r.until, appealed: Boolean(r.appeal) }).catch(() => null) : null,
+        // Stage capabilities the client shows UI for (off unless enabled in infra/config/stages.ts).
+        capabilities: Object.fromEntries(CLIENT_CAPABILITIES.map((c) => [c, capability(c)])),
       });
     }
     case "POST /me/appeal": {

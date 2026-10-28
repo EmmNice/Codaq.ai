@@ -34,8 +34,10 @@ import { GIT_HOST_LABEL, GitHostError, isGitHost, verifyGitToken, type GitHost }
 import { completeAuthorization, startAuthorization } from "../lib/git-auth.js";
 import { buildPublishArtifact, PublishValidationError, showsBadge, withBadge } from "./publish-build.js";
 import { assertDeployable } from "../lib/deploy-gate.js";
+import { FigmaError, verifyFigmaToken } from "../lib/figma.js";
+import { capability } from "../lib/env.js";
 
-const integrationKey = (sub: string, provider: ProviderId | GitHost) => ({ PK: `USER#${sub}`, SK: `INTEGRATION#${provider}` });
+const integrationKey = (sub: string, provider: ProviderId | GitHost | "figma") => ({ PK: `USER#${sub}`, SK: `INTEGRATION#${provider}` });
 
 const OAuthStart = z.object({ origin: z.string().url().max(200), install: z.boolean().optional(), client: z.enum(["web", "mobile"]).optional() });
 const OAuthCallback = z.object({ code: z.string().min(4).max(500), state: z.string().min(16).max(100) });
@@ -49,7 +51,9 @@ export const main = handler(async (event: AuthedEvent) => {
   const provider = params.provider;
   // GitHub/GitLab can be connected (for importing repositories) but aren't deploy targets.
   const gitHost = isGitHost(provider) && event.routeKey !== "POST /projects/{projectId}/deploy/{provider}";
-  if (provider !== undefined && !isProviderId(provider) && !gitHost) throw new HttpError(404, "UNKNOWN_PROVIDER");
+  // Figma (design import): a token integration only, never a deploy target. Off unless enabled.
+  const figma = provider === "figma" && capability("figmaImport") && (event.routeKey === "PUT /integrations/{provider}" || event.routeKey === "DELETE /integrations/{provider}");
+  if (provider !== undefined && !isProviderId(provider) && !gitHost && !figma) throw new HttpError(404, "UNKNOWN_PROVIDER");
 
   switch (event.routeKey) {
     case "GET /integrations": {
@@ -62,15 +66,28 @@ export const main = handler(async (event: AuthedEvent) => {
       );
       return json(200, {
         connected: (res.Items ?? []).map((i) => ({ provider: i.provider, account: i.account, tokenHint: i.tokenHint, connectedAt: i.connectedAt, authType: i.authType ?? "token" })),
-        available: [...Object.values(PROVIDERS).map((p) => ({ id: p.id, label: p.label })), ...(["github", "gitlab"] as const).map((id) => ({ id, label: GIT_HOST_LABEL[id] }))],
+        available: [
+          ...Object.values(PROVIDERS).map((p) => ({ id: p.id, label: p.label })),
+          ...(["github", "gitlab"] as const).map((id) => ({ id, label: GIT_HOST_LABEL[id] })),
+          ...(capability("figmaImport") ? [{ id: "figma", label: "Figma" }] : []),
+        ],
       });
     }
 
     case "PUT /integrations/{provider}": {
       const { token } = parseBody(event, TokenBody);
-      const p: { id: ProviderId | GitHost; verify: (t: string) => Promise<VerifyResult> } = gitHost
-        ? { id: provider as GitHost, verify: (t: string) => verifyGitToken(provider as GitHost, t) }
-        : PROVIDERS[provider as ProviderId];
+      const p: { id: ProviderId | GitHost | "figma"; verify: (t: string) => Promise<VerifyResult> } = figma
+        ? {
+            id: "figma",
+            verify: (t: string) =>
+              verifyFigmaToken(t).catch((e) => {
+                if (e instanceof FigmaError) throw new HttpError(e.status === 429 ? 429 : 400, e.code, e.message);
+                throw e;
+              }),
+          }
+        : gitHost
+          ? { id: provider as GitHost, verify: (t: string) => verifyGitToken(provider as GitHost, t) }
+          : PROVIDERS[provider as ProviderId];
       const { account, teamId } = await p.verify(token).catch(toHttp);
       await ddb.send(
         new PutCommand({
@@ -111,7 +128,7 @@ export const main = handler(async (event: AuthedEvent) => {
     }
 
     case "DELETE /integrations/{provider}": {
-      await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: integrationKey(me.sub, provider as ProviderId | GitHost) }));
+      await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: integrationKey(me.sub, provider as ProviderId | GitHost | "figma") }));
       await audit({ actor: me.sub, action: "INTEGRATION_DISCONNECT", target: provider });
       return json(200, { ok: true });
     }

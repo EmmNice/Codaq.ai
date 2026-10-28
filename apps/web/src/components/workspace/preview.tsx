@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { parseSelectionMessage, type PreviewSelection } from "@codaq/core/visual";
 import { AlertTriangle, Monitor, RefreshCw, Smartphone, Tablet, Wand2 } from "lucide-react";
 import { buildApp, type FileMap } from "@/lib/preview/build";
 import { previewDocument, withBadge } from "@/lib/preview/html";
@@ -32,6 +33,10 @@ export function Preview({
   onFix,
   onProblems,
   badge = true,
+  visualEdit = false,
+  onSelect,
+  highlight = null,
+  toolbar,
 }: {
   files: FileMap;
   streaming: boolean;
@@ -40,6 +45,17 @@ export function Preview({
   onFix: (err: string) => void;
   /** Called when the finished app has build or runtime problems (used for automatic fixing). */
   onProblems?: (problems: string[]) => void;
+  /**
+   * Visual editing: elements carry their source location and a click selects one instead of
+   * using the app. `builtFrom` is the exact file map the preview was built from, so an edit can
+   * be refused when the files changed since (the element may have moved).
+   */
+  visualEdit?: boolean;
+  onSelect?: (selection: PreviewSelection, builtFrom: FileMap) => void;
+  /** Element (data-codaq-loc) to outline, e.g. the selection after a rebuild. */
+  highlight?: string | null;
+  /** Extra controls in the toolbar (visual editing toggle, undo/redo). */
+  toolbar?: ReactNode;
 }) {
   const [viewport, setViewport] = useState<keyof typeof VIEWPORTS>("desktop");
   const [nonce, setNonce] = useState(0);
@@ -47,20 +63,53 @@ export function Preview({
   const [doc, setDoc] = useState<{ html: string; buildErrors: { file: string; message: string }[] } | null>(null);
 
   const hasFiles = Object.keys(files).length > 0;
+  const frame = useRef<HTMLIFrameElement | null>(null);
+  const builtFrom = useRef<FileMap>({});
+  const onSelectRef = useRef(onSelect);
+  const highlightRef = useRef(highlight);
+  useEffect(() => {
+    onSelectRef.current = onSelect;
+    highlightRef.current = highlight;
+  });
+  const editing = visualEdit && !streaming;
   const signature = useMemo(() => JSON.stringify(files), [files]);
 
   // Rebuild (debounced) whenever the set of complete files changes, including mid-generation.
   useEffect(() => {
     if (!hasFiles) return;
     const t = setTimeout(() => {
-      const build = buildApp(files, "preview", { streaming });
+      const build = buildApp(files, "preview", { streaming, visualEdit: editing });
       setRuntimeErrors([]);
-      const html = previewDocument(build, { reportErrors: !streaming, quietErrors: streaming });
-      setDoc({ html: badge ? withBadge(html) : html, buildErrors: build.errors });
+      builtFrom.current = files;
+      const html = previewDocument(build, { reportErrors: !streaming, quietErrors: streaming, visualEdit: editing });
+      // No badge while editing: it would sit on top of the app's own elements.
+      setDoc({ html: badge && !editing ? withBadge(html) : html, buildErrors: build.errors });
     }, 350);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, nonce, streaming, badge]);
+  }, [signature, nonce, streaming, badge, editing]);
+
+  // Visual editing: selection from the iframe, highlight to the iframe.
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      const win = frame.current?.contentWindow;
+      // Only our own sandboxed (opaque-origin) preview window, and only well-formed messages.
+      if (!win || e.source !== win || e.origin !== "null") return;
+      const d = e.data as { source?: string; type?: string };
+      if (d?.source !== "codaq-preview") return;
+      if (d.type === "ready" && highlightRef.current) win.postMessage({ source: "codaq-host", type: "highlight", loc: highlightRef.current }, "*");
+      if (d.type !== "select") return;
+      const sel = parseSelectionMessage(e.data);
+      if (sel) onSelectRef.current?.(sel, builtFrom.current);
+    };
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
+  }, []);
+  useEffect(() => {
+    const win = frame.current?.contentWindow;
+    if (!win || !editing) return;
+    win.postMessage(highlight ? { source: "codaq-host", type: "highlight", loc: highlight } : { source: "codaq-host", type: "clear" }, "*");
+  }, [highlight, editing]);
 
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
@@ -88,7 +137,8 @@ export function Preview({
         <button type="button" onClick={() => setNonce((n) => n + 1)} className="btn-ghost p-1.5" aria-label="Reload preview">
           <RefreshCw className="size-3.5" />
         </button>
-        <div className="mx-1 flex-1 truncate rounded-md bg-charcoal px-2.5 py-1 font-mono text-[11px] text-slate">preview · sandboxed</div>
+        <div className="mx-1 flex-1 truncate rounded-md bg-charcoal px-2.5 py-1 font-mono text-[11px] text-slate">{editing ? "editing visually · click an element" : "preview · sandboxed"}</div>
+        {toolbar}
         {(Object.keys(VIEWPORTS) as (keyof typeof VIEWPORTS)[]).map((v) => {
           const Icon = VIEWPORTS[v].icon;
           return (
@@ -114,6 +164,7 @@ export function Preview({
           </div>
         ) : doc ? (
           <iframe
+            ref={frame}
             key={nonce + doc.html.length}
             title="App preview"
             srcDoc={doc.html}
