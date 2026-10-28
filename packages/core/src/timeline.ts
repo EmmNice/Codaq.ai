@@ -1,6 +1,6 @@
 /**
  * The task timeline: what the customer sees while the agent works (and afterwards), shared by the
- * web app and the mobile app so both show the same thing. Like Kiro:
+ * web app and the mobile app so both show the same thing:
  *
  *   Short narration from the agent ("The build passes, so I'll check it in a browser.")
  *   ┌ Thought (2) + Tools (3) ─────────────┐   ← one block per stretch of work

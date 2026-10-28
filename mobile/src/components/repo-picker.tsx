@@ -11,7 +11,7 @@ import { Tabs } from "./page";
 import { Alert, Button, Spinner, Text } from "./ui";
 
 /**
- * Pick the GitHub/GitLab repository the agent works on, from the chat (like Kiro). The repository
+ * Pick the GitHub/GitLab repository the agent works on, from the chat. The repository
  * is brought in and stays linked; the agent pushes to its own branch and opens a pull/merge request.
  *  - with `projectId` (an empty project): the repository goes into that project;
  *  - without (Home, or a project that already has files): it becomes a new project.

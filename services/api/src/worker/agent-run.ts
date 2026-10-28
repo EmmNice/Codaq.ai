@@ -11,7 +11,7 @@ import { BRAND_FILE, brandBlock, brandFile, deriveBrand, readBrand } from "../ag
 import { customerSecurity } from "@codaq/core";
 import { wantsNoFileChanges, wantsDocsOnly, isDocsPath } from "../agent/scope.js";
 import { chargeUsage, refundUsage } from "../lib/ledger.js";
-import { isPaidPlan, listSpecs, SPEC_ROOT } from "@codaq/core";
+import { isContinueRequest, isPaidPlan, listSpecs, SPEC_ROOT } from "@codaq/core";
 import { platformConfig } from "../lib/platform-config.js";
 import { clipCharge, clipConfigured, clipSpec, generateClip, type CLIP_ASPECTS } from "../lib/video-clips.js";
 import { imageBlocks, type Attachment, type AttachmentInput } from "../lib/attachments.js";
@@ -88,7 +88,7 @@ import { gateView, repairBrief, isBlocking, type GateFinding, type GateReport } 
 import { cachedInspector, securityGate } from "../security/gate.js";
 import { saveSecurityReport } from "../lib/security-reports.js";
 import { plainProblems } from "./plain-problems.js";
-import { handoffText, preloadFiles, shouldContinue, type Continuation } from "./handoff.js";
+import { handoffText, lastResume, preloadFiles, resumeText, shouldContinue, type Continuation } from "./handoff.js";
 import { startLive, targets as liveTargets } from "../lib/live.js";
 import { sendTo } from "../lib/ws.js";
 import { applyAutofix, clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext, type WebTools } from "../agent/tools.js";
@@ -1137,8 +1137,17 @@ export async function runToolAgent(
   if (job.attached?.preamble) userText = `${userText}\n\n${job.attached.preamble}`;
   // Project map (stack, entry points, exports, routes, endpoints, local imports): the agent orients
   // without a round of list/read calls. A long task's later part has the hand-off's map instead.
-  const map = job.continuation ? "" : projectMap(files);
+  // "Continue" after a task that stopped unfinished: its hand-off (plan, where it got to, files,
+  // failing checks) and the files it was working on, so it carries on instead of starting over.
+  const resumed = !job.continuation && isContinueRequest(job.prompt) ? await lastResume(job.projectId).catch(() => null) : null;
+  const map = job.continuation || resumed ? "" : projectMap(files);
   if (map) userText = `${userText}\n\n${map}`;
+  if (resumed) {
+    userText = `${userText}\n\n${resumed.text}`;
+    const pre = preloadFiles(ctx.files, resumed.changed);
+    if (pre.text) userText = `${userText}\n\n${pre.text}`;
+    for (const p of pre.paths) ctx.read.add(p);
+  }
   if (job.continuation) {
     userText = `${userText}\n\n${job.continuation.handoff}`;
     const pre = preloadFiles(ctx.files, job.continuation.recent ?? []);
@@ -1275,20 +1284,55 @@ export async function runToolAgent(
       inputTokens: 0, outputTokens: 0, plan: config.plan, reason: "agent-error",
     }).catch(() => ({ balanceMicro: undefined as number | undefined }));
     await addStats({ agent_errors: 1 }).catch(() => undefined);
-    // Recoverable: the work so far is kept as an interrupted draft (never the current version).
-    const kept = checkpoints && capability("safeDrafts") ? await checkpoints.maybe(true).then(() => checkpoints.seq > 0).catch(() => false) : false;
-    if (kept) await s3Drafts.mark(job.projectId, checkpointId, "interrupted").catch(() => undefined);
+    // Keep the work the task did before it crashed.
+    let kept: number | undefined;
+    let keptDraft = false;
+    if (capability("safeDrafts")) {
+      // safeDrafts: keep it as an interrupted draft (recoverable from the banner; never the current version).
+      keptDraft = checkpoints ? await checkpoints.maybe(true).then(() => checkpoints.seq > 0).catch(() => false) : false;
+      if (keptDraft) await s3Drafts.mark(job.projectId, checkpointId, "interrupted").catch(() => undefined);
+    } else if (!readOnly && !freeTask && (ctx.changed.size || ctx.deleted.size)) {
+      // Otherwise save the partial work onto the version it started from (never over the user's
+      // newer edits), and record the task so "continue" can pick it up.
+      kept = await saveVersion(owner, job.projectId, ctx.files, { model: model.id, expectedVersion: project.version }).catch((e) => {
+        console.warn("partial work not saved after crash", { generationId: job.generationId, error: (e as Error).name });
+        return undefined;
+      });
+    }
+    const crashMessage = keptDraft
+      ? "The build ran into a problem and was stopped. The work it had done is kept as a draft: open it from the banner to keep fixing, apply or discard it. You were only charged for the work completed; the rest is refunded."
+      : kept !== undefined
+        ? `The build ran into a problem and was stopped. What it did so far is saved as version ${kept}; ask Codaq to continue and it will pick up from there. You were only charged for the work completed; the rest is refunded.`
+        : "The build ran into a problem and was stopped. You were only charged for the work completed; the rest is refunded.";
+    if (kept !== undefined) {
+      const changedNow = [...ctx.changed];
+      await recordInterruptedTask({
+        job,
+        version: kept,
+        message: crashMessage,
+        changed: changedNow,
+        created: changedNow.filter((f) => !(f in startFiles)),
+        deleted: [...ctx.deleted],
+        steps: activityLog,
+        timeline: compactTimeline(timeline),
+        model: model.id,
+        intent: route.intent,
+        chargedMicro: lastModelCharge + router.chargeMicro + ws.chargeMicro + review.chargeMicro + media.chargeMicro,
+        latencyMs: Date.now() - startedAt,
+        resume: resumeText({ plan: planSteps, finalText: "", changed: changedNow, deleted: [...ctx.deleted], activity: activityLog, failures: [], files: ctx.files, why: "error", prompt: job.prompt }),
+      }).catch((e) => console.warn("crash record not saved", (e as Error).name));
+    }
     await send(job.connectionId, {
       type: "error", generationId: job.generationId, code: "AGENT_ERROR",
-      message: `The build ran into a problem and was stopped. You were only charged for the work completed; the rest is refunded.${kept ? " The work it had done is kept as a draft: open it from the banner to keep fixing, apply or discard it." : ""}`,
-      ...(kept ? { draftId: checkpointId } : {}),
+      message: crashMessage,
+      ...(keptDraft ? { draftId: checkpointId } : {}),
       balanceMicro: settled.balanceMicro,
     });
     // Branded failure email (best-effort; no-op unless SES is enabled for this stage).
-    const owner = await getProfile(job.sub).catch(() => null);
-    if (owner?.email) {
+    const runner = await getProfile(job.sub).catch(() => null);
+    if (runner?.email) {
       await sendEmail({
-        to: owner.email,
+        to: runner.email,
         category: "support",
         content: buildFailed({ projectName: project.name, reason: "The build ran into a problem and was stopped. You were only charged for completed work.", projectUrl: env.publicSiteUrl }, emailLinks()),
       }).catch(() => undefined);
@@ -1396,7 +1440,8 @@ export async function runToolAgent(
   let mergeConflicts: string[] = [];
   const userStopped = result.stopped === "user";
   // safeDrafts: a result that fails required checks never replaces a version that worked. It's
-  // kept as a draft the user can keep fixing, apply anyway, or discard.
+  // kept as a draft the user can keep fixing, apply anyway, or discard. (Off on dev/prod, so there
+  // the result saves as a version as usual, below.)
   const decision = capability("safeDrafts") && !readOnly && !specMode && (changed.length || ctx.deleted.size) ? draftDecision({ startFiles, files: ctx.files, report: result.verification?.report, userStopped }) : { hold: false, failures: [] as string[] };
   let heldDraft: { draftId: string; failures: string[] } | null = null;
   if (decision.hold) {
@@ -1409,7 +1454,9 @@ export async function runToolAgent(
     });
     heldDraft = { draftId, failures: decision.failures };
   }
-  if (!userStopped && !heldDraft && (changed.length || ctx.deleted.size || Object.keys(deps.patched).length)) {
+  // Stopped-by-user work is kept too (saved onto the version the task started from); the earlier
+  // version stays one Restore away. Not saved when it's being held as a draft instead.
+  if (!readOnly && !heldDraft && (changed.length || ctx.deleted.size || Object.keys(deps.patched).length)) {
     // E5: save only onto the version this task started from. If the user saved in the meantime,
     // replay this task's changes onto their latest files instead of overwriting them.
     let expected = baseVersion;
@@ -1443,7 +1490,11 @@ export async function runToolAgent(
   }
 
   const notes = [
-    userStopped ? "You stopped this task, so none of its changes were saved. Your project is unchanged." : "",
+    userStopped
+      ? version !== undefined
+        ? `You stopped this task. What it did so far is saved as version ${version}: ask Codaq to continue to finish it, or use Restore on the previous reply to undo it.`
+        : "You stopped this task before it changed anything. Your project is unchanged."
+      : "",
     security.blocked ? `Security: ${security.text}${autoFix ? ` Codaq tried to fix them automatically (${autoFix.rounds} round${autoFix.rounds === 1 ? "" : "s"}, free).` : ""}` : autoFix ? `Security: Codaq found and fixed ${autoFix.fixed} security problem${autoFix.fixed === 1 ? "" : "s"} automatically (free).` : "",
     heal.outcome?.verdict === "revert" ? `Visual check: Codaq found ${heal.outcome.items.length} rendering problem${heal.outcome.items.length === 1 ? "" : "s"} and tried to fix ${heal.outcome.items.length === 1 ? "it" : "them"}, but didn't keep the fix because ${heal.outcome.reason}. Still to fix: ${heal.outcome.items.map((i) => i.replace(/^visual check \([^)]*\): /, "")).slice(0, 3).join("; ")}` : "",
     heldDraft
@@ -1500,11 +1551,15 @@ export async function runToolAgent(
   // Verified finish: problems the final check still found are told plainly, not only in the checks panel.
   const stillFailing = capability("verifiedFinish") && !userStopped && !next ? stillFailingNote(result.verification?.ok === false ? result.verification.failures : [], lead) : null;
   const message = [lead, stillFailing, ...notes].filter(Boolean).join("\n\n");
+  const resume =
+    !next && !readOnly && (userStopped || result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit" || result.stopped === "loop" || result.stopped === "model_error")
+      ? resumeText({ plan: result.plan, finalText: result.finalText, changed, deleted: [...ctx.deleted], activity: activityLog, failures: result.verification?.failures ?? [], files: ctx.files, why: result.stopped ?? "stopped", prompt: job.prompt })
+      : undefined;
   const web = hasWebEntry(ctx.files);
   const checks = {
     ...(mergeConflicts.length ? { mergeConflicts } : {}),
     ...(syncResult && (syncResult.added.length || syncResult.updated.length || syncResult.skipped.length) ? { workspaceSync: syncResult } : {}),
-    ...(userStopped ? { savedFiles: false } : {}),
+    ...(userStopped && version === undefined ? { savedFiles: false } : {}),
     ...(result.verification?.report.backend ? { backend: result.verification.report.backend } : {}),
     ...(media.designs.length ? { designs: media.designs } : {}),
     ...(heldDraft ? { draft: heldDraft, savedFiles: false } : {}),
@@ -1593,6 +1648,8 @@ export async function runToolAgent(
         claims: unverifiedClaims(message),
         latencyMs: Date.now() - startedAt,
         createdAt: iso,
+        // Unfinished (stopped, out of time, credit or steps, no next part): how to pick it up, for "continue".
+        ...(resume ? { resume } : {}),
         ttl: ttlIn(365 * 86400),
       },
     }),
@@ -1735,6 +1792,60 @@ export function activityLine(tool: string, summary: string | undefined, labels: 
 }
 
 /** The model doesn't know today's date: sample content (issue lines, bylines, bookings) uses it. */
+/**
+ * The generation record for a task that crashed after saving partial work, so the chat shows what
+ * happened and "continue" can pick it up (the normal record is written at the end of a task).
+ */
+async function recordInterruptedTask(t: {
+  job: AgentJob;
+  version: number;
+  message: string;
+  changed: string[];
+  created: string[];
+  deleted: string[];
+  steps: string[];
+  timeline: ReturnType<typeof compactTimeline>;
+  model: string;
+  intent: string;
+  chargedMicro: number;
+  latencyMs: number;
+  resume: string;
+}): Promise<void> {
+  const iso = nowIso();
+  await ddb.send(
+    new PutCommand({
+      TableName: env.tableName,
+      Item: {
+        ...keys.generation(t.job.projectId, iso, t.job.generationId),
+        GSI2PK: sharded(`GEN#${iso.slice(0, 10)}`, t.job.generationId),
+        GSI2SK: `${iso}#${t.job.generationId}`,
+        type: "GENERATION",
+        sub: t.job.sub,
+        generationId: t.job.generationId,
+        prompt: t.job.prompt.slice(0, 8000),
+        message: t.message,
+        files: t.changed,
+        created: t.created,
+        deletes: t.deleted,
+        plan: [],
+        steps: t.steps.slice(0, 300),
+        timeline: t.timeline,
+        model: t.model,
+        intent: t.intent,
+        mode: "agent",
+        agent: "tools",
+        chargedMicro: t.chargedMicro,
+        version: t.version,
+        stopped: "error",
+        resume: t.resume,
+        latencyMs: t.latencyMs,
+        createdAt: iso,
+        ttl: ttlIn(365 * 86400),
+      },
+    }),
+  );
+}
+
 export function withToday(text: string, now = new Date()): string {
   const day = now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   return `${text}\n\n[Codaq note: today is ${day} (${now.toISOString().slice(0, 10)}). Date sample content around today, never years in the past.]`;

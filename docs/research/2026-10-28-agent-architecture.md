@@ -35,7 +35,7 @@ Live numbers are from `eval/eval.test.ts` (11 coding cases) and the new live eva
 | **No design review for small edits** (< 25 changed lines on an existing app) | `worker/agent-run.ts` | `scope-preexisting` had a footer change turned into a full restyle |
 | **Web tools**: `package_info` (registry + OSV vulnerabilities), `fetch_url` (SSRF-guarded), `web_search` (Bedrock web grounding, billed) | `agent/web.ts` | `eval/web-tools-live.ts` all checks pass; search billed at $0.031 raw / $0.093 charged |
 | **Vulnerable defaults removed**: Codaq's own version table recommended zod 3 (High CVE-2023-54404), axios 1.7 (High), nanoid 5 (High) | `core/autofix.ts`, `library-notes.ts`, `preview/build.ts` | `new-router` was blocked from publishing by zod 3; passes after |
-| **Spec mode** (Kiro-style requirements/design/tasks) and task runs scoped to one task | `agent/spec.ts`, `core/specs.ts` | `eval/spec-live.ts` all checks pass; a task-1 run touched 8 files instead of 14 once reviews stopped judging it as the finished app |
+| **Spec mode** (requirements, design and tasks written before building) and task runs scoped to one task | `agent/spec.ts`, `core/specs.ts` | `eval/spec-live.ts` all checks pass; a task-1 run touched 8 files instead of 14 once reviews stopped judging it as the finished app |
 
 Eval subset (11 cases) before → after: pass 10/11 → 10/11 (different failure, then fixed and re-run: 5/5 and 4/4),
 unnecessary file changes 1 → 0, average charge per task $0.89 → $0.82, raw AWS cost $3.46 → $3.00.

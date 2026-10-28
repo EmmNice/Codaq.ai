@@ -11,6 +11,7 @@ import { CloudFormationClient, DescribeStacksCommand } from "@aws-sdk/client-clo
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DeleteCommand, DynamoDBDocumentClient, PutCommand } from "@aws-sdk/lib-dynamodb";
 import { chromium } from "playwright";
+import { artifact } from "./artifacts.js";
 
 const STACK = process.env.STACK ?? "CodaqDev";
 const out = Object.fromEntries(((await new CloudFormationClient({}).send(new DescribeStacksCommand({ StackName: STACK }))).Stacks?.[0]?.Outputs ?? []).map((o) => [o.OutputKey!, o.OutputValue!]));
@@ -98,7 +99,7 @@ try {
   check("Preview shows how many customers it would reach", /Would go to \d+ customer/.test(panel), panel.slice(0, 160));
   check("Preview shows the email filled in, with the footer", /How did your first build go|first build/i.test(sample + panel) && /Unsubscribe/.test(sample), sample.slice(0, 200));
   check("Preview explains what still blocks sending", (await page.getByText("Before you can send:").count()) === 1);
-  await page.screenshot({ path: "/projects/sandbox/logs/ui-outreach.png", fullPage: false });
+  await page.screenshot({ path: artifact("ui-outreach.png"), fullPage: false });
   // Email (Codaq's own emails): its own page, kind picker, branded preview.
   await page.goto(`${CONSOLE}/email`, { waitUntil: "networkidle" });
   await page.getByText("Compose").first().waitFor({ timeout: 20_000 });
@@ -112,7 +113,7 @@ try {
   await logo.evaluate((i: HTMLImageElement) => (i.complete ? null : new Promise((r) => (i.onload = i.onerror = r)))).catch(() => undefined);
   check("…with the Codaq logo showing", (await logo.evaluate((i: HTMLImageElement) => i.naturalWidth)) > 0);
   await logo.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: "/projects/sandbox/logs/ui-email.png", fullPage: false });
+  await page.screenshot({ path: artifact("ui-email.png"), fullPage: false });
   // The other main pages load under the stricter policy too (a growth admin sees some as "no access").
   for (const path of ["/", "/users", "/support", "/settings", "/audit", "/profile"]) {
     await page.goto(`${CONSOLE}${path}`, { waitUntil: "networkidle" });
@@ -126,7 +127,7 @@ try {
   check("an injected inline script is blocked", injected === 0, injected);
 } catch (e) {
   check("the browser flow ran", false, (e as Error).message.slice(0, 300));
-  await page.screenshot({ path: "/projects/sandbox/logs/ui-outreach-error.png" }).catch(() => undefined);
+  await page.screenshot({ path: artifact("ui-outreach-error.png") }).catch(() => undefined);
 } finally {
   await browser.close();
   await cognito.send(new AdminDeleteUserCommand({ UserPoolId: POOL, Username: email })).catch(() => undefined);

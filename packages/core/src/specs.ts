@@ -1,5 +1,5 @@
 /**
- * Specs (like Kiro's): a feature written down before it is built, as three Markdown files in the
+ * Specs: a feature written down before it is built, as three Markdown files in the
  * project, so the owner can review and edit them like any other file:
  *
  *   .codaq/specs/<feature>/requirements.md  user stories with numbered acceptance criteria (EARS:

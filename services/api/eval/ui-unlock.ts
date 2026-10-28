@@ -3,6 +3,7 @@ import { chromium, devices } from "playwright";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { Harness } from "./harness.js";
+import { artifact } from "./artifacts.js";
 const h = new Harness("CodaqDev");
 const creds = h as unknown as { email: string; password: string };
 await h.setup(1_000_000);
@@ -26,9 +27,9 @@ try {
   await p.locator("form").getByRole("button", { name: /Auto|Free/ }).first().click();
   await p.getByRole("option", { name: /Codaq Max/ }).click();
   await p.getByRole("dialog", { name: /Unlock/ }).waitFor();
-  await p.screenshot({ path: "/projects/sandbox/logs/unlock-models.png" });
+  await p.screenshot({ path: artifact("unlock-models.png") });
   await p.getByRole("tab", { name: /More usage/ }).click();
-  await p.screenshot({ path: "/projects/sandbox/logs/unlock-usage.png" });
+  await p.screenshot({ path: artifact("unlock-usage.png") });
   console.log("dialog shown; upgrade link:", await p.getByRole("link", { name: /Upgrade to/ }).getAttribute("href"));
   await browser.close();
 } finally {
