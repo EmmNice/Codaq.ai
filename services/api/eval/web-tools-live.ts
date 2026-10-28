@@ -55,7 +55,7 @@ try {
     const pinned = pkg.dependencies?.["react-day-picker"] ?? "";
     console.log("1:", JSON.stringify({ error: r.error, mode: g.mode, intent: g.intent, used, pinned, pkg: files["package.json"], imports: Object.entries(files).filter(([, c]) => c.includes("react-day-picker")).map(([p]) => p), build: g.checks?.build?.status, msg: String(g.message ?? "").slice(0, 400) }).slice(0, 1500));
     check("1: looked the package up (package_info or fetch_url)", used.includes("package_info") || used.includes("fetch_url"), used);
-    check(`1: pinned the current major (${major}.x)`, new RegExp(`(^|[^\\d])${major}\\.`).test(pinned), pinned);
+    check(`1: pinned the current major (${major}.x)`, new RegExp(`^[\\^~>=]*${major}\\.`).test(pinned), pinned);
     check("1: the build passed", g.checks?.build?.status === "passed", g.checks?.build);
   }
 
