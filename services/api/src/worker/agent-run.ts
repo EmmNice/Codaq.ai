@@ -1020,6 +1020,7 @@ export async function runToolAgent(
               }
             } else if (failures.length === 0 && heal.detections < MAX_HEAL_DETECTIONS && b.screenshot && hard - Date.now() > 150_000) {
               heal.detections++;
+              await onEvent({ kind: "verify", text: "Checking how the page looks (visual-check agent)" });
               await stream("Checking the rendered layout for visual defects…\n");
               const defects = await detect(b.screenshot, mobile?.screenshot, b.text);
               const items = healFailures(defects ?? [], textIssues);
@@ -1037,6 +1038,7 @@ export async function runToolAgent(
           const wantsFeatureTest = !freeTask && !partialSpecTask && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
           if (failures.length === 0 && wantsFeatureTest && qa.runs < 2 && hard - Date.now() > 150_000) {
             qa.runs++;
+            await onEvent({ kind: "verify", text: "Testing the app like a visitor (feature-test agent)" });
             await stream("Testing the features like a visitor would…\n");
             const t = await testFeatures({ request: job.prompt, plan: planSteps, files: ctx.files, browser: (r) => browserCheck(r), rate, deadline: Math.min(hard - 120_000, Date.now() + 120_000) }).catch((e) => {
               console.warn("feature test failed (not blocking)", e);
@@ -1063,6 +1065,7 @@ export async function runToolAgent(
           const designScope = route.intent === "build" || Object.keys(startFiles).length === 0 || changedLines(startFiles, ctx.files) >= DESIGN_REVIEW_MIN_CHANGED_LINES;
           if (failures.length === 0 && wantsDesignReview && designScope && review.runs < 2 && b.screenshot && mobile?.screenshot) {
             review.runs++;
+            await onEvent({ kind: "verify", text: "Reviewing the design (design-review agent)" });
             // Long pages: also show the reviewer the middle, so weak sections below the hero are caught.
             const long = (b.pageHeight ?? 0) > 1600;
             const [mid, end] = long
