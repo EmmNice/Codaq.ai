@@ -24,3 +24,13 @@ describe("read-only requests", () => {
     for (const t of ["write_file", "edit_file", "delete_file", "rename_file", "add_module", "use_template", "push_to_repo"]) expect(FILE_WRITE_TOOLS.has(t)).toBe(true);
   });
 });
+
+describe("read-only with an explicit docs file to write", () => {
+  it("isn't read-only when the user names a notes/docs file to write", async () => {
+    const { wantsNoFileChanges } = await import("./scope.js");
+    expect(wantsNoFileChanges("Search the web for the Tailwind setup, then add a short 'Setup notes' section to the README.md. Don't change the app's code.")).toBe(false);
+    expect(wantsNoFileChanges("Write docs/deploy.md explaining how to deploy. Don't touch the code.")).toBe(false);
+    expect(wantsNoFileChanges("Make a narrated video about the app. Don't change the app's files.")).toBe(true);
+    expect(wantsNoFileChanges("Read-only: tell me what the README says")).toBe(true);
+  });
+});
