@@ -65,6 +65,19 @@ export function toolLabel(tool: string, input: Record<string, unknown>, done: bo
       return verb("Designing a logo", "Designed a logo");
     case "provision_database":
       return verb("Setting up the database", "Set up the database");
+    case "web_search":
+      return `${verb("Searching the web", "Searched the web")}${input.query ? `: ${String(input.query).slice(0, 50)}` : ""}`;
+    case "fetch_url": {
+      let host = "";
+      try {
+        host = new URL(String(input.url ?? "")).hostname;
+      } catch {
+        /* label without a host */
+      }
+      return `${verb("Reading", "Read")} ${host || "a web page"}`;
+    }
+    case "package_info":
+      return `${verb("Looking up", "Looked up")} ${String(input.name ?? "a package").slice(0, 50)}`;
     case "push_to_repo":
       return verb("Pushing to the repository", ok ? "Pushed to the repository" : "Push to the repository failed");
     case "prepare_deployment":
@@ -137,6 +150,23 @@ export function toolDetail(tool: string, input: Record<string, unknown>, result:
     }
     case "search_files":
       d.text = take(Array.isArray(r.matches) ? (r.matches as unknown[]).slice(0, 30).map((m) => (typeof m === "string" ? m : JSON.stringify(m))).join("\n") : r.output, 2_500);
+      break;
+    case "web_search": {
+      const sources = Array.isArray(r.sources) ? (r.sources as { url?: string }[]).map((s) => String(s.url ?? "")).filter(Boolean).slice(0, 8) : [];
+      d.text = take([typeof r.answer === "string" ? r.answer : "", sources.length ? `Sources:\n${sources.join("\n")}` : ""].filter(Boolean).join("\n\n"), 2_500);
+      break;
+    }
+    case "fetch_url":
+      d.command = take(input.url, 400);
+      d.text = take([typeof r.title === "string" && r.title ? `# ${r.title}` : "", typeof r.text === "string" ? r.text : ""].filter(Boolean).join("\n\n"), 2_000);
+      break;
+    case "package_info":
+      d.text = take(
+        r.found === false
+          ? String(r.note ?? "Not found.")
+          : [`${String(r.name ?? input.name)} ${String(r.latest ?? "")}`.trim(), typeof r.description === "string" ? r.description : typeof r.summary === "string" ? r.summary : "", r.peerDependencies ? `Peer dependencies: ${JSON.stringify(r.peerDependencies)}` : "", r.engines ? `Engines: ${JSON.stringify(r.engines)}` : "", r.requiresPython ? `Python: ${String(r.requiresPython)}` : ""].filter(Boolean).join("\n"),
+        1_500,
+      );
       break;
     case "git_status":
       d.diff = take(Array.isArray(r.files) ? (r.files as { diff?: string; path: string }[]).map((f) => f.diff ?? `${f.path}`).join("\n\n") : undefined, 6_000);
