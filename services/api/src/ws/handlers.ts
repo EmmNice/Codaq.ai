@@ -98,6 +98,8 @@ const Generate = z.object({
   spec: z.boolean().optional(),
   /** Running a task of a spec ("Run task 2…" / "Run all remaining tasks…"): always the agent. */
   specTask: z.boolean().optional(),
+  /** "Keep fixing" a draft whose checks failed (capability safeDrafts). */
+  draftId: z.string().regex(/^[\w-]{4,64}$/).optional(),
   /** "Build this plan": the Plan-mode reply to build. The chat shows only the short prompt. */
   planFrom: z.string().min(1).max(64).optional(),
   /** Images/videos uploaded with POST /attachments (ids). */
@@ -407,6 +409,7 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     ...(req.spec && !req.securityFix && !req.fixError ? { specOnly: true } : req.plan && !req.securityFix && !req.fixError ? { planOnly: true } : {}),
     ...(req.specTask && !req.spec && !req.securityFix && !req.fixError ? { specTask: true } : {}),
     ...(req.securityFix ? { securityFix: true, model: "auto" } : {}),
+    ...(req.draftId && !req.securityFix ? { draftId: req.draftId } : {}),
   };
   if (masked.found) await send(connectionId, { type: "notice", generationId: job.generationId, message: SECRET_REMOVED_MESSAGE });
   // So an editor that leaves and comes back (or another tab) can follow the task (lib/live.ts).

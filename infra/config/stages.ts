@@ -102,10 +102,20 @@ export interface Capabilities {
   componentDocs: boolean;
   /** web_search (Bedrock web grounding, billed), fetch_url and package_info tools for the building agent. */
   webTools: boolean;
+  /**
+   * A result that fails required checks (build, runtime) while the project's last version worked is
+   * kept as a recoverable draft instead of replacing it; tasks save checkpoints as they run, so an
+   * interrupted task leaves its work behind.
+   */
+  safeDrafts: boolean;
+  /** The editor stays editable while the agent works; the agent takes the edits in at its next step. */
+  liveEdits: boolean;
+  /** The preview updates while the agent works, whenever its latest checkpoint builds. */
+  livePreview: boolean;
 }
 
-const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, webTools: false };
-const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, webTools: true };
+const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, webTools: false, safeDrafts: false, liveEdits: false, livePreview: false };
+const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, webTools: true, safeDrafts: true, liveEdits: true, livePreview: true };
 
 export const STAGES: Record<StageConfig["stage"], StageConfig> = {
   dev: {
@@ -128,7 +138,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     // prod must not both own getcodaq.com). Dev sends from a subdomain.
     emailDomain: "dev.getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
-    capabilities: { ...OFF, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true }, // enabled one at a time after live checks (supportAgent + verifiedFinish verified on lab 2026-10-27; webTools on lab 2026-10-28, eval/web-tools-live.ts)
+    capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true }, // enabled one at a time after live checks (supportAgent + verifiedFinish verified on lab 2026-10-27; webTools on lab 2026-10-28; extendedThinking paid+Claude only)
     egressLockdown: true, // C1: untrusted code runs with no direct internet (verified on dev)
     cognitoThreatProtection: "audit", // logs sign-in risk without acting on it; covered by AWS Activate credits
     securityDefaultMode: "enforce",
@@ -153,7 +163,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     logRetentionDays: 30,
     emailDomain: "getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
-    capabilities: { ...OFF, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true }, // enabled one at a time after live checks (supportAgent + verifiedFinish verified on lab 2026-10-27; webTools on lab 2026-10-28, eval/web-tools-live.ts)
+    capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true }, // enabled one at a time after live checks (supportAgent + verifiedFinish verified on lab 2026-10-27; webTools on lab 2026-10-28; extendedThinking paid+Claude only)
     egressLockdown: true, // C1, verified on dev (eval/egress.ts)
     cognitoThreatProtection: "enforce", // adaptive sign-in risk + leaked-password checks (PLUS tier, covered by AWS Activate credits)
     securityDefaultMode: "monitor",

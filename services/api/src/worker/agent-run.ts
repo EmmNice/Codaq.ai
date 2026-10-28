@@ -60,7 +60,7 @@ import {
   SpendingCapError,
   capRemainingMicro,
 } from "../lib/ledger.js";
-import { getFiles, getProject, LIMITS, renameProject, saveVersion, VersionConflictError, type FileMap } from "../lib/projects.js";
+import { getFiles, getProject, getVersionFiles, LIMITS, renameProject, saveVersion, VersionConflictError, type FileMap } from "../lib/projects.js";
 import { isCancelled } from "../lib/cancel.js";
 import { getDecision, getSecretOutcome, putSecretRequest, steerPoller, type SecretOutcome } from "../lib/interaction.js";
 import { loadProjectEnv, projectEnvKeys } from "../lib/project-env.js";
@@ -102,6 +102,8 @@ import { REVIEW_MODEL, reviewDesign, type DesignReview } from "../agent/design-r
 import { detectVisualDefects, type VisualDefect } from "../agent/visual-defects.js";
 import { healFailures, judgeHeal, MAX_HEAL_DETECTIONS, type HealSnapshot } from "../agent/visual-heal.js";
 import { queryDocs } from "../agent/mcp-docs.js";
+import { Checkpointer, draftDecision, filesSignature, isWebApp, s3Drafts, type Draft } from "../lib/drafts.js";
+import { absorbUserEdits } from "../lib/merge.js";
 import { createLogoKit, LOGO_MODEL, type LogoBrief } from "../agent/logo-kit.js";
 import { IMAGE_EDITS, IMAGE_MODEL, IMAGE_QUALITIES, MAX_IMAGES_PER_TASK, editImage, generateImage, imageChargeMicro, imageGenerationConfigured, readOwnAsset, storeAsset, type AspectRatio, type ImageEdit, type ImageQuality } from "../lib/image-gen.js";
 import { sharded } from "../lib/shards.js";
@@ -127,6 +129,8 @@ const BUDGET_MICRO = { light: usd(0.75), standard: usd(3), heavy: usd(10) } as c
 
 export interface AgentJob {
   sub: string;
+  /** "Keep fixing" a draft (safeDrafts): start from its files. */
+  draftId?: string;
   /** "Fix with AI" on a preview error: scoped to that error, not the app's other problems. */
   fix?: boolean;
   /** Project owner when a workspace collaborator runs the task. */
@@ -185,6 +189,8 @@ export function changedLines(before: Record<string, string>, after: Record<strin
 }
 /** A change this small (a text, a colour, a link) is judged on doing what was asked, not on a design review. */
 export const DESIGN_REVIEW_MIN_CHANGED_LINES = 25;
+/** Tools after which the task's files may have changed (a checkpoint is due). */
+const FILE_CHANGING_TOOLS = new Set(["write_file", "edit_file", "delete_file", "rename_file", "add_module", "use_template", "provision_database"]);
 const hasWebEntry = (files: FileMap) => Boolean(buildApp(files, "preview").entry);
 const workspaceLanguage = (files: FileMap): "node" | "python" | "go" =>
   Object.keys(files).some((p) => p.endsWith("go.mod")) ? "go" : Object.keys(files).some((p) => p.endsWith("requirements.txt") || p.endsWith(".py")) ? "python" : "node";
@@ -259,6 +265,24 @@ export async function runToolAgent(
   const project = await getProject(owner, job.projectId);
   const files: FileMap = { ...(await import("../lib/projects.js").then((m) => m.getFiles(owner, job.projectId))) };
   const startFiles = { ...files };
+  // The version this task's work is based on. Live edits (capability liveEdits) move it forward
+  // when the user saves while the agent works; the final save is guarded by it.
+  let baseVersion = project.version;
+  // "Keep fixing" a draft, or the next part of a long task whose work was held as a draft: start
+  // from the draft's files replayed onto the current version (the current files stay the base).
+  const fromDraftId = capability("safeDrafts") ? (job.draftId ?? job.continuation?.draftId) : undefined;
+  const fromDraft: Draft | null = fromDraftId ? await s3Drafts.get(owner, job.projectId, fromDraftId).catch(() => null) : null;
+  const draftPaths: string[] = [];
+  if (fromDraft) {
+    const draftBase = fromDraft.baseVersion === project.version ? startFiles : await getVersionFiles(owner, job.projectId, fromDraft.baseVersion).catch(() => startFiles);
+    const merged = mergeTaskChanges(draftBase, fromDraft.files, startFiles);
+    for (const p of new Set([...Object.keys(files), ...Object.keys(merged.files)])) {
+      if (files[p] === merged.files[p]) continue;
+      draftPaths.push(p);
+      if (merged.files[p] === undefined) delete files[p];
+      else files[p] = merged.files[p]!;
+    }
+  }
 
   // Models for the loop: the routed model, then cheaper enabled fallbacks (Auto resilience).
   const cheaper = (m: ModelSpec) => m.pricing.output <= model.pricing.output;
@@ -553,7 +577,40 @@ export async function runToolAgent(
   // A later part of a long task continues the check-ins from what the earlier parts spent.
   const priorCharged = job.continuation?.prior?.chargedMicro ?? 0;
   let nextCheckIn = CHECK_IN_MICRO * (Math.floor(priorCharged / CHECK_IN_MICRO) + 1) - priorCharged;
+  // Live edits (capability liveEdits): the user may keep editing while the agent works. At each
+  // safe checkpoint (before a model turn, never during a tool call) their saved edits are taken
+  // into the task's files, and the agent is told what changed under it.
+  const userEdits = { taken: new Set<string>(), conflicts: new Set<string>() };
+  const syncUserEdits = async () => {
+    if (!capability("liveEdits") || readOnly) return;
+    const latest = await getProject(owner, job.projectId).catch(() => null);
+    if (!latest || latest.version <= baseVersion) return;
+    const theirs = await getFiles(owner, job.projectId);
+    const r = absorbUserEdits(startFiles, ctx.files, theirs);
+    baseVersion = latest.version;
+    for (const k of Object.keys(startFiles)) if (!(k in r.base)) delete startFiles[k];
+    Object.assign(startFiles, r.base);
+    for (const k of Object.keys(ctx.files)) if (!(k in r.ours)) delete ctx.files[k];
+    Object.assign(ctx.files, r.ours);
+    const touched = [...r.taken, ...r.conflicts];
+    if (!touched.length) return;
+    for (const p of touched) {
+      ctx.read.delete(p); // its contents changed: read it again before editing
+      if (!(p in ctx.files)) ctx.changed.delete(p);
+    }
+    r.taken.forEach((p) => userEdits.taken.add(p));
+    r.conflicts.forEach((p) => userEdits.conflicts.add(p));
+    const lines = [
+      r.taken.length ? `The user edited ${r.taken.join(", ")} while you were working. Their version is now in the project; read those files again before changing them.` : "",
+      r.conflicts.length
+        ? `The user also edited ${r.conflicts.join(", ")}, which you had changed. Their version won and is now in the project. Read each again and re-apply only your changes that are still needed, on top of theirs. Your previous version, for reference:\n${r.conflicts.map((p) => `--- ${p} (yours)\n${(r.setAside[p] ?? "(deleted)").slice(0, 4000)}`).join("\n")}`
+        : "",
+    ].filter(Boolean);
+    pendingMessages.push({ id: newId(), text: lines.join("\n\n") });
+    await stream(`+ Took in your edits to ${touched.join(", ")}\n`);
+  };
   const pollMessages = async () => {
+    await syncUserEdits().catch((e) => console.warn("live edit sync failed", (e as Error).name));
     pendingMessages.push(...(await pollSteer()));
     const spent = lastModelCharge + review.chargeMicro + media.chargeMicro;
     if (!autonomous && !freeTask && spent >= nextCheckIn && reservedMicro > nextCheckIn) {
@@ -693,6 +750,28 @@ export async function runToolAgent(
     ...(specMode ? { allowTools: SPEC_TOOLS, writeScope: SPEC_ROOT } : {}),
     ...(docsOnly ? { writeAllowed: { test: isDocsPath, label: "notes and docs (Markdown, text, docs/, .gitignore)" } } : {}),
   };
+  for (const p of draftPaths) (p in ctx.files ? ctx.changed : ctx.deleted).add(p);
+  // Checkpoints (capability safeDrafts): the task's work so far, saved as it goes. The live preview
+  // reads it, and a task that crashes or times out leaves it behind as a recoverable draft.
+  const taskId = job.continuation?.taskId ?? job.generationId;
+  const checkpointId = `cp-${job.generationId}`;
+  const checkpoints = capability("safeDrafts") || capability("livePreview")
+    ? new Checkpointer(
+        async (seq) => {
+          const iso = nowIso();
+          await s3Drafts.put(owner, {
+            draftId: checkpointId, projectId: job.projectId, generationId: job.generationId, kind: "checkpoint", baseVersion, failures: [],
+            changed: [...ctx.changed, ...ctx.deleted], prompt: job.prompt.slice(0, 500), sub: job.sub, createdAt: iso, updatedAt: iso, seq, files: ctx.files,
+          });
+          // Live preview: only a checkpoint that builds is shown; an intermediate broken one isn't.
+          if (capability("livePreview") && isWebApp(ctx.files) && buildApp(ctx.files, "preview").errors.length === 0) {
+            await send(job.connectionId, { type: "preview_ready", generationId: job.generationId, draftId: checkpointId, seq });
+          }
+        },
+        () => filesSignature(ctx.files, [...ctx.changed, ...ctx.deleted]),
+        capability("livePreview") ? 8_000 : 20_000,
+      )
+    : null;
   // Component docs over MCP: only staff-allowlisted servers, only with the capability on.
   if (capability("componentDocs")) {
     const servers = (clipCfg?.docsServers ?? []).filter(Boolean);
@@ -744,6 +823,8 @@ export async function runToolAgent(
         await stream(`${plan}\n`); // only the plan tag block; no prose, no code
       }
     } else if (e.kind === "tool_end") {
+      // A file changed: checkpoint (throttled) so the work survives a crash and the preview can follow.
+      if (checkpoints && e.ok && e.tool && FILE_CHANGING_TOOLS.has(e.tool)) await checkpoints.maybe();
       // One line per step, so a task that dies mid-way can be traced in CloudWatch.
       console.log(JSON.stringify({ step: e.tool, ok: e.ok, generationId: job.generationId }));
       // ASCII markers only (the preview/mono font lacks ✓); the editor renders icons from these.
@@ -1076,6 +1157,7 @@ export async function runToolAgent(
     for (const p of pre.paths) ctx.read.add(p);
   }
   if (specMode) userText = `${userText}\n\n${specWriteBrief(files)}`;
+  if (fromDraft) userText = `${userText}\n\n(Codaq: this continues from a draft of earlier work that isn't applied yet because its checks failed. Its files are loaded. Fix these first, with the smallest changes:\n${fromDraft.failures.slice(0, 8).map((f) => `- ${f}`).join("\n") || "- (run check_build and fix what it reports)"})`;
   if (readOnly) userText = `${userText}\n\n(Codaq: the user asked for no changes to the project, so its files are read-only in this task. Deliver what they asked without editing files.)`;
   if (freeTask) {
     await onEvent({ kind: "verify", text: "Scanning for security problems" });
@@ -1166,9 +1248,11 @@ export async function runToolAgent(
           : modeSpec
             ? { maxModelCalls: modeSpec.steps.modelCalls, maxToolCalls: modeSpec.steps.toolCalls }
             : complexity === "heavy" ? { maxModelCalls: boost ? 90 : 70, maxToolCalls: boost ? 180 : 140 } : boost ? { maxModelCalls: 60, maxToolCalls: 120 } : {}),
-        // Extended thinking for the planning turn of new heavy builds (capability flag; lab first).
-        // Codaq Max plans with extended thinking on every task; otherwise only behind the capability flag.
-        thinkingBudget: modeSpec?.thinkingBudget ? modeSpec.thinkingBudget : capability("extendedThinking") && complexity === "heavy" && route.intent === "build" ? 4000 : 0,
+        // Extended thinking on the planning turn (shown to the user as "Thought"). Paid plans only
+        // (free users get plain text), and only on meaningful work: a new build or a non-trivial
+        // change. Claude-only is enforced in the loop (reasoning is an Anthropic feature). Codaq Max
+        // plans carry their own thinking budget on every task.
+        thinkingBudget: modeSpec?.thinkingBudget ? modeSpec.thinkingBudget : capability("extendedThinking") && isPaidPlan(config.plan) && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light")) ? 4000 : 0,
       },
     );
    } finally {
@@ -1202,18 +1286,26 @@ export async function runToolAgent(
       inputTokens: 0, outputTokens: 0, plan: config.plan, reason: "agent-error",
     }).catch(() => ({ balanceMicro: undefined as number | undefined }));
     await addStats({ agent_errors: 1 }).catch(() => undefined);
-    // Keep what the task wrote before it crashed (only onto the version it started from, never over
-    // the user's newer edits), and record the task so "continue" can pick it up.
+    // Keep the work the task did before it crashed.
     let kept: number | undefined;
-    if (!readOnly && !freeTask && (ctx.changed.size || ctx.deleted.size)) {
+    let keptDraft = false;
+    if (capability("safeDrafts")) {
+      // safeDrafts: keep it as an interrupted draft (recoverable from the banner; never the current version).
+      keptDraft = checkpoints ? await checkpoints.maybe(true).then(() => checkpoints.seq > 0).catch(() => false) : false;
+      if (keptDraft) await s3Drafts.mark(job.projectId, checkpointId, "interrupted").catch(() => undefined);
+    } else if (!readOnly && !freeTask && (ctx.changed.size || ctx.deleted.size)) {
+      // Otherwise save the partial work onto the version it started from (never over the user's
+      // newer edits), and record the task so "continue" can pick it up.
       kept = await saveVersion(owner, job.projectId, ctx.files, { model: model.id, expectedVersion: project.version }).catch((e) => {
         console.warn("partial work not saved after crash", { generationId: job.generationId, error: (e as Error).name });
         return undefined;
       });
     }
-    const crashMessage = kept !== undefined
-      ? `The build ran into a problem and was stopped. What it did so far is saved as version ${kept}; ask Codaq to continue and it will pick up from there. You were only charged for the work completed; the rest is refunded.`
-      : "The build ran into a problem and was stopped. You were only charged for the work completed; the rest is refunded.";
+    const crashMessage = keptDraft
+      ? "The build ran into a problem and was stopped. The work it had done is kept as a draft: open it from the banner to keep fixing, apply or discard it. You were only charged for the work completed; the rest is refunded."
+      : kept !== undefined
+        ? `The build ran into a problem and was stopped. What it did so far is saved as version ${kept}; ask Codaq to continue and it will pick up from there. You were only charged for the work completed; the rest is refunded.`
+        : "The build ran into a problem and was stopped. You were only charged for the work completed; the rest is refunded.";
     if (kept !== undefined) {
       const changedNow = [...ctx.changed];
       await recordInterruptedTask({
@@ -1235,6 +1327,7 @@ export async function runToolAgent(
     await send(job.connectionId, {
       type: "error", generationId: job.generationId, code: "AGENT_ERROR",
       message: crashMessage,
+      ...(keptDraft ? { draftId: checkpointId } : {}),
       balanceMicro: settled.balanceMicro,
     });
     // Branded failure email (best-effort; no-op unless SES is enabled for this stage).
@@ -1348,13 +1441,27 @@ export async function runToolAgent(
   let version: number | undefined;
   let mergeConflicts: string[] = [];
   const userStopped = result.stopped === "user";
-  // Stopped by the user: what the task did so far is kept (customers lost work when a Stop, a
-  // dropped connection or running out of credit ended a task); the earlier version stays one
-  // Restore away.
-  if (!readOnly && (changed.length || ctx.deleted.size || Object.keys(deps.patched).length)) {
+  // safeDrafts: a result that fails required checks never replaces a version that worked. It's
+  // kept as a draft the user can keep fixing, apply anyway, or discard. (Off on dev/prod, so there
+  // the result saves as a version as usual, below.)
+  const decision = capability("safeDrafts") && !readOnly && !specMode && (changed.length || ctx.deleted.size) ? draftDecision({ startFiles, files: ctx.files, report: result.verification?.report, userStopped }) : { hold: false, failures: [] as string[] };
+  let heldDraft: { draftId: string; failures: string[] } | null = null;
+  if (decision.hold) {
+    const draftId = fromDraftId ?? `d-${taskId}`;
+    const iso = nowIso();
+    await s3Drafts.put(owner, {
+      draftId, projectId: job.projectId, generationId: job.generationId, kind: "failed", baseVersion, failures: decision.failures,
+      changed: [...new Set([...changed, ...ctx.deleted])], prompt: (fromDraft?.prompt || job.prompt).slice(0, 500), sub: job.sub,
+      createdAt: fromDraft?.createdAt ?? iso, updatedAt: iso, seq: (checkpoints?.seq ?? 0) + 1, files: ctx.files,
+    });
+    heldDraft = { draftId, failures: decision.failures };
+  }
+  // Stopped-by-user work is kept too (saved onto the version the task started from); the earlier
+  // version stays one Restore away. Not saved when it's being held as a draft instead.
+  if (!readOnly && !heldDraft && (changed.length || ctx.deleted.size || Object.keys(deps.patched).length)) {
     // E5: save only onto the version this task started from. If the user saved in the meantime,
     // replay this task's changes onto their latest files instead of overwriting them.
-    let expected = project.version;
+    let expected = baseVersion;
     let toSave: FileMap = ctx.files;
     for (let attempt = 0; ; attempt++) {
       try {
@@ -1376,6 +1483,10 @@ export async function runToolAgent(
     }
   }
 
+  // The task's checkpoint has served its purpose; a draft it continued from is now applied.
+  if (checkpoints) await s3Drafts.remove(owner, job.projectId, checkpointId).catch(() => undefined);
+  if (fromDraftId && version !== undefined && !heldDraft) await s3Drafts.remove(owner, job.projectId, fromDraftId).catch(() => undefined);
+
   if (gate && version !== undefined) {
     await saveSecurityReport(owner, job.projectId, version, { ...gate, findings: gate.findings.slice(0, 50) }, { stage: "build", autoFix }).catch((e) => console.warn("security report not saved", e));
   }
@@ -1388,6 +1499,10 @@ export async function runToolAgent(
       : "",
     security.blocked ? `Security: ${security.text}${autoFix ? ` Codaq tried to fix them automatically (${autoFix.rounds} round${autoFix.rounds === 1 ? "" : "s"}, free).` : ""}` : autoFix ? `Security: Codaq found and fixed ${autoFix.fixed} security problem${autoFix.fixed === 1 ? "" : "s"} automatically (free).` : "",
     heal.outcome?.verdict === "revert" ? `Visual check: Codaq found ${heal.outcome.items.length} rendering problem${heal.outcome.items.length === 1 ? "" : "s"} and tried to fix ${heal.outcome.items.length === 1 ? "it" : "them"}, but didn't keep the fix because ${heal.outcome.reason}. Still to fix: ${heal.outcome.items.map((i) => i.replace(/^visual check \([^)]*\): /, "")).slice(0, 3).join("; ")}` : "",
+    heldDraft
+      ? `Your app still runs its last working version (version ${baseVersion}). These changes didn't pass the required checks, so Codaq kept them as a draft instead of replacing it: ${heldDraft.failures.slice(0, 3).join("; ")}. Keep fixing, apply anyway or discard it from the banner above the preview.`
+      : "",
+    userEdits.taken.size || userEdits.conflicts.size ? `Codaq took in your edits to ${[...userEdits.taken, ...userEdits.conflicts].join(", ")} while it worked${userEdits.conflicts.size ? ` and re-applied its own changes to ${[...userEdits.conflicts].join(", ")} on top of yours` : ""}.` : "",
     mergeConflicts.length ? `You edited ${mergeConflicts.join(", ")} while this task ran. Your version was kept and ${mergeConflicts.length === 1 ? "Codaq's change to it was" : "Codaq's changes to them were"} not applied — ask again if you still want it.` : "",
   ].filter(Boolean);
   // Problems the app already had before this task: told, not silently "fixed" or hidden.
@@ -1406,7 +1521,7 @@ export async function runToolAgent(
   const thisRaw = result.rawMicro + result.securityFix.rawMicro + router.rawMicro + wsCharge.rawMicro + review.rawMicro + media.rawMicro;
   const taskTotals = { parts: part, chargedMicro: prior.chargedMicro + settled.chargedMicro, rawMicro: prior.rawMicro + thisRaw, ms: prior.ms + (Date.now() - startedAt) };
   const withinBudget = taskTotals.chargedMicro < Math.round((longCfg?.longTaskMaxUsd ?? 15) * 1_000_000);
-  let next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[] } | null = null;
+  let next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[]; draftId?: string } | null = null;
   const continueArgs = { enabled: maxParts > 1, stopped: result.stopped, part, maxParts, agent: route.mode === "agent", readOnly, securityOnly: freeTask, progress: changed.length + ctx.deleted.size > 0, withinBudget };
   // Diagnosable: a part that stopped for time and didn't continue says which condition stopped it.
   if (result.stopped === "time" && !shouldContinue(continueArgs)) console.log(JSON.stringify({ event: "LONG_TASK_NOT_CONTINUED", generationId: job.generationId, capability: capability("longTasks"), configParts: longCfg?.longTaskParts ?? null, ...continueArgs }));
@@ -1417,9 +1532,10 @@ export async function runToolAgent(
       part: part + 1,
       maxParts,
       changed,
+      ...(heldDraft ? { draftId: heldDraft.draftId } : {}),
       handoff: handoffText({ part, maxParts, plan: result.plan, finalText: result.finalText, changed, deleted: [...ctx.deleted], activity: activityLog, failures: result.verification?.failures ?? [], unread, files: ctx.files }),
     };
-    notes.unshift(`This task needed more time. Everything so far is saved${version !== undefined ? ` (version ${version})` : ""}, and Codaq is carrying on with part ${next.part} of up to ${maxParts}.`);
+    notes.unshift(`This task needed more time. Everything so far is ${heldDraft ? "kept as a draft (its checks don't pass yet)" : `saved${version !== undefined ? ` (version ${version})` : ""}`}, and Codaq is carrying on with part ${next.part} of up to ${maxParts}.`);
   }
   // Out of time with nothing more to come: say so, never a bare "Done." (the long-task eval showed it).
   if (!next && result.stopped === "time" && !userStopped) {
@@ -1448,6 +1564,8 @@ export async function runToolAgent(
     ...(userStopped && version === undefined ? { savedFiles: false } : {}),
     ...(result.verification?.report.backend ? { backend: result.verification.report.backend } : {}),
     ...(media.designs.length ? { designs: media.designs } : {}),
+    ...(heldDraft ? { draft: heldDraft, savedFiles: false } : {}),
+    ...(userEdits.taken.size || userEdits.conflicts.size ? { liveEdits: { taken: [...userEdits.taken], conflicts: [...userEdits.conflicts] } } : {}),
     build: web
       ? { status: (result.verification?.report.build as string[] | undefined)?.length ? ("failed" as const) : ("passed" as const), errors: ((result.verification?.report.build as string[]) ?? []).slice(0, 10), warnings: 0 }
       : { status: "not-applicable" as const, errors: [], warnings: 0 },
@@ -1747,8 +1865,8 @@ export function withRules(rules: string | undefined, text: string): string {
  * Long tasks: queues the next part (a fresh worker with the full time limit) and moves every
  * editor that followed this part onto it, so the user sees it carry on without doing anything.
  */
-async function startNextPart(job: AgentJob, next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[]; prior: { chargedMicro: number; rawMicro: number; ms: number } }, route: RouteDecision, followers: string[]) {
-  const continuation: Continuation = { part: next.part, taskId: job.continuation?.taskId ?? job.generationId, route: `${route.intent} ${route.complexity}`, handoff: next.handoff, recent: [...new Set([...next.changed, ...(job.continuation?.recent ?? [])])].slice(0, 80), maxParts: next.maxParts, from: job.generationId, prior: next.prior };
+async function startNextPart(job: AgentJob, next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[]; draftId?: string; prior: { chargedMicro: number; rawMicro: number; ms: number } }, route: RouteDecision, followers: string[]) {
+  const continuation: Continuation = { part: next.part, taskId: job.continuation?.taskId ?? job.generationId, route: `${route.intent} ${route.complexity}`, handoff: next.handoff, recent: [...new Set([...next.changed, ...(job.continuation?.recent ?? [])])].slice(0, 80), maxParts: next.maxParts, from: job.generationId, prior: next.prior, ...(next.draftId ? { draftId: next.draftId } : {}) };
   const nextJob = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: next.generationId, projectId: job.projectId, prompt: job.prompt, model: job.requestedModel ?? "auto", autonomy: job.autonomy, continuation, ...(job.spec ? { specOnly: true } : {}), ...(job.specTask ? { specTask: true } : {}), ...(job.displayPrompt ? { displayPrompt: job.displayPrompt } : {}) };
   try {
     await startLive({ generationId: next.generationId, projectId: job.projectId, sub: job.sub, prompt: job.displayPrompt ?? job.prompt, connectionId: job.connectionId, alsoConnections: followers });
