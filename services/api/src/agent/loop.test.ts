@@ -229,6 +229,39 @@ describe("agent loop", () => {
     expect(r.verification?.ok).toBe(false);
   });
 
+  it("keeps the better version when the last repair round makes things worse (ship best)", async () => {
+    const ctx = context({ "src/App.jsx": "v1" });
+    let checks = 0;
+    // v1: 1 problem. Repair 1 (v2): 1 problem. Repair 2 (v3): 3 problems.
+    const verify = async (): Promise<Verification> => {
+      checks++;
+      return checks < 3 ? { ok: false, failures: ["overlap"], report: {} } : { ok: false, failures: ["overlap", "blank page", "runtime error"], report: {} };
+    };
+    const { converse } = scripted([
+      { text: "<summary>Built it.</summary>" },
+      { tools: [{ name: "read_file", input: { path: "src/App.jsx" } }] },
+      { tools: [{ name: "write_file", input: { path: "src/App.jsx", content: "v2" } }] },
+      { text: "<summary>Fixed.</summary>" },
+      { tools: [{ name: "write_file", input: { path: "src/App.jsx", content: "v3" } }] },
+      { text: "<summary>Fixed again.</summary>" },
+    ]);
+    const r = await runAgentLoop({ system: "s", history: [], userText: "build" }, deps({ converse, ctx, verify }));
+    expect(r.repairRounds).toBe(2);
+    expect(r.keptBest).toBe(true);
+    expect(ctx.files["src/App.jsx"]).toBe("v1"); // the first version with the fewest problems
+    expect(r.verification?.failures).toEqual(["overlap"]);
+    expect(r.finalText).toMatch(/kept the earlier version.*<\/summary>$/s);
+  });
+
+  it("doesn't restore anything when the last round is no worse", async () => {
+    const ctx = context({ "src/App.jsx": "v1" });
+    const verify = async (): Promise<Verification> => ({ ok: false, failures: ["overlap"], report: {} });
+    const { converse } = scripted([{ text: "<summary>a</summary>" }, { tools: [{ name: "read_file", input: { path: "src/App.jsx" } }] }, { tools: [{ name: "write_file", input: { path: "src/App.jsx", content: "v2" } }] }, { text: "<summary>b</summary>" }, { text: "<summary>c</summary>" }]);
+    const r = await runAgentLoop({ system: "s", history: [], userText: "x" }, deps({ converse, ctx, verify }));
+    expect(r.keptBest).toBeUndefined();
+    expect(ctx.files["src/App.jsx"]).toBe("v2");
+  });
+
   it("stops a loop that keeps repeating the same failing step", async () => {
     const { ws } = fakeWorkspace(() => ({ exitCode: 1, stderr: "nope" }));
     const ctx = context({}, ws);

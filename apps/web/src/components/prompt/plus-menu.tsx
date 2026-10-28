@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, ClipboardList, GitPullRequest, Paperclip, Plus } from "lucide-react";
+import { Check, ClipboardList, GitPullRequest, ListChecks, Paperclip, Plus } from "lucide-react";
 import { cn } from "@codaq/ui";
 
 /**
@@ -13,6 +13,8 @@ export function PlusMenu({
   attachDisabled,
   planMode,
   onPlanModeChange,
+  specMode,
+  onSpecModeChange,
   onRepo,
   disabled,
 }: {
@@ -21,6 +23,9 @@ export function PlusMenu({
   /** Paid plans only: omit to hide Plan mode. */
   planMode?: boolean;
   onPlanModeChange?: (v: boolean) => void;
+  /** Paid plans only: omit to hide Spec mode. */
+  specMode?: boolean;
+  onSpecModeChange?: (v: boolean) => void;
   onRepo?: () => void;
   disabled?: boolean;
 }) {
@@ -38,7 +43,7 @@ export function PlusMenu({
       document.removeEventListener("keydown", esc);
     };
   }, [open]);
-  if (!onFiles && !onPlanModeChange && !onRepo) return null;
+  if (!onFiles && !onPlanModeChange && !onSpecModeChange && !onRepo) return null;
   const item = "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-white transition hover:bg-white/5 disabled:opacity-40";
   return (
     <div ref={ref} className="relative">
@@ -71,6 +76,16 @@ export function PlusMenu({
               {planMode && <Check className="size-4 text-pink" />}
             </button>
           )}
+          {onSpecModeChange && (
+            <button type="button" role="menuitemcheckbox" aria-checked={Boolean(specMode)} className={item} onClick={() => (setOpen(false), onSpecModeChange(!specMode))}>
+              <ListChecks className="size-4 text-slate-2" />
+              <span className="min-w-0 flex-1">
+                <span className="block">Spec mode</span>
+                <span className="block text-[11px] text-slate">Requirements, design and tasks, then build task by task</span>
+              </span>
+              {specMode && <Check className="size-4 text-pink" />}
+            </button>
+          )}
           {onRepo && (
             <button type="button" role="menuitem" className={item} onClick={() => (setOpen(false), onRepo())}>
               <GitPullRequest className="size-4 text-slate-2" /> Work on a repository
@@ -96,10 +111,11 @@ export function PlusMenu({
 }
 
 /** Shown next to "+" while Plan mode is on, so it's never a hidden state. Tap to turn it off. */
-export function PlanPill({ onOff }: { onOff: () => void }) {
+export function PlanPill({ onOff, label = "Plan" }: { onOff: () => void; label?: "Plan" | "Spec" }) {
+  const Icon = label === "Spec" ? ListChecks : ClipboardList;
   return (
-    <button type="button" onClick={onOff} title="Plan mode is on. Click to build directly." className="inline-flex items-center gap-1 rounded-full bg-pink/20 px-2.5 py-1 text-xs text-white ring-1 ring-pink/40">
-      <ClipboardList className="size-3.5" /> Plan <span className="text-white/60">×</span>
+    <button type="button" onClick={onOff} title={`${label} mode is on. Click to build directly.`} className="inline-flex items-center gap-1 rounded-full bg-pink/20 px-2.5 py-1 text-xs text-white ring-1 ring-pink/40">
+      <Icon className="size-3.5" /> {label} <span className="text-white/60">×</span>
     </button>
   );
 }

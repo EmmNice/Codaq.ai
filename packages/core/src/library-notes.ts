@@ -20,7 +20,7 @@ const NOTES: Note[] = [
   },
   {
     when: /\b(form|sign ?up|register|checkout|booking|contact|validation|react-hook-form|zod)\b/i,
-    text: 'Forms: react-hook-form ^7.54 (useForm, register, handleSubmit, formState.errors) with zod ^3.24 + @hookform/resolvers ^3.9 (zodResolver) for validation. Show the error under each field and a clear success state after submit.',
+    text: 'Forms: react-hook-form ^7.91 (useForm, register, handleSubmit, formState.errors) with zod ^4.6 + @hookform/resolvers ^6 (zodResolver; zod 3 has a High advisory and blocks publishing) for validation. Show the error under each field and a clear success state after submit.',
   },
   {
     when: /\b(date|calendar|schedule|booking|appointment|event|deadline|date-fns|dayjs)\b/i,

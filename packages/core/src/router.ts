@@ -68,6 +68,9 @@ Rules:
 - "Can you…/do you support…/could Codaq…" about a technology, hosting or deployment is a question, even when it mentions building ("if you build me a Python API, can you deploy it to Vercel?"). "Can you add a login page" is build.
 - "Can you make/run/do/design/create X for me" that names a concrete thing to make is build, however it is worded ("can you run a newspaper design for me for Spiderman", "could you do a menu for my restaurant", "I need a site for my salon").
 - Do not assume a build just because the project is empty.
+- A message that asks Codaq to look something up (search the web, read a URL, check a package's docs) AND
+  then put it in the project (add, write or update a file, a README, a config, code) is change or build,
+  not question ("read this URL and add a .gitignore from it", "search for the Tailwind setup and add it to the README").
 
 size (effort needed): light | standard | heavy`;
 
@@ -263,6 +266,15 @@ export function isExternalAction(prompt: string): boolean {
   return EXTERNAL_SERVICE.test(p.replace(/\b(railway|supabase|neon|vercel|netlify|cloudflare|database)\b/gi, (m) => m.toLowerCase())) && EXTERNAL_VERB.test(p);
 }
 
+const LOOKUP = /\b(search( the web| online)?|look up|look it up|google|read|fetch|open|check|browse|follow)\b/i;
+const THEN_CHANGE = /\b(then|and( then)?|,)\s+(please\s+)?(add|write|update|put|create|insert|save|document|apply|use (it|that|them) (to|in))\b[^?!\n]{0,160}?(readme|\.?gitignore|\b(file|config|package\.json|project|code|app|page|component|docs?|section|notes?)\b)/i;
+/** A request that looks something up and then changes the project with what it found. */
+export function isLookupThenChange(prompt: string): boolean {
+  const p = prompt.trim();
+  if (QUESTION_START.test(p) && /\?\s*$/.test(p)) return false;
+  return LOOKUP.test(p) && THEN_CHANGE.test(p);
+}
+
 export function decideRoute(input: {
   requestedModel?: string | null;
   classifierOutput?: string | null;
@@ -306,6 +318,9 @@ export function decideRoute(input: {
   // Making or editing an image or a design (poster, social post, background removal…) needs the
   // agent's design tools; chat can only describe it.
   if ((finalIntent === "question" || finalIntent === "conversation" || finalIntent === "clarify") && isMediaRequest(input.prompt)) finalIntent = input.fileCount > 0 ? "change" : "build";
+  // "Search the web for X, then add it to the README", "read this URL and add a .gitignore from it":
+  // the lookup is a step of a change (agent web tools), not a question to answer in chat.
+  if ((finalIntent === "question" || finalIntent === "conversation") && isLookupThenChange(input.prompt)) finalIntent = input.fileCount > 0 ? "change" : "build";
   // "Turn this into a pitch deck", "now make launch graphics": a new piece of work made from the
   // project. The classifier sometimes reads it as a plan to discuss (live: it answered that decks
   // can't be built); it's work for the agent, unless it's phrased as a question.
