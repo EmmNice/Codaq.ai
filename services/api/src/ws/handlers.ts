@@ -16,7 +16,8 @@ import { DAY, HOUR, hit, MINUTE, slidingHit } from "../lib/rate.js";
 import { getSecurityReport } from "../lib/security-reports.js";
 import { send, sendTo } from "../lib/ws.js";
 import { attach, startLive } from "../lib/live.js";
-import { pendingSecretRequest, putDecision, putSteer, resolveSecretRequest, type SecretOutcome } from "../lib/interaction.js";
+import { holdDetails, pendingSecretRequest, putDecision, putDetails, putSteer, resolveSecretRequest, type SecretOutcome } from "../lib/interaction.js";
+import { cleanDetails } from "@codaq/core";
 import { MAX_VALUE, ProjectEnvError, setProjectVar } from "../lib/project-env.js";
 import { cancelKey, type GenerateJob } from "../worker/generate.js";
 import { isModelEnabled, platformConfig } from "../lib/platform-config.js";
@@ -98,6 +99,16 @@ const Steer = z.object({ action: z.literal("steer"), generationId: z.string().mi
 /** The user's answer to a permission request. */
 const Permission = z.object({ action: z.literal("permission"), generationId: z.string().min(1).max(64), requestId: z.string().regex(/^[\w-]{4,64}$/), decision: z.enum(["approved", "denied"]) });
 /** The user's answer to request_secret: the value (stored encrypted here, never sent to the worker) or null to skip. */
+/** Answer to a business-details request (brand name, address, phone…), or skip. */
+export const Details = z.object({
+  action: z.literal("details"),
+  generationId: z.string().min(1).max(64),
+  requestId: z.string().regex(/^[\w-]{4,64}$/),
+  values: z.record(z.string().max(40), z.string().max(300)).optional(),
+  skip: z.boolean().optional(),
+  /** The user started typing: hold the countdown (once, server-limited). */
+  hold: z.boolean().optional(),
+});
 export const Secret = z.object({
   action: z.literal("secret"),
   generationId: z.string().min(1).max(64),
@@ -227,6 +238,16 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
   const perm = Permission.safeParse(body);
   if (perm.success) {
     await putDecision(sub, perm.data.generationId, perm.data.requestId, perm.data.decision);
+    return ok;
+  }
+  const details = Details.safeParse(body);
+  if (details.success) {
+    if (details.data.hold) {
+      await holdDetails(sub, details.data.generationId, details.data.requestId);
+      return ok;
+    }
+    const values = cleanDetails(details.data.values ?? {});
+    await putDetails(sub, details.data.generationId, details.data.requestId, { values, skip: Boolean(details.data.skip) || Object.keys(values).length === 0 });
     return ok;
   }
   const secret = Secret.safeParse(body);

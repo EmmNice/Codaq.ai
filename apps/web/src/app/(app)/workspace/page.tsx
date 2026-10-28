@@ -15,7 +15,8 @@ import { zipSync, strToU8 } from "fflate";
 import { cn, LogoMark, Select, Spinner } from "@codaq/ui";
 import { CreditBadge } from "@/components/app/credit-badge";
 import { useSession } from "@/components/app/session";
-import { AgentPanel, type Notice, type PendingPermission, type PendingQuestion, type PendingSecret, type SteerItem, type StreamState } from "@/components/workspace/agent-panel";
+import { AgentPanel, type Notice, type PendingDetails, type PendingPermission, type PendingQuestion, type PendingSecret, type SteerItem, type StreamState } from "@/components/workspace/agent-panel";
+import { BusinessBanner } from "@/components/workspace/business-banner";
 import { useAutonomy, useAutonomyChosen, useAutoPreview, useModelChoice, usePlanDefault, useSendBehavior } from "@/lib/agent-prefs";
 import { chooseAutonomy } from "@/components/app/autonomy-choice";
 import dynamic from "next/dynamic";
@@ -108,6 +109,7 @@ function Workspace() {
   const steersRef = useRef<SteerItem[]>([]);
   const [permission, setPermission] = useState<PendingPermission | null>(null);
   const [question, setQuestion] = useState<PendingQuestion | null>(null);
+  const [bizDetails, setBizDetails] = useState<PendingDetails | null>(null);
   const [secret, setSecret] = useState<PendingSecret | null>(null);
   const [autonomy, setAutonomy] = useAutonomy();
   const autonomyRef = useRef(autonomy);
@@ -228,6 +230,7 @@ function Workspace() {
       for (const r of m.pending) {
         if (r.type === "permission_request") setPermission({ requestId: String(r.requestId), kind: String(r.kind), title: String(r.title), detail: String(r.detail), expiresAt: String(r.expiresAt) });
         if (r.type === "question") setQuestion({ requestId: String(r.requestId), question: String(r.question), options: (r.options as string[]) ?? [], expiresAt: String(r.expiresAt) });
+        if (r.type === "details_request") setBizDetails({ requestId: String(r.requestId), fields: (r.fields as PendingDetails["fields"]) ?? [], seconds: Number(r.seconds) || 15, expiresAt: String(r.expiresAt) });
         if (r.type === "secret_request") setSecret({ requestId: String(r.requestId), name: String(r.name), description: String(r.description), link: r.link as string | undefined, expiresAt: String(r.expiresAt) });
       }
       setStarting(null);
@@ -247,6 +250,7 @@ function Workspace() {
         streamText.current = "";
         setPermission(null);
         setQuestion(null);
+        setBizDetails(null);
         setSecret(null);
         updateSteers([]);
       }
@@ -302,10 +306,10 @@ function Workspace() {
         return;
       }
       // The agent needs the person: a chime (if on) and a browser notification when the tab is hidden.
-      if (m.type === "permission_request" || m.type === "question" || m.type === "secret_request") {
+      if (m.type === "permission_request" || m.type === "question" || m.type === "secret_request" || m.type === "details_request") {
         playChime();
         desktopNotify(
-          m.type === "question" ? "Codaq has a question" : m.type === "secret_request" ? "Codaq needs a key" : "Codaq needs your permission",
+          m.type === "question" ? "Codaq has a question" : m.type === "secret_request" ? "Codaq needs a key" : m.type === "details_request" ? "Codaq needs your business details" : "Codaq needs your permission",
           "Open Codaq to answer so the agent can keep working.",
           `${location.pathname}${location.search}`,
         );
@@ -343,6 +347,14 @@ function Workspace() {
       }
       if (m.type === "secret_resolved") {
         setSecret((s) => (s?.requestId === m.requestId ? null : s));
+        return;
+      }
+      if (m.type === "details_request") {
+        setBizDetails({ requestId: m.requestId, fields: m.fields, seconds: m.seconds, expiresAt: m.expiresAt });
+        return;
+      }
+      if (m.type === "details_resolved") {
+        setBizDetails((d) => (d?.requestId === m.requestId ? null : d));
         return;
       }
       if (m.type === "question") {
@@ -387,6 +399,7 @@ function Workspace() {
         setBalance(m.balanceMicro);
         setPermission(null);
         setQuestion(null);
+        setBizDetails(null);
         setSecret(null);
         updateSteers([]);
         streamText.current = "";
@@ -399,6 +412,7 @@ function Workspace() {
         setBalance(m.balanceMicro);
         setPermission(null);
         setQuestion(null);
+        setBizDetails(null);
         setSecret(null);
         // Messages the task didn't get to (it finished first, or it was a chat reply) become the next request.
         // Only messages that never reached the task: one it received ("sent") was read at its next step,
@@ -440,6 +454,7 @@ function Workspace() {
         updateStream(null);
         setPermission(null);
         setQuestion(null);
+        setBizDetails(null);
         setSecret(null);
         updateSteers([]);
         streamText.current = "";
@@ -519,6 +534,7 @@ function Workspace() {
       updateSteers([]);
       setPermission(null);
       setQuestion(null);
+        setBizDetails(null);
       setSecret(null);
       updateStream(s);
       if (autoPreview) setTab("preview");
@@ -996,6 +1012,17 @@ function Workspace() {
             steers={steers}
             permission={permission}
             question={question}
+            details={bizDetails}
+            onBusinessDetails={(requestId, values) => {
+              const id = streamRef.current?.generationId;
+              if (!id) return;
+              if (values === "hold") {
+                void socket.current?.send({ action: "details", generationId: id, requestId, hold: true });
+                return;
+              }
+              void socket.current?.send({ action: "details", generationId: id, requestId, ...(values ? { values } : { skip: true }) });
+              setBizDetails((d) => (d?.requestId === requestId ? { ...d, sending: true } : d));
+            }}
             secret={secret}
             onSecret={(requestId, value) => {
               const id = streamRef.current?.generationId;
@@ -1060,7 +1087,9 @@ function Workspace() {
           <div className="relative min-h-0 flex-1">
             <div className={cn("absolute inset-0", tab !== "preview" && "invisible")}>
               <div className="flex h-full">
-                <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <BusinessBanner files={files} disabled={Boolean(stream) || !can(project?.role ?? "owner", "edit")} onSave={(next) => commitVisual(next)} />
+                  <div className="min-h-0 flex-1">
                   <Preview
                     files={previewFiles}
                     badge={!(me.limits.removeBadge && project?.hideBadge === true)}
@@ -1100,6 +1129,7 @@ function Workspace() {
                       ) : null
                     }
                   />
+                  </div>
                 </div>
                 {visualMode && canVisualEdit && !stream && (
                   <div className="hidden lg:flex">
