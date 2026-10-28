@@ -119,7 +119,7 @@ function Workspace() {
   // Ask first / Autonomous and Plan mode are paid features (the server enforces it too).
   const paid = me.plan !== "FREE";
   const autonomyChosen = useAutonomyChosen();
-  const [planDefault] = usePlanDefault();
+  const [planDefault, setPlanDefault] = usePlanDefault();
   const [sendBehavior] = useSendBehavior();
   const [autoPreview] = useAutoPreview();
   const [model, setModel] = useModelChoice();
@@ -1161,7 +1161,7 @@ function Workspace() {
                 modelRef.current,
               );
             }}
-            onPlanModeChange={paid ? setPlanMode : undefined}
+            onPlanModeChange={paid ? (on) => { setPlanMode(on); setPlanDefault(on); } : undefined}
             specMode={specMode}
             onSpecModeChange={paid ? setSpecMode : undefined}
             specs={specs}
