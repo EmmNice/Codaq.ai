@@ -79,4 +79,6 @@ export interface FigmaNode {
   characters?: string;
   style?: FigmaTypeStyle;
   fillGeometry?: { path: string; windingRule?: "NONZERO" | "EVENODD" | string }[];
+  /** Outline of the stroke as a fill shape (geometry=paths): how line icons are drawn. */
+  strokeGeometry?: { path: string; windingRule?: "NONZERO" | "EVENODD" | string }[];
 }

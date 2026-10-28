@@ -87,7 +87,7 @@ function box(node: FigmaNode): FigmaRect | null {
 }
 
 /** For a frame without auto layout: a column/row if its children don't overlap on that axis. */
-export function inferStack(parent: FigmaNode, kids: FigmaNode[]): { axis: "row" | "col"; gap: number; pad: { t: number; r: number; b: number; l: number }; center: boolean } | null {
+export function inferStack(parent: FigmaNode, kids: FigmaNode[]): { axis: "row" | "col"; gap: number; pad: { t: number; r: number; b: number; l: number }; center: boolean; pushAfter: number[] } | null {
   const pb = box(parent);
   const boxes = kids.map(box);
   if (!pb || kids.length < 2 || boxes.some((b) => !b)) return null;
@@ -119,9 +119,14 @@ export function inferStack(parent: FigmaNode, kids: FigmaNode[]): { axis: "row" 
         : { l: first.x - pb.x, r: pb.x + pb.width - (last.x + last.width), t: minCross - pb.y, b: pb.y + pb.height - maxCross };
     const mid = axis === "col" ? pb.x + pb.width / 2 : pb.y + pb.height / 2;
     const center = bs.every((b) => Math.abs((axis === "col" ? b.x + b.width / 2 : b.y + b.height / 2) - mid) < 2) && bs.some((b) => (axis === "col" ? b.width : b.height) < (axis === "col" ? pb.width : pb.height) - 4);
+    // A gap far larger than the usual one (logo … nav links) is a push, not spacing: the child after
+    // it gets margin-auto, so the group sits at the far end as in the design.
+    const pushAfter = gaps.map((g, k) => (g > Math.max(48, gap * 3) ? k : -1)).filter((k) => k >= 0);
+    const usual = gaps.filter((_, k) => !pushAfter.includes(k)).sort((a, z) => a - z);
+    const gapUsed = pushAfter.length ? (usual[Math.floor(usual.length / 2)] ?? 0) : gap;
     // Reorder children to reading order on the main axis.
     kids.splice(0, kids.length, ...order.map((o) => kids[o.i]!));
-    return { axis, gap, pad: { t: Math.max(0, pad.t), r: Math.max(0, pad.r), b: Math.max(0, pad.b), l: Math.max(0, pad.l) }, center };
+    return { axis, gap: gapUsed, pad: { t: Math.max(0, pad.t), r: Math.max(0, pad.r), b: Math.max(0, pad.b), l: Math.max(0, pad.l) }, center, pushAfter };
   }
   return null;
 }
@@ -257,21 +262,42 @@ function renderNode(node: FigmaNode, depth: number, parentAxis: Axis, ctx: Ctx, 
     ctx.stats.textNodes++;
     const text = (node.characters ?? "").slice(0, FIGMA_LIMITS.maxTextLength);
     const tag = node.name.toLowerCase().startsWith("link") ? "a" : textTag(node.style?.fontSize ?? 16);
-    const classes = [...extra, ...sizingClasses(node, parentAxis, true), ...textClasses(node, ctx), ...fillClasses(node, ctx, true), ...decorationClasses(node, true)];
+    // Single-line text in the design stays on one line: browser fonts are often a little wider than
+    // Figma's, which otherwise breaks short labels ("1 lb") onto two lines.
+    const tb = box(node);
+    const lineH = node.style?.lineHeightPx ?? (node.style?.fontSize ?? 16) * 1.3;
+    const oneLine = !text.includes("\n") && tb !== null && tb.height < lineH * 1.6;
+    const classes = [...extra, ...sizingClasses(node, parentAxis, true), ...textClasses(node, ctx), ...fillClasses(node, ctx, true), ...decorationClasses(node, true), ...(oneLine ? ["whitespace-nowrap"] : [])];
     const lines = text.split(/\r?\n/);
     const body = lines.map((l) => (l ? jsxText(l) : "")).join("<br />");
     return `${pad}<${tag}${tag === "a" ? ' href="#"' : ""}${cls(classes)}>${body}</${tag}>`;
   }
 
+  // A line (divider): a bar as thick as its stroke, centred on the line like Figma draws it.
+  const lb = box(node);
+  if (node.type === "LINE" && lb) {
+    const stroke = visiblePaints(node.strokes).find((x) => x.type === "SOLID" && x.color);
+    const w = Math.max(1, node.strokeWeight ?? 1);
+    const vertical = lb.width < 1 && lb.height > 0;
+    const size = vertical ? [`w-[${px(w)}px]`, `h-[${px(lb.height)}px]`, `-ml-[${px(w / 2)}px]`] : [`h-[${px(w)}px]`, lb.width ? `w-[${px(lb.width)}px]` : "w-full", `-mt-[${px(w / 2)}px]`];
+    return `${pad}<div role="separator"${cls([...extra, ...size, ...(stroke ? [colorToken("bg", figmaHex(stroke.color!, stroke.opacity ?? 1))] : ["bg-gray-200"])])} />`;
+  }
   const isVector = ["VECTOR", "BOOLEAN_OPERATION", "STAR", "LINE", "REGULAR_POLYGON"].includes(node.type) || (node.type === "ELLIPSE" && node.fillGeometry?.length);
   const b = box(node);
-  if (isVector && b && node.fillGeometry?.length) {
+  const vectorShapes = (n: FigmaNode) => (visiblePaints(n.fills).length ? (n.fillGeometry ?? []) : []).length + (visiblePaints(n.strokes).length ? (n.strokeGeometry ?? []) : []).length;
+  if ((isVector || node.type === "VECTOR") && b && vectorShapes(node)) {
     ctx.stats.vectors++;
-    const fill = visiblePaints(node.fills).find((p) => p.type === "SOLID" && p.color);
-    const color = fill ? figmaHex(fill.color!, fill.opacity ?? 1) : "currentColor";
-    const paths = node.fillGeometry
-      .filter((g) => g.path.length <= FIGMA_LIMITS.maxPathLength && SAFE_PATH.test(g.path))
-      .map((g) => `<path d="${g.path}" fill="${color}"${g.windingRule === "EVENODD" ? ' fillRule="evenodd" clipRule="evenodd"' : ""} />`);
+    const paint = (list?: FigmaPaint[]) => {
+      const p = visiblePaints(list).find((x) => x.type === "SOLID" && x.color);
+      return p ? figmaHex(p.color!, p.opacity ?? 1) : "currentColor";
+    };
+    const shape = (g: { path: string; windingRule?: string }, color: string) => `<path d="${g.path}" fill="${color}"${g.windingRule === "EVENODD" ? ' fillRule="evenodd" clipRule="evenodd"' : ""} />`;
+    const safe = (list?: { path: string; windingRule?: string }[]) => (list ?? []).filter((g) => g.path.length <= FIGMA_LIMITS.maxPathLength && SAFE_PATH.test(g.path));
+    // Paths are relative to the node's own box. Stroke outlines are filled with the stroke colour.
+    const paths = [
+      ...(visiblePaints(node.fills).length ? safe(node.fillGeometry).map((g) => shape(g, paint(node.fills))) : []),
+      ...(visiblePaints(node.strokes).length ? safe(node.strokeGeometry).map((g) => shape(g, paint(node.strokes))) : []),
+    ];
     if (paths.length) {
       return `${pad}<svg${cls([...extra, ...sizingClasses(node, parentAxis, false).filter((c) => !/^[wh]-/.test(c)), "shrink-0"])} width="${px(b.width)}" height="${px(b.height)}" viewBox="0 0 ${px(b.width)} ${px(b.height)}" fill="none" aria-hidden="true">${paths.join("")}</svg>`;
     }
@@ -320,7 +346,9 @@ function renderNode(node: FigmaNode, depth: number, parentAxis: Axis, ctx: Ctx, 
       classes.push("flex", axis === "row" ? "flex-row" : "flex-col");
       if (stack.gap) classes.push(`gap-${spacingFromPx(px(stack.gap))}`);
       classes.push(...paddingClasses(stack.pad.t, stack.pad.r, stack.pad.b, stack.pad.l));
-      classes.push(stack.center ? "items-center" : "items-start");
+      classes.push(stack.center ? "items-center" : axis === "row" ? "items-center" : "items-start");
+      const pushed = new Set(stack.pushAfter.map((k) => flowKids[k + 1]).filter(Boolean));
+      if (pushed.size) childExtra = (c) => (pushed.has(c) ? [axis === "row" ? "ml-auto" : "mt-auto"] : []);
     } else if (flowKids.length === 1 && pb && box(flowKids[0]!)) {
       // One child: padding around it.
       const cb = box(flowKids[0]!)!;
@@ -337,18 +365,46 @@ function renderNode(node: FigmaNode, depth: number, parentAxis: Axis, ctx: Ctx, 
       };
     }
   }
-  if (absKids.length && !classes.includes("relative")) classes.push("relative");
+  // An absolutely placed frame is already a positioning context; adding "relative" would override
+  // "absolute" (Tailwind orders relative after absolute) and drop it into the normal flow.
+  const placed = classes.includes("absolute");
+  if (placed) {
+    for (let i = classes.length - 1; i >= 0; i--) if (classes[i] === "relative") classes.splice(i, 1);
+  } else if (absKids.length && !classes.includes("relative")) classes.push("relative");
 
   if (depth === 0) {
     // The root frame fills the page up to its designed width, then centres.
-    if (b) classes.push("w-full", `max-w-[${px(b.width)}px]`, "mx-auto");
+    if (b) {
+      // Fixed-size canvas (absolute layout): keep its size, centred. Flow layout: fill up to the designed width.
+      const fixed = classes.some((c) => /^w-\[/.test(c));
+      // A fixed canvas never widens the page on small screens: it scrolls inside itself instead.
+      classes.push(...(fixed ? ["mx-auto", "max-w-full", "overflow-x-auto", "overflow-y-hidden"] : ["w-full", `max-w-[${px(b.width)}px]`, "mx-auto"]));
+    }
   } else classes.push(...sizingClasses(node, parentAxis, false));
   classes.push(...fillClasses(node, ctx, false), ...decorationClasses(node, false));
 
-  if (tag === "input") {
-    const placeholder = attr(kids.find((k) => k.type === "TEXT")?.characters ?? node.name);
-    return `${pad}<input type="text" placeholder="${placeholder}" aria-label="${placeholder || "Input"}"${cls(classes)} />`;
+  // A field frame holding only text becomes an <input>: the text is its value (Figma shows what's
+  // typed). A field with an icon or other parts stays a box, so nothing in the design is lost.
+  if (tag === "input" && kids.length > 0 && kids.every((k) => k.type === "TEXT")) {
+    const t = kids[0]!;
+    const value = attr(t.characters ?? "");
+    const label = attr(node.name) || "Input";
+    const tb = box(t);
+    // Its own box: the field's size, the text's inset as padding, the field's fill and border.
+    const own = [
+      ...extra,
+      ...(depth === 0 ? [] : sizingClasses(node, parentAxis, false)),
+      ...(b && !node.layoutSizingHorizontal ? [`w-[${px(b.width)}px]`] : []),
+      ...(b ? [`h-[${px(b.height)}px]`] : []),
+      ...(b && tb ? [`pl-${spacingFromPx(px(Math.max(0, tb.x - b.x)))}`] : []),
+      ...fillClasses(node, ctx, false),
+      ...decorationClasses(node, false),
+      ...textClasses(t, ctx),
+      ...fillClasses(t, ctx, true),
+    ];
+    return `${pad}<input type="text" defaultValue="${value}" aria-label="${label}"${cls(own)} />`;
   }
+  const finalTag = tag === "input" ? "div" : tag;
   const pb = box(node);
   const rendered = [
     ...flowKids.map((c) => renderNode(c, depth + 1, axis, ctx, childExtra(c))),
@@ -357,12 +413,12 @@ function renderNode(node: FigmaNode, depth: number, parentAxis: Axis, ctx: Ctx, 
       return renderNode(c, depth + 1, null, ctx, pb && cb ? ["absolute", `left-[${px(cb.x - pb.x)}px]`, `top-[${px(cb.y - pb.y)}px]`] : []);
     }),
   ].filter(Boolean);
-  const open = `<${tag}${tag === "button" ? ' type="button"' : tag === "a" ? ' href="#"' : ""}${cls(classes)}`;
+  const open = `<${finalTag}${finalTag === "button" ? ' type="button"' : finalTag === "a" ? ' href="#"' : ""}${finalTag === "div" && tag === "input" ? ` role="group" aria-label="${attr(node.name) || "Field"}"` : ""}${cls(classes)}`;
   if (!rendered.length) {
     const isImage = visiblePaints(node.fills).some((p) => p.type === "IMAGE");
     return `${pad}${open}${isImage ? ` role="img" aria-label="${attr(node.name) || "Image"}"` : ""} />`;
   }
-  return `${pad}${open}>\n${rendered.join("\n")}\n${pad}</${tag}>`;
+  return `${pad}${open}>\n${rendered.join("\n")}\n${pad}</${finalTag}>`;
 }
 
 export function figmaToReact(root: FigmaNode, opts: { name?: string } = {}): FigmaConversion {
