@@ -66,8 +66,21 @@ const GUARD = /\b(require(User|Admin|Auth|Role|Staff|Login|Session)|authenticate
 const SENSITIVE_PATH = /\/(admin|dashboard|users?|accounts?|orders?|payments?|invoices?|bookings?|students?|members?|staff|settings|reports?|customers?|transactions?|withdraw\w*|payouts?|refunds?|wallet)\b/i;
 const PUBLIC_PATH = /\/(auth|login|signin|signup|register|otp|verify|webhooks?|health|track|public|products|menu|catalog(ue)?|availability)\b/i;
 
+/**
+ * Middleware the file defines from a guard, by any name: `const requireReception = requireRole("reception")`,
+ * `const staffOnly = authenticate(...)`. Without this, routes guarded by such names were reported as
+ * open (6 false criticals on one clinic build, which pushed the agent into needless security rounds).
+ */
+function localGuards(content: string): RegExp | null {
+  const names = [...content.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([A-Za-z_$][\w$.]*)\s*\(/g)].filter((m) => GUARD.test(m[2]!) || /^require[A-Z]/.test(m[2]!)).map((m) => m[1]!);
+  return names.length ? new RegExp(`\\b(${names.join("|")})\\b`) : null;
+}
+
 function routeChecks(path: string, content: string): GateFinding[] {
   const out: GateFinding[] = [];
+  const local = localGuards(content);
+  /** Any `requireSomething` middleware (requireReception, requireDoctor…) counts as a guard; `require(` (CommonJS) doesn't. */
+  const guarded = (rest: string) => GUARD.test(rest) || /\brequire[A-Z]\w*\b/.test(rest) || Boolean(local?.test(rest));
   // app.post("/api/admin/x", handler) | router.delete('/orders/:id', ...)
   const re = /\b(app|router|api|server|fastify)\.(get|post|put|patch|delete)\(\s*["'`]([^"'`]+)["'`]\s*,([^\n]*)/g;
   const fileGuarded = /\b(app|router)\.use\(\s*(require\w+|authenticate|verifyToken|auth\w*|protect\w*)\b/.test(content);
@@ -77,7 +90,7 @@ function routeChecks(path: string, content: string): GateFinding[] {
     const mutating = method !== "get";
     const sensitive = SENSITIVE_PATH.test(route!);
     if (!sensitive) continue;
-    if (GUARD.test(rest!) || fileGuarded) continue;
+    if (guarded(rest!) || fileGuarded) continue;
     // The handler itself may check (e.g. const user = await currentUser(req); if (!user) …).
     const after = content.slice(m.index!, m.index! + 900);
     if (/currentUser\(|req\.user\b|getUser\(|getSession\(|verify(Token|Jwt)?\(|jwt\.verify|auth\(\)|Unauthorized|401|403/.test(after)) continue;
@@ -100,7 +113,11 @@ function routeChecks(path: string, content: string): GateFinding[] {
           : mutating
             ? "Anyone can change data through this endpoint without signing in."
             : "Anyone can read this private data without signing in.",
-        fix: "Add a server-side guard to the route (e.g. requireUser / requireAdmin middleware) and check that the record belongs to the signed-in user.",
+        fix: admin
+          ? "Add a server-side guard to the route (e.g. requireAdmin middleware)."
+          : method === "get" || method === "post"
+            ? "If customers must use this without an account (booking, order tracking, looking up a booking with its reference and phone number), keep it public but rate-limit it (e.g. hit() or rateLimit in the handler) and require the reference and phone; never add a staff sign-in to it. Otherwise add a server-side guard (requireUser / requireRole) and check the record belongs to the signed-in user."
+            : "Add a server-side guard to the route (e.g. requireUser / requireRole middleware) and check that the record belongs to the signed-in user.",
         snippet: lineText(content, line),
       }),
     );
