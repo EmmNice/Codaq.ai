@@ -333,7 +333,7 @@ export function AgentPanel({
             <AgentReply
               clean={clean}
               live
-              timeline={stream.timeline}
+              timeline={paid ? stream.timeline : undefined}
               status={
                 stream.stopping
                   ? "Stopping…"
@@ -739,14 +739,14 @@ function Steps({ lines, live, clean }: { lines: string[]; live?: boolean; clean?
   const last = lines[lines.length - 1]!.replace(/^[+!?]\s*/, "");
   const reads = lines.filter((l) => /^\+?\s*(Reading|Searching|Looking|Checking|Testing|Choosing)/i.test(l.replace(/^[+!?]\s*/, ""))).length;
   return (
-    <div className={cn("overflow-hidden rounded-lg", clean ? "border-l-2 border-violet-400/70 bg-white/[0.04]" : "border border-line-soft bg-obsidian/60")}>
+    <div className={cn("overflow-hidden rounded-lg", clean ? "border-l-2 border-pink/70 bg-white/[0.04]" : "border border-line-soft bg-obsidian/60")}>
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[13px] text-slate-2 hover:text-white">
-        <Sparkles className={cn("size-3.5 shrink-0 text-violet-300", live && "animate-pulse")} />
+        <Sparkles className={cn("size-3.5 shrink-0 text-pink", live && "animate-pulse")} />
         <span className={cn("min-w-0 flex-1 truncate", live && "italic text-white/80")}>{live ? last : ""}</span>
-        <span className="shrink-0 text-xs text-violet-300">
+        <span className="shrink-0 text-xs text-pink">
           {live ? `Thinking (${lines.length})` : reads ? `Thought (${reads}) + Tools (${lines.length - reads})` : `Tools (${lines.length})`}
         </span>
-        <ChevronDown className={cn("size-3.5 shrink-0 text-violet-300 transition", !open && "-rotate-90")} />
+        <ChevronDown className={cn("size-3.5 shrink-0 text-pink transition", !open && "-rotate-90")} />
       </button>
       {open && (
         <ul className="max-h-64 space-y-1 overflow-y-auto border-t border-white/[0.06] px-3 py-2">
