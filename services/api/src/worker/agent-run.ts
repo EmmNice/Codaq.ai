@@ -99,6 +99,7 @@ import { REVIEW_MODEL, reviewDesign, type DesignReview } from "../agent/design-r
 import { detectVisualDefects, type VisualDefect } from "../agent/visual-defects.js";
 import { healFailures, judgeHeal, MAX_HEAL_DETECTIONS, type HealSnapshot } from "../agent/visual-heal.js";
 import { queryDocs } from "../agent/mcp-docs.js";
+import { unfinishedFiles } from "../agent/write-checks.js";
 import { createLogoKit, LOGO_MODEL, type LogoBrief } from "../agent/logo-kit.js";
 import { IMAGE_EDITS, IMAGE_MODEL, IMAGE_QUALITIES, MAX_IMAGES_PER_TASK, editImage, generateImage, imageChargeMicro, imageGenerationConfigured, readOwnAsset, storeAsset, type AspectRatio, type ImageEdit, type ImageQuality } from "../lib/image-gen.js";
 import { sharded } from "../lib/shards.js";
@@ -621,6 +622,8 @@ export async function runToolAgent(
     ask: (q) => ask(q),
     requestSecret,
   };
+  // Platform checks on every write (placeholders refused, build after each write, per-file ceiling).
+  if (capability("strictWrites")) ctx.strict = { attempts: new Map(), failingFiles: new Set() };
   // Component docs over MCP: only staff-allowlisted servers, only with the capability on.
   if (capability("componentDocs")) {
     const servers = (clipCfg?.docsServers ?? []).filter(Boolean);
@@ -782,6 +785,8 @@ export async function runToolAgent(
       report.skipped = readOnly ? "read-only request" : "no project changes";
       return { ok: true, failures: [], report };
     }
+    // A long file written in parts that was never finished: the rest of it is missing.
+    if (ctx.strict) for (const f of unfinishedFiles(ctx.files, ctx.changed)) failures.push(`${f} still ends with "// codaq:more": the rest of the file was never written. Finish it with edit_file and remove the marker.`);
     // Instant fixes first, so the platform never fails a build over a slip it can fix itself.
     const autoFixed = applyAutofix(ctx);
     if (autoFixed.length) {
@@ -996,7 +1001,7 @@ export async function runToolAgent(
   try {
    try {
     result = await runAgentLoop(
-      { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish"), designSystem: capability("visualEditor") }), history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
+      { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish"), designSystem: capability("visualEditor"), strictWrites: capability("strictWrites") }), history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
       {
         converse: async (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => {
           // E6: Stop also aborts the in-flight model call (a call can run for a minute), not just the next turn.
