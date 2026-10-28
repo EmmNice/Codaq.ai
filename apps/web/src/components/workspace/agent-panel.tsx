@@ -36,6 +36,8 @@ import { securityView, type BuildChecks, type Generation, type SecurityReport } 
 import { Markdown } from "./markdown";
 import type { TimelineItem } from "@codaq/core";
 import { Timeline } from "./timeline";
+import { SpecBar, SpecCard } from "./spec-card";
+import { specOfPaths, type SpecSummary } from "@codaq/core";
 
 export interface StreamState {
   generationId: string | null;
@@ -126,6 +128,10 @@ export function AgentPanel({
   onBuildPlan,
   onDetails,
   onStillBroken,
+  specMode = false,
+  onSpecModeChange,
+  specs = [],
+  onRunSpec,
 }: {
   generations: Generation[];
   stream: StreamState | null;
@@ -160,6 +166,13 @@ export function AgentPanel({
   onDetails?: (g: Generation) => void;
   /** After a bug fix: "Still broken" sends Codaq back with the evidence (Debug mode follow-up). */
   onStillBroken?: (g: Generation) => void;
+  /** Spec mode (paid): Codaq writes requirements, design and tasks under .codaq/specs/; nothing else changes. */
+  specMode?: boolean;
+  onSpecModeChange?: (on: boolean) => void;
+  /** The project's specs (from its files), for the spec cards and the next-task bar. */
+  specs?: SpecSummary[];
+  /** Runs a spec task (the prompt is built by @codaq/core runTaskPrompt / runAllTasksPrompt). */
+  onRunSpec?: (prompt: string) => void;
 }) {
   const { me } = useSession();
   // Own API keys appear in the picker on paid plans (the server enforces the plan too).
@@ -292,6 +305,19 @@ export function AgentPanel({
             />
             )}
             {g.intent === "debug" && i === generations.length - 1 && !stream && onStillBroken && <DebugCheck onStillBroken={() => onStillBroken(g)} />}
+            {g.intent === "spec" &&
+              (() => {
+                const spec = specs.find((s) => s.name === specOfPaths(g.files));
+                const latest = i === generations.length - 1 && !stream;
+                return spec ? (
+                  <SpecCard
+                    spec={spec}
+                    onOpenFile={onOpenFile}
+                    onRun={latest && canBuild && onRunSpec ? onRunSpec : undefined}
+                    onEdit={latest && onSpecModeChange ? () => (onSpecModeChange(true), setPrompt(`Change the ${spec.name} spec: `)) : undefined}
+                  />
+                ) : null;
+              })()}
           </Turn>
           ),
         )}
@@ -418,6 +444,16 @@ export function AgentPanel({
       {busy && clean && stream && (
         <WorkingBar stream={stream} onStop={onStop} />
       )}
+      {!busy &&
+        (() => {
+          // The spec the conversation last worked on, else the first one with open tasks.
+          const recent = [...generations].reverse().map((g) => specOfPaths(g.files)).find(Boolean);
+          const spec = specs.find((s) => s.name === recent && s.next) ?? specs.find((s) => s.next);
+          const last = generations.at(-1);
+          // The latest reply's own card already offers it.
+          if (!spec || (last?.intent === "spec" && specOfPaths(last.files) === spec.name)) return null;
+          return <SpecBar spec={spec} onRun={canBuild && !disabled ? onRunSpec : undefined} onOpen={() => onOpenFile(`${spec.dir}tasks.md`)} />;
+        })()}
       <form
         className="p-3"
         onSubmit={(e) => {
@@ -455,7 +491,7 @@ export function AgentPanel({
                 submit();
               }
             }}
-            placeholder={disabled && disabledReason ? disabledReason : busy ? (question ? "Type your answer…" : "Message Codaq while it works…") : planMode ? "What should we plan?" : !canBuild ? "Ask Codaq a question…" : generations.length ? "Ask for a change…" : "Describe your app…"}
+            placeholder={disabled && disabledReason ? disabledReason : busy ? (question ? "Type your answer…" : "Message Codaq while it works…") : specMode ? "Describe the feature to spec…" : planMode ? "What should we plan?" : !canBuild ? "Ask Codaq a question…" : generations.length ? "Ask for a change…" : "Describe your app…"}
             className="block w-full resize-none bg-transparent px-1.5 py-1 text-base text-white sm:text-[15px] outline-none placeholder:text-slate focus-visible:outline-none"
           />
           <div className="mt-1.5 flex items-center justify-between">
@@ -466,10 +502,13 @@ export function AgentPanel({
                 attachDisabled={attach.items.length >= 4}
                 planMode={planMode}
                 onPlanModeChange={busy ? undefined : onPlanModeChange}
+                specMode={specMode}
+                onSpecModeChange={busy ? undefined : onSpecModeChange}
                 onRepo={busy || !onPickRepo || generations.length > 0 ? undefined : onPickRepo}
               />
               <ModelPicker value={model} onChange={setModel} direction="up" modes={me.modes} models={me.models} byok={byokKeys ?? undefined} currentPlan={me.plan} />
               {planMode && onPlanModeChange && !busy && <PlanPill onOff={() => onPlanModeChange(false)} />}
+              {specMode && onSpecModeChange && !busy && <PlanPill label="Spec" onOff={() => onSpecModeChange(false)} />}
             </div>
             <div className="flex items-center gap-1">
             <VoiceButton disabled={disabled} onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />

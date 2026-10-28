@@ -33,9 +33,11 @@ import { CodaqSocket, type ServerMessage } from "@/lib/ws-client";
 import { confirmDialog } from "@/components/app/confirm";
 import { TaskDetails } from "@/components/workspace/task-details";
 import { can, maskChatSecrets, onlySecrets, ROLE_DESCRIPTIONS, ROLE_LABELS, SECRET_REMOVED_MESSAGE } from "@codaq/core";
-import { applyStep, isStopRequest } from "@codaq/core";
+import { applyStep, isStopRequest, listSpecs } from "@codaq/core";
 
 type FileMap = Record<string, string>;
+/** What a message asks for: a build (false), a plan (true), a spec, or running a spec's task(s). */
+type SendKind = boolean | "spec" | "specTask";
 type Tab = "preview" | "code" | "console";
 /** On phones only one panel is visible at a time; "chat" is the agent conversation. */
 type MobilePane = "chat" | Tab;
@@ -147,9 +149,20 @@ function Workspace() {
   /** True between a finished build and the preview reporting whether it runs. */
   const awaitingCheck = useRef(false);
   const autoFixRef = useRef<((problems: string[]) => void) | null>(null);
-  const sendRef = useRef<((prompt: string, model: ModelChoice, fixError?: string, auto?: boolean, securityFix?: boolean, plan?: boolean, attachments?: string[]) => Promise<void>) | null>(null);
+  const sendRef = useRef<((prompt: string, model: ModelChoice, fixError?: string, auto?: boolean, securityFix?: boolean, plan?: SendKind, attachments?: string[]) => Promise<void>) | null>(null);
   /** Plan mode: the next message gets a plan to approve instead of a build. */
-  const [planMode, setPlanMode] = useState(() => paid && planDefault);
+  const [planMode, setPlanModeRaw] = useState(() => paid && planDefault);
+  /** Spec mode: the next message gets a spec (requirements, design, tasks) instead of a build. */
+  const [specMode, setSpecModeRaw] = useState(false);
+  // One or the other: a spec already contains its plan.
+  const setPlanMode = useCallback((on: boolean) => {
+    setPlanModeRaw(on);
+    if (on) setSpecModeRaw(false);
+  }, []);
+  const setSpecMode = useCallback((on: boolean) => {
+    setSpecModeRaw(on);
+    if (on) setPlanModeRaw(false);
+  }, []);
   /** The finished task whose Details are open. */
   const [details, setDetails] = useState<Generation | null>(null);
   // Keep a ref in sync so socket callbacks always see the latest stream state.
@@ -469,7 +482,7 @@ function Workspace() {
   }, [projectId, settleMissed]);
 
   const send = useCallback(
-    async (rawPrompt: string, model: ModelChoice, fixError?: string, auto = false, securityFix = false, plan = false, attachments?: string[]) => {
+    async (rawPrompt: string, model: ModelChoice, fixError?: string, auto = false, securityFix = false, plan: SendKind = false, attachments?: string[]) => {
       if (streamRef.current) return;
       // A pasted key never leaves the browser (the server checks again).
       if (onlySecrets(rawPrompt)) {
@@ -507,7 +520,7 @@ function Workspace() {
       if (autoPreview) setTab("preview");
       setMobilePane("chat");
       try {
-        await socket.current!.send({ action: "generate", projectId, prompt, model, fixError, autonomy: autonomyRef.current, ...(securityFix ? { securityFix: true } : {}), ...(plan ? { plan: true } : {}), ...(attachments?.length ? { attachments } : {}) });
+        await socket.current!.send({ action: "generate", projectId, prompt, model, fixError, autonomy: autonomyRef.current, ...(securityFix ? { securityFix: true } : {}), ...(plan === "spec" ? { spec: true } : plan === "specTask" ? { specTask: true } : plan ? { plan: true } : {}), ...(attachments?.length ? { attachments } : {}) });
       } catch (e) {
         updateStream(null);
         setNotice({ kind: "error", text: (e as Error).message });
@@ -646,6 +659,7 @@ function Workspace() {
   };
 
   const paths = useMemo(() => Object.keys(files).sort(), [files]);
+  const specs = useMemo(() => listSpecs(files), [files]);
   // The preview only gets complete files: the one still being written keeps its previous version.
   const previewFiles = useMemo(() => {
     const writing = stream?.writing;
@@ -840,7 +854,7 @@ function Workspace() {
             notice={notice}
             disabled={me.status !== "ACTIVE" || !canEdit}
             disabledReason={canEdit ? undefined : "Viewers can't use the AI on this project."}
-            onSend={(p, m, a) => void send(p, m, undefined, false, false, paid && planMode, a)}
+            onSend={(p, m, a) => void send(p, m, undefined, false, false, paid && specMode ? "spec" : paid && planMode, a)}
             planMode={planMode}
             onDetails={setDetails}
             onStillBroken={(g) => {
@@ -851,6 +865,14 @@ function Workspace() {
               );
             }}
             onPlanModeChange={paid ? setPlanMode : undefined}
+            specMode={specMode}
+            onSpecModeChange={paid ? setSpecMode : undefined}
+            specs={specs}
+            onRunSpec={(prompt) => {
+              setSpecMode(false);
+              setPlanMode(false);
+              void send(prompt, modelRef.current, undefined, false, false, "specTask");
+            }}
             onBuildPlan={(plan) => {
               setPlanMode(false);
               void send(`Build this plan.\n\n${plan}`, modelRef.current);

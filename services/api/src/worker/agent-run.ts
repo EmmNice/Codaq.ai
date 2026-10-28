@@ -11,7 +11,7 @@ import { BRAND_FILE, brandBlock, brandFile, deriveBrand, readBrand } from "../ag
 import { customerSecurity } from "@codaq/core";
 import { wantsNoFileChanges } from "../agent/scope.js";
 import { chargeUsage, refundUsage } from "../lib/ledger.js";
-import { isPaidPlan } from "@codaq/core";
+import { isPaidPlan, listSpecs, SPEC_ROOT } from "@codaq/core";
 import { platformConfig } from "../lib/platform-config.js";
 import { clipCharge, clipConfigured, clipSpec, generateClip, type CLIP_ASPECTS } from "../lib/video-clips.js";
 import { imageBlocks, type Attachment, type AttachmentInput } from "../lib/attachments.js";
@@ -92,6 +92,7 @@ import { handoffText, preloadFiles, shouldContinue, type Continuation } from "./
 import { startLive, targets as liveTargets } from "../lib/live.js";
 import { sendTo } from "../lib/ws.js";
 import { applyAutofix, clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext, type WebTools } from "../agent/tools.js";
+import { SPEC_TASK_RULES, SPEC_TOOLS, specWriteBrief } from "../agent/spec.js";
 import { maxSearchChargeMicro, packageInfo, readPage, SEARCH_MODEL, UNTRUSTED_NOTE, WEB_LIMITS, webSearch } from "../agent/web.js";
 import { appDatabaseEnv, countAppDatabases, DB_HELPER_JS, DSQL_RULES, provisionAppDatabase, sandboxDbVars } from "../lib/app-db.js";
 import { Workspace } from "../agent/sandbox.js";
@@ -145,6 +146,8 @@ export interface AgentJob {
   requestedModel?: string;
   /** Long tasks: this run continues a task that ran out of time (worker/handoff.ts). */
   continuation?: Continuation;
+  /** Spec mode: write a spec under .codaq/specs/ only (agent/spec.ts). */
+  spec?: boolean;
 }
 
 const WEB_LANGS = /\.(jsx|tsx)$/;
@@ -643,6 +646,8 @@ export async function runToolAgent(
 
   // "Don't change the app's files": project files are read-only for this task (agent/scope.ts).
   const readOnly = !freeTask && !job.securityFix && wantsNoFileChanges(job.prompt);
+  // Spec mode: only the spec's Markdown changes, so the app's checks, design review and brand kit don't apply.
+  const specMode = Boolean(job.spec) && !freeTask;
   const ctx: ToolContext = {
     readOnly,
     media: mediaTools,
@@ -661,6 +666,7 @@ export async function runToolAgent(
     ask: (q) => ask(q),
     requestSecret,
     web: webTools,
+    ...(specMode ? { allowTools: SPEC_TOOLS, writeScope: SPEC_ROOT } : {}),
   };
 
   // The editor only ever sees a clean activity feed — never the model's raw text, code blocks or
@@ -740,7 +746,7 @@ export async function runToolAgent(
   const fixTask = route.intent === "debug" || Boolean(job.prompt.match(/\b(fix|bug|broken|error|not working|doesn'?t work)\b/i));
   // A fix is judged on the error going away, not on looks: a design review there turns "fix the
   // routes" into a redesign nobody asked for (eval dbg-routes, 2026-10-27).
-  const wantsDesignReview = !freeTask && !byok && !fixTask && !job.fix && (modeSpec ? modeSpec.designReview : true) && planOk(REVIEW_MODEL) && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
+  const wantsDesignReview = !freeTask && !specMode && !byok && !fixTask && !job.fix && (modeSpec ? modeSpec.designReview : true) && planOk(REVIEW_MODEL) && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
 
   // Amazon Inspector in the agent's own checks too, so the free fix rounds see everything that
   // would block publishing (it knows advisories OSV may rate lower). Once per dependency set.
@@ -783,8 +789,8 @@ export async function runToolAgent(
     const report: Record<string, unknown> = {};
     // Nothing in the project changed and the task wasn't a fix: the app is exactly what the user
     // already had, so checking it would only push repair rounds (and edits) nobody asked for.
-    if ((ctx.changed.size === 0 && ctx.deleted.size === 0 && route.intent !== "debug" && route.intent !== "test" && !job.prompt.match(/\b(fix|bug|broken|error|not working)\b/i)) || readOnly) {
-      report.skipped = readOnly ? "read-only request" : "no project changes";
+    if ((ctx.changed.size === 0 && ctx.deleted.size === 0 && route.intent !== "debug" && route.intent !== "test" && !job.prompt.match(/\b(fix|bug|broken|error|not working)\b/i)) || readOnly || specMode) {
+      report.skipped = readOnly ? "read-only request" : specMode ? "spec only" : "no project changes";
       return { ok: true, failures: [], report };
     }
     // Instant fixes first, so the platform never fails a build over a slip it can fix itself.
@@ -934,6 +940,7 @@ export async function runToolAgent(
     if (pre.text) userText = `${userText}\n\n${pre.text}`;
     for (const p of pre.paths) ctx.read.add(p);
   }
+  if (specMode) userText = `${userText}\n\n${specWriteBrief(files)}`;
   if (readOnly) userText = `${userText}\n\n(Codaq: the user asked for no changes to the project, so its files are read-only in this task. Deliver what they asked without editing files.)`;
   if (freeTask) {
     await onEvent({ kind: "verify", text: "Scanning for security problems" });
@@ -962,7 +969,7 @@ export async function runToolAgent(
   try {
    try {
     result = await runAgentLoop(
-      { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish"), webTools: Boolean(webTools) }), history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
+      { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish"), webTools: Boolean(webTools) }) + (specMode || listSpecs(files).length ? SPEC_TASK_RULES : ""), history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
       {
         converse: async (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => {
           // E6: Stop also aborts the in-flight model call (a call can run for a minute), not just the next turn.
@@ -1002,7 +1009,7 @@ export async function runToolAgent(
         verify,
         onEvent,
         // Verified finish (capability): the agent checks its own last change before the platform does.
-        ...(capability("verifiedFinish") && !readOnly && !securityOnly ? { beforeFinish: () => selfCheckPrompt(ctx) } : {}),
+        ...(capability("verifiedFinish") && !readOnly && !securityOnly && !specMode ? { beforeFinish: () => selfCheckPrompt(ctx) } : {}),
         isCancelled: () => stopRequested(),
         pollMessages,
         rate,
@@ -1122,7 +1129,7 @@ export async function runToolAgent(
 
   // Every website leaves with a brand kit (the agent usually writes it; if not, it's read from the site),
   // so the next deck, graphic or video matches without guessing.
-  if (!readOnly && result.stopped !== "user" && hasWebEntry(ctx.files) && !readBrand(ctx.files)) {
+  if (!readOnly && !specMode && result.stopped !== "user" && hasWebEntry(ctx.files) && !readBrand(ctx.files)) {
     const kit = deriveBrand(ctx.files);
     if (kit) {
       ctx.files[BRAND_FILE] = brandFile(kit);
@@ -1310,7 +1317,7 @@ export async function runToolAgent(
         model: result.modelsUsed[0] ?? model.id,
         modelsUsed: result.modelsUsed,
         routeReason: route.reason,
-        intent: route.intent,
+        intent: specMode ? "spec" : route.intent,
         mode: "agent",
         agent: "tools",
         inputTokens: result.calls.reduce((s, c) => s + c.inputTokens, 0),
@@ -1400,7 +1407,7 @@ export async function runToolAgent(
     message: redact(message),
     security: customerSecurity(security),
     checks,
-    intent: route.intent,
+    intent: specMode ? "spec" : route.intent,
     ...(next ? { continues: { generationId: next.generationId, part: next.part, maxParts: next.maxParts } } : {}),
   });
   if (next) await startNextPart(job, { ...next, prior: { chargedMicro: taskTotals.chargedMicro, rawMicro: taskTotals.rawMicro, ms: taskTotals.ms } }, route, followers);
@@ -1497,7 +1504,7 @@ export function withRules(rules: string | undefined, text: string): string {
  */
 async function startNextPart(job: AgentJob, next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[]; prior: { chargedMicro: number; rawMicro: number; ms: number } }, route: RouteDecision, followers: string[]) {
   const continuation: Continuation = { part: next.part, taskId: job.continuation?.taskId ?? job.generationId, route: `${route.intent} ${route.complexity}`, handoff: next.handoff, recent: [...new Set([...next.changed, ...(job.continuation?.recent ?? [])])].slice(0, 80), maxParts: next.maxParts, from: job.generationId, prior: next.prior };
-  const nextJob = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: next.generationId, projectId: job.projectId, prompt: job.prompt, model: job.requestedModel ?? "auto", autonomy: job.autonomy, continuation };
+  const nextJob = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: next.generationId, projectId: job.projectId, prompt: job.prompt, model: job.requestedModel ?? "auto", autonomy: job.autonomy, continuation, ...(job.spec ? { specOnly: true } : {}) };
   try {
     await startLive({ generationId: next.generationId, projectId: job.projectId, sub: job.sub, prompt: job.prompt, connectionId: job.connectionId, alsoConnections: followers });
     await lambda.send(new InvokeCommand({ FunctionName: env.required("AWS_LAMBDA_FUNCTION_NAME"), InvocationType: "Event", Payload: Buffer.from(JSON.stringify(nextJob)) }));
