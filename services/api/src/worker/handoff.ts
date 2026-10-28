@@ -30,8 +30,8 @@ export interface Continuation {
   draftId?: string;
 }
 
-const PRELOAD_CHARS = 30_000;
-const PRELOAD_FILE_CHARS = 9_000;
+const PRELOAD_CHARS = 60_000;
+const PRELOAD_FILE_CHARS = 15_000;
 
 /**
  * The current contents of the files a later part will most likely touch, so it doesn't spend its
