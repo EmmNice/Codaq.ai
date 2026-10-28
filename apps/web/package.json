@@ -13,7 +13,8 @@
     "verify:preview": "tsx scripts/verify-preview.ts",
     "verify:visual": "tsx scripts/verify-visual.ts",
     "verify:workspace-ui": "tsx scripts/verify-workspace-ui.ts",
-    "export:docs": "tsx scripts/export-docs-knowledge.ts"
+    "export:docs": "tsx scripts/export-docs-knowledge.ts",
+    "verify:composer": "esbuild scripts/verify-composer.ts --bundle --platform=node --format=esm --packages=external --outfile=.verify-composer.mjs --log-level=error && node .verify-composer.mjs"
   },
   "dependencies": {
     "@codaq/core": "0.1.0",
