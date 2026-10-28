@@ -140,6 +140,12 @@ export interface ToolContext {
   approvals?: Map<string, Decision>;
   /** Web search, page reading and package registry lookups (capability "webTools"; agent/web.ts). */
   web?: WebTools;
+  /**
+   * Spec mode: the only tools offered (others are refused), and the folder file writes must stay
+   * in (e.g. ".codaq/specs/"). Unset = every tool, anywhere in the project.
+   */
+  allowTools?: ReadonlySet<string>;
+  writeScope?: string;
 }
 
 export interface WebTools {
@@ -1357,14 +1363,30 @@ const BY_NAME = new Map<string, AnyTool>(TOOLS.map((t) => [t.name, t]));
 
 /** Tool definitions in Bedrock Converse format (optional tools only when available in ctx). */
 export function toolSpecs(ctx?: ToolContext): Tool[] {
-  return TOOLS.filter((t) => !("available" in t) || !t.available || (ctx ? t.available(ctx) : false)).map((t) => ({ toolSpec: { name: t.name, description: t.description, inputSchema: { json: t.jsonSchema as never } } }));
+  return TOOLS.filter((t) => (!("available" in t) || !t.available || (ctx ? t.available(ctx) : false)) && (!ctx?.allowTools || ctx.allowTools.has(t.name))).map((t) => ({ toolSpec: { name: t.name, description: t.description, inputSchema: { json: t.jsonSchema as never } } }));
+}
+
+/** The first path a write would touch outside `scope` ("" when the tool has no single path), or null when it stays inside. */
+function outsideScope(input: Record<string, unknown>, scope: string): string | null {
+  const paths = ["path", "from", "to"].map((k) => input[k]).filter((v): v is string => typeof v === "string");
+  if (!paths.length) return "";
+  for (const raw of paths) {
+    let p: string;
+    try {
+      p = validatePath(raw);
+    } catch {
+      return raw;
+    }
+    if (!p.startsWith(scope)) return p;
+  }
+  return null;
 }
 
 /** Validates the model's input, runs the tool, and never throws: errors become tool results. */
 export async function runTool(name: string, rawInput: unknown, ctx: ToolContext): Promise<{ result: Record<string, unknown>; ok: boolean; summary: string }> {
   const tool = BY_NAME.get(name);
   const started = Date.now();
-  if (!tool || (tool.available && !tool.available(ctx))) return { result: { ok: false, error: `Unknown tool ${name}` }, ok: false, summary: `unknown tool ${name}` };
+  if (!tool || (tool.available && !tool.available(ctx)) || (ctx.allowTools && !ctx.allowTools.has(name))) return { result: { ok: false, error: `Unknown tool ${name}` }, ok: false, summary: `unknown tool ${name}` };
   const parsed = (tool.schema as z.ZodType).safeParse(rawInput ?? {});
   if (!parsed.success) {
     const error = `Invalid input: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}`;
@@ -1375,6 +1397,13 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
   if (ctx.readOnly && FILE_WRITE_TOOLS.has(name)) {
     ctx.log({ tool: name, summary: `${summary} (read-only request)`, ok: false, durationMs: 0 });
     return { result: { ok: false, error: READ_ONLY_REFUSAL }, ok: false, summary: `${summary} (read-only request)` };
+  }
+  if (ctx.writeScope && FILE_WRITE_TOOLS.has(name)) {
+    const target = outsideScope(parsed.data as Record<string, unknown>, ctx.writeScope);
+    if (target !== null) {
+      ctx.log({ tool: name, summary: `${summary} (outside ${ctx.writeScope})`, ok: false, durationMs: 0 });
+      return { result: { ok: false, error: `This task may only write files under ${ctx.writeScope} (${target || "this tool"} is outside it). Write the spec there; the app's code is changed later, when a task is run.` }, ok: false, summary: `${summary} (outside ${ctx.writeScope})` };
+    }
   }
   if (ctx.approve) {
     const risk = await assessRisk(name, parsed.data as Record<string, unknown>, { startFiles: ctx.startFiles ?? {}, files: ctx.files, popularity: ctx.popularity });
