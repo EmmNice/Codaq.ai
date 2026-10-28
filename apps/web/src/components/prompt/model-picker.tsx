@@ -141,7 +141,6 @@ export function ModelPicker({
                   type="button"
                   role="option"
                   aria-selected={selected}
-                  aria-description={lock ? `Needs ${PLANS[lock as PlanId]?.name ?? lock}. Opens what it unlocks.` : undefined}
                   onClick={() => {
                     setOpen(false);
                     // A locked mode explains what the upgrade unlocks instead of doing nothing.
@@ -157,6 +156,7 @@ export function ModelPicker({
                       {o.id === "auto" && <span className="ml-1.5 text-[10px] font-normal text-slate">default</span>}
                     </span>
                     <span className="line-clamp-2 block text-xs leading-snug text-slate">{o.description}</span>
+                    {lock && <span className="sr-only">Needs {PLANS[lock as PlanId]?.name ?? lock}. Opens what it unlocks.</span>}
                   </span>
                   {lock ? (
                     <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-pink/15 px-2 py-0.5 text-[10px] font-semibold text-pink">

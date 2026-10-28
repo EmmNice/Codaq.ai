@@ -1,12 +1,12 @@
 /**
- * Live check of the Kiro-style chat (web and mobile draw the same `step` feed):
+ * Live check of the task timeline in the chat (web and mobile draw the same `step` feed):
  *  - a build streams narration, reasoning and tool rows (running → done, with code/diff/output),
  *    and never the agent's own plan,
  *  - a returning editor gets the timeline so far; the saved task keeps it,
  *  - the reply is a Markdown summary, not narration like "Now let me create the Contact page:",
  *  - Stop is acknowledged at once and really stops the task.
  *
- *   STACK=CodaqLab npx tsx eval/kiro-chat-live.ts
+ *   STACK=CodaqLab npx tsx eval/chat-timeline-live.ts
  */
 import { applyStep, groupTimeline, type TimelineItem } from "@codaq/core";
 import { Harness } from "./harness.js";
@@ -50,7 +50,7 @@ function open(): Promise<{ ws: WebSocket; msgs: any[]; wait: (pred: (m: any) => 
 await h.setup(8_000_000);
 try {
   // ── A build ──
-  const pid = await h.createProject("Kiro chat");
+  const pid = await h.createProject("Chat timeline");
   const a = await open();
   a.ws.send(JSON.stringify({ action: "generate", projectId: pid, model: "auto", prompt: "Build a small tip calculator: bill amount, tip percent buttons (10/15/20), and the total per person for a number of people.", autonomy: "auto" }));
   const status = await a.wait((m) => m.type === "status" && m.stage === "generating", 90_000);

@@ -463,7 +463,7 @@ function Workspace() {
         if (!byokNoticeRef.current) setNotice({ kind: ERROR_MESSAGES[m.code] ?? "error", text: m.message });
       }
     },
-    [load, refreshProjects, setBalance, updateStream, updateSteers, flushSteers, projectId, resumeFrom, settleMissed],
+    [load, refreshProjects, setBalance, setModel, updateStream, updateSteers, flushSteers, projectId, resumeFrom, settleMissed],
   );
   const onServerMessageRef = useRef(onServerMessage);
   useEffect(() => {

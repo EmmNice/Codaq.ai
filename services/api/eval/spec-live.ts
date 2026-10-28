@@ -1,5 +1,5 @@
 /**
- * Live check of Spec mode on a deployed stage (like Kiro's specs):
+ * Live check of Spec mode on a deployed stage:
  *   1. Spec mode writes requirements.md (user stories + numbered WHEN/THEN criteria), design.md and
  *      tasks.md (checkboxes citing requirements) under .codaq/specs/<name>/, and changes nothing else.
  *   2. "Run task 1" builds that task, keeps the build passing and ticks only task 1 in tasks.md.
