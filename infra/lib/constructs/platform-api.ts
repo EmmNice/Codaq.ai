@@ -261,6 +261,8 @@ export class PlatformApi extends Construct {
     const importInt = routes.lambda("ImportInt", importFn);
     route("/import/git", apigw.HttpMethod.POST, importInt);
     route("/import/git/{provider}/repos", apigw.HttpMethod.GET, importInt);
+    // Figma frame → React + Tailwind (capability figmaImport; answers 404 when off).
+    route("/import/figma", apigw.HttpMethod.POST, importInt);
     route("/projects/{projectId}/repo/push", apigw.HttpMethod.POST, importInt);
 
     // Billing (Bachs, card on file). Off until bachsSecretKey is in the app secret.

@@ -96,6 +96,9 @@ import { appDatabaseEnv, countAppDatabases, DB_HELPER_JS, DSQL_RULES, provisionA
 import { Workspace } from "../agent/sandbox.js";
 import { emailLinks, sendEmail } from "../lib/email.js";
 import { REVIEW_MODEL, reviewDesign, type DesignReview } from "../agent/design-review.js";
+import { detectVisualDefects, type VisualDefect } from "../agent/visual-defects.js";
+import { healFailures, judgeHeal, MAX_HEAL_DETECTIONS, type HealSnapshot } from "../agent/visual-heal.js";
+import { queryDocs } from "../agent/mcp-docs.js";
 import { createLogoKit, LOGO_MODEL, type LogoBrief } from "../agent/logo-kit.js";
 import { IMAGE_EDITS, IMAGE_MODEL, IMAGE_QUALITIES, MAX_IMAGES_PER_TASK, editImage, generateImage, imageChargeMicro, imageGenerationConfigured, readOwnAsset, storeAsset, type AspectRatio, type ImageEdit, type ImageQuality } from "../lib/image-gen.js";
 import { sharded } from "../lib/shards.js";
@@ -618,6 +621,11 @@ export async function runToolAgent(
     ask: (q) => ask(q),
     requestSecret,
   };
+  // Component docs over MCP: only staff-allowlisted servers, only with the capability on.
+  if (capability("componentDocs")) {
+    const servers = (clipCfg?.docsServers ?? []).filter(Boolean);
+    if (servers.length) ctx.docs = { servers: servers.map((d) => ({ id: d.id, label: d.label })), query: (id, library, q) => queryDocs(servers.find((d) => d.id === id)!, library, q) };
+  }
 
   // The editor only ever sees a clean activity feed — never the model's raw text, code blocks or
   // tool JSON. The plan block is forwarded once so the checklist renders; everything else is a
@@ -686,6 +694,18 @@ export async function runToolAgent(
   // Feature tests (a separate small tester using the app): their cost is added to the review's,
   // which every total already includes; these counters are for the report and stats.
   const qa = { runs: 0, inputTokens: 0, outputTokens: 0, chargeMicro: 0, rawMicro: 0, last: null as FeatureTestReport | null };
+  // Visual self-healing (capability visualHeal): detect rendering defects on screenshots, give the
+  // agent one heal round, and keep it only if re-verification shows it helped (else revert).
+  const heal = {
+    detections: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    chargeMicro: 0,
+    rawMicro: 0,
+    done: false,
+    pending: null as null | { files: FileMap; changed: Set<string>; deleted: Set<string>; before: HealSnapshot & { usedDetector: boolean }; desktopPng: string; items: string[] },
+    outcome: null as null | { verdict: "accept" | "revert"; reason: string; items: string[] },
+  };
   // Only new UIs and visual changes get a design review; small edits and backend tasks don't.
   // The design reviewer is a Claude model: only on plans that include it.
   // Codaq Fast skips the screenshot review (speed and cost); Pro and Max keep it.
@@ -696,6 +716,26 @@ export async function runToolAgent(
   // A fix is judged on the error going away, not on looks: a design review there turns "fix the
   // routes" into a redesign nobody asked for (eval dbg-routes, 2026-10-27).
   const wantsDesignReview = !freeTask && !byok && !fixTask && !job.fix && (modeSpec ? modeSpec.designReview : true) && planOk(REVIEW_MODEL) && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
+  const wantsHeal = capability("visualHeal") && !freeTask && !byok && !job.fix && planOk(REVIEW_MODEL) && (route.intent === "build" || route.intent === "change");
+  const restoreHeal = (snap: { files: FileMap; changed: Set<string>; deleted: Set<string> }) => {
+    ctx.files = { ...snap.files };
+    ctx.changed = new Set(snap.changed);
+    ctx.deleted = new Set(snap.deleted);
+  };
+  const detect = async (desktopPng: string, mobilePng: string | undefined, pageText: string): Promise<VisualDefect[] | null> => {
+    const r = await detectVisualDefects({ desktopPng, mobilePng, pageText, rate }).catch((e) => {
+      console.warn("visual defect check failed (not blocking)", e);
+      return null;
+    });
+    if (!r) return null;
+    heal.inputTokens += r.usage.inputTokens;
+    heal.outputTokens += r.usage.outputTokens;
+    heal.chargeMicro += r.usage.chargeMicro;
+    heal.rawMicro += r.usage.rawMicro;
+    review.chargeMicro += r.usage.chargeMicro;
+    review.rawMicro += r.usage.rawMicro;
+    return r.defects;
+  };
 
   // Amazon Inspector in the agent's own checks too, so the free fix rounds see everything that
   // would block publishing (it knows advisories OSV may rate lower). Once per dependency set.
@@ -761,8 +801,8 @@ export async function runToolAgent(
           // Inspect at desktop AND mobile — a page that renders but has broken images or horizontal
           // overflow is not a finished product, so these feed the repair loop.
           const [b, mobile] = await Promise.all([
-            browserCheck({ files: ctx.files, screenshot: wantsDesignReview, audit: true }),
-            browserCheck({ files: ctx.files, viewport: { width: 390, height: 844 }, screenshot: wantsDesignReview, audit: true }).catch(() => null),
+            browserCheck({ files: ctx.files, screenshot: wantsDesignReview || wantsHeal, audit: true, ...(heal.pending ? { compareTo: heal.pending.desktopPng } : {}) }),
+            browserCheck({ files: ctx.files, viewport: { width: 390, height: 844 }, screenshot: wantsDesignReview || wantsHeal, audit: true }).catch(() => null),
           ]);
           report.browser = { rendered: b.rendered, pageErrors: b.pageErrors, consoleErrors: b.consoleErrors, images: b.imageCount, brokenImages: b.brokenImages, desktopOverflowPx: b.horizontalOverflowPx, mobileOverflowPx: mobile?.horizontalOverflowPx ?? 0 };
           report.layout = { desktop: b.audit ?? null, mobile: mobile?.audit ?? null };
@@ -780,6 +820,45 @@ export async function runToolAgent(
             }
           }
           failures.push(...ui);
+
+          if (wantsHeal && !heal.done) {
+            const textIssues = { desktop: b.audit?.textIssues ?? [], mobile: mobile?.audit?.textIssues ?? [] };
+            if (heal.pending) {
+              // Re-verify the heal round: keep it only if it measurably helped.
+              const p = heal.pending;
+              heal.pending = null;
+              heal.done = true;
+              let defects: VisualDefect[] | null = [];
+              if (p.before.usedDetector) {
+                heal.detections++;
+                defects = b.screenshot ? await detect(b.screenshot, mobile?.screenshot, b.text) : null;
+              }
+              const after = defects === null ? null : healFailures(defects, textIssues);
+              const verdict = after === null ? { verdict: "revert" as const, reason: "the visual check couldn't run again to confirm the fix" } : judgeHeal(p.before, { failures: [...failures].filter((f) => !after.includes(f)), defectCount: after.length, diffRatio: b.diffRatio ?? null });
+              heal.outcome = { ...verdict, items: p.items };
+              report.visualHeal = { verdict: verdict.verdict, reason: verdict.reason, before: p.before.defectCount, after: after?.length ?? null, diffRatio: b.diffRatio ?? null };
+              if (verdict.verdict === "revert") {
+                // Back to the files as they were before the heal round, which passed every check.
+                restoreHeal(p);
+                failures.length = 0;
+                failures.push(...p.before.failures);
+                await stream(`! Visual fix not kept: ${verdict.reason}. The page is as it was before the fix.\n`);
+              } else {
+                await stream(`+ Visual fix kept: ${verdict.reason}\n`);
+              }
+            } else if (failures.length === 0 && heal.detections < MAX_HEAL_DETECTIONS && b.screenshot && hard - Date.now() > 150_000) {
+              heal.detections++;
+              await stream("Checking the rendered layout for visual defects…\n");
+              const defects = await detect(b.screenshot, mobile?.screenshot, b.text);
+              const items = healFailures(defects ?? [], textIssues);
+              report.visualDefects = { defects, textIssues, items };
+              if (items.length) {
+                heal.pending = { files: { ...ctx.files }, changed: new Set(ctx.changed), deleted: new Set(ctx.deleted), before: { failures: [], defectCount: items.length, usedDetector: defects !== null }, desktopPng: b.screenshot, items };
+                await stream(`Found ${items.length} visual defect${items.length === 1 ? "" : "s"}; fixing ${items.length === 1 ? "it" : "them"} with the smallest change…\n`);
+                failures.push(...items);
+              } else heal.done = true;
+            }
+          }
 
           // Feature test: a tester uses the app like a visitor and reports features that look done
           // but don't work. Only once the page is mechanically clean, at most twice per task.
@@ -917,7 +996,7 @@ export async function runToolAgent(
   try {
    try {
     result = await runAgentLoop(
-      { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish") }), history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
+      { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish"), designSystem: capability("visualEditor") }), history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
       {
         converse: async (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => {
           // E6: Stop also aborts the in-flight model call (a call can run for a minute), not just the next turn.
@@ -1033,6 +1112,16 @@ export async function runToolAgent(
   }
 
   // Settle: model charge from real usage + workspace container minutes. Workspace time used while
+  // A heal round the task never re-verified (it stopped for time, budget or steps first) isn't kept.
+  if (heal.pending && result.stopped !== "user") {
+    const p = heal.pending;
+    heal.pending = null;
+    const touched = Object.keys({ ...p.files, ...ctx.files }).some((f) => p.files[f] !== ctx.files[f]);
+    if (touched) {
+      restoreHeal(p);
+      heal.outcome = { verdict: "revert", reason: "the task ended before the fix could be checked", items: p.items };
+    }
+  }
   // fixing security findings is free too (Codaq pays it).
   const workspaceSeconds = workspaceStartedAt ? (Date.now() - workspaceStartedAt) / 1000 : 0;
   const freeWsSeconds = freeTask ? workspaceSeconds : workspaceStartedAt ? Math.min(workspaceSeconds, result.securityFix.ms / 1000) : 0;
@@ -1052,7 +1141,8 @@ export async function runToolAgent(
     e.chargeMicro += c.chargeMicro;
   };
   for (const c of result.calls) addCost(`${c.securityFix ? "security-fix" : "build"}:${c.model}`, { inputTokens: c.inputTokens + c.cacheReadTokens + c.cacheWriteTokens, outputTokens: c.outputTokens, rawMicro: c.rawMicro, chargeMicro: c.chargeMicro });
-  if (review.runs) addCost(`review:${REVIEW_MODEL}`, { inputTokens: review.inputTokens, outputTokens: review.outputTokens, rawMicro: review.rawMicro - qa.rawMicro, chargeMicro: review.chargeMicro - qa.chargeMicro }, review.runs);
+  if (review.runs) addCost(`review:${REVIEW_MODEL}`, { inputTokens: review.inputTokens, outputTokens: review.outputTokens, rawMicro: review.rawMicro - qa.rawMicro - heal.rawMicro, chargeMicro: review.chargeMicro - qa.chargeMicro - heal.chargeMicro }, review.runs);
+  if (heal.detections) addCost(`visual-check:${REVIEW_MODEL}`, { inputTokens: heal.inputTokens, outputTokens: heal.outputTokens, rawMicro: heal.rawMicro, chargeMicro: heal.chargeMicro }, heal.detections);
   if (qa.runs) addCost(`featuretest:${TESTER_MODEL}`, { inputTokens: qa.inputTokens, outputTokens: qa.outputTokens, rawMicro: qa.rawMicro, chargeMicro: qa.chargeMicro }, qa.runs);
   const imageRaw = media.rawMicro - logos.rawMicro;
   if (media.images) addCost(`image:${IMAGE_MODEL}`, { inputTokens: 0, outputTokens: 0, rawMicro: imageRaw, chargeMicro: media.chargeMicro - logos.chargeMicro }, media.images);
@@ -1151,6 +1241,7 @@ export async function runToolAgent(
   const notes = [
     userStopped ? "You stopped this task, so none of its changes were saved. Your project is unchanged." : "",
     security.blocked ? `Security: ${security.text}${autoFix ? ` Codaq tried to fix them automatically (${autoFix.rounds} round${autoFix.rounds === 1 ? "" : "s"}, free).` : ""}` : autoFix ? `Security: Codaq found and fixed ${autoFix.fixed} security problem${autoFix.fixed === 1 ? "" : "s"} automatically (free).` : "",
+    heal.outcome?.verdict === "revert" ? `Visual check: Codaq found ${heal.outcome.items.length} rendering problem${heal.outcome.items.length === 1 ? "" : "s"} and tried to fix ${heal.outcome.items.length === 1 ? "it" : "them"}, but didn't keep the fix because ${heal.outcome.reason}. Still to fix: ${heal.outcome.items.map((i) => i.replace(/^visual check \([^)]*\): /, "")).slice(0, 3).join("; ")}` : "",
     mergeConflicts.length ? `You edited ${mergeConflicts.join(", ")} while this task ran. Your version was kept and ${mergeConflicts.length === 1 ? "Codaq's change to it was" : "Codaq's changes to them were"} not applied — ask again if you still want it.` : "",
   ].filter(Boolean);
   // Problems the app already had before this task: told, not silently "fixed" or hidden.

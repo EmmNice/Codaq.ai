@@ -92,10 +92,18 @@ export interface Capabilities {
    * review its diff before finishing; the customer is told plainly what still fails.
    */
   verifiedFinish: boolean;
+  /** Web editor: click an element in the preview and edit its layout, spacing, colours and text (written back to the source). */
+  visualEditor: boolean;
+  /** Import a Figma frame (personal access token on the Integrations page) as React + Tailwind. */
+  figmaImport: boolean;
+  /** Agent checks: vision-model detection of rendering defects, healed and kept only if verified better. */
+  visualHeal: boolean;
+  /** component_docs tool: component-library docs from staff-allowlisted MCP servers (platform settings). */
+  componentDocs: boolean;
 }
 
-const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false };
-const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true };
+const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false };
+const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true };
 
 export const STAGES: Record<StageConfig["stage"], StageConfig> = {
   dev: {
