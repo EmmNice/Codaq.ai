@@ -60,6 +60,9 @@ page.on("response", (r) => {
 });
 try {
   await page.goto(`${CONSOLE}/login`, { waitUntil: "networkidle" });
+  // The tab still holds the idle stamp of an old session (signed out for inactivity hours ago):
+  // a fresh sign-in must not be signed straight back out (the owner hit this on 2026-10-27).
+  await page.evaluate(() => sessionStorage.setItem("codaq-console-last-active", String(Date.now() - 5 * 3_600_000)));
   await page.getByLabel("Work email").fill(email);
   await page.getByLabel("Password").fill(temp);
   await page.getByRole("button", { name: "Continue" }).click();
@@ -69,7 +72,8 @@ try {
   await page.getByLabel("Authentication code").fill(totp(secret));
   await page.getByRole("button", { name: "Continue" }).click();
   await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 30_000 });
-  check("a staff member signs in with password and authenticator", true);
+  await page.waitForTimeout(3000);
+  check("a staff member signs in with password and authenticator, and stays in (even after an old idle sign-out in this tab)", !page.url().includes("/login"), page.url());
 
   const stored = await page.evaluate(() => ({ local: Object.keys(localStorage).filter((k) => k.includes("Cognito")).length, session: Object.keys(sessionStorage).filter((k) => k.includes("Cognito")).length }));
   check("sign-in tokens are kept in the tab only (not localStorage)", stored.local === 0 && stored.session > 0, stored);

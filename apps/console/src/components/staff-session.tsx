@@ -4,13 +4,13 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Spinner } from "@codaq/ui";
 import { adminApi, type Staff } from "@/lib/admin-api";
-import { session, signOut } from "@/lib/auth";
+import { LAST_ACTIVE_KEY, session, signOut } from "@/lib/auth";
 import { getConfig } from "@/lib/config";
 
 /** Staff are signed out after this long without interaction. */
 const IDLE_TIMEOUT_MS = 30 * 60_000;
 /** Last activity, kept across reloads so reopening a tab after a long break still signs out. */
-const LAST_ACTIVE_KEY = "codaq-console-last-active";
+
 const readLastActive = () => Number(window.sessionStorage.getItem(LAST_ACTIVE_KEY) ?? 0);
 const markActive = () => window.sessionStorage.setItem(LAST_ACTIVE_KEY, String(Date.now()));
 
@@ -77,7 +77,7 @@ export function StaffSession({ children }: { children: React.ReactNode }) {
         markActive();
       }
     };
-    const events = ["mousemove", "keydown", "click", "scroll"] as const;
+    const events = ["pointerdown", "mousemove", "keydown", "click", "scroll", "touchstart"] as const;
     events.forEach((e) => window.addEventListener(e, touch, { passive: true }));
     const timer = setInterval(() => {
       if (Date.now() - lastActivity.current > IDLE_TIMEOUT_MS) void logout();

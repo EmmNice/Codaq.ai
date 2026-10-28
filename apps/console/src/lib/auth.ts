@@ -95,7 +95,13 @@ export async function idToken(): Promise<string | null> {
   return (await session())?.getIdToken().getJwtToken() ?? null;
 }
 
+/** When the console was last used in this tab (idle timeout). Shared with components/staff-session.tsx. */
+export const LAST_ACTIVE_KEY = "codaq-console-last-active";
+/** A fresh sign-in starts the idle clock again (an old stamp signed people straight back out). */
+export const markSignedIn = () => window.sessionStorage.setItem(LAST_ACTIVE_KEY, String(Date.now()));
+
 export async function signOut() {
+  window.sessionStorage.removeItem(LAST_ACTIVE_KEY);
   const user = (await staffPool()).getCurrentUser();
   if (!user) return;
   await new Promise<void>((resolve) => user.globalSignOut({ onSuccess: () => resolve(), onFailure: () => resolve() }));
