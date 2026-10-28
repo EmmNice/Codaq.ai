@@ -5,27 +5,17 @@ import { Check, ChevronDown, ClipboardList, GitPullRequest, Hammer, ListChecks, 
 import { cn } from "@codaq/ui";
 
 /**
- * The chat box's "+" (like Replit): attach images or a video and work on a repository, in one menu.
+ * The chat box's "+": attach images or a video and work on a repository, in one menu.
  * Build / Plan / Spec is its own always-visible switch (ModeSwitch) next to the model.
  */
 export function PlusMenu({
   onFiles,
   attachDisabled,
-  planMode,
-  onPlanModeChange,
-  specMode,
-  onSpecModeChange,
   onRepo,
   disabled,
 }: {
   onFiles?: (f: FileList) => void;
   attachDisabled?: boolean;
-  /** Paid plans only: omit to hide Plan mode. */
-  planMode?: boolean;
-  onPlanModeChange?: (v: boolean) => void;
-  /** Paid plans only: omit to hide Spec mode. */
-  specMode?: boolean;
-  onSpecModeChange?: (v: boolean) => void;
   onRepo?: () => void;
   disabled?: boolean;
 }) {
@@ -43,7 +33,7 @@ export function PlusMenu({
       document.removeEventListener("keydown", esc);
     };
   }, [open]);
-  if (!onFiles && !onPlanModeChange && !onSpecModeChange && !onRepo) return null;
+  if (!onFiles && !onRepo) return null;
   const item = "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-white transition hover:bg-white/5 disabled:opacity-40";
   return (
     <div ref={ref} className="relative shrink-0">
@@ -54,7 +44,7 @@ export function PlusMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label="More options"
-        title="Attach, Plan mode, repository"
+        title="Attach files, work on a repository"
         className={cn("flex size-8 items-center justify-center rounded-full text-slate-2 transition hover:bg-white/[0.06] hover:text-white disabled:opacity-40", open && "bg-white/[0.06] text-white")}
       >
         <Plus className={cn("size-5 transition", open && "rotate-45")} />
@@ -64,26 +54,6 @@ export function PlusMenu({
           {onFiles && (
             <button type="button" role="menuitem" disabled={attachDisabled} className={item} onClick={() => (setOpen(false), input.current?.click())}>
               <Paperclip className="size-4 text-slate-2" /> Attach images or a video
-            </button>
-          )}
-          {onPlanModeChange && (
-            <button type="button" role="menuitemcheckbox" aria-checked={Boolean(planMode)} className={item} onClick={() => (setOpen(false), onPlanModeChange(!planMode))}>
-              <ClipboardList className="size-4 text-slate-2" />
-              <span className="min-w-0 flex-1">
-                <span className="block">Plan mode</span>
-                <span className="block text-[11px] text-slate">Review a plan before anything is built</span>
-              </span>
-              {planMode && <Check className="size-4 text-pink" />}
-            </button>
-          )}
-          {onSpecModeChange && (
-            <button type="button" role="menuitemcheckbox" aria-checked={Boolean(specMode)} className={item} onClick={() => (setOpen(false), onSpecModeChange(!specMode))}>
-              <ListChecks className="size-4 text-slate-2" />
-              <span className="min-w-0 flex-1">
-                <span className="block">Spec mode</span>
-                <span className="block text-[11px] text-slate">Requirements, design and tasks, then build task by task</span>
-              </span>
-              {specMode && <Check className="size-4 text-pink" />}
             </button>
           )}
           {onRepo && (

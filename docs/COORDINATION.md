@@ -43,5 +43,5 @@ Because this branch auto-deploys to `CodaqDev`, every new capability is **off by
 ## Waiting for a mobile OTA (2026-10-27)
 
 - Commit `8f0e94a` (model logos) shipped to `preview` on 2026-10-27 with commit `55db841` (workspace roles, design cards), update group `e4346e24-ba77-4a6c-b9ec-5f2ea8c8b386`. Production channel still waits for the owner.
-- The owner wants every change that affects the app to ship to mobile by OTA too: `.kiro/steering/mobile-ota.md`.
+- Every change that affects the app also ships to mobile by OTA: see "Shipping changes to the phone app" in `mobile/README.md`.
 - Commit `5894a68` (and follow-ups to `870e6d9`): mobile `src/lib/use-agent.ts` and `src/lib/ws.ts` follow a long task's next part (`done.continues`). JS only; include it in the next OTA. Server capability `longTasks` is on for lab and dev, off for prod until the owner approves.

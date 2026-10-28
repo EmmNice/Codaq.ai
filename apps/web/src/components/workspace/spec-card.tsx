@@ -5,7 +5,7 @@ import { runAllTasksPrompt, runTaskPrompt, type SpecSummary } from "@codaq/core"
 import { cn } from "@codaq/ui";
 
 /**
- * Spec mode (like Kiro's specs): the spec a reply wrote, with its three files and its task list.
+ * Spec mode: the spec a reply wrote, with its three files and its task list.
  * The owner reviews or edits the files, then runs one task at a time or all of them in order.
  */
 export function SpecCard({

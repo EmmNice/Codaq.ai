@@ -13,3 +13,4 @@ npm-debug.log*
 .amplify/
 amplify_outputs.json
 services/api/eval/results/*.json
+services/api/eval/results/artifacts/
