@@ -1237,9 +1237,11 @@ export async function runToolAgent(
           : modeSpec
             ? { maxModelCalls: modeSpec.steps.modelCalls, maxToolCalls: modeSpec.steps.toolCalls }
             : complexity === "heavy" ? { maxModelCalls: boost ? 90 : 70, maxToolCalls: boost ? 180 : 140 } : boost ? { maxModelCalls: 60, maxToolCalls: 120 } : {}),
-        // Extended thinking for the planning turn of new heavy builds (capability flag; lab first).
-        // Codaq Max plans with extended thinking on every task; otherwise only behind the capability flag.
-        thinkingBudget: modeSpec?.thinkingBudget ? modeSpec.thinkingBudget : capability("extendedThinking") && complexity === "heavy" && route.intent === "build" ? 4000 : 0,
+        // Extended thinking on the planning turn (shown to the user as "Thought"). Paid plans only
+        // (free users get plain text), and only on meaningful work: a new build or a non-trivial
+        // change. Claude-only is enforced in the loop (reasoning is an Anthropic feature). Codaq Max
+        // plans carry their own thinking budget on every task.
+        thinkingBudget: modeSpec?.thinkingBudget ? modeSpec.thinkingBudget : capability("extendedThinking") && isPaidPlan(config.plan) && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light")) ? 4000 : 0,
       },
     );
    } finally {
