@@ -1,5 +1,5 @@
 /**
- * Spec mode (like Kiro's specs; @codaq/core specs.ts has the file layout and task parsing).
+ * Spec mode (@codaq/core specs.ts has the file layout and task parsing).
  *   - Writing a spec: the agent reads the project, then writes requirements.md, design.md and
  *     tasks.md under .codaq/specs/<feature>/. Only those files may change (ToolContext.writeScope),
  *     only reading/writing tools are offered, and the app's checks don't run (the app didn't change).

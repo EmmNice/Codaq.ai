@@ -1,5 +1,5 @@
 /**
- * Connecting GitHub and GitLab accounts by signing in (OAuth), the way Kiro does, instead of
+ * Connecting GitHub and GitLab accounts by signing in (OAuth) instead of
  * pasting a token. Codaq's GitHub App and GitLab application credentials live in the app secret.
  *
  *  - GitHub: a GitHub App (user-to-server tokens, 8 h, refreshable). The customer also installs the
