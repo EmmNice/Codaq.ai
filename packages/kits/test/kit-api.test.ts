@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { buildApp, previewDocument } from "@codaq/core/preview";
+import { parseAvt } from "@codaq/core/visual";
 import { applyModules, catalogSummary, getModule, KIT_FILE, listModules, matchTemplate, resolveModules, templateFiles } from "../src/index";
 
 describe("modules", () => {
   it("are versioned and declare what they need", () => {
     const ids = listModules().map((m) => m.id).sort();
-    expect(ids).toEqual(["auth-otp", "mobile-web", "money", "notifications", "payments", "server-core", "validation"]);
+    expect(ids).toEqual(["auth-otp", "mobile-web", "money", "notifications", "payments", "server-core", "ui-shadcn", "validation"]);
     for (const m of listModules()) {
       expect(m.version).toMatch(/^\d+\.\d+\.\d+$/);
       expect(m.usage.length).toBeGreaterThan(0);
@@ -16,6 +18,26 @@ describe("modules", () => {
     expect(order.at(-1)).toBe("payments");
     for (const dep of ["server-core", "money", "validation", "mobile-web"]) expect(order.indexOf(dep)).toBeLessThan(order.indexOf("payments"));
     expect(() => resolveModules(["stripe-magic"])).toThrow(/Unknown module/);
+  });
+});
+
+describe("ui-shadcn", () => {
+  it("adds shadcn/ui parts that build, get the shadcn theme, and stay editable by the visual editor", () => {
+    const app = {
+      "index.html": '<div id="root"></div>',
+      "package.json": JSON.stringify({ dependencies: { react: "18.3.1", "react-dom": "18.3.1" } }),
+      "src/main.jsx": 'import { createRoot } from "react-dom/client";\nimport "./styles/shadcn.css";\nimport App from "./App";\ncreateRoot(document.getElementById("root")).render(<App />);',
+      "src/App.jsx": 'import { Button } from "./components/ui/button";\nimport { Card, CardHeader, CardTitle, CardContent } from "./components/ui/card";\nexport default function App() { return <Card className="m-6"><CardHeader><CardTitle>Hi</CardTitle></CardHeader><CardContent className="flex gap-2"><Button>Go</Button><Button variant="outline">Later</Button></CardContent></Card>; }',
+    };
+    const r = applyModules(app, ["ui-shadcn"]);
+    expect(r.conflicts).toEqual([]);
+    expect(JSON.parse(r.files["package.json"]!).dependencies).toMatchObject({ clsx: "2.1.1", "tailwind-merge": "2.6.0", "class-variance-authority": "0.7.1", react: "18.3.1" });
+    const build = buildApp(r.files, "preview");
+    expect(build.errors).toEqual([]);
+    expect(build.html.tailwindConfig).toBeDefined();
+    expect(previewDocument(build, { reportErrors: false })).toContain("hsl(var(--primary))");
+    const card = parseAvt("src/App.jsx", r.files["src/App.jsx"]!).nodes.find((n) => n.tag === "Card");
+    expect(card?.className).toMatchObject({ kind: "literal", value: "m-6" });
   });
 });
 

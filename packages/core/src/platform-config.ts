@@ -20,8 +20,54 @@ export const FEATURES = {
 } as const;
 export type Feature = keyof typeof FEATURES;
 
+/**
+ * An MCP server the agent may query for component-library documentation (tool component_docs,
+ * capability componentDocs). Staff-managed allowlist; the agent can't add servers.
+ * `args` maps the server tool's argument names to "$library", "$query" or a fixed string.
+ */
+export interface DocsServer {
+  id: string;
+  label: string;
+  /** Streamable-HTTP MCP endpoint (https only). */
+  url: string;
+  tool: string;
+  args: Record<string, string>;
+}
+
+export const MAX_DOCS_SERVERS = 5;
+
+/** Keeps only well-formed https servers on public hostnames (no IP literals, no localhost). */
+export function normalizeDocsServers(list: unknown): DocsServer[] {
+  if (!Array.isArray(list)) return [];
+  const out: DocsServer[] = [];
+  for (const raw of list) {
+    if (out.length >= MAX_DOCS_SERVERS) break;
+    const d = raw as Partial<DocsServer> | null;
+    if (!d || typeof d !== "object") continue;
+    if (typeof d.id !== "string" || !/^[a-z0-9-]{2,40}$/.test(d.id) || out.some((o) => o.id === d.id)) continue;
+    if (typeof d.tool !== "string" || !/^[\w.-]{1,64}$/.test(d.tool)) continue;
+    let url: URL;
+    try {
+      url = new URL(String(d.url));
+    } catch {
+      continue;
+    }
+    const host = url.hostname.toLowerCase();
+    if (url.protocol !== "https:" || url.username || url.password || url.port || !host.includes(".") || /^[\d.]+$/.test(host) || host.includes(":") || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal") || host.endsWith(".local")) continue;
+    const args: Record<string, string> = {};
+    for (const [k, v] of Object.entries(d.args && typeof d.args === "object" ? d.args : {}).slice(0, 8)) {
+      if (/^[\w-]{1,40}$/.test(k) && typeof v === "string" && v.length <= 200) args[k] = v;
+    }
+    if (!Object.values(args).includes("$query")) continue;
+    out.push({ id: d.id, label: typeof d.label === "string" && d.label.trim() ? d.label.trim().slice(0, 60) : d.id, url: url.toString(), tool: d.tool, args });
+  }
+  return out;
+}
+
 export interface PlatformConfig {
   features: Record<Feature, boolean>;
+  /** MCP servers for component-library docs (empty = the component_docs tool is unavailable). */
+  docsServers: DocsServer[];
   /** User-selectable models that are switched off. Auto routing skips them too. */
   disabledModels: ModelId[];
   /**
@@ -97,6 +143,7 @@ export interface PlatformConfig {
 }
 
 export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
+  docsServers: [],
   features: { signups: true, generation: true, runner: true, publish: true, deploy: true },
   disabledModels: [],
   globalDailyRawCapUsd: null,
@@ -239,6 +286,7 @@ export function normalizeConfig(stored: Partial<PlatformConfig> | null | undefin
     longTaskMaxUsd: typeof s.longTaskMaxUsd === "number" && Number.isFinite(s.longTaskMaxUsd) ? Math.min(500, Math.max(1, s.longTaskMaxUsd)) : DEFAULT_PLATFORM_CONFIG.longTaskMaxUsd,
     outreach: normalizeOutreach(s.outreach),
     longTaskParts: typeof s.longTaskParts === "number" && Number.isInteger(s.longTaskParts) ? Math.min(6, Math.max(1, s.longTaskParts)) : DEFAULT_PLATFORM_CONFIG.longTaskParts,
+    docsServers: normalizeDocsServers(s.docsServers),
   };
 }
 

@@ -407,6 +407,25 @@ export const WEB_TOOLS_RULES = `
 - Mention the sources you relied on in one short line of your summary.`;
 
 /** The building agent's system prompt for this stage's capabilities. */
-export function toolAgentSystemPrompt(opts: { verifiedFinish: boolean; webTools?: boolean }): string {
-  return TOOL_AGENT_SYSTEM_PROMPT + (opts.verifiedFinish ? VERIFIED_FINISH_RULES : "") + (opts.webTools ? WEB_TOOLS_RULES : "");
+/**
+ * Design-system defaults for NEW React web apps when visual editing is on (capability
+ * visualEditor): shadcn/ui parts + semantic Tailwind tokens, and constraint-driven layouts, which
+ * the visual editor can read and rewrite. Existing projects keep their own framework and styling.
+ */
+const DESIGN_SYSTEM_RULES = `
+
+Design system (new React web apps only):
+- For a NEW web app (empty project, no template), call add_module with "ui-shadcn" first and build the UI
+  from its parts (Button, Card, Input, Label, Badge, Separator in src/components/ui/) with the semantic
+  theme classes (bg-background, text-foreground, bg-primary, text-muted-foreground, border-input).
+  Import src/styles/shadcn.css in src/main.jsx. Keep components.json.
+- An existing project keeps its own framework, components and styling conventions: never add ui-shadcn to
+  it, never restyle it into shadcn/ui, unless the user asks.
+- Lay out every page with Flexbox and Grid (flex, grid, gap-*, grid-cols-* with sm:/md:/lg:), never with
+  absolute positioning or fixed pixel offsets for page structure.
+- Write each element's classes as one string literal (className="…" or cn("…", condition && "…")): the
+  visual editor can then change them in place. Don't build class strings from variables you don't need.`;
+
+export function toolAgentSystemPrompt(opts: { verifiedFinish: boolean; designSystem?: boolean; webTools?: boolean }): string {
+  return TOOL_AGENT_SYSTEM_PROMPT + (opts.verifiedFinish ? VERIFIED_FINISH_RULES : "") + (opts.designSystem ? DESIGN_SYSTEM_RULES : "") + (opts.webTools ? WEB_TOOLS_RULES : "");
 }

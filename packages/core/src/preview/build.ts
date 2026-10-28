@@ -1,4 +1,6 @@
 import { transform } from "sucrase";
+import { injectSourceLocations } from "../visual/avt.js";
+import { SHADCN_TAILWIND_CONFIG } from "./theme.js";
 
 /**
  * In-browser app builder used by the live preview and by Publish (so what users preview is
@@ -25,8 +27,11 @@ export interface BuildOutput {
   /** Import map entries for bare specifiers that stay bare (React). */
   imports: Record<string, string>;
   entry: string | null;
-  /** `document`: a plain HTML project's own page (no JS entry), shown as written. */
-  html: { title: string; head: string; document?: string };
+  /**
+   * `document`: a plain HTML project's own page (no JS entry), shown as written.
+   * `tailwindConfig`: a Tailwind theme preset for the page (shadcn/ui projects only).
+   */
+  html: { title: string; head: string; document?: string; tailwindConfig?: Record<string, unknown> };
   errors: BuildIssue[];
   /** Non-fatal issues, e.g. a missing image that was replaced by a placeholder. */
   warnings: BuildIssue[];
@@ -179,6 +184,11 @@ export interface BuildOptions {
    * components, so the preview shows everything written so far instead of an error.
    */
   streaming?: boolean;
+  /**
+   * Visual editing: every JSX element gets data-codaq-loc="file:offset" so a click in the
+   * preview maps to its source. Preview target only; never set for Publish.
+   */
+  visualEdit?: boolean;
 }
 
 /** Names imported by `import A, { B, C as D } from …` (the names the stub must export). */
@@ -296,7 +306,8 @@ export function buildApp(files: FileMap, target: BuildTarget = "preview", option
 
     let code: string;
     try {
-      code = transform(adaptSource(source, target), {
+      const located = options.visualEdit && target === "preview" ? injectSourceLocations(path, source) : source;
+      code = transform(adaptSource(located, target), {
         transforms: /\.tsx?$/.test(path) ? ["typescript", "jsx"] : ["jsx"],
         jsxRuntime: "automatic",
         production: true,
@@ -384,7 +395,13 @@ export function buildApp(files: FileMap, target: BuildTarget = "preview", option
     modules,
     imports,
     entry: finalEntry,
-    html: { title, head, document: finalEntry ? undefined : staticDocument(indexHtml, files) },
+    html: {
+      title,
+      head,
+      document: finalEntry ? undefined : staticDocument(indexHtml, files),
+      // shadcn/ui projects (components.json) get its Tailwind theme; nothing changes for others.
+      ...(finalEntry && "components.json" in files ? { tailwindConfig: SHADCN_TAILWIND_CONFIG } : {}),
+    },
     errors,
     warnings,
   };

@@ -40,6 +40,11 @@ export interface BrowserRequest {
    * empty gaps, and buttons that do nothing when clicked. Runs after the screenshot.
    */
   audit?: boolean;
+  /**
+   * A base64 PNG from an earlier check (same viewport): the report's `diffRatio` says how much
+   * of the new screenshot differs from it. Needs screenshot: true.
+   */
+  compareTo?: string;
 }
 
 export interface LayoutAudit {
@@ -49,6 +54,11 @@ export interface LayoutAudit {
   gaps: { heightPx: number; after: string; before: string }[];
   /** Buttons that changed nothing on the page when clicked (no DOM change, navigation, scroll or focus). */
   deadButtons: string[];
+  /**
+   * Text rendering defects: text cut off by a container that hides overflow (not an intentional
+   * ellipsis or line clamp), and short button/link labels broken onto several lines.
+   */
+  textIssues?: { kind: "clipped" | "wrapped"; text: string }[];
 }
 
 export interface BrowserReport {
@@ -78,6 +88,8 @@ export interface BrowserReport {
   pageHeight?: number;
   /** Only when requested with audit: true. */
   audit?: LayoutAudit;
+  /** Share of pixels (0–1) that differ from `compareTo`, at reduced resolution. */
+  diffRatio?: number;
   durationMs: number;
 }
 
@@ -299,11 +311,12 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
     const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
     const screenshot = req.screenshot ? ((await page.screenshot({ type: "png", encoding: "base64", fullPage: false }).catch(() => undefined)) as string | undefined) : undefined;
     const audit = req.audit && state.rendered ? await auditLayout(page).catch((e) => (console.warn("layout audit failed", e), undefined)) : undefined;
+    const diffRatio = screenshot && req.compareTo ? await screenshotDiff(browser, req.compareTo, screenshot).catch((e) => (console.warn("screenshot diff failed", e), undefined)) : undefined;
     const ok = pageErrors.length === 0 && consoleErrors.length === 0 && state.rendered && actionErrors.length === 0;
     return {
       ok, buildErrors, pageErrors, consoleErrors, failedRequests, rendered: state.rendered, text: state.text, visibleText: state.visibleText, altText: state.altText,
       route: state.url.replace(PREVIEW_ORIGIN, "") || "/",
-      actionErrors, horizontalOverflowPx: Math.max(0, state.overflow), imageCount: state.imageCount, brokenImages: state.brokenImages, controls: state.controls, screenshot, pageHeight, audit, durationMs: Date.now() - started,
+      actionErrors, horizontalOverflowPx: Math.max(0, state.overflow), imageCount: state.imageCount, brokenImages: state.brokenImages, controls: state.controls, screenshot, pageHeight, audit, diffRatio, durationMs: Date.now() - started,
     };
   } finally {
     for (const p of await browser.pages()) await p.close().catch(() => undefined);
@@ -410,7 +423,31 @@ async function auditLayout(page: Page): Promise<LayoutAudit> {
       })
       .slice(0, 12);
     candidates.forEach((el, i) => el.setAttribute("data-codaq-audit", String(i)));
-    return { overlaps, gaps, buttons: candidates.map((el, i) => ({ i, name: label(el) })) };
+
+    // Text cut off or broken: only elements with their own text, never intentional truncation.
+    const textIssues: { kind: "clipped" | "wrapped"; text: string }[] = [];
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>("body *")).slice(0, 3000)) {
+      if (textIssues.length >= 6) break;
+      if (!Array.from(el.childNodes).some((n) => n.nodeType === 3 && (n.textContent ?? "").trim())) continue;
+      if (!shown(el) || fixed(el)) continue;
+      const st = getComputedStyle(el);
+      const text = (el.innerText || "").replace(/\s+/g, " ").trim().slice(0, 60);
+      if (!text) continue;
+      const intentional = st.textOverflow === "ellipsis" || (st.getPropertyValue("-webkit-line-clamp") || "none") !== "none";
+      const hidesX = st.overflowX === "hidden" || st.overflowX === "clip";
+      const hidesY = st.overflowY === "hidden" || st.overflowY === "clip";
+      if (!intentional && ((hidesX && el.scrollWidth > el.clientWidth + 2 && el.clientWidth > 0) || (hidesY && el.scrollHeight > el.clientHeight + 4 && el.clientHeight > 0))) {
+        textIssues.push({ kind: "clipped", text });
+        continue;
+      }
+      if (el.matches("button, a, [role=button], [role=tab]") && text.split(" ").length <= 3 && st.whiteSpace !== "pre-wrap") {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const lines = new Set(Array.from(range.getClientRects()).filter((r) => r.width > 1).map((r) => Math.round(r.top))).size;
+        if (lines > 1) textIssues.push({ kind: "wrapped", text });
+      }
+    }
+    return { overlaps, gaps, textIssues, buttons: candidates.map((el, i) => ({ i, name: label(el) })) };
   });
 
   const deadButtons: string[] = [];
@@ -442,7 +479,51 @@ async function auditLayout(page: Page): Promise<LayoutAudit> {
     if (!(await clickChanges(b.i))) deadButtons.push(b.name);
     if (deadButtons.length >= 4) break;
   }
-  return { overlaps: geometry.overlaps, gaps: geometry.gaps, deadButtons };
+  return { overlaps: geometry.overlaps, gaps: geometry.gaps, deadButtons, textIssues: geometry.textIssues };
+}
+
+/**
+ * How much two screenshots differ: both are drawn at 320px wide in a blank page (never the
+ * app's page) and compared pixel by pixel; a pixel counts when any channel differs by > 24.
+ */
+async function screenshotDiff(browser: Awaited<ReturnType<typeof puppeteer.launch>>, a: string, b: string): Promise<number> {
+  const page = await browser.newPage();
+  try {
+    await page.evaluate("window.__name = window.__name || ((f) => f)");
+    return await page.evaluate(
+      async (a, b) => {
+        const load = (src: string) =>
+          new Promise<HTMLImageElement>((ok, fail) => {
+            const img = new Image();
+            img.onload = () => ok(img);
+            img.onerror = () => fail(new Error("bad image"));
+            img.src = `data:image/png;base64,${src}`;
+          });
+        const [x, y] = await Promise.all([load(a), load(b)]);
+        const w = 320;
+        const h = Math.max(1, Math.round((Math.max(x.height, y.height) * w) / Math.max(x.width, y.width, 1)));
+        const pixels = (img: HTMLImageElement) => {
+          const c = document.createElement("canvas");
+          c.width = w;
+          c.height = h;
+          const ctx = c.getContext("2d")!;
+          ctx.fillStyle = "#fff";
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, Math.round((img.height * w) / Math.max(img.width, 1)));
+          return ctx.getImageData(0, 0, w, h).data;
+        };
+        const p = pixels(x);
+        const q = pixels(y);
+        let diff = 0;
+        for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i]! - q[i]!) > 24 || Math.abs(p[i + 1]! - q[i + 1]!) > 24 || Math.abs(p[i + 2]! - q[i + 2]!) > 24) diff++;
+        return diff / (w * h);
+      },
+      a,
+      b,
+    );
+  } finally {
+    await page.close().catch(() => undefined);
+  }
 }
 
 export const main = (event: BrowserRequest) => checkInBrowser(event);
