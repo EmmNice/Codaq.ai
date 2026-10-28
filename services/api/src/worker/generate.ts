@@ -358,6 +358,12 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   }
   // Codaq modes are priced differently (Fast below the plan rate, Max above). Auto keeps the plan rate.
   rate = rateFor(config, profile.plan, route.codaqMode);
+  // Build mode (the user did NOT ask for a plan or spec): a borderline request builds rather than
+  // returning a plan card. Selecting Build means build — a "clarify" from the classifier becomes a
+  // change/build run; the agent asks a short question itself only if a detail is genuinely missing.
+  if (!job.planOnly && !job.specOnly && !job.specTask && route.intent === "clarify") {
+    route = { ...route, intent: fileCount > 0 ? "change" : "build", mode: "agent" };
+  }
   // Plan mode produces a plan ONLY when the message asks to build or change something. A greeting,
   // thanks or a question gets a plain chat reply — no plan card, no Build button (like Kiro). A
   // request too vague to build (clarify) also gets a plan.
