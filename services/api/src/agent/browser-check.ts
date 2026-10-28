@@ -94,6 +94,10 @@ export interface BrowserReport {
 }
 
 const MAX = 20;
+/** Package CDN the preview loads npm modules from (packages/core/src/preview/build.ts). */
+const PREVIEW_CDN = "https://esm.sh";
+const MAX_CDN_REQUESTS = 2_000;
+const MAX_APP_REQUESTS = 300;
 /** Synthetic origin the preview is served from inside the headless browser (never hits the network). */
 const PREVIEW_ORIGIN = "https://preview.codaq.local";
 
@@ -148,13 +152,22 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
     const html = previewDocument(build, { reportErrors: false });
     await page.setRequestInterception(true);
     let outbound = 0;
+    let cdnRequests = 0;
     page.on("request", (r) => {
       const url = r.url();
       if (url.startsWith(PREVIEW_ORIGIN)) return void r.respond({ status: 200, contentType: "text/html; charset=utf-8", body: html });
       // Untrusted app code runs here: never let it reach cloud metadata, the Lambda runtime API,
       // or any loopback/link-local/private address (also via a DNS name that points there), and
       // cap how many requests it can make.
-      if (isBlockedDestination(url) || ++outbound > 300) return void r.abort("blockedbyclient").catch(() => undefined);
+      // The cap counts what app code fetches itself. The preview's own modules (data: URLs) and the
+      // package CDN have a much higher allowance: a package built from many small files (e.g.
+      // react-day-picker 10 pulls ~100 date-fns modules) otherwise failed the check with
+      // ERR_BLOCKED_BY_CLIENT while it worked in the real preview (live, 2026-10-28).
+      if (isBlockedDestination(url)) return void r.abort("blockedbyclient").catch(() => undefined);
+      if (!/^(data|blob):/.test(url)) {
+        const cdn = url.startsWith(`${PREVIEW_CDN}/`);
+        if (cdn ? ++cdnRequests > MAX_CDN_REQUESTS : ++outbound > MAX_APP_REQUESTS) return void r.abort("blockedbyclient").catch(() => undefined);
+      }
       let host = "";
       try {
         host = new URL(url).hostname;
