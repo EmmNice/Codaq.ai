@@ -27,8 +27,31 @@ export interface ImportResult {
   source: { host: GitHost; repo: string; ref: string };
 }
 
+/** Figma (design import). Shown only when the stage enables Figma import. */
+export const FIGMA_INFO: ProviderInfo<"figma"> = {
+  id: "figma",
+  label: "Figma",
+  summary: "Import frames from your Figma files as React components with Tailwind (auto layout becomes Flexbox and Grid).",
+  tokenHelp: "In Figma: Settings → Security → Personal access tokens. Give it read access to file content.",
+  tokenUrl: "https://help.figma.com/hc/en-us/articles/8085703771159-Manage-personal-access-tokens",
+  connect: "token",
+};
+
+export interface FigmaImportResult {
+  project: { projectId: string; name: string; version: number };
+  mode: "new" | "empty" | "component";
+  component: string;
+  path: string;
+  warnings: string[];
+  stats: { nodes: number; textNodes: number; vectors: number; absolute: number; inferredStacks: number };
+}
+
+export const figmaApi = {
+  importFrame: (body: { url: string; projectId?: string; baseVersion?: number; name?: string }) => api<FigmaImportResult>("/import/figma", { body }),
+};
+
 export interface Connected {
-  provider: ProviderId | GitHost;
+  provider: ProviderId | GitHost | "figma";
   account: string;
   tokenHint: string;
   connectedAt: string;
@@ -90,9 +113,9 @@ export function takeGitReturn(): string {
 
 export const integrationsApi = {
   list: () => api<{ connected: Connected[] }>("/integrations"),
-  connect: (provider: ProviderId | GitHost, token: string) => api<Connected>(`/integrations/${provider}`, { method: "PUT", body: { token } }),
+  connect: (provider: ProviderId | GitHost | "figma", token: string) => api<Connected>(`/integrations/${provider}`, { method: "PUT", body: { token } }),
   finishGitSignIn: (host: GitHost, code: string, state: string) => api<{ account: string }>(`/integrations/${host}/oauth/callback`, { body: { code, state } }),
-  disconnect: (provider: ProviderId | GitHost) => api(`/integrations/${provider}`, { method: "DELETE" }),
+  disconnect: (provider: ProviderId | GitHost | "figma") => api(`/integrations/${provider}`, { method: "DELETE" }),
   env: (projectId: string) => api<{ vars: EnvVarInfo[] }>(`/projects/${projectId}/env`),
   saveEnv: (projectId: string, vars: Record<string, string | null>) => api(`/projects/${projectId}/env`, { method: "PUT", body: { vars } }),
   deploy: (projectId: string, provider: ProviderId, html: string) =>

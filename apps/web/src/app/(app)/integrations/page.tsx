@@ -4,13 +4,14 @@ import { confirmDialog } from "@/components/app/confirm";
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, ExternalLink, Loader2 } from "lucide-react";
 import { Alert, Spinner } from "@codaq/ui";
-import { GIT_INFO, integrationsApi, PROVIDER_INFO, type Connected, type GitHost, type ProviderId } from "@/lib/integrations";
+import { FIGMA_INFO, GIT_INFO, integrationsApi, PROVIDER_INFO, type Connected, type GitHost, type ProviderId, type ProviderInfo } from "@/lib/integrations";
+import { useSession } from "@/components/app/session";
 import { GitConnect } from "@/components/app/git-connect";
 import { GitHostIcon } from "@/components/app/git-icons";
 import Link from "next/link";
 
-function ProviderCard({ id, connected, onChange }: { id: ProviderId; connected?: Connected; onChange: () => Promise<void> }) {
-  const info = PROVIDER_INFO[id];
+function ProviderCard({ id, connected, onChange }: { id: ProviderId | "figma"; connected?: Connected; onChange: () => Promise<void> }) {
+  const info: ProviderInfo = id === "figma" ? FIGMA_INFO : PROVIDER_INFO[id];
   const [token, setToken] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -67,7 +68,7 @@ function ProviderCard({ id, connected, onChange }: { id: ProviderId; connected?:
         <form onSubmit={connect} className="mt-5 space-y-3">
           {error && <Alert>{error}</Alert>}
           <label className="block">
-            <span className="text-sm text-slate-2">{info.label} API token</span>
+            <span className="text-sm text-slate-2">{info.label} {id === "figma" ? "personal access token" : "API token"}</span>
             <input
               type="password"
               autoComplete="off"
@@ -103,6 +104,7 @@ function ProviderCard({ id, connected, onChange }: { id: ProviderId; connected?:
 }
 
 export default function IntegrationsPage() {
+  const { me } = useSession();
   const [connected, setConnected] = useState<Connected[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -161,6 +163,15 @@ export default function IntegrationsPage() {
                 <ProviderCard key={id} id={id} connected={connected.find((c) => c.provider === id)} onChange={load} />
               ))}
             </div>
+            {me.capabilities?.figmaImport && (
+              <>
+                <h2 className="mt-10 text-sm font-semibold tracking-wider text-slate uppercase">Design</h2>
+                <p className="mt-1 text-sm text-slate">Import frames from Figma into a project (workspace → Import from Figma).</p>
+                <div className="mt-4 grid gap-4">
+                  <ProviderCard id="figma" connected={connected.find((c) => c.provider === "figma")} onChange={load} />
+                </div>
+              </>
+            )}
           </>
         )}
       </div>

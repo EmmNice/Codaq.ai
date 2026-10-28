@@ -96,3 +96,26 @@ with the `user-secrets` KMS key, bound to the user). Required variables come fro
 and code references; values are stored encrypted per project and set on the provider at deploy.
 Railway has no file-upload API, so Codaq creates the project, service and variables and the user
 connects the Git repository.
+
+## Visual editor, Figma import and visual self-healing
+
+Spec: `.kiro/specs/visual-sync-engine/`. Each part has its own capability flag in `infra/config/stages.ts`: `visualEditor`, `figmaImport`, `visualHeal` and `componentDocs`. All four are on for lab and off for dev and prod.
+
+- **Abstract Visual Tree** (`packages/core/src/visual/`). Every JSX element is found with Sucrase's own tokenizer and mapped to its source range (`file:offset` plus a content hash). Tailwind utilities act as design variables (`readVisualProps` / `setVisualProps`). `applyVisualPatches` rewrites only the target element's className string or its text. It refuses the edit in these cases:
+  - the file changed since the preview was built (`STALE`);
+  - the classes are computed in code, or another `cn()` argument would override the edit (`DYNAMIC_CLASSNAME`);
+  - the value is unsafe (`UNSAFE_VALUE`).
+
+  `VisualHistory` does undo and redo, and won't overwrite a file that changed elsewhere.
+- **Preview.** `buildApp(files, "preview", { visualEdit: true })` adds `data-codaq-loc` to elements, and `previewDocument(..., { visualEdit: true })` adds the selection runtime. Default and publish output are unchanged. The iframe stays opaque-origin. The editor accepts `select` messages only from its own iframe window, and validates them with `parseSelectionMessage`.
+- **Saving.** Visual edits use the existing `PUT /projects/{id}/files` with `baseVersion`. A 409 shows a conflict notice and reloads; nothing is overwritten. Visual editing is off while a task runs on the project and for viewers.
+- **Figma.** The user connects a personal access token through `PUT /integrations/figma` (KMS-encrypted like the other tokens). `POST /import/figma` (Import Lambda) calls only `api.figma.com` (`services/api/src/lib/figma.ts`, 15 s timeout, 10 MB cap). `@codaq/core/figma` turns the frame into semantic TSX, mapping auto layout to Flexbox and Grid, vector nodes to inline SVG, and text to headings and paragraphs. An empty project becomes a runnable app; an existing project gets one new file, `src/figma/<Name>.tsx`.
+- **Visual self-healing** (`agent/visual-defects.ts`, `agent/visual-heal.ts`, `verify()` in `worker/agent-run.ts`):
+  - The browser check reports clipped text and wrapped labels.
+  - Once the mechanical checks pass, the vision model (`REVIEW_MODEL` on Bedrock) reports concrete rendering defects only.
+  - Confident medium and high defects get one heal round, which shares the normal repair limit.
+  - The heal is kept only if there are no new failures, fewer defects, and less than 35% of the screenshot changed (`judgeHeal`). Otherwise the files are reverted to their state before the heal, and an unverified heal (the task stopped first) is reverted too.
+  - The detector is charged like the design review.
+- **Component docs over MCP** (`agent/mcp-docs.ts`, tool `component_docs`). Only servers in the platform config's `docsServers` list (`PUT /v1/settings`, `settings:write`, audited) are queried. The client uses https and public IPs only, refuses redirects, sends no credentials, has a 10 s timeout and a 64 KB cap, allows 5 calls per task, redacts secrets and labels the output as untrusted. Example entry: `{ "id": "context7", "label": "Context7", "url": "https://mcp.context7.com/mcp", "tool": "query-docs", "args": { "libraryId": "$library", "query": "$query" } }`.
+- **shadcn/ui.** The kit module `ui-shadcn` (`packages/kits/modules/ui-shadcn`) provides the components and theme. Projects with `components.json` get the shadcn Tailwind theme in the preview and when published. With `visualEditor` on, the agent prompt recommends the module for new React apps only.
+- **Checks.** `apps/web/scripts/verify-visual.ts` and `verify-workspace-ui.ts` (Playwright), and `services/api/scripts/visual-live.ts` (live Bedrock, about 2¢ per run).
