@@ -16,6 +16,11 @@ import { computeChargeDetailed, MIN_TURN_OUTPUT_TOKENS, outputTokensForTime, PLA
 import { runTool, toolSpecs, type ToolContext } from "./tools.js";
 
 export const MAX_REPAIR_ROUNDS = 2;
+const KEPT_BEST_NOTE = "Note: the last automatic repair made things worse, so Codaq kept the earlier version, which had fewer problems. That repair's changes weren't saved.";
+/** Adds a line to the reply inside its <summary> (what the customer sees), or at the end. */
+function withNote(text: string, note: string): string {
+  return /<\/summary>/.test(text) ? text.replace(/<\/summary>(?![\s\S]*<\/summary>)/, `\n\n${note}</summary>`) : `${text}\n\n${note}`;
+}
 /** Automatic security-fix rounds (scan → fix → rescan); free to the customer. */
 export const MAX_SECURITY_ROUNDS = 5;
 
@@ -140,6 +145,8 @@ export interface LoopResult {
   stopped?: StopReason;
   stopDetail?: string;
   repairRounds: number;
+  /** A final repair round left more problems than an earlier state, which was restored. */
+  keptBest?: boolean;
   /** Turns the agent was sent back to check its own work before finishing (0 or 1). */
   selfCheckRounds?: number;
   /** Security-fix rounds run (free to the customer). */
@@ -277,6 +284,9 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
   let raw = 0;
   let toolCalls = 0;
   let repairRounds = 0;
+  /** The verified state with the fewest problems so far (restored if a final repair made it worse). */
+  let best: { fails: number; files: Record<string, string>; changed: Set<string>; deleted: Set<string>; verification: Verification } | null = null;
+  let keptBest = false;
   let selfChecked = false;
   let selfCheckRounds = 0;
   let securityRounds = 0;
@@ -298,7 +308,8 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
   }
 
   const done = (stopped?: StopReason, stopDetail?: string): LoopResult => ({
-    finalText,
+    finalText: keptBest ? withNote(finalText, KEPT_BEST_NOTE) : finalText,
+    ...(keptBest ? { keptBest: true } : {}),
     plan,
     calls,
     chargeMicro: charge,
@@ -561,6 +572,22 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       ok: verification.ok && secFailures.length === 0,
       text: verification.ok && !secFailures.length ? "Checks passed" : `Checks found ${verification.failures.length + secFailures.length} problem(s)${secFailures.length ? ` (${secFailures.length} security)` : ""}`,
     });
+
+    // Ship the best version (open-design's "ship_best" fallback): remember the files with the fewest
+    // problems; if the last repair round left MORE problems and no round is left, go back to that version.
+    const fails = verification.failures.length;
+    if (!best || fails < best.fails) best = { fails, files: { ...deps.ctx.files }, changed: new Set(deps.ctx.changed), deleted: new Set(deps.ctx.deleted), verification };
+    else if (fails > best.fails && repairRounds > 0 && !(repairRounds < MAX_REPAIR_ROUNDS) && !deps.securityOnly) {
+      for (const k of Object.keys(deps.ctx.files)) if (!(k in best.files)) delete deps.ctx.files[k];
+      Object.assign(deps.ctx.files, best.files);
+      deps.ctx.changed.clear();
+      for (const c of best.changed) deps.ctx.changed.add(c);
+      deps.ctx.deleted.clear();
+      for (const d of best.deleted) deps.ctx.deleted.add(d);
+      verification = { ...best.verification, report: { ...best.verification.report, keptBest: { problemsInLast: fails, problemsKept: best.fails } } };
+      keptBest = true;
+      await deps.onEvent({ kind: "repair", text: `The last repair made things worse (${fails} problems vs ${best.fails}), so Codaq kept the better version` });
+    }
 
     // Ordinary problems first (build, runtime, layout): the customer's normal repair rounds.
     if (!verification.ok && repairRounds < MAX_REPAIR_ROUNDS) {

@@ -93,6 +93,7 @@ import { startLive, targets as liveTargets } from "../lib/live.js";
 import { sendTo } from "../lib/ws.js";
 import { applyAutofix, clearSecrets, redact, registerSecret, syncBack, syncWorkspace, type ToolContext, type WebTools } from "../agent/tools.js";
 import { SPEC_TASK_RULES, SPEC_TOOLS, specWriteBrief } from "../agent/spec.js";
+import { projectMap } from "../agent/project-map.js";
 import { maxSearchChargeMicro, packageInfo, readPage, SEARCH_MODEL, UNTRUSTED_NOTE, WEB_LIMITS, webSearch } from "../agent/web.js";
 import { appDatabaseEnv, countAppDatabases, DB_HELPER_JS, DSQL_RULES, provisionAppDatabase, sandboxDbVars } from "../lib/app-db.js";
 import { Workspace } from "../agent/sandbox.js";
@@ -774,15 +775,29 @@ export async function runToolAgent(
   };
   /** The same checks on the files as they were when the task started (once per task). */
   let baseline: Promise<string[]> | null = null;
-  const baselineUiFailures = () =>
-    (baseline ??= (async () => {
-      if (!hasWebEntry(startFiles) || buildApp(startFiles, "preview").errors.length) return [];
-      const [b, mobile] = await Promise.all([
-        browserCheck({ files: startFiles, audit: true }),
-        browserCheck({ files: startFiles, viewport: { width: 390, height: 844 }, audit: true }).catch(() => null),
-      ]);
-      return uiFailures(b, mobile);
-    })().catch(() => [] as string[]));
+  const checkStart = async () => {
+    if (!hasWebEntry(startFiles) || buildApp(startFiles, "preview").errors.length) return [];
+    const [b, mobile] = await Promise.all([
+      browserCheck({ files: startFiles, audit: true }),
+      browserCheck({ files: startFiles, viewport: { width: 390, height: 844 }, audit: true }).catch(() => null),
+    ]);
+    return uiFailures(b, mobile);
+  };
+  const baselineUiFailures = () => (baseline ??= checkStart().catch(() => [] as string[]));
+  // Layout checks (overlaps, gaps, slow images) can differ between two runs of the same page. Before
+  // a failure the start didn't show becomes this task's repair round, the start is checked once
+  // more, so a flaky reading of an old problem doesn't send the agent rewriting code nobody asked about
+  // (eval scope-preexisting, 2026-10-28: 2 repair rounds on a footer-text change).
+  let rechecked = false;
+  const recheckBaseline = async (): Promise<string[]> => {
+    const first = await baselineUiFailures();
+    if (rechecked) return first;
+    rechecked = true;
+    const again = await checkStart().catch(() => [] as string[]);
+    const merged = [...new Set([...first, ...again])];
+    baseline = Promise.resolve(merged);
+    return merged;
+  };
 
   const verify = async (): Promise<Verification> => {
     const failures: string[] = [];
@@ -822,7 +837,8 @@ export async function runToolAgent(
           // is a fix): they're reported to the user instead of pushing repair rounds.
           // A preview-error fix (job.fix) is about that error only, so it's scoped the same way.
           if (ui.length && (!fixTask || job.fix)) {
-            const before = await baselineUiFailures();
+            let before = await baselineUiFailures();
+            if (ui.some((f) => !before.map(normFailure).includes(normFailure(f)))) before = await recheckBaseline();
             const known = new Set(before.map(normFailure));
             const preexisting = ui.filter((f) => known.has(normFailure(f)));
             if (preexisting.length) {
@@ -934,6 +950,10 @@ export async function runToolAgent(
   const brand = readBrand(files) ?? deriveBrand(files);
   if (brand) userText = `${userText}\n\n${brandBlock(brand, files)}`;
   if (job.attached?.preamble) userText = `${userText}\n\n${job.attached.preamble}`;
+  // Project map (stack, entry points, exports, routes, endpoints, local imports): the agent orients
+  // without a round of list/read calls. A long task's later part has the hand-off's map instead.
+  const map = job.continuation ? "" : projectMap(files);
+  if (map) userText = `${userText}\n\n${map}`;
   if (job.continuation) {
     userText = `${userText}\n\n${job.continuation.handoff}`;
     const pre = preloadFiles(ctx.files, job.continuation.recent ?? []);
@@ -1358,6 +1378,7 @@ export async function runToolAgent(
     agent_tool_calls: result.toolCalls,
     agent_repair_rounds: result.repairRounds,
     agent_self_checks: result.selfCheckRounds ?? 0,
+    ...(result.keptBest ? { agent_kept_best: 1 } : {}),
     build_passed: checks.build.status === "passed" ? 1 : 0,
     build_failed: checks.build.status === "failed" ? 1 : 0,
     browser_verified: checks.evidence.browserVerified ? 1 : 0,

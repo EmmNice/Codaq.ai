@@ -7,7 +7,20 @@
  *      websearch:*), and the summary names a source.
  *   STACK=CodaqLab npx tsx eval/web-tools-live.ts
  */
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { DynamoDBDocumentClient, QueryCommand } from "@aws-sdk/lib-dynamodb";
+import { CloudFormationClient, DescribeStacksCommand } from "@aws-sdk/client-cloudformation";
 import { Harness } from "./harness.js";
+
+const ONLY = (process.env.EVAL_ONLY ?? "1,2,3").split(",");
+const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
+/** The saved generation item (has the cost breakdown, which the customer API doesn't return). */
+async function genItem(projectId: string): Promise<Record<string, any>> {
+  const out = await new CloudFormationClient({}).send(new DescribeStacksCommand({ StackName: process.env.STACK ?? "CodaqLab" }));
+  const table = out.Stacks?.[0]?.Outputs?.find((o) => o.OutputKey === "TableName")?.OutputValue;
+  const r = await ddb.send(new QueryCommand({ TableName: table, KeyConditionExpression: "PK = :p AND begins_with(SK, :g)", ExpressionAttributeValues: { ":p": `PROJECT#${projectId}`, ":g": "GEN#" }, ScanIndexForward: false, Limit: 1 }));
+  return (r.Items?.[0] ?? {}) as Record<string, any>;
+}
 
 const STACK = process.env.STACK ?? "CodaqLab";
 const fail: string[] = [];
@@ -32,7 +45,7 @@ try {
   console.log("react-day-picker latest:", latest.version);
 
   // 1. Registry lookup instead of a remembered version.
-  {
+  if (ONLY.includes("1")) {
     const pid = await h.createProject("Web tools 1", APP);
     const r = await h.generate(pid, "Add a date picker under the paragraph using the react-day-picker package at its current latest version (check the registry for the version and how its API works now). Show the chosen date under the calendar.", { timeoutMs: 720_000 });
     const g = ((await h.generations(pid)) as Record<string, any>[])[0] ?? {};
@@ -47,7 +60,7 @@ try {
   }
 
   // 2. A URL the user gives is read.
-  {
+  if (ONLY.includes("2")) {
     const pid = await h.createProject("Web tools 2", APP);
     const r = await h.generate(pid, "Read https://raw.githubusercontent.com/github/gitignore/main/Node.gitignore and add a .gitignore to this project with the sections from it that apply to a Vite React app (no others).", { timeoutMs: 600_000 });
     const g = ((await h.generations(pid)) as Record<string, any>[])[0] ?? {};
@@ -59,12 +72,12 @@ try {
   }
 
   // 3. web_search runs, is billed, and the reply names a source.
-  {
+  if (ONLY.includes("3")) {
     const pid = await h.createProject("Web tools 3", APP);
     const r = await h.generate(pid, "Search the web for the current recommended way to add Tailwind CSS to a Vite project (the official setup for the latest major version), then add a short 'Setup notes' section to the README.md explaining those steps with a link to the source. Don't change the app's code.", { timeoutMs: 600_000 });
     const g = ((await h.generations(pid)) as Record<string, any>[])[0] ?? {};
     const used = tools(g);
-    const breakdown = (g.costBreakdown ?? {}) as Record<string, { calls: number; chargeMicro: number; rawMicro: number }>;
+    const breakdown = ((await genItem(pid)).costBreakdown ?? {}) as Record<string, { calls: number; chargeMicro: number; rawMicro: number }>;
     const search = Object.entries(breakdown).find(([k]) => k.startsWith("websearch:"))?.[1];
     const readme = (await h.project(pid)).files["README.md"] ?? "";
     console.log("3:", JSON.stringify({ error: r.error, mode: g.mode, intent: g.intent, used, search, charged: g.chargedMicro, readme: readme.slice(0, 400), msg: String(g.message ?? "").slice(0, 400) }).slice(0, 1500));

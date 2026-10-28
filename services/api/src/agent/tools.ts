@@ -18,11 +18,14 @@ import { buildApp, resolveLocal } from "@codaq/core/preview";
 import { applyModules, getTemplate, KIT_FILE, listTemplates, templateFiles } from "@codaq/kits";
 import { requiredEnvVars } from "../deploy/env-vars.js";
 import { hasBuildScript } from "../deploy/providers.js";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { validatePath } from "../lib/projects.js";
 import type { BrowserReport, BrowserRequest } from "./browser-check.js";
 import type { ExecResult, Workspace } from "./sandbox.js";
 import { assessRisk, type PermissionRequest } from "./permissions.js";
+import { applyEdit } from "./edit.js";
+export { applyEdit } from "./edit.js";
 
 export type FileMap = Record<string, string>;
 
@@ -237,8 +240,29 @@ function putFile(ctx: ToolContext, path: string, content: string) {
   ctx.evidence.lastChange = ctx.evidence.seq;
   ctx.read.add(path);
   ctx.files[path] = content;
+  markSeen(ctx, path);
   ctx.changed.add(path);
   ctx.deleted.delete(path);
+}
+
+/** Content fingerprints at the time the agent last read (or wrote) each file. */
+const seenHashes = new WeakMap<ToolContext, Map<string, string>>();
+const fingerprint = (s: string) => `${s.length}:${createHash("sha1").update(s).digest("base64").slice(0, 16)}`;
+function markSeen(ctx: ToolContext, path: string) {
+  let m = seenHashes.get(ctx);
+  if (!m) seenHashes.set(ctx, (m = new Map()));
+  const c = ctx.files[path];
+  if (c !== undefined) m.set(path, fingerprint(c));
+}
+/**
+ * The file changed after the agent last read it (a command rewrote it, e.g. a formatter or a
+ * package install, or the user saved it in the editor): editing from memory would undo that change.
+ */
+export function staleSinceRead(ctx: ToolContext, path: string): string | null {
+  const seen = seenHashes.get(ctx)?.get(path);
+  const cur = ctx.files[path];
+  if (!seen || cur === undefined || seen === fingerprint(cur)) return null;
+  return `${path} changed since you last read it (a command or the user changed it). Read it again before editing, so you don't undo that change.`;
 }
 
 /** A command's timeout, clamped so it ends before the task's hard deadline. null = no time left. */
@@ -308,7 +332,7 @@ export function graphicSource(name: string, html: string, css: string, size: { w
 export const TOOLS = [
   define({
     name: "list_files",
-    description: "List the project's files with their sizes. Use this first to see what exists before reading or changing anything.",
+    description: "List the project's files with their sizes. The task message already has a project map; use this when the map is missing, cut short, or you need sizes or a folder's full contents.",
     schema: z.object({ prefix: z.string().max(200).optional() }),
     jsonSchema: { type: "object", properties: { prefix: { type: "string", description: "Only list paths starting with this, e.g. 'src/'" } } },
     summary: (i) => `list ${i.prefix ?? "all files"}`,
@@ -337,6 +361,7 @@ export const TOOLS = [
       const from = (startLine ?? 1) - 1;
       const to = Math.min(endLine ?? lines.length, lines.length);
       ctx.read.add(path);
+      markSeen(ctx, path);
       const body = lines.slice(from, to).map((l, i) => `${String(from + i + 1).padStart(4)}| ${l}`).join("\n");
       return { ok: true, path, totalLines: lines.length, content: body.length > MAX_READ ? `${body.slice(0, MAX_READ)}\n… (truncated; read a smaller range)` : body };
     },
@@ -381,6 +406,8 @@ export const TOOLS = [
       if (/(^|\/)\.env$/.test(safe)) return { ok: false, error: "Never write a real .env file. Put placeholders in .env.example and read values from the environment." };
       const before = ctx.files[safe];
       if (before !== undefined && !ctx.read.has(safe)) return { ok: false, error: `Read ${safe} before replacing it (read_file), so you don't lose existing work.` };
+      const stale = before !== undefined ? staleSinceRead(ctx, safe) : null;
+      if (stale) return { ok: false, error: stale };
       putFile(ctx, safe, content);
       return { ok: true, path: safe, created: before === undefined, diff: before === undefined ? `(new file, ${content.split("\n").length} lines)` : lineDiff(before, content, safe) };
     },
@@ -389,27 +416,54 @@ export const TOOLS = [
   define({
     name: "edit_file",
     description:
-      "Replace an exact snippet in a file with new text (a controlled, minimal edit). oldText must appear exactly once; include a few surrounding lines to make it unique. Returns the diff.",
-    schema: z.object({ path: z.string().min(1).max(200), oldText: z.string().min(1).max(MAX_WRITE), newText: z.string().max(MAX_WRITE) }),
+      "Change part of a file: replace oldText with newText (a minimal edit). oldText must match one place; include a few surrounding lines to make it unique. Several changes to the same file go in one call as `edits` (applied in order, all or nothing). If indentation or trailing spaces differ slightly, the unique match is still found and reported. Returns the diff.",
+    schema: z
+      .object({
+        path: z.string().min(1).max(200),
+        oldText: z.string().min(1).max(MAX_WRITE).optional(),
+        newText: z.string().max(MAX_WRITE).optional(),
+        edits: z.array(z.object({ oldText: z.string().min(1).max(MAX_WRITE), newText: z.string().max(MAX_WRITE) })).min(1).max(20).optional(),
+      })
+      .refine((i) => (i.edits?.length ?? 0) > 0 || (i.oldText !== undefined && i.newText !== undefined), { message: "give oldText and newText, or edits" }),
     jsonSchema: {
       type: "object",
-      properties: { path: { type: "string" }, oldText: { type: "string" }, newText: { type: "string" } },
-      required: ["path", "oldText", "newText"],
+      properties: {
+        path: { type: "string" },
+        oldText: { type: "string", description: "Exact text to replace (one edit)" },
+        newText: { type: "string", description: "Replacement text (one edit)" },
+        edits: {
+          type: "array",
+          description: "Several replacements in this file, applied in order",
+          items: { type: "object", properties: { oldText: { type: "string" }, newText: { type: "string" } }, required: ["oldText", "newText"] },
+        },
+      },
+      required: ["path"],
     },
-    summary: (i) => `edit ${i.path}`,
-    handler: async ({ path, oldText, newText }, ctx) => {
+    summary: (i) => `edit ${i.path}${i.edits && i.edits.length > 1 ? ` (${i.edits.length} changes)` : ""}`,
+    handler: async ({ path, oldText, newText, edits }, ctx) => {
       const before = ctx.files[path];
       if (before === undefined) return { ok: false, error: `No such file: ${path}` };
       if (!ctx.read.has(path)) return { ok: false, error: `Read ${path} first (read_file) so the edit matches the current contents.` };
-      const count = before.split(oldText).length - 1;
-      if (count === 0) return { ok: false, error: "oldText not found. Read the file again and copy the exact text, including whitespace." };
-      if (count > 1) return { ok: false, error: `oldText appears ${count} times. Include more surrounding lines so it is unique.` };
-      const after = before.replace(oldText, () => newText);
+      const stale = staleSinceRead(ctx, path);
+      if (stale) return { ok: false, error: stale };
+      const list = edits?.length ? edits : [{ oldText: oldText!, newText: newText! }];
+      let after = before;
+      const loose: number[] = [];
+      for (let n = 0; n < list.length; n++) {
+        const r = applyEdit(after, list[n]!.oldText, list[n]!.newText);
+        if (!r.ok) return { ok: false, error: list.length > 1 ? `Edit ${n + 1} of ${list.length}: ${r.error} No change was made to ${path}.` : r.error, ...(r.near ? { near: r.near } : {}) };
+        if (r.how === "whitespace") loose.push(n + 1);
+        after = r.after;
+      }
       putFile(ctx, path, after);
-      return { ok: true, path, diff: lineDiff(before, after, path) };
+      return {
+        ok: true,
+        path,
+        diff: lineDiff(before, after, path),
+        ...(loose.length ? { note: `Matched ignoring indentation/trailing spaces (${list.length > 1 ? `edit ${loose.join(", ")}` : "this edit"}); the file's own indentation was kept. Check the diff.` } : {}),
+      };
     },
   }),
-
   define({
     name: "delete_file",
     description: "Delete a project file.",
