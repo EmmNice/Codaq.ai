@@ -406,6 +406,11 @@ export class PlatformApi extends Construct {
       const assets = new GeneratedAssets(this, "GeneratedAssets", config);
       assets.bucket.grantPut(worker);
       worker.addEnvironments({ ASSETS_BUCKET: assets.bucket.bucketName, ASSETS_BASE_URL: assets.baseUrl, IMAGE_REGION: IMAGE_MODEL_REGION });
+      // Figma import copies a design's photos here (Figma's own image links expire).
+      if (config.capabilities?.figmaImport) {
+        assets.bucket.grantPut(importFn);
+        importFn.addEnvironments({ ASSETS_BUCKET: assets.bucket.bucketName, ASSETS_BASE_URL: assets.baseUrl });
+      }
       worker.addToRolePolicy(
         new iam.PolicyStatement({
           actions: ["bedrock:InvokeModel"],

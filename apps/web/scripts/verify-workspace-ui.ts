@@ -50,6 +50,8 @@ const state = {
   puts: [] as { files: Record<string, string>; baseVersion?: number }[],
   conflictNext: false,
   figma: [] as Record<string, unknown>[],
+  figmaLimited: false,
+  sent: [] as Record<string, unknown>[],
   projectLoads: 0,
 };
 
@@ -90,11 +92,13 @@ async function api(route: Route) {
   if (m === "POST" && path === "/import/figma") {
     const body = req.postDataJSON() as Record<string, unknown>;
     state.figma.push(body);
+    if (state.figmaLimited) return json(429, { error: "FIGMA_RATE_LIMITED", message: "Figma isn't allowing more API reads of this file until about 4 days from now. Files on Figma's free Starter plan allow only a few reads per month.", details: { retryAfterSec: 345600, fallback: "screenshot" } });
     state.files = { ...state.files, "src/figma/PricingCard.tsx": "export default function PricingCard() { return <div className=\"flex flex-col gap-4\">Pro</div>; }\n" };
     state.version++;
     return json(200, { project: { projectId: "p1", name: "Demo", version: state.version }, mode: "component", component: "PricingCard", path: "src/figma/PricingCard.tsx", warnings: [], stats: { nodes: 12, textNodes: 4, vectors: 1, absolute: 0, inferredStacks: 0 } });
   }
   if (m === "GET" && path === "/integrations") return json(200, { connected: [], available: [] });
+  if (m === "POST" && path === "/attachments") return json(200, { id: "att-1", uploadUrl: `${new URL(req.url()).origin}/upload/att-1` });
   if (m === "GET" && path.startsWith("/notifications")) return json(200, { notifications: [], unread: 0 });
   return json(200, {});
 }
@@ -131,6 +135,7 @@ await ctx.addInitScript(
 );
 await ctx.route(`${ORIGIN}/config.json`, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ stage: "test", region: "us-east-1", userPoolId: "us-east-1_test", userPoolClientId: CLIENT, httpApiUrl: `${ORIGIN}/api`, wsUrl: "ws://127.0.0.1:9/ws", appsUrl: "https://apps.test" }) }));
 await ctx.route(`${ORIGIN}/api/**`, api);
+await ctx.route(`${ORIGIN}/upload/**`, (r) => r.fulfill({ status: 200, body: "" }));
 const page = await ctx.newPage();
 const pageErrors: string[] = [];
 page.on("pageerror", (e) => pageErrors.push(e.message));
@@ -192,6 +197,19 @@ try {
   check(await waitFor(() => state.figma.length === 1), "Import from Figma posts the link");
   check(state.figma[0]?.projectId === "p1" && typeof state.figma[0]?.baseVersion === "number", "with the project and its version", state.figma[0]);
   check(await page.getByText(/Imported the design as src\/figma\/PricingCard\.tsx/).first().waitFor({ timeout: 10_000 }).then(() => true).catch(() => false), "the workspace reports the imported component");
+
+  // Figma's limit (free Starter plan): the dialog offers building from a screenshot instead
+  state.figmaLimited = true;
+  await page.getByRole("button", { name: "Import from Figma" }).click();
+  await page.getByLabel("Frame link").fill("https://www.figma.com/design/AbCdEf1234567890/App?node-id=1-2");
+  await page.getByRole("dialog").getByRole("button", { name: "Import" }).click();
+  check(await page.getByText(/Starter plan allow only a few reads/).first().waitFor({ timeout: 10_000 }).then(() => true).catch(() => false), "Figma's rate limit is explained in plain words");
+  await page.getByLabel("Screenshot of the Figma frame").setInputFiles({ name: "frame.png", mimeType: "image/png", buffer: Buffer.from("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a3a70000000049454e44ae426082", "hex") });
+  const build = page.getByRole("button", { name: "Build from screenshot" });
+  check(await build.isEnabled({ timeout: 10_000 }).catch(() => false) || (await page.waitForTimeout(1500), await build.isEnabled()), "the screenshot uploads and Build from screenshot is enabled");
+  await build.click();
+  check(await page.getByRole("dialog", { name: /Import from Figma/ }).count().then((n) => n === 0), "the dialog closes and hands the screenshot to the agent");
+  state.figmaLimited = false;
 
   // Integrations
   await page.goto(`${ORIGIN}/integrations`);

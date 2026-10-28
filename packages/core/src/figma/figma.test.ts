@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildApp } from "../preview/build.js";
 import { parseAvt } from "../visual/avt.js";
-import { componentName, figmaAppFiles, figmaHex, figmaToReact, fontsLink, inferStack, parseFigmaUrl, type FigmaNode } from "./index.js";
+import { componentName, figmaAppFiles, figmaHex, figmaToReact, fontsLink, imageRefs, inferStack, parseFigmaUrl, type FigmaNode } from "./index.js";
 
 const bb = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 const solid = (r: number, g: number, b: number, opacity?: number) => ({ type: "SOLID", color: { r, g, b, a: 1 }, ...(opacity !== undefined ? { opacity } : {}) });
@@ -205,6 +205,26 @@ describe("figmaToReact", () => {
     expect(c).toMatch(/whitespace-nowrap">1 lb</);
     expect(c).toMatch(/<div role="separator" className="[^"]*h-\[2px\] w-\[1248px\] -mt-\[1px\] bg-\[#e6e6e6\]"/);
     expect(buildApp(figmaAppFiles(figmaToReact(page), "cart"), "preview").errors).toEqual([]);
+  });
+
+  it("uses copied images: <img> for pictures, a background for frames with content; unsafe URLs are ignored", () => {
+    const ref = "a".repeat(40);
+    const node: FigmaNode = {
+      id: "r", name: "Hero", type: "FRAME", layoutMode: "VERTICAL", absoluteBoundingBox: bb(0, 0, 800, 400),
+      fills: [{ type: "IMAGE", imageRef: "b".repeat(40), scaleMode: "FILL" }],
+      children: [
+        { id: "p", name: "Tomato photo", type: "RECTANGLE", fills: [{ type: "IMAGE", imageRef: ref, scaleMode: "FIT" }], absoluteBoundingBox: bb(0, 0, 160, 160) },
+        text("t", "Fresh", 32),
+      ],
+    };
+    expect(imageRefs(node).sort()).toEqual([ref, "b".repeat(40)].sort());
+    const c = figmaToReact(node, { images: { [ref]: "https://cdn.codaq.test/p/1/abc.png", ["b".repeat(40)]: "https://cdn.codaq.test/p/1/hero.jpg" } }).code;
+    expect(c).toContain('<img src="https://cdn.codaq.test/p/1/abc.png" alt="Tomato photo" loading="lazy" className="w-[160px] h-[160px] object-contain" />');
+    expect(c).toContain('style={{ backgroundImage: "url(https://cdn.codaq.test/p/1/hero.jpg)", backgroundSize: "cover", backgroundPosition: "center" }}');
+    const bad = figmaToReact(node, { images: { [ref]: 'https://x.test/a.png" onerror="alert(1)' } });
+    expect(bad.code).not.toContain("onerror");
+    expect(bad.code).toContain('role="img" aria-label="Tomato photo"');
+    expect(buildApp(figmaAppFiles(figmaToReact(node, { images: { [ref]: "https://cdn.codaq.test/p/1/abc.png" } }), "x"), "preview").errors).toEqual([]);
   });
 
   it("helpers: colours, names, fonts, inference guard", () => {
