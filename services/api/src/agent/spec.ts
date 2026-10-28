@@ -10,7 +10,7 @@ import { listSpecs, SPEC_ROOT } from "@codaq/core";
 import type { FileMap } from "./tools.js";
 
 /** Tools a spec-writing task may use: read the project and the web, write Markdown, ask. */
-export const SPEC_TOOLS: ReadonlySet<string> = new Set(["list_files", "read_file", "search_files", "write_file", "edit_file", "delete_file", "git_status", "ask_user", "web_search", "fetch_url", "package_info"]);
+export const SPEC_TOOLS: ReadonlySet<string> = new Set(["list_files", "read_file", "read_files", "search_files", "write_file", "edit_file", "delete_file", "git_status", "ask_user", "web_search", "fetch_url", "package_info"]);
 
 /** Instructions added to the user's message when Spec mode is on. */
 export function specWriteBrief(files: FileMap): string {

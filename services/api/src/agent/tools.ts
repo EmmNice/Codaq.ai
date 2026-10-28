@@ -400,6 +400,28 @@ export const TOOLS = [
   }),
 
   define({
+    name: "read_files",
+    description: "Read several project files in one call (up to 8): use it instead of read_file one by one when you need a few files, e.g. a component and the files it imports. Same rules as read_file: unchanged files you already read aren't sent again.",
+    schema: z.object({ paths: z.array(z.string().min(1).max(200)).min(1).max(8) }),
+    jsonSchema: { type: "object", properties: { paths: { type: "array", items: { type: "string" }, description: "Up to 8 file paths" } }, required: ["paths"] },
+    summary: (i) => `read ${i.paths.length} files`,
+    handler: async ({ paths }, ctx) => {
+      const out: Record<string, unknown>[] = [];
+      let budget = MAX_READ * 2;
+      for (const path of [...new Set(paths)]) {
+        const r = (await (BY_NAME.get("read_file")!.handler as Handler<unknown>)({ path }, ctx)) as Record<string, unknown>;
+        if (typeof r.content === "string" && r.content.length > budget) {
+          out.push({ ok: true, path, totalLines: r.totalLines, content: `${r.content.slice(0, Math.max(0, budget))}\n… (truncated; read_file this one with a line range)` });
+          budget = 0;
+        } else {
+          out.push(r);
+          if (typeof r.content === "string") budget -= r.content.length;
+        }
+      }
+      return { ok: out.some((r) => r.ok !== false), files: out };
+    },
+  }),
+  define({
     name: "search_files",
     description: "Search all project files for a regular expression. Returns matching lines with file and line number.",
     schema: z.object({ pattern: z.string().min(1).max(200), flags: z.string().regex(/^[im]*$/).optional() }),

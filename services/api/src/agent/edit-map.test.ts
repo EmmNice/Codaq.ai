@@ -165,3 +165,17 @@ describe("re-reading unchanged files", () => {
     expect(range.result.content).toBeDefined(); // ranges are always served
   });
 });
+
+describe("read_files", () => {
+  it("reads several files in one call and skips unchanged repeats", async () => {
+    const c = ctx({ "a.js": "export const a = 1;", "b.js": "export const b = 2;" });
+    const r = await runTool("read_files", { paths: ["a.js", "b.js", "missing.js"] }, c);
+    const files = r.result.files as Record<string, unknown>[];
+    expect(files.map((f) => f.path ?? f.error)).toEqual(["a.js", "b.js", "No such file: missing.js"]);
+    expect(String(files[0]!.content)).toContain("const a = 1");
+    const again = await runTool("read_files", { paths: ["a.js"] }, c);
+    expect((again.result.files as Record<string, unknown>[])[0]).toMatchObject({ unchanged: true });
+    // a read through read_files counts as read, so edits are allowed
+    expect((await runTool("edit_file", { path: "b.js", oldText: "2", newText: "3" }, c)).ok).toBe(true);
+  });
+});
