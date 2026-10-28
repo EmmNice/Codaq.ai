@@ -61,6 +61,7 @@ import { activeTask } from "../lib/live.js";
 import { maskChatSecrets } from "@codaq/core";
 import { capability, CLIENT_CAPABILITIES } from "../lib/env.js";
 import { getAppDatabase, MAX_DATABASES } from "../lib/app-db.js";
+import { applyDraft, s3Drafts } from "../lib/drafts.js";
 
 const CreateProject = z.object({
   name: z.string().trim().min(1).max(80),
@@ -553,6 +554,38 @@ export const main = handler(async (event: AuthedEvent) => {
         database: db && db.sub === a.ownerSub ? { engine: "Codaq Database (PostgreSQL)", host: db.host, createdAt: db.createdAt } : null,
         included: MAX_DATABASES[owner?.plan ?? "FREE"] ?? 1,
       });
+    }
+    // ── Drafts (capability safeDrafts): kept work that isn't the current version ──
+    case "GET /projects/{projectId}/drafts": {
+      if (!capability("safeDrafts") && !capability("livePreview")) return json(200, { drafts: [] });
+      await projectAccess(me.sub, id!);
+      // Checkpoints of running tasks are the live preview's business, not a list of drafts.
+      return json(200, { drafts: (await s3Drafts.list(id!)).filter((d) => d.kind !== "checkpoint") });
+    }
+    case "GET /projects/{projectId}/drafts/{draftId}": {
+      const a = await projectAccess(me.sub, id!);
+      const d = await s3Drafts.get(a.ownerSub, id!, String(event.pathParameters?.draftId));
+      if (!d) throw new HttpError(404, "DRAFT_NOT_FOUND");
+      return json(200, { draft: d });
+    }
+    case "POST /projects/{projectId}/drafts/{draftId}/apply": {
+      const a = await projectWith(me.sub, id!, "edit");
+      const draftId = String(event.pathParameters?.draftId);
+      const r = await applyDraft(a.ownerSub, id!, draftId, {
+        drafts: s3Drafts,
+        current: async () => ({ version: (await getProject(a.ownerSub, id!)).version, files: await getFiles(a.ownerSub, id!) }),
+        versionFiles: (v) => getVersionFiles(a.ownerSub, id!, v),
+        save: (files, expectedVersion) => saveVersion(a.ownerSub, id!, files, { expectedVersion, model: "draft" }),
+        validate: validateFiles,
+        isConflict: (e) => e instanceof VersionConflictError,
+      });
+      await audit({ actor: me.sub, action: "DRAFT_APPLY", target: id!, details: { draftId, version: r.version, conflicts: r.conflicts } });
+      return json(200, r);
+    }
+    case "DELETE /projects/{projectId}/drafts/{draftId}": {
+      const a = await projectWith(me.sub, id!, "edit");
+      await s3Drafts.remove(a.ownerSub, id!, String(event.pathParameters?.draftId));
+      return json(200, { ok: true });
     }
     case "POST /projects/{projectId}/restore/{version}": {
       const a = await projectWith(me.sub, id!, "edit");

@@ -43,7 +43,7 @@ export type ServerMessage =
       };
       intent?: string;
     }
-  | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number }
+  | { type: "error"; generationId?: string; code: string; message: string; draftId?: string; balanceMicro?: number }
   | { type: "balance"; balanceMicro: number }
   /** The customer's own API key (BYOK) was refused: out of credit, revoked, no permission. */
   | { type: "byok_problem"; generationId: string; provider: string; code: string; message: string }
@@ -61,6 +61,8 @@ export type ServerMessage =
   /** The agent needs a secret (API key); the editor shows a secure box. The value goes back as {action:"secret"}. */
   | { type: "secret_request"; generationId: string; requestId: string; name: string; description: string; link?: string; expiresAt: string }
   | { type: "secret_resolved"; generationId: string; requestId: string; name: string; saved: boolean }
+  /** livePreview: the task's latest checkpoint builds; the editor fetches it (GET /projects/{id}/drafts/{draftId}). */
+  | { type: "preview_ready"; generationId: string; draftId: string; seq: number }
   /** Answer to {action:"subscribe"}: the task running on the project, so far. */
   | {
       type: "resume";
