@@ -164,6 +164,20 @@ const VIDEO_BUDGET_MICRO = 150_000;
 const USER_ENV_LIMIT = 40;
 /** Same failure in two runs: numbers (pixel sizes, counts) may differ slightly. */
 const normFailure = (f: string) => f.replace(/\d+/g, "#").toLowerCase();
+
+/** Lines added or changed across the project (new lines that weren't in the file before). */
+export function changedLines(before: Record<string, string>, after: Record<string, string>): number {
+  let n = 0;
+  for (const [p, c] of Object.entries(after)) {
+    const old = before[p];
+    if (old === c) continue;
+    const had = new Set((old ?? "").split("\n").map((l) => l.trim()));
+    for (const l of c.split("\n")) if (l.trim() && !had.has(l.trim())) n++;
+  }
+  return n;
+}
+/** A change this small (a text, a colour, a link) is judged on doing what was asked, not on a design review. */
+export const DESIGN_REVIEW_MIN_CHANGED_LINES = 25;
 const hasWebEntry = (files: FileMap) => Boolean(buildApp(files, "preview").entry);
 const workspaceLanguage = (files: FileMap): "node" | "python" | "go" =>
   Object.keys(files).some((p) => p.endsWith("go.mod")) ? "go" : Object.keys(files).some((p) => p.endsWith("requirements.txt") || p.endsWith(".py")) ? "python" : "node";
@@ -874,7 +888,10 @@ export async function runToolAgent(
 
           // Design review on the real screenshots — only once the mechanical checks are clean, and
           // at most twice per task (initial + after one repair) to keep cost bounded.
-          if (failures.length === 0 && wantsDesignReview && review.runs < 2 && b.screenshot && mobile?.screenshot) {
+          // A small edit to an existing app (a footer text, a colour) isn't a redesign: no design review,
+          // which otherwise pushed full restyles onto one-line changes (eval scope-preexisting, 2026-10-28).
+          const designScope = route.intent === "build" || Object.keys(startFiles).length === 0 || changedLines(startFiles, ctx.files) >= DESIGN_REVIEW_MIN_CHANGED_LINES;
+          if (failures.length === 0 && wantsDesignReview && designScope && review.runs < 2 && b.screenshot && mobile?.screenshot) {
             review.runs++;
             // Long pages: also show the reviewer the middle, so weak sections below the hero are caught.
             const long = (b.pageHeight ?? 0) > 1600;

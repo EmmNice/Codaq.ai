@@ -137,3 +137,13 @@ describe("project map", () => {
     expect(projectMap({ "src/App.jsx": "x" })).toBe("");
   });
 });
+
+describe("design review scope", () => {
+  it("counts only new or changed lines", async () => {
+    const { changedLines } = await import("../worker/agent-run.js");
+    const before = { "src/App.jsx": "a\nb\n<footer>© 2025</footer>\n" };
+    expect(changedLines(before, { "src/App.jsx": "a\nb\n<footer>© 2026 Lagos</footer>\n" })).toBe(1);
+    expect(changedLines(before, { ...before, "src/New.jsx": "x\ny\n\nz" })).toBe(3);
+    expect(changedLines(before, before)).toBe(0);
+  });
+});
