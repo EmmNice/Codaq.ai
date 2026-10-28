@@ -3,7 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { Alert, Input, LogoMark, SubmitButton } from "@codaq/ui";
-import { signIn, type SignInStep } from "@/lib/auth";
+import { signIn, type SignInStep, markSignedIn } from "@/lib/auth";
 
 function safeNext(next: string | null) {
   return next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
@@ -26,6 +26,7 @@ function LoginForm() {
       const s = await next;
       setValue("");
       if (s.kind === "DONE") {
+        markSignedIn();
         router.replace(safeNext(params.get("next")));
         return;
       }
