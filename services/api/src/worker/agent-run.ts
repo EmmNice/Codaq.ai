@@ -1110,7 +1110,7 @@ export async function runToolAgent(
             qa.runs++;
             await onEvent({ kind: "verify", text: "Testing the app like a visitor (feature-test agent)" });
             await stream("Testing the features like a visitor would…\n");
-            const t = await testFeatures({ request: phase ? phaseTestRequest(goalOf(files[PHASED_SPEC] ?? ""), phase, phases) : job.prompt, plan: planSteps, files: ctx.files, browser: (r) => browserCheck(r), rate, deadline: Math.min(hard - 120_000, Date.now() + 120_000) }).catch((e) => {
+            const t = await testFeatures({ request: phase ? phaseTestRequest(goalOf(ctx.files[PHASED_SPEC] ?? files[PHASED_SPEC] ?? ""), phase, phases, ctx.files[PHASED_SPEC] ?? files[PHASED_SPEC] ?? "") : job.prompt, plan: planSteps, files: ctx.files, browser: (r) => browserCheck(r), rate, deadline: Math.min(hard - 120_000, Date.now() + 120_000) }).catch((e) => {
               console.warn("feature test failed (not blocking)", e);
               return null;
             });
