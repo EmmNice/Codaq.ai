@@ -177,6 +177,8 @@ export interface AgentJob {
 
 /** Same-provider models a phase may continue on when its model's quota is used up (in order). */
 const PHASE_QUOTA_FALLBACKS = ["claude-sonnet-4-6", "claude-opus-4-6"] as const;
+/** Least credit a long task's next part may start with (less can't finish a model turn). */
+const MIN_CREDIT_FOR_PART = 1_000_000;
 /** Retries of a phase that stopped unfinished (time, budget, model errors) before it pauses. */
 const MAX_UNFINISHED_PHASE_RETRIES = 2;
 
@@ -1627,7 +1629,10 @@ export async function runToolAgent(
   let next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[]; draftId?: string } | null = null;
   // A phase stopped by a model/quota error retries with backoff (below) instead of an instant next
   // part: live, three back-to-back parts were throttled again within seconds (lab, 2026-10-29).
-  const continueArgs = { enabled: maxParts > 1 && !(job.phase && result.stopped === "model_error"), stopped: result.stopped, part, maxParts, agent: route.mode === "agent", readOnly, securityOnly: freeTask, progress: changed.length + ctx.deleted.size > 0, withinBudget };
+  // No next part on crumbs of credit: live, a phase that hit its budget with $0.52 left started
+  // four more parts that each reserved $0.52 and did nothing (lab, 2026-10-29).
+  const creditForPart = (settled.balanceMicro ?? 0) >= MIN_CREDIT_FOR_PART;
+  const continueArgs = { enabled: maxParts > 1 && creditForPart && !(job.phase && result.stopped === "model_error"), stopped: result.stopped, part, maxParts, agent: route.mode === "agent", readOnly, securityOnly: freeTask, progress: changed.length + ctx.deleted.size > 0, withinBudget };
   // Diagnosable: a part that stopped for time and didn't continue says which condition stopped it.
   if (result.stopped === "time" && !shouldContinue(continueArgs)) console.log(JSON.stringify({ event: "LONG_TASK_NOT_CONTINUED", generationId: job.generationId, capability: capability("longTasks"), configParts: longCfg?.longTaskParts ?? null, ...continueArgs }));
   if (shouldContinue(continueArgs)) {
