@@ -227,8 +227,10 @@ export async function retryPhaseLater(
 export function phaseTestLines(
   v: { ok: boolean; failures: string[]; report: Record<string, unknown> } | undefined,
   featureTest?: { results: { feature: string; works: boolean }[] } | null,
+  stopped?: string,
 ): string[] {
-  if (!v) return ["The checks didn't run (this phase made no changes to test)."];
+  const why: Record<string, string> = { model_error: "the AI model was busy (rate-limited)", time: "it ran out of time", budget: "it reached its credit budget", limit: "it reached its step limit", user: "you stopped it", loop: "it kept repeating itself" };
+  if (!v) return [stopped ? `Not tested yet: the phase stopped before it finished (${why[stopped] ?? stopped}).` : "The checks didn't run (this phase made no changes to test)."];
   const r = v.report as {
     build?: string[];
     browser?: { rendered?: boolean; pageErrors?: string[]; mobileOverflowPx?: number };

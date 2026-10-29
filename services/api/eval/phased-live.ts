@@ -69,6 +69,142 @@ async function workerEvents(sinceMs: number, pattern: string) {
   return out;
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const PLATFORM = { PK: "CONFIG", SK: "PLATFORM" };
+const setCap = (v: number | null) =>
+  ddb.send(new UpdateCommand({ TableName: h.out.TableName, Key: PLATFORM, UpdateExpression: v == null ? "REMOVE globalDailyRawCapUsd" : "SET globalDailyRawCapUsd = :v", ...(v == null ? {} : { ExpressionAttributeValues: { ":v": v } }) }));
+const phaseMode = async (projectId: string, mode: "auto" | "ask") => {
+  const token = (h as unknown as { token: string }).token;
+  const ws = new WebSocket(`${h.out.WsUrl}?token=${token}`);
+  await new Promise<void>((res) => (ws.onopen = () => (ws.send(JSON.stringify({ action: "phase_mode", projectId, mode })), setTimeout(res, 3000))));
+  ws.close();
+};
+
+/**
+ * The acceptance test as a resumable state machine (STEP=run, repeat until done; each call runs
+ * up to RUN_MINUTES). It uses its own non-simulator test account, so it neither needs nor
+ * disturbs the shared test-account lock another suite may hold; it deletes only that account.
+ * plan → start Phase 1 (auto) → during Phase 2: "Pause after this phase" → deliberate quota
+ * failure (platform cap $1) → "continue" → retries with backoff → quota restored → resumes the
+ * next phase → auto to the end → STEP=final.
+ */
+type Run = State & { capBefore: number | null; stage: string; waitingSince?: number; retriedPhase?: number; notes?: string[] };
+const RUN_STATE = `${DIR}phased-run.json`;
+const save = (r: Run) => writeFileSync(RUN_STATE, JSON.stringify(r));
+async function ownAccount(snap?: HarnessSnapshot): Promise<HarnessSnapshot> {
+  const hh = h as unknown as { loadOutputs(): Promise<void>; login(): Promise<string>; email: string; password: string; sub: string; token: string };
+  await hh.loadOutputs();
+  if (snap) {
+    Object.assign(hh, { email: snap.email, password: snap.password, sub: snap.sub });
+    hh.token = await hh.login();
+    return snap;
+  }
+  hh.email = `kiro-phased-${Date.now().toString(36)}@codaq-tests.dev`;
+  const r = await h.api("POST", "/auth/signup", { email: hh.email, password: hh.password, name: "Phased test" }, "");
+  if (r.status !== 200) throw new Error(`signup failed: ${JSON.stringify(r.body)}`);
+  const { CognitoIdentityProviderClient, ListUsersCommand, AdminConfirmSignUpCommand } = await import("@aws-sdk/client-cognito-identity-provider");
+  const cg = new CognitoIdentityProviderClient({});
+  const u = (await cg.send(new ListUsersCommand({ UserPoolId: h.out.UserPoolId, Filter: `email = "${hh.email}"` }))).Users![0]!;
+  hh.sub = u.Attributes!.find((a) => a.Name === "sub")!.Value!;
+  await cg.send(new AdminConfirmSignUpCommand({ UserPoolId: h.out.UserPoolId, Username: u.Username! }));
+  hh.token = await hh.login();
+  await ddb.send(new UpdateCommand({ TableName: h.out.TableName, Key: { PK: `USER#${hh.sub}`, SK: "PROFILE" }, UpdateExpression: "SET balanceMicro = :b, #p = :p", ExpressionAttributeNames: { "#p": "plan" }, ExpressionAttributeValues: { ":b": 300_000_000, ":p": "SCALE" } }));
+  return { email: hh.email, password: hh.password, sub: hh.sub, lockOwner: "" };
+}
+
+if (STEP === "run") {
+  const RUN_MS = Number(process.env.RUN_MINUTES ?? 25) * 60_000;
+  const until = Date.now() + RUN_MS;
+  let r: Run;
+  try {
+    r = JSON.parse(readFileSync(RUN_STATE, "utf8"));
+    await ownAccount(r.snap);
+  } catch {
+    writeFileSync(LOG, `# Phased build acceptance test — ${STACK} — ${new Date().toISOString()}\n`);
+    const snap = await ownAccount();
+    const capBefore = ((await ddb.send(new GetCommand({ TableName: h.out.TableName, Key: PLATFORM }))).Item?.globalDailyRawCapUsd as number | undefined) ?? null;
+    const pid = await h.createProject("Clinic");
+    r = { snap, projectId: pid, startedAt: new Date().toISOString(), capBefore, stage: "plan" };
+    save(r);
+    log(`- test account ready ${new Date().toISOString()} (project ${pid})`);
+  }
+  const pid = r.projectId;
+  while (Date.now() < until && r.stage !== "done") {
+    if (r.stage === "plan") {
+      const t0 = Date.now();
+      const msgs = await socketTask(pid, { prompt: PROMPT }, (m) => m.type === "done" || m.type === "error", 600_000);
+      const done = msgs.find((m) => m.type === "done");
+      const notices = msgs.filter((m) => m.type === "notice").map((m) => m.message);
+      const files = (await h.project(pid)).files;
+      const phases = parsePhases(files["SPEC.md"]);
+      log(`\n## 1. Size check and plan (${Math.round((Date.now() - t0) / 1000)}s, $${((done?.chargedMicro ?? 0) / 1e6).toFixed(2)})`);
+      log(`- end: ${done ? "done" : JSON.stringify(msgs.find((m) => m.type === "error"))}; intent=${done?.intent}`);
+      log(`- live notice: ${JSON.stringify(notices)}`);
+      log(`- reply: ${JSON.stringify((done?.message ?? "").slice(0, 600))}`);
+      log(`- SPEC.md: ${phases.length} phases: ${phases.map((p) => `${p.n}.${p.title} (${p.detail})`).join(" | ")}`);
+      log(`- sections: ${["## Goal", "## Phases", "## Database schema", "## Pages and routes", "## Key decisions", "## Phase log"].map((x) => `${x.slice(3)}=${(files["SPEC.md"] ?? "").includes(x)}`).join(", ")}`);
+      log(`- estimate: ${done?.phase?.estimate?.text ?? "-"}`);
+      log(`- CHECK announce=${(done?.message ?? "").includes(PHASED_ANNOUNCE) || notices.includes(PHASED_ANNOUNCE)} planOnly=${done?.intent === "phase-plan" && Object.keys(files).every((f) => f === "SPEC.md")} foundationFirst=${/foundation/i.test(phases[0]?.title ?? "")}`);
+      if (!phases.length) throw new Error("no phases planned");
+      writeFileSync(`${DIR}phased-SPEC-plan.md`, files["SPEC.md"] ?? "");
+      r.stage = "start";
+      save(r);
+      continue;
+    }
+    if (r.stage === "start") {
+      log(`\n## 2. Start Phase 1 (auto-continue) ${new Date().toISOString()}`);
+      const first = await socketTask(pid, { prompt: "Build Phase 1", phase: { run: 1, mode: "auto" } }, (m) => m.type === "notice" || m.type === "error", 120_000);
+      log(`- first message: ${JSON.stringify(first.filter((m) => m.type === "notice" || m.type === "error").map((m) => m.message).slice(0, 2))}`);
+      r.stage = "watch";
+      save(r);
+      continue;
+    }
+    // watch: poll, and play the user's part at the right moments.
+    await sleep(30_000);
+    const files = (await h.project(pid)).files;
+    const phases = parsePhases(files["SPEC.md"]);
+    const item = await phasedItem(pid);
+    const doneN = phases.filter((p) => p.done).length;
+    const line = `${doneN}/${phases.length} done; state=${item?.status} current=${item?.current} mode=${item?.mode} project=$${((item?.totalMicro ?? 0) / 1e6).toFixed(2)}`;
+    const last = r.notes?.at(-1);
+    if (line !== last) {
+      log(`- ${new Date().toISOString()} ${line}`);
+      r.notes = [...(r.notes ?? []), line];
+    }
+    if (phases.length && doneN === phases.length) {
+      r.stage = "done";
+    } else if (r.stage === "watch" && item?.current === 2 && item?.status === "running") {
+      await phaseMode(pid, "ask");
+      log(`\n## 3. User control ${new Date().toISOString()}: "Pause after this phase" (mode -> ask) while Phase 2 runs`);
+      r.stage = "pausing";
+    } else if (r.stage === "pausing" && doneN >= 2 && item?.status === "paused") {
+      log(`- ${new Date().toISOString()} paused at the phase boundary after Phase 2, as asked (app keeps Phases 1-2)`);
+      await setCap(1);
+      log(`\n## 4. Deliberate quota failure ${new Date().toISOString()}: platform daily cap set to $1 (today's spend is far above it)`);
+      await phaseMode(pid, "auto");
+      const cont = await socketTask(pid, { prompt: "continue" }, (m) => (m.type === "notice" && /retry Phase/i.test(m.message ?? "")) || m.type === "error", 120_000);
+      log(`- user: "continue" (and back to auto) -> ${JSON.stringify(cont.filter((m) => m.type === "notice" || m.type === "error").map((m) => m.message).slice(0, 3))}`);
+      r.waitingSince = Date.now();
+      r.stage = "quota";
+    } else if (r.stage === "quota" && r.waitingSince && Date.now() - r.waitingSince > 80_000) {
+      await setCap(r.capBefore);
+      log(`- ${new Date().toISOString()} quota restored (cap ${r.capBefore ?? "default"}); the scheduled retry should run Phase ${doneN + 1}`);
+      r.stage = "after-quota";
+    } else if (r.stage === "after-quota" && item?.status === "paused") {
+      const g = await gens(pid);
+      const lastGen = g.at(-1);
+      if (lastGen?.phase?.passed === false && r.retriedPhase !== lastGen.phase.n) {
+        log(`- ${new Date().toISOString()} Phase ${lastGen.phase.n} didn't pass (${(lastGen.phase.tests ?? []).join(" · ")}); user taps Retry`);
+        r.retriedPhase = lastGen.phase.n;
+        await socketTask(pid, { prompt: `Build Phase ${lastGen.phase.n}`, phase: { run: lastGen.phase.n, mode: "auto" } }, (m) => m.type === "notice" || m.type === "error", 60_000);
+      }
+    }
+    save(r);
+  }
+  if (r.stage !== "quota") await setCap(r.capBefore).catch(() => undefined);
+  console.log(`STAGE=${r.stage}`);
+}
+
 if (STEP === "plan") {
   writeFileSync(LOG, `# Phased build acceptance test — ${STACK} — ${new Date().toISOString()}\n`);
   await h.setup(250_000_000);
@@ -118,8 +254,8 @@ if (STEP === "quota") {
 }
 
 if (STEP === "status" || STEP === "final") {
-  const s = state();
-  await h.resume(s.snap);
+  const s: State = JSON.parse(readFileSync(RUN_STATE, "utf8"));
+  await ownAccount(s.snap);
   const g = await gens(s.projectId);
   const files = (await h.project(s.projectId)).files;
   const phases = parsePhases(files["SPEC.md"]);
@@ -145,6 +281,7 @@ if (STEP === "status" || STEP === "final") {
     const everyTested = phaseRuns.length > 0 && phaseRuns.every((r) => (r.phase?.tests ?? []).length > 0);
     const lastFeature = [...phaseRuns].reverse().find((r) => r.checks?.featureTest?.results?.length)?.checks?.featureTest?.results ?? [];
     log(`- PASS all phases done: ${allDone}; every phase shows test results: ${everyTested}; quota failure retried and resumed: ${retried}; final build clean: ${build.errors.length === 0}; last visitor test: ${lastFeature.filter((x: any) => x.works).length}/${lastFeature.length}`);
-    await h.teardown();
+    writeFileSync(`${DIR}phased-SPEC-final.md`, files["SPEC.md"] ?? "");
+    if (process.env.CLEANUP === "1") await (h as unknown as { cleanupOwnAccount(): Promise<void> }).cleanupOwnAccount();
   }
 }
