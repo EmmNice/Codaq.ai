@@ -309,6 +309,7 @@ export async function runToolAgent(
     }
   }
 
+  const testThrottleModel = env.stage === "lab" ? ((await getProfile(job.sub).catch(() => null)) as { testThrottleModel?: string } | null)?.testThrottleModel : undefined;
   // Models for the loop: the routed model, then cheaper enabled fallbacks (Auto resilience).
   const cheaper = (m: ModelSpec) => m.pricing.output <= model.pricing.output;
   const planOk = (m: string) => planAllowsModel(config.plan, m, config.planModels);
@@ -1263,6 +1264,9 @@ export async function runToolAgent(
       { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish"), designSystem: capability("visualEditor"), webTools: Boolean(webTools) }) + (specMode || listSpecs(files).length ? SPEC_TASK_RULES : ""), history: phase ? [] : history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
       {
         converse: async (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => {
+          // Lab only (live tests of the quota fallback): the test account's chosen model answers
+          // with the real daily-quota throttling error. Set straight on the profile, never via the API.
+          if (testThrottleModel === m.id) throw Object.assign(new Error("Too many tokens per day, please wait before trying again."), { name: "ThrottlingException" });
           // E6: Stop also aborts the in-flight model call (a call can run for a minute), not just the next turn.
           const stop = new AbortController();
           const poll = setInterval(() => void stopRequested().then((c) => c && stop.abort()).catch(() => undefined), 2_000);
