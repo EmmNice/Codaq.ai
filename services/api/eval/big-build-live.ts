@@ -17,6 +17,7 @@ import { BedrockRuntimeClient, ConverseCommand, type ContentBlock } from "@aws-s
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { Harness } from "./harness.js";
 import { artifact } from "./artifacts.js";
+import { deadLinks, unservedApiCalls } from "../src/agent/consistency.js";
 
 const STACK = process.env.STACK ?? "CodaqLab";
 const FN_PREFIX = `codaq-${STACK.replace(/^Codaq/, "").toLowerCase()}-`;
@@ -78,7 +79,7 @@ export function staticReview(files: Files) {
   const routes = new Set(src.flatMap(([, c]) => [...c.matchAll(/<Route\s+[^>]*path=["']([^"']+)["']/g)].map((m) => m[1]!)));
   const links = new Set(src.flatMap(([, c]) => [...c.matchAll(/(?:to|href)=["'](\/[a-z0-9/_-]*)["']/gi), ...c.matchAll(/navigate\(\s*["'](\/[a-z0-9/_-]*)["']/gi)].map((m) => m[1]!)));
   const routeRe = [...routes].map((r) => new RegExp(`^${r.replace(/:[^/]+/g, "[^/]+").replace(/\*$/, ".*")}$`));
-  const deadLinks = [...links].filter((l) => l !== "/" && !routeRe.some((re) => re.test(l)) && !/^\/api\//.test(l));
+  const deadLinksLocal = [...links].filter((l) => l !== "/" && !routeRe.some((re) => re.test(l)) && !/^\/api\//.test(l));
   const server = Object.entries(files).filter(([p]) => /^(server|api|backend)\//.test(p)).map(([, c]) => c).join("\n");
   const endpoints = [...server.matchAll(/\.(get|post|put|patch|delete)\(\s*["'`]([^"'`]+)["'`]/g)].map((m) => `${m[1]!.toUpperCase()} ${m[2]}`);
   const mounts = [...server.matchAll(/app\.use\(\s*["'`]([^"'`]+)["'`]\s*,\s*(\w+)/g)].map((m) => m[1]!);
@@ -124,9 +125,10 @@ export function staticReview(files: Files) {
     debugLogs: [...new Set(debugLogs)],
     giant,
     routes: [...routes],
-    deadLinks,
+    deadLinks: deadLinks(files),
     endpoints: endpoints.slice(0, 60),
-    unservedCalls,
+    // Same checks the platform runs (agent/consistency.ts), so the two can't disagree.
+    unservedCalls: unservedApiCalls(files),
     missingDeps,
     hasReadme: Object.keys(files).some((p) => /^readme\.md$/i.test(p)),
     hasSeed: Object.keys(files).some((p) => /seed/i.test(p)),
@@ -136,6 +138,7 @@ export function staticReview(files: Files) {
 
 const REVIEW = `You are a senior staff engineer reviewing an AI-built full-stack app before a client launch.
 You get the brief, the file tree, key source files, static-check results and screenshots of the main screens.
+The screenshots are taken signed out: staff pages showing the staff sign-in is correct behaviour, not a bug. Judge staff features from the code.
 Be concrete and strict. Score 1-10 (10 = you'd ship it to a paying client today):
 - completeness: every requirement in the brief is really implemented end to end (not stubbed)
 - correctness: logic, data flow, auth/roles, validation, double-booking prevention actually work
@@ -202,7 +205,7 @@ const idle = async (pid: string, maxMs: number) => {
 
 let st: State | null = existsSync(STATE) ? (JSON.parse(readFileSync(STATE, "utf8")) as State) : null;
 if (!st) {
-  await h.setup(60_000_000);
+  await h.setup(300_000_000); // a customer with enough credit for a big build (a $60 account ran out mid-build)
   const pid = await h.createProject("Harbour Health Clinic");
   st = { snap: h.snapshot(), pid, startedAt: Date.now(), continues: 0, turns: [] };
   saveState(st);
