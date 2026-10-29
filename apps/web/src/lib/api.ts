@@ -63,7 +63,7 @@ export interface Me {
   heardFrom?: string;
   role?: string;
   /** Features enabled on this stage (absent on older API versions = off). */
-  capabilities?: { visualEditor?: boolean; figmaImport?: boolean; safeDrafts?: boolean; liveEdits?: boolean; livePreview?: boolean; phasedBuild?: boolean };
+  capabilities?: { visualEditor?: boolean; figmaImport?: boolean; safeDrafts?: boolean; liveEdits?: boolean; livePreview?: boolean; phasedBuild?: boolean; buildBoard?: boolean };
 }
 
 export interface Project {

@@ -292,6 +292,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
   const system: SystemContentBlock[] = [{ text: input.system }];
   const messages: Message[] = [...input.history, { role: "user", content: [{ text: input.userText }, ...(input.images ?? [])] }];
   const tools = toolSpecs(deps.ctx);
+  const maxRepairs = deps.maxRepairRounds ?? MAX_REPAIR_ROUNDS;
   const calls: ModelCall[] = [];
   const failures = new Map<string, number>();
   let modelIndex = 0;
@@ -521,7 +522,8 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       const results: ContentBlock[] = [];
       for (const u2 of uses) {
         const { toolUseId, name, input: toolInput } = u2.toolUse!;
-        toolCalls++;
+        // Keeping the user's plan board current is bookkeeping, not work: it doesn't use up the cap.
+        if (name !== "update_plan") toolCalls++;
         if (await deps.isCancelled()) return done("user");
         if (Date.now() >= hard) {
           results.push({ toolResult: { toolUseId, status: "error", content: [{ text: JSON.stringify({ ok: false, error: "Out of time: this step was not run. Finish now with a <summary> of what is done and what isn't." }) }] } });

@@ -324,7 +324,31 @@ export default function ProjectScreen() {
             specs={specs}
             onRunSpec={(prompt) => void send(prompt, { specTask: true })}
             // The server reads the approved plan by its id: the chat shows only "Build this plan."
-            onBuildPlan={(plan) => void send("Build this plan.", { planFrom: plan.generationId })}
+            onBuildPlan={(plan, steps) => void send("Build this plan.", { planFrom: plan.generationId, ...(steps?.length ? { planSteps: steps } : {}) })}
+            board={
+              agent.board
+                ? {
+                    onControl: agent.boardControl,
+                    onRevert: (checkpointId, live) => {
+                      if (live) return agent.boardControl({ op: "revert", checkpointId });
+                      void projectsApi
+                        .restoreCheckpoint(projectId, checkpointId)
+                        .then(() => agent.load())
+                        .catch(() => agent.setNotice({ kind: "error", text: "Couldn't revert to that checkpoint. It may have expired (checkpoints are kept for 30 days)." }));
+                    },
+                    onRejectEdit: (eventId, path, live, g) => {
+                      if (live) return agent.boardControl({ op: "reject_edit", eventId });
+                      if (!g?.version) return;
+                      void projectsApi
+                        .revertFile(projectId, path, g.version)
+                        .then(() => agent.load())
+                        .catch(() => agent.setNotice({ kind: "error", text: `Couldn't undo the change to ${path}.` }));
+                    },
+                  }
+                : undefined
+            }
+            onPreview={() => setPane("preview")}
+            onPublish={can(role, "publish") ? () => void publish() : undefined}
             onPhaseStart={(run, mode) => void send(`Build Phase ${run}`, { phase: { run, mode } })}
             onPhaseMode={agent.phaseMode}
             projectId={projectId}

@@ -9,7 +9,7 @@ import { VoiceButton } from "@/components/prompt/voice-button";
 import { useByokKeys } from "@/lib/byok";
 import { useSession } from "@/components/app/session";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, ClipboardList, Copy, Download, Hammer, GitPullRequest,
   MessageCircleQuestion,
   Zap,
@@ -34,8 +34,9 @@ import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker"
 import { useModelChoice } from "@/lib/agent-prefs";
 import { securityView, type BuildChecks, type Generation, type SecurityReport } from "@/lib/api";
 import { Markdown } from "./markdown";
-import type { TimelineItem } from "@codaq/core";
+import { boardFromTimeline, type BoardControlInput, type TimelineItem } from "@codaq/core";
 import { Timeline } from "./timeline";
+import { BuildBoardView, NowDoingBar, PlanEditor, type BoardHandlers } from "./build-board";
 import { SpecBar, SpecCard } from "./spec-card";
 import { PhaseCard } from "./phase-card";
 import { specOfPaths, type SpecSummary } from "@codaq/core";
@@ -133,6 +134,7 @@ export function AgentPanel({
   onSpecModeChange,
   specs = [],
   onRunSpec,
+  board,
   onPhaseStart,
   onPhaseMode,
 }: {
@@ -157,14 +159,25 @@ export function AgentPanel({
   steers?: SteerItem[];
   permission?: PendingPermission | null;
   question?: PendingQuestion | null;
-  onDecide?: (requestId: string, decision: "approved" | "denied") => void;
+  onDecide?: (requestId: string, decision: "approved" | "denied", note?: string) => void;
+  /**
+   * The Build Board (capability buildBoard): steering a running build and acting on a finished one.
+   * Unset = the classic timeline.
+   */
+  board?: {
+    onControl: (control: BoardControlInput) => void;
+    onRevert: (checkpointId: string, live: boolean) => void;
+    onRejectEdit: (eventId: string, path: string, live: boolean, g?: Generation) => void;
+    onPreview: () => void;
+    onPublish?: () => void;
+  };
   secret?: PendingSecret | null;
   /** value null = skip. */
   onSecret?: (requestId: string, value: string | null) => void;
   /** Plan mode: Codaq replies with a plan to approve; nothing changes until "Build this plan". */
   planMode?: boolean;
   onPlanModeChange?: (on: boolean) => void;
-  onBuildPlan?: (plan: Generation) => void;
+  onBuildPlan?: (plan: Generation, steps?: string[]) => void;
   /** Details of a finished task: its steps and the changes it made. */
   onDetails?: (g: Generation) => void;
   /** After a bug fix: "Still broken" sends Codaq back with the evidence (Debug mode follow-up). */
@@ -195,7 +208,24 @@ export function AgentPanel({
   // Remembered across refreshes, so a chosen model doesn't snap back to Auto.
   const [model, setModel] = useModelChoice();
   const scroller = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const focusInput = useCallback(() => input.current?.focus(), []);
   const busy = Boolean(stream);
+  // The live board, from the running task's timeline (its "event" items).
+  const liveBoard = board && stream?.timeline ? boardFromTimeline(stream.timeline) : null;
+  const handlersFor = (g: Generation | null, latest: boolean): BoardHandlers | undefined => {
+    if (!board) return undefined;
+    const live = g === null;
+    return {
+      live,
+      onPlanChange: live ? (steps) => board.onControl({ op: "plan", steps }) : undefined,
+      onDecide: live ? onDecide : undefined,
+      onRevert: live || (latest && !stream) ? (id) => board.onRevert(id, live) : undefined,
+      onRejectEdit: live || (latest && !stream && g?.version) ? (id, path) => board.onRejectEdit(id, path, live, g ?? undefined) : undefined,
+      onEditFile: onOpenFile,
+      ...(latest && !stream ? { onPreview: board.onPreview, onPublish: board.onPublish, onContinue: focusInput } : {}),
+    };
+  };
   const attach = useAttachments();
 
   // Follow new output only while you're at the bottom. Scroll up to read and it stays put
@@ -284,7 +314,8 @@ export function AgentPanel({
               <PlanCard
                 clean={clean}
                 plan={g.message}
-                onBuild={i === generations.length - 1 && !stream && canBuild && onBuildPlan ? () => onBuildPlan(g) : undefined}
+                onBuild={i === generations.length - 1 && !stream && canBuild && onBuildPlan ? (steps) => onBuildPlan(g, steps) : undefined}
+                editable={Boolean(board)}
                 onEdit={i === generations.length - 1 && !stream ? () => setPrompt("Change the plan: ") : undefined}
               />
             ) : (
@@ -302,6 +333,7 @@ export function AgentPanel({
               onOpenFile={onOpenFile}
               steps={paid ? g.steps : undefined}
               timeline={paid ? g.timeline : undefined}
+              boardHandlers={handlersFor(g, i === generations.length - 1)}
               footer={
                 <ReplyFooter
                   g={g}
@@ -351,6 +383,7 @@ export function AgentPanel({
               clean={clean}
               live
               timeline={paid ? stream.timeline : undefined}
+              boardHandlers={handlersFor(null, true)}
               status={
                 stream.stopping
                   ? "Stopping…"
@@ -387,7 +420,7 @@ export function AgentPanel({
                 </span>
               </div>
             ))}
-            {permission && (
+            {permission && !liveBoard?.waiting.some((e) => e.details?.approval?.requestId === permission.requestId) && (
               <div role="alertdialog" aria-label="Permission needed" className="rounded-xl border border-warning/40 bg-warning/10 p-3.5 text-sm">
                 <p className="flex items-center gap-1.5 font-medium text-white">
                   <ShieldAlert className="size-4 text-warning" /> Codaq needs your permission
@@ -458,7 +491,16 @@ export function AgentPanel({
       )}
       </div>
 
-      {busy && clean && stream && (
+      {busy && clean && stream && liveBoard && (
+        <NowDoingBar
+          board={liveBoard}
+          stopping={stream.stopping}
+          onPause={() => board!.onControl({ op: "pause" })}
+          onResume={() => board!.onControl({ op: "resume" })}
+          onStop={onStop}
+        />
+      )}
+      {busy && clean && stream && !liveBoard && (
         <WorkingBar stream={stream} onStop={onStop} />
       )}
       {!busy &&
@@ -496,6 +538,7 @@ export function AgentPanel({
             Message Codaq
           </label>
           <textarea
+            ref={input}
             id="agent-prompt"
             rows={2}
             value={prompt}
@@ -691,21 +734,60 @@ function DebugCheck({ onStillBroken }: { onStillBroken: () => void }) {
 }
 
 /** A plan from Plan mode: review it, then build it with one tap. */
-function PlanCard({ plan, onBuild, onEdit, clean }: { plan: string; onBuild?: () => void; onEdit?: () => void; clean?: boolean }) {
+/** The steps of a Plan-mode reply ("- step" / "1. step" lines), for editing before the build. */
+function planStepLines(plan: string): string[] {
+  return plan
+    .split("\n")
+    .map((l) => l.match(/^\s*(?:[-*•]|\d+[.)])\s+(.+)$/)?.[1]?.replace(/\*\*/g, "").trim() ?? "")
+    .filter((l) => l.length > 2)
+    .slice(0, 20);
+}
+
+function PlanCard({ plan, onBuild, onEdit, clean, editable }: { plan: string; onBuild?: (steps?: string[]) => void; onEdit?: () => void; clean?: boolean; editable?: boolean }) {
+  const [editing, setEditing] = useState(false);
+  const [edited, setEdited] = useState<string[] | null>(null);
+  const lines = planStepLines(plan);
   return (
     <div className={cn("overflow-hidden rounded-xl border", clean ? "border-white/10 bg-white/[0.03]" : "border-pink/30 bg-pink/[0.04]")}>
       <p className="flex items-center gap-2 border-b border-white/[0.06] px-4 py-2.5 text-xs font-medium text-slate-2">
         <ClipboardList className="size-3.5 text-pink" /> Plan
         <span className="ml-auto text-[11px] font-normal text-slate">Nothing is built until you say so</span>
       </p>
-      <div className="px-4 py-3">
-        <Markdown text={plan} className="space-y-2.5 text-[14.5px] leading-relaxed break-words text-white/85" />
-      </div>
-      {(onBuild || onEdit) && (
+      {editing ? (
+        <PlanEditor
+          initial={(edited ?? lines).map((title) => ({ title }))}
+          saveLabel="Save steps"
+          hint="Edit, reorder, add or delete steps. Codaq builds them in this order."
+          onCancel={() => setEditing(false)}
+          onSave={(steps) => {
+            setEdited(steps.map((s) => s.title));
+            setEditing(false);
+          }}
+        />
+      ) : edited ? (
+        <div className="px-4 py-3">
+          <p className="mb-1.5 text-[11px] text-slate">Steps (edited by you)</p>
+          <ol className="list-decimal space-y-1 pl-5 text-[14px] text-white/85">
+            {edited.map((t, i) => (
+              <li key={i} className="break-words">{t}</li>
+            ))}
+          </ol>
+        </div>
+      ) : (
+        <div className="px-4 py-3">
+          <Markdown text={plan} className="space-y-2.5 text-[14.5px] leading-relaxed break-words text-white/85" />
+        </div>
+      )}
+      {(onBuild || onEdit) && !editing && (
         <div className="flex flex-wrap gap-2 border-t border-white/[0.06] px-4 py-3">
           {onBuild && (
-            <button type="button" onClick={onBuild} className="btn-primary px-3.5 py-1.5 text-xs">
+            <button type="button" onClick={() => onBuild(edited ?? undefined)} className="btn-primary px-3.5 py-1.5 text-xs">
               <Hammer className="size-3.5" /> Build this plan
+            </button>
+          )}
+          {onBuild && editable && lines.length > 0 && (
+            <button type="button" onClick={() => setEditing(true)} className="btn-outline px-3.5 py-1.5 text-xs">
+              Edit steps
             </button>
           )}
           {onEdit && (
@@ -814,7 +896,10 @@ function AgentReply({
   steps,
   showTools,
   timeline,
+  boardHandlers,
 }: {
+  /** The Build Board's actions; with them, a timeline that has board events is drawn as the board. */
+  boardHandlers?: BoardHandlers;
   /** Saved steps of a finished task (paid plans see them as a Tools card). */
   steps?: string[];
   /** The task timeline (narration, reasoning, tools); replaces the older steps card when present. */
@@ -838,6 +923,8 @@ function AgentReply({
   onSecurityFix?: () => void;
 }) {
   const activityLines = (activity ?? "").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("<"));
+  // Saved builds keep their board even if the stage later turns it off (read-only then).
+  const board = timeline ? boardFromTimeline(timeline) : null;
   return (
     <div className={cn("flex items-start", clean ? "flex-col gap-1.5" : "gap-2.5")}>
       {clean ? (
@@ -858,7 +945,9 @@ function AgentReply({
         {/* What the agent is doing: its narration, then "Thought + Tools" cards (open a tool to see
             the code, diff or output). The agent's own plan is never shown. Older tasks without a
             timeline keep their one-line steps card. */}
-        {timeline && timeline.length > 0 ? (
+        {board ? (
+          (live ? showTools : true) && <BuildBoardView board={board} handlers={boardHandlers ?? { live: false }} />
+        ) : timeline && timeline.length > 0 ? (
           (live ? showTools : true) && <Timeline items={timeline} live={live} clean={clean} />
         ) : (
           <>
@@ -869,7 +958,7 @@ function AgentReply({
 
         {/* No file names or code in the conversation: builders see what changed in words; files are in Details and Code. */}
 
-        {message && <Markdown text={message} className={cn("space-y-2.5 text-[15px] leading-relaxed break-words", clean ? "text-white/85" : "text-slate-2")} />}
+        {message && !board?.summary && <Markdown text={message} className={cn("space-y-2.5 text-[15px] leading-relaxed break-words", clean ? "text-white/85" : "text-slate-2")} />}
 
         {checks && <BuildCheckBadge checks={checks} />}
         {checks?.featureTest && checks.featureTest.results.length > 0 && <FeatureTestBadge results={checks.featureTest.results} />}
