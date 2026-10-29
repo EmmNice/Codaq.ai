@@ -438,6 +438,8 @@ export const BUILD_BOARD_RULES = `
   "running") to get their ids.
 - One step at a time. When you start a step, mark it "running"; when its work is checked, mark it
   "done". Always send the whole plan. Steps you won't do: "skipped", with a reason in your next line.
+  Call update_plan in the same turn as other tools (finishing one step and starting the next is one
+  call, sent together with the next step's first reads or writes), never in a turn of its own.
 - Test after every step, before marking it done: check_build for code, check_in_browser for pages
   (also on mobile when the layout changed), http_request for API routes, the project's tests if it has
   them. A step isn't done until its check passed.

@@ -904,7 +904,7 @@ export async function runToolAgent(
     }
   };
   if (job.board && capability("buildBoard") && !freeTask && !specMode) {
-    const b = new BoardRecorder({ runId: taskId, send: (step) => pushSteps([step]), files: () => ctx.files });
+    const b = new BoardRecorder({ runId: taskId, send: (step) => pushSteps([step]), files: () => ctx.files, part: job.continuation?.part });
     board = b;
     ctx.board = { updatePlan: (steps) => b.updatePlan(steps, "agent") };
     // A later part of a long task carries on with the same plan.
