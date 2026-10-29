@@ -83,6 +83,8 @@ export interface LoopEvent {
 }
 
 export interface LoopDeps {
+  /** Repair rounds after a failed check (default MAX_REPAIR_ROUNDS; phased builds use 3). */
+  maxRepairRounds?: number;
   /** One model call. `signal` aborts it at the hard deadline. */
   converse: (model: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => Promise<ConverseCommandOutput>;
   /** Models to try in order when one is unavailable before any successful call (Auto only). */
@@ -604,7 +606,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
     // problems; if the last repair round left MORE problems and no round is left, go back to that version.
     const fails = verification.failures.length;
     if (!best || fails < best.fails) best = { fails, files: { ...deps.ctx.files }, changed: new Set(deps.ctx.changed), deleted: new Set(deps.ctx.deleted), verification };
-    else if (fails > best.fails && repairRounds > 0 && !(repairRounds < MAX_REPAIR_ROUNDS) && !deps.securityOnly) {
+    else if (fails > best.fails && repairRounds > 0 && !(repairRounds < (deps.maxRepairRounds ?? MAX_REPAIR_ROUNDS)) && !deps.securityOnly) {
       for (const k of Object.keys(deps.ctx.files)) if (!(k in best.files)) delete deps.ctx.files[k];
       Object.assign(deps.ctx.files, best.files);
       deps.ctx.changed.clear();
@@ -617,7 +619,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
     }
 
     // Ordinary problems first (build, runtime, layout): the customer's normal repair rounds.
-    if (!verification.ok && repairRounds < MAX_REPAIR_ROUNDS) {
+    if (!verification.ok && repairRounds < (deps.maxRepairRounds ?? MAX_REPAIR_ROUNDS)) {
       if (outputTokensForTime(hard - Date.now()) < MIN_TURN_OUTPUT_TOKENS) return done("time", "No time left for a repair round.");
       repairRounds++;
       if (deps.securityOnly) {
@@ -625,12 +627,12 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
         freeMode = true;
         freeStartedAt = Date.now();
       }
-      await deps.onEvent({ kind: "repair", text: `Repair round ${repairRounds} of ${MAX_REPAIR_ROUNDS}` });
+      await deps.onEvent({ kind: "repair", text: `Repair round ${repairRounds} of ${deps.maxRepairRounds ?? MAX_REPAIR_ROUNDS}` });
       messages.push({
         role: "user",
         content: [
           {
-            text: `Codaq's automatic check after your changes found problems:\n${verification.failures.map((f) => `- ${f}`).join("\n")}\n\nReproduce, fix the root cause with the smallest change, rerun the relevant check, then finish with an updated <summary>. This is repair round ${repairRounds} of ${MAX_REPAIR_ROUNDS}.`,
+            text: `Codaq's automatic check after your changes found problems:\n${verification.failures.map((f) => `- ${f}`).join("\n")}\n\nReproduce, fix the root cause with the smallest change, rerun the relevant check, then finish with an updated <summary>. This is repair round ${repairRounds} of ${deps.maxRepairRounds ?? MAX_REPAIR_ROUNDS}.`,
           },
         ],
       });
