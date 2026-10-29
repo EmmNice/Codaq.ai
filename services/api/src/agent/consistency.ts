@@ -30,6 +30,11 @@ export function unfinishedWork(before: FileMap, after: FileMap, changed: Iterabl
 export function serverRoutes(files: FileMap): string[] {
   const server = Object.entries(files).filter(([p]) => SERVER_DIR.test(p) && /\.(js|ts|mjs|cjs)$/.test(p) && !SKIP.test(p));
   const routes = server.flatMap(([, c]) => [...c.matchAll(/\b(?:app|router|r|api|server|routes?)\.(get|post|put|patch|delete|all)\(\s*["'`]([^"'`]+)["'`]/gi)].map((m) => m[2]!));
+  // The preview's in-browser demo backend (kits: demoRoute("GET", "/api/x", …)) serves routes too.
+  const demo = Object.entries(files)
+    .filter(([p]) => /\.(jsx?|tsx?)$/.test(p) && !SKIP.test(p))
+    .flatMap(([, c]) => [...c.matchAll(/\bdemoRoute\(\s*["'](?:GET|POST|PUT|PATCH|DELETE)["']\s*,\s*["'`]([^"'`]+)["'`]/g)].map((m) => m[1]!));
+  routes.push(...demo);
   const mounts = server.flatMap(([, c]) => [...c.matchAll(/\b(?:app|router|server)\.(?:use|register|route)\(\s*["'`](\/[^"'`]*)["'`]/g)].map((m) => m[1]!.replace(/\/$/, "")));
   return [...new Set([...routes, ...mounts.flatMap((m) => routes.map((r) => `${m}${r === "/" ? "" : r}`)), ...mounts.map((m) => `${m}/*`)])];
 }
@@ -53,11 +58,33 @@ export function unservedApiCalls(files: FileMap): string[] {
   const front = Object.entries(files).filter(([p]) => SOURCE.test(p) && !SERVER_DIR.test(p) && !SKIP.test(p) && !/(^|\/)(demo|mock|mocks|__tests__)\//.test(p) && !/\.test\./.test(p));
   const calls = new Map<string, string>();
   for (const [p, c] of front) {
-    for (const m of c.matchAll(/["'`](\/api\/[^"'`\s?]*)/g)) {
+    // Comments (docs and examples) aren't calls.
+    const code = c.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+    for (const m of code.matchAll(/["'`](\/api\/[^"'`\s?]*)/g)) {
       const call = m[1]!.replace(/\$\{[^}]*\}/g, ":p").replace(/\/$/, "");
       if (/:p:p$|\/:p$/.test(call) && call.split("/").length <= 3) continue; // a bare "/api/${path}" helper
       if (!calls.has(call)) calls.set(call, p);
     }
   }
   return [...calls].filter(([call]) => !routes.some((r) => matches(call, r) || r.startsWith(`${call}/`))).map(([call, p]) => `${p} calls ${call}`).slice(0, 10);
+}
+
+/**
+ * In-app links (<Link to="/x">, href="/x", navigate("/x")) to paths no <Route> matches, in a
+ * React Router app. A big build linked "Book now" to /book while only /book/:serviceId existed.
+ */
+export function deadLinks(files: FileMap): string[] {
+  const src = Object.entries(files).filter(([p]) => /\.(jsx|tsx|js|ts)$/.test(p) && !SERVER_DIR.test(p) && !SKIP.test(p));
+  const routes = src.flatMap(([, c]) => [...c.matchAll(/<Route\s+[^>]*path=["']([^"']+)["']/g), ...c.matchAll(/\bpath:\s*["'](\/[^"']*)["']/g)].map((m) => m[1]!));
+  if (!routes.length || routes.some((r) => r === "*" || r === "/*")) return [];
+  const res = routes.map((r) => new RegExp(`^${r.replace(/\/$/, "").replace(/:[^/]+\?/g, "[^/]*").replace(/:[^/]+/g, "[^/]+").replace(/\*$/, ".*") || "/"}/?$`));
+  const out = new Set<string>();
+  for (const [p, c] of src) {
+    for (const m of c.matchAll(/(?:\bto|\bhref)=["'](\/[a-z0-9/_-]*)["']|navigate\(\s*["'](\/[a-z0-9/_-]*)["']/gi)) {
+      const link = (m[1] ?? m[2]!).replace(/\/$/, "") || "/";
+      if (link.startsWith("/api") || res.some((re) => re.test(link))) continue;
+      out.add(`${p} links to ${link}`);
+    }
+  }
+  return [...out].slice(0, 10);
 }

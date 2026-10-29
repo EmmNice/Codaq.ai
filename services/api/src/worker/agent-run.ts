@@ -94,7 +94,7 @@ import { sendTo } from "../lib/ws.js";
 import { applyAutofix, clearSecrets, markRead, redact, registerSecret, syncBack, syncWorkspace, type ToolContext, type WebTools } from "../agent/tools.js";
 import { SPEC_TASK_RULES, SPEC_TOOLS, specWriteBrief } from "../agent/spec.js";
 import { projectMap } from "../agent/project-map.js";
-import { unfinishedWork, unservedApiCalls } from "../agent/consistency.js";
+import { deadLinks, unfinishedWork, unservedApiCalls } from "../agent/consistency.js";
 import { maxSearchChargeMicro, packageInfo, readPage, SEARCH_MODEL, UNTRUSTED_NOTE, WEB_LIMITS, webSearch } from "../agent/web.js";
 import { appDatabaseEnv, countAppDatabases, DB_HELPER_JS, DSQL_RULES, provisionAppDatabase, sandboxDbVars } from "../lib/app-db.js";
 import { Workspace } from "../agent/sandbox.js";
@@ -982,6 +982,11 @@ export async function runToolAgent(
       report.unfinished = unfinished;
       failures.push(`These lines look unfinished: ${unfinished.slice(0, 6).join(" | ")}. Implement what they stand for (the user asked for a working app), or remove them if they aren't needed.`);
     }
+    const dead = deadLinks(ctx.files);
+    if (dead.length) {
+      report.deadLinks = dead;
+      failures.push(`Links to pages that don't exist: ${dead.join("; ")}. Add the route, or point the link at an existing page.`);
+    }
     const unserved = unservedApiCalls(ctx.files);
     if (unserved.length) {
       report.unservedApiCalls = unserved;
@@ -1571,11 +1576,16 @@ export async function runToolAgent(
   }
   // Stopped at the task's credit budget or step limit: same honest note (a live build ended on
   // "Now let's check the build:" as its whole reply).
+  if (!next && result.stopped === "model_error" && !userStopped) {
+    notes.unshift(`The AI model stopped responding partway through this task, so it isn't finished. What it did is saved${version !== undefined ? ` as version ${version}` : ""}; ask Codaq to continue and it will pick up from there.`);
+  }
   if (!next && (result.stopped === "budget" || result.stopped === "limit") && !userStopped) {
     notes.unshift(`This task reached its ${result.stopped === "budget" ? "credit budget" : "step limit"} before it was finished. What it did is saved${version !== undefined ? ` as version ${version}` : ""}; ask Codaq to continue and it will pick up from there.`);
   }
   // Out of time (or budget/steps) without a <summary>, the last text is a half-finished step ("Now wire…"): leave it out.
-  const unfinished = (result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit") && !/<summary>/.test(result.finalText);
+  // A model error mid-task: whatever the model wrote last is a half-finished step, never the answer
+  // (a big build replied "Done." after its model call failed).
+  const unfinished = ((result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit") && !/<summary>/.test(result.finalText)) || result.stopped === "model_error";
   const lead = unfinished ? "" : summaryText(result.finalText) || (userStopped ? "Stopped." : result.stopped === "time" ? "" : "Done.");
   // Verified finish: problems the final check still found are told plainly, not only in the checks panel.
   const stillFailing = capability("verifiedFinish") && !userStopped && !next ? stillFailingNote(result.verification?.ok === false ? result.verification.failures : [], lead) : null;

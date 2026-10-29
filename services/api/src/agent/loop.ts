@@ -464,6 +464,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
         turn--;
         continue;
       }
+      console.warn(JSON.stringify({ event: "AGENT_MODEL_ERROR", model: model.id, name, message: String((e as Error).message ?? "").slice(0, 300), calls: calls.length }));
       return done("model_error", `${model.label}: ${name || (e as Error).message}`.slice(0, 300));
     }
     anySuccess = true;
