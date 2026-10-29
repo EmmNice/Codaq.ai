@@ -3,7 +3,7 @@
  * cards (@codaq/core build-board). Same data and actions as the web board, laid out for one column
  * and thumbs: big tap targets, everything wraps (nothing is cut off), details open on tap.
  */
-import { formatDuration, type BuildBoard, type BuildEvent, type BuildEventStatus, type PlanStep } from "@codaq/core";
+import { formatDuration, plainNow, retryLabel, stepDigest, type BuildBoard, type BuildEvent, type BuildEventStatus, type PlanStep } from "@codaq/core";
 import { ArrowDown, ArrowUp, Ban, Check, ChevronRight, Circle, ClipboardList, Eye, FilePen, Flag, Globe, Lightbulb, Minus, Pause, Pencil, Play, Plus, RotateCcw, Rocket, ShieldAlert, Square, SquareTerminal, Trash2, TriangleAlert, Webhook, X } from "lucide-react-native";
 import { useEffect, useState, type ReactNode } from "react";
 import { ActivityIndicator, Image, Pressable, TextInput, View } from "react-native";
@@ -42,13 +42,35 @@ export function isPaused(board: BuildBoard): boolean {
   return last?.status === "pending";
 }
 
+/** Simple by default (like other app builders): steps in plain words; "Show details" for every file, command and test. */
 export function BuildBoardView({ board, handlers }: { board: BuildBoard; handlers: BoardHandlers }) {
+  const [detailed, setDetailed] = useState(false);
+  const loose = board.groups.filter((g) => !g.step).flatMap((g) => g.events);
+  const lastLooseError = loose.filter((x) => x.type === "error").at(-1);
+  const looseShown = loose.filter((e) => (e.type === "approval_request" && e.status === "awaiting_approval") || (e === lastLooseError && !loose.some((x) => x.timestamp > e.timestamp && x.status === "done" && x.type !== "thinking")));
   return (
-    <View style={{ gap: 12 }} testID="build-board">
+    <View style={{ gap: 10 }} testID="build-board">
       {board.plan.length ? <PlanPanel board={board} onChange={handlers.live ? handlers.onPlanChange : undefined} /> : null}
-      {board.groups.map((g, i) => (
-        <StepGroup key={g.step?.id ?? `loose-${i}`} step={g.step} index={g.step ? board.plan.findIndex((s) => s.id === g.step!.id) : -1} events={g.events} handlers={handlers} />
-      ))}
+      <Pressable onPress={() => setDetailed((v) => !v)} accessibilityRole="button" accessibilityState={{ selected: detailed }} hitSlop={8} testID="board-details-toggle" style={{ alignSelf: "flex-end", paddingHorizontal: 8, paddingVertical: 4 }}>
+        <Text tone="slate" style={{ fontSize: 12 }}>{detailed ? "Hide details" : "Show details"}</Text>
+      </Pressable>
+      {detailed
+        ? board.groups.map((g, i) => (
+            <StepGroup key={g.step?.id ?? `loose-${i}`} step={g.step} index={g.step ? board.plan.findIndex((s) => s.id === g.step!.id) : -1} events={g.events} handlers={handlers} />
+          ))
+        : (
+          <View style={{ gap: 8 }}>
+            {board.groups
+              .filter((g) => g.step)
+              .map((g) => (
+                <SimpleStep key={g.step!.id} step={g.step!} events={g.events} handlers={handlers} />
+              ))}
+            {looseShown.map((e) => (
+              <EventCard key={e.id} e={e} handlers={handlers} />
+            ))}
+          </View>
+        )}
+
       {board.summary ? <SummaryCard event={board.summary} handlers={handlers} /> : null}
     </View>
   );
@@ -182,7 +204,7 @@ export function NowDoingBar({ board, stopping, onPause, onResume, onStop }: { bo
   const paused = isPaused(board);
   const current = board.now;
   const step = board.currentStep;
-  const title = stopping ? "Stopping" : paused ? "Paused. Codaq waits until you resume." : current?.title ?? (step ? `Working on: ${step.title}` : "Thinking");
+  const title = stopping ? "Stopping" : paused ? "Paused. Codaq waits until you resume." : plainNow(current, step);
   const startedAt = board.startedAt ? Date.parse(board.startedAt) : now;
   const since = current ? Date.parse(current.timestamp) : startedAt;
   return (
@@ -216,7 +238,67 @@ export function NowDoingBar({ board, stopping, onPause, onResume, onStop }: { bo
   );
 }
 
-// ── C. Feed ───────────────────────────────────────────────────────────────────────────────────
+// ── C. Feed: the simple view ──
+
+function SimpleStep({ step, events, handlers }: { step: PlanStep; events: BuildEvent[]; handlers: BoardHandlers }) {
+  const t = useTheme();
+  const [open, setOpen] = useState(false);
+  const d = stepDigest(events);
+  const running = step.status === "running";
+  const p = d.openProblem;
+  const problemText = p ? (p.details?.attempt ? (p.details.attempt >= (p.details.maxAttempts ?? 3) ? "Codaq couldn't fix a problem here after 3 tries and needs your help." : `Found a problem and is fixing it. ${retryLabel(p.details.attempt, p.details.maxAttempts)}`) : "Found a problem and is fixing it.") : null;
+  return (
+    <View style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: running ? `${t.pink}55` : t.lineSoft, backgroundColor: running ? t.pinkTint : t.fill, padding: 12, gap: 8 }}>
+      <Pressable onPress={() => setOpen((v) => !v)} disabled={!events.length} accessibilityRole="button" accessibilityState={{ expanded: open }} style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
+        <View style={{ marginTop: 3 }}>
+          <StatusIcon status={step.status} />
+        </View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text tone="white" style={{ fontSize: 15 }}>{step.title}</Text>
+          {running && d.note ? <Text tone="slate2" style={{ fontSize: 13.5 }}>{d.note}</Text> : null}
+          {d.line ? <Text tone="slate" style={{ fontSize: 12 }}>{d.line}</Text> : null}
+        </View>
+        {events.length ? <ChevronRight size={14} color={t.slate} style={{ marginTop: 4, transform: [{ rotate: open ? "90deg" : "0deg" }] }} /> : null}
+      </Pressable>
+      {problemText ? (
+        <View style={{ flexDirection: "row", gap: 6, paddingLeft: 22 }}>
+          <TriangleAlert size={14} color={t.danger} style={{ marginTop: 2 }} />
+          <Text tone="danger" style={{ fontSize: 13, flex: 1 }}>{problemText}</Text>
+        </View>
+      ) : null}
+      {d.waiting.map((e) => (
+        <ApprovalCard key={e.id} e={e} handlers={handlers} />
+      ))}
+      {d.checkpoint?.details?.checkpointId && handlers.onRevert && !open ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 22 }}>
+          <Flag size={13} color={t.pink} />
+          <Text tone="slate2" style={{ fontSize: 12.5, flex: 1 }}>Saved a restore point</Text>
+          <SmallAction
+            icon={<RotateCcw size={13} color={t.white} />}
+            label="Revert to here"
+            onPress={() =>
+              showDialog("Revert to this checkpoint?", `The code goes back to how it was right after this step${handlers.live ? "; Codaq continues from there" : " (as a new version, so nothing is lost)"}. Database data isn't rolled back.`, [
+                { text: "Cancel", style: "cancel" },
+                { text: "Revert", onPress: () => handlers.onRevert!(d.checkpoint!.details!.checkpointId!) },
+              ])
+            }
+          />
+        </View>
+      ) : null}
+      {open ? (
+        <View style={{ gap: 6, borderLeftWidth: 1, borderLeftColor: t.line, paddingLeft: 12, marginLeft: 6 }}>
+          {events
+            .filter((e) => !(e.type === "approval_request" && e.status === "awaiting_approval"))
+            .map((e) => (
+              <EventCard key={e.id} e={e} handlers={handlers} />
+            ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+// ── C. Feed: details ───────────────────────────────────────────────────────────────────────────────────
 
 function StepGroup({ step, index, events, handlers }: { step?: PlanStep; index: number; events: BuildEvent[]; handlers: BoardHandlers }) {
   const t = useTheme();
@@ -459,6 +541,7 @@ function ApprovalCard({ e, handlers }: { e: BuildEvent; handlers: BoardHandlers 
 function SummaryCard({ event: e, handlers }: { event: BuildEvent; handlers: BoardHandlers }) {
   const t = useTheme();
   const s = e.details?.summary;
+  const [showTests, setShowTests] = useState(false);
   if (!s) return null;
   const failing = s.tested.filter((x) => !x.ok).length;
   const head = (title: string) => <Text tone="slate" weight="500" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 4 }}>{title}</Text>;
@@ -484,8 +567,14 @@ function SummaryCard({ event: e, handlers }: { event: BuildEvent; handlers: Boar
           <Markdown text={s.built.join("\n\n")} />
         </View>
         <View>
-          {head(`What was tested${s.tested.length ? ` · ${s.tested.length - failing} passed${failing ? `, ${failing} failed` : ""}` : ""}`)}
-          {s.tested.length ? (
+          {head("What was tested")}
+          {s.tested.length && !showTests ? (
+            <Pressable onPress={() => setShowTests(true)} accessibilityRole="button" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              {failing ? <X size={14} color={t.danger} /> : <Check size={14} color={t.success} />}
+              <Text tone="white" style={{ fontSize: 14, opacity: 0.9 }}>{failing ? `${failing} of ${s.tested.length} checks failed` : `All ${s.tested.length} checks passed`}</Text>
+              <ChevronRight size={14} color={t.slate} />
+            </Pressable>
+          ) : s.tested.length ? (
             <View style={{ gap: 6 }}>
               {s.tested.map((x, i) => (
                 <View key={i} style={{ flexDirection: "row", gap: 8 }}>

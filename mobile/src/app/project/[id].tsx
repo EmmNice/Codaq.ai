@@ -348,6 +348,22 @@ export default function ProjectScreen() {
                 : undefined
             }
             onPreview={() => setPane("preview")}
+            onRestore={
+              canEdit
+                ? (g) =>
+                    showDialog("Restore this version?", "Your project goes back to how it was at this point. Nothing is lost: later versions stay in the history and you can restore them too.", [
+                      { text: "Cancel", style: "cancel" },
+                      {
+                        text: "Restore",
+                        onPress: () =>
+                          projectsApi
+                            .restore(projectId, g.version!)
+                            .then(() => agent.load())
+                            .catch(() => agent.setNotice({ kind: "error", text: "Couldn't restore that version. Try again." })),
+                      },
+                    ])
+                : undefined
+            }
             onPublish={can(role, "publish") ? () => void publish() : undefined}
             projectId={projectId}
             onStillBroken={(g) => void send(`It's still broken after your last fix ("${g.prompt.slice(0, 200)}"). Don't guess: reproduce it again, add temporary logging around the suspect code, read the values, find the real cause, then make the smallest fix and check it.`)}

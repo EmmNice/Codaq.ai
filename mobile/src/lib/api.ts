@@ -236,6 +236,8 @@ export const projectsApi = {
   changes: (id: string, generationId: string) =>
     api<{ changes: { path: string; status: "created" | "edited" | "deleted"; added: number; removed: number; diff: string; truncated?: boolean }[] }>(`/projects/${encodeURIComponent(id)}/changes/${encodeURIComponent(generationId)}`),
   generations: (id: string) => api<{ generations: Generation[] }>(`/projects/${encodeURIComponent(id)}/generations`),
+  /** Restore an earlier version (saved as a new version, so nothing is lost). */
+  restore: (id: string, version: number) => api<{ version: number }>(`/projects/${encodeURIComponent(id)}/restore/${version}`, { method: "POST" }),
   /** Build Board "Revert to here" after the task ended (code only; a new version). */
   restoreCheckpoint: (id: string, checkpointId: string) => api<{ version: number }>(`/projects/${encodeURIComponent(id)}/checkpoints/${encodeURIComponent(checkpointId)}/restore`, { method: "POST" }),
   /** Build Board "Reject this change" after the task ended: the file goes back to before that task. */
