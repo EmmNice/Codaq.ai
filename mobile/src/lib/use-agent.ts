@@ -436,7 +436,7 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
   }, [projectId]);
 
   const send = useCallback(
-    async (rawPrompt: string, opts: { fixError?: string; auto?: boolean; model?: string; securityFix?: boolean; plan?: boolean; spec?: boolean; specTask?: boolean; planFrom?: string; attachments?: string[]; autonomy?: "ask" | "auto" } = {}) => {
+    async (rawPrompt: string, opts: { fixError?: string; auto?: boolean; model?: string; securityFix?: boolean; plan?: boolean; spec?: boolean; specTask?: boolean; planFrom?: string; attachments?: string[]; autonomy?: "ask" | "auto"; phase?: { run: number; mode: "auto" | "ask" } } = {}) => {
       if (streamRef.current) return;
       // A pasted key never leaves the phone (the server checks again).
       if (onlySecrets(rawPrompt)) {
@@ -465,7 +465,7 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
       lastPrompt.current = prompt;
       setStream({ generationId: null, stage: "connecting", prompt, plan: [], message: "", writing: null, filesWritten: [], created: [], summarizing: false, costMicro: 0 });
       try {
-        await socket.current!.send({ action: "generate", projectId, prompt, model: opts.model ?? modelRef.current, fixError: opts.fixError, autonomy: opts.autonomy ?? autonomyRef.current, ...(opts.securityFix ? { securityFix: true } : {}), ...(opts.spec ? { spec: true } : opts.specTask ? { specTask: true } : opts.plan ? { plan: true } : {}), ...(opts.attachments?.length ? { attachments: opts.attachments } : {}), ...(opts.planFrom ? { planFrom: opts.planFrom } : {}) });
+        await socket.current!.send({ action: "generate", projectId, prompt, model: opts.model ?? modelRef.current, fixError: opts.fixError, autonomy: opts.autonomy ?? autonomyRef.current, ...(opts.securityFix ? { securityFix: true } : {}), ...(opts.spec ? { spec: true } : opts.specTask ? { specTask: true } : opts.plan ? { plan: true } : {}), ...(opts.attachments?.length ? { attachments: opts.attachments } : {}), ...(opts.planFrom ? { planFrom: opts.planFrom } : {}) , ...(opts.phase ? { phase: opts.phase } : {}) });
       } catch (e) {
         task.current = null;
         setStream(null);
@@ -557,6 +557,8 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
     steers,
     load,
     send,
+    /** Phased build: auto-continue or ask after each phase (takes effect at the next boundary). */
+    phaseMode: (mode: "auto" | "ask") => void socket.current?.send({ action: "phase_mode", projectId, mode }).catch(() => undefined),
     /** The prompt of the last task (for retrying it on Codaq's models). */
     lastPrompt: () => lastPrompt.current,
     steer,
