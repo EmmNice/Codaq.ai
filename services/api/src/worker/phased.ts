@@ -139,9 +139,12 @@ ${map.length ? `\nProject files:\n${map.join("\n")}` : ""}`;
 }
 
 /** The visitor-style tester checks this phase and everything earlier phases built. */
-export function phaseTestRequest(goal: string, phase: Phase, phases: Phase[]): string {
+export function phaseTestRequest(goal: string, phase: Phase, phases: Phase[], spec = ""): string {
   const upTo = phases.filter((p) => p.n <= phase.n);
-  return `${goal}\nBuilt so far (test all of these):\n${upTo.map((p) => `- ${p.title}${p.detail ? `: ${p.detail}` : ""}`).join("\n")}`;
+  // The tester needs what a real user would be told: demo sign-in details and other key decisions
+  // (live: without them it couldn't sign in and reported every feature behind sign-in as broken).
+  const decisions = spec.match(/##\s+key decisions\s*\n([\s\S]*?)(\n##\s|$)/i)?.[1]?.trim().slice(0, 1200) ?? "";
+  return `${goal}\nBuilt so far (test all of these):\n${upTo.map((p) => `- ${p.title}${p.detail ? `: ${p.detail}` : ""}`).join("\n")}${decisions ? `\n\nKey decisions (includes any demo sign-in details to use):\n${decisions}` : ""}`;
 }
 
 export const goalOf = (spec: string) => spec.match(/##\s+goal\s*\n([\s\S]*?)(\n##\s|$)/i)?.[1]?.trim().slice(0, 600) ?? "";

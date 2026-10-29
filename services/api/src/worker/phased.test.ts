@@ -27,6 +27,8 @@ describe("phase briefs", () => {
     expect(r).toContain("A clinic system for a small private clinic.");
     expect(r).toMatch(/Foundation[\s\S]*Patients[\s\S]*Appointments/);
     expect(r).not.toContain("Billing");
+    const withLogin = phaseTestRequest(goalOf(spec), phases[0]!, phases, `${spec.replace("## Key decisions", "## Key decisions\n- Demo staff account: reception@clinic.test / clinic123.")}`);
+    expect(withLogin).toContain("reception@clinic.test / clinic123");
   });
 });
 
