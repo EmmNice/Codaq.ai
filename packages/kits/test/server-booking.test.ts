@@ -11,6 +11,13 @@ const { PROVIDERS } = await import(`${T}server/notify/providers.js`);
 const sql = await import(`${T}server/lib/sql.js`);
 const svc = await import(`${T}server/booking/service.js`);
 const rules = await import(`${T}shared/booking-rules.js`);
+const { OPENING_HOURS } = await import(`${T}src/config.js`);
+/** The salon's opening time on a date (Saturdays open earlier than weekdays). */
+const opensAt = (date: string): string => OPENING_HOURS[new Date(`${date}T12:00:00Z`).getUTCDay()][0];
+const plusMin = (hhmm: string, m: number) => {
+  const t = Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3)) + m;
+  return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+};
 let server: Server;
 let base: string;
 let n = 0;
@@ -59,12 +66,13 @@ describe("booking server", () => {
   it("lists free times and books with a deposit hold", async () => {
     const date = nextOpenDate();
     const t = await call(base, `/api/booking/availability?serviceId=silk-press&date=${date}`);
-    expect(t.body.times[0]).toMatchObject({ time: "09:00", staffIds: ["amaka"] });
-    const r = await bookIt({ serviceId: "silk-press", startsAt: at(date, "09:00") });
+    const first = opensAt(date);
+    expect(t.body.times[0]).toMatchObject({ time: first, staffIds: ["amaka"] });
+    const r = await bookIt({ serviceId: "silk-press", startsAt: at(date, first) });
     expect(r.body.booking).toMatchObject({ status: "awaiting_deposit", depositMinor: 300_000, priceMinor: 1_500_000, staffId: "amaka" });
     const after = await call(base, `/api/booking/availability?serviceId=silk-press&date=${date}`);
-    expect(after.body.times.map((x: { time: string }) => x.time)).not.toContain("09:00");
-    expect(after.body.times.map((x: { time: string }) => x.time)).not.toContain("10:00"); // 90 minutes
+    expect(after.body.times.map((x: { time: string }) => x.time)).not.toContain(first);
+    expect(after.body.times.map((x: { time: string }) => x.time)).not.toContain(plusMin(first, 60)); // 90 minutes
   });
   it("never double-books a slot, even with simultaneous requests", async () => {
     const date = nextOpenDate(3);

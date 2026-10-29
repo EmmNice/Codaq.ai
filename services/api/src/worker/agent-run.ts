@@ -64,7 +64,8 @@ import {
 } from "../lib/ledger.js";
 import { getFiles, getProject, getVersionFiles, LIMITS, renameProject, saveVersion, VersionConflictError, type FileMap } from "../lib/projects.js";
 import { isCancelled } from "../lib/cancel.js";
-import { getDecision, getSecretOutcome, putSecretRequest, steerPoller, type SecretOutcome } from "../lib/interaction.js";
+import { getDecisionRecord, getSecretOutcome, putSecretRequest, steerPoller, type BoardControl, type SecretOutcome } from "../lib/interaction.js";
+import { BoardRecorder } from "../agent/board.js";
 import { loadProjectEnv, projectEnvKeys } from "../lib/project-env.js";
 import type { Decision } from "../agent/tools.js";
 import type { PermissionRequest } from "../agent/permissions.js";
@@ -112,7 +113,7 @@ import { IMAGE_EDITS, IMAGE_MODEL, IMAGE_QUALITIES, MAX_IMAGES_PER_TASK, editIma
 import { sharded } from "../lib/shards.js";
 import { selfCheckPrompt, stillFailingNote } from "../agent/self-check.js";
 import { compactTimeline, stepsFor } from "../agent/timeline-events.js";
-import { applyStep, type TimelineItem, type TimelineStep } from "@codaq/core";
+import { applyStep, type PlanStep, type TimelineItem, type TimelineStep } from "@codaq/core";
 
 /** Cheaper models Auto steps down to if the routed model is unavailable. */
 /**
@@ -134,6 +135,8 @@ const lambda = new LambdaClient({});
  * 6 parts, $57); at $25 a part usually runs until its time limit instead. The customer's balance,
  * spending limit and the task's total cap (longTaskMaxUsd) still apply.
  */
+/** Build Board: browser-test screenshots kept per task. */
+const MAX_TEST_SHOTS = 12;
 const BUDGET_MICRO = { light: usd(0.75), standard: usd(3), heavy: usd(25) } as const;
 
 export interface AgentJob {
@@ -167,6 +170,8 @@ export interface AgentJob {
   spec?: boolean;
   /** Running a spec's task(s) ("Run task 2…" or "Run all remaining tasks…"). */
   specTask?: boolean;
+  /** The editor draws the Build Board (and the stage has capability buildBoard). */
+  board?: boolean;
   /** What the chat shows when `prompt` carries more for the model ("Build this plan." + the plan). */
   displayPrompt?: string;
   /** Phased build: build phase `run` of SPEC.md (worker/phased.ts). */
@@ -617,6 +622,78 @@ export async function runToolAgent(
   // One poller is shared by steering and ask_user, so each message is consumed exactly once.
   const pollSteer = steerPoller(job.sub, job.generationId);
   const pendingMessages: { id: string; text: string }[] = [];
+  // The Build Board (set up below once the timeline exists); null = the classic timeline.
+  let board: BoardRecorder | null = null;
+  let paused = false;
+  let pauses = 0;
+  /** Build Board controls ride on the steering queue; they act here, chat messages go to the agent. */
+  const takeMessages = async (msgs: { id: string; text: string; control?: BoardControl }[]) => {
+    for (const m of msgs) {
+      if (!m.control) {
+        pendingMessages.push({ id: m.id, text: m.text });
+        continue;
+      }
+      await applyControl(m.control).catch((e) => console.warn("board control failed", { op: m.control?.op, error: (e as Error).message }));
+      await send(job.connectionId, { type: "steer_ack", generationId: job.generationId, ids: [m.id] });
+    }
+  };
+  const applyControl = async (c: BoardControl) => {
+    if (!board) return;
+    if (c.op === "pause" && !paused) {
+      paused = true;
+      await board.paused(true, ++pauses);
+    } else if (c.op === "resume" && paused) {
+      paused = false;
+      await board.paused(false, pauses);
+    } else if (c.op === "plan") {
+      const plan = await board.updatePlan(c.steps, "user");
+      pendingMessages.push({ id: newId(), text: `The user edited the plan on the board. This is the plan now (ids in brackets):\n${plan}\nFollow it: keep their order and wording, don't re-add steps they removed, and carry on from the first step that isn't done. Acknowledge in one line.` });
+    } else if (c.op === "revert") {
+      if (!c.checkpointId.startsWith(`step-${job.generationId}-`)) return;
+      const cp = await s3Drafts.get(owner, job.projectId, c.checkpointId);
+      if (!cp) return board.note("That checkpoint isn't available any more.");
+      for (const k of Object.keys(ctx.files)) delete ctx.files[k];
+      Object.assign(ctx.files, cp.files);
+      ctx.changed.clear();
+      ctx.deleted.clear();
+      for (const [k, v] of Object.entries(ctx.files)) if (startFiles[k] !== v) ctx.changed.add(k);
+      for (const k of Object.keys(startFiles)) if (!(k in ctx.files)) ctx.deleted.add(k);
+      ctx.read.clear();
+      const step = board.plan.find((s) => c.checkpointId.endsWith(`-${s.id}`));
+      await board.note(`Reverted the code to the checkpoint${step ? ` after "${step.title}"` : ""}`, "Files are back to how they were at that checkpoint. Database data isn't rolled back.");
+      pendingMessages.push({ id: newId(), text: `The user reverted the project to the checkpoint${step ? ` taken after step [${step.id}] "${step.title}"` : ""}. Every file is now exactly as it was then; your later changes are gone. Read files again before editing. Update the plan (later steps back to pending) with update_plan, then continue from there. The app's database was NOT rolled back: if later steps changed its tables or data, take that into account.` });
+    } else if (c.op === "reject_edit") {
+      const before = board.beforeEdit(c.eventId);
+      if (!before) return board.note("That change can't be rejected any more.");
+      for (const b of before) {
+        if (b.content === undefined) delete ctx.files[b.path];
+        else ctx.files[b.path] = b.content;
+        ctx.read.delete(b.path);
+        if (b.content === startFiles[b.path]) ctx.changed.delete(b.path);
+        else if (b.content === undefined) ctx.changed.delete(b.path);
+        else ctx.changed.add(b.path);
+        if (b.content !== undefined) ctx.deleted.delete(b.path);
+        else if (b.path in startFiles) ctx.deleted.add(b.path);
+      }
+      await board.editRejected(c.eventId);
+      const label = board.get(c.eventId)?.title ?? "a change";
+      pendingMessages.push({ id: newId(), text: `The user rejected one of your changes (${label.replace(/^Rejected by you: /, "")}): ${before.map((b) => b.path).join(", ")} ${before.length === 1 ? "is" : "are"} back to how ${before.length === 1 ? "it was" : "they were"} before that edit. Don't make that change again. If the rest of your work depended on it, adjust; if you're unsure what they want instead, ask with ask_user.` });
+    }
+  };
+  /** Waits while the user has the build paused (Stop still works; the task's time limit still applies). */
+  const waitWhilePaused = async () => {
+    while (paused) {
+      if (await stopRequested()) return;
+      if (hard - Date.now() < 3 * 60_000) {
+        paused = false;
+        await board?.paused(false, pauses);
+        pendingMessages.push({ id: newId(), text: "The build was paused until close to its time limit. Wrap up now: finish the step you're on, run its check, and summarize what's done and what's left." });
+        return;
+      }
+      await sleep(1_500);
+      await takeMessages(await pollSteer().catch(() => []));
+    }
+  };
   // Credit check-in (Ask first): a long task pauses each time it crosses another CHECK_IN_MICRO of
   // credit and asks whether to keep going or wrap up, instead of quietly spending to the budget.
   // A later part of a long task continues the check-ins from what the earlier parts spent.
@@ -656,7 +733,8 @@ export async function runToolAgent(
   };
   const pollMessages = async () => {
     await syncUserEdits().catch((e) => console.warn("live edit sync failed", (e as Error).name));
-    pendingMessages.push(...(await pollSteer()));
+    await takeMessages(await pollSteer());
+    await waitWhilePaused();
     const spent = lastModelCharge + review.chargeMicro + media.chargeMicro;
     if (!autonomous && !freeTask && spent >= nextCheckIn && reservedMicro > nextCheckIn) {
       while (nextCheckIn <= spent) nextCheckIn += CHECK_IN_MICRO;
@@ -673,20 +751,24 @@ export async function runToolAgent(
     const requestId = newId();
     if (autonomous) {
       permissions.push({ kind: req.kind, title: req.title, decision: "approved", auto: true });
+      await board?.approvalAsked({ requestId, kind: req.kind, title: req.title, detail: req.detail }, true).catch(() => undefined);
       await stream(`+ Auto-approved (autonomous mode): ${req.title}\n`);
       return "approved";
     }
     let until = Date.now() + waitMs();
     const delivered = await send(job.connectionId, { type: "permission_request", generationId: job.generationId, requestId, kind: req.kind, title: req.title, detail: req.detail, expiresAt: new Date(until).toISOString() });
+    await board?.approvalAsked({ requestId, kind: req.kind, title: req.title, detail: req.detail, expiresAt: new Date(until).toISOString() }).catch(() => undefined);
     // Nobody is watching right now: wait briefly (an editor that comes back sees the request),
     // then skip the step and carry on rather than stall the task.
     if (!delivered) until = Math.min(until, Date.now() + 20_000);
     await stream(`? Waiting for your permission: ${req.title}\n`);
     let decision: Decision = "timeout";
+    let note: string | undefined;
     while (Date.now() < until) {
-      const d = await getDecision(job.sub, job.generationId, requestId).catch(() => null);
+      const d = await getDecisionRecord(job.sub, job.generationId, requestId).catch(() => null);
       if (d) {
-        decision = d;
+        decision = d.decision;
+        note = d.note;
         break;
       }
       if (await stopRequested()) break;
@@ -694,6 +776,9 @@ export async function runToolAgent(
     }
     permissions.push({ kind: req.kind, title: req.title, decision, auto: false });
     await send(job.connectionId, { type: "permission_resolved", generationId: job.generationId, requestId, decision });
+    await board?.approvalResolved(requestId, decision, note).catch(() => undefined);
+    // "Modify": not this way, but the user said how. The agent hears it before its next step.
+    if (note) pendingMessages.push({ id: newId(), text: `About "${req.title}": the user didn't approve it as asked and wants this instead: ${note}\nDo it their way (ask with request_permission again if their way still needs approval).` });
     await stream(`${decision === "approved" ? "+ Allowed" : "! Not allowed"}: ${req.title}\n`);
     return decision;
   };
@@ -710,7 +795,7 @@ export async function runToolAgent(
     await stream(`? Question for you: ${q.question}\n`);
     let answer: { id: string; text: string } | undefined;
     while (Date.now() < until && !answer) {
-      pendingMessages.push(...(await pollSteer().catch(() => [])));
+      await takeMessages(await pollSteer().catch(() => []));
       answer = pendingMessages.shift();
       if (!answer) {
         if (await stopRequested()) break;
@@ -863,12 +948,52 @@ export async function runToolAgent(
       await send(job.connectionId, { type: "step", generationId: job.generationId, step });
     }
   };
+  if (job.board && capability("buildBoard") && !freeTask && !specMode) {
+    const b = new BoardRecorder({ runId: taskId, send: (step) => pushSteps([step]), files: () => ctx.files, part: job.continuation?.part });
+    board = b;
+    ctx.board = { updatePlan: (steps) => b.updatePlan(steps, "agent") };
+    // Browser test screenshots for the board's cards: a few per task (each is a CDN upload).
+    let shots = 0;
+    ctx.testShot = async (png) => (++shots > MAX_TEST_SHOTS ? null : storeAsset(job.projectId, Buffer.from(png, "base64"), "png", "image/png"));
+    // A later part of a long task carries on with the same plan.
+    if (job.continuation?.boardPlan?.length) {
+      const plan = await b.restorePlan(job.continuation.boardPlan).catch(() => "");
+      if (plan) pendingMessages.push({ id: newId(), text: `The plan on the user's board (ids in brackets), as the previous part left it:\n${plan}\nCarry on from the first step that isn't done; keep it current with update_plan. Don't write a new <plan>.` });
+    }
+    // A step marked done: save a checkpoint the user can revert to (code; the database isn't snapshotted).
+    b.onStepDone = async (step) => {
+      const draftId = `step-${job.generationId}-${step.id}`;
+      const iso = nowIso();
+      await s3Drafts.put(owner, { draftId, projectId: job.projectId, generationId: job.generationId, kind: "step", baseVersion, failures: [], changed: [...ctx.changed, ...ctx.deleted], prompt: step.title.slice(0, 500), sub: job.sub, createdAt: iso, updatedAt: iso, seq: 0, files: { ...ctx.files } });
+      await b.checkpoint(step, draftId, Object.keys(ctx.files).length);
+    };
+    // The same check failed 3 times in one step: stop and ask instead of trying forever.
+    b.onStuck = async ({ step, title, problems }) => {
+      const where = step ? ` while working on "${step.title}"` : "";
+      const error = problems[0]?.split("\n")[0]?.slice(0, 200);
+      if (autonomous) {
+        pendingMessages.push({ id: newId(), text: `"${title}" failed 3 times${where}${error ? ` (${error})` : ""}. Stop repeating the same fix. Try one clearly different approach; if that fails too, mark the step failed with update_plan, say why, and move on.` });
+        return;
+      }
+      const answer = await ask({ question: `"${title}" failed 3 times${where}${error ? `: ${error}` : ""}. What should I do?`, options: ["Try a different approach", "Skip this step", "Stop here"] });
+      const text = !answer
+        ? `"${title}" failed 3 times${where} and the user didn't answer. Mark the step failed with update_plan, explain the problem in one line, and continue with the next step.`
+        : /^stop/i.test(answer)
+          ? `The user said: stop here. Don't start anything new: leave the project working, update the plan, and finish with your <summary> (what works, what fails and why).`
+          : /^skip/i.test(answer)
+            ? `The user said: skip this step. Mark it skipped with update_plan and continue with the next one.`
+            : `The user said: ${answer}. Step back, read the error again, and try a clearly different approach to "${title}" (not another variation of the same fix).`;
+      pendingMessages.push({ id: newId(), text });
+    };
+  }
   const onEvent = async (e: LoopEvent) => {
-    await pushSteps(stepsFor(e, nextStepId)).catch((err) => console.warn("timeline step not sent", (err as Error).message));
+    if (board) await board.onLoopEvent(e).catch((err) => console.warn("board event not sent", (err as Error).message));
+    else await pushSteps(stepsFor(e, nextStepId)).catch((err) => console.warn("timeline step not sent", (err as Error).message));
     if (e.kind === "text" && e.text && !planStreamed) {
       const plan = e.text.match(/<plan>[\s\S]*?<\/plan>/)?.[0];
       if (plan) {
         planStreamed = true;
+        if (board) await board.planFromText(plan).catch(() => undefined);
         planSteps = plan
           .replace(/<\/?plan>/g, "")
           .split("\n")
@@ -1263,7 +1388,7 @@ export async function runToolAgent(
   try {
    try {
     result = await runAgentLoop(
-      { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish"), designSystem: capability("visualEditor"), webTools: Boolean(webTools) }) + (specMode || listSpecs(files).length ? SPEC_TASK_RULES : ""), history: phase ? [] : history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
+      { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish"), designSystem: capability("visualEditor"), webTools: Boolean(webTools), buildBoard: Boolean(board) }) + (specMode || listSpecs(files).length ? SPEC_TASK_RULES : ""), history: phase ? [] : history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
       {
         converse: async (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => {
           // Lab only (live tests of the quota fallback): the test account's chosen model answers
@@ -1309,6 +1434,7 @@ export async function runToolAgent(
         ...(capability("verifiedFinish") && !readOnly && !securityOnly && !specMode ? { beforeFinish: () => selfCheckPrompt(ctx) } : {}),
         isCancelled: () => stopRequested(),
         pollMessages,
+        ...(board ? { maxRepairRounds: 3 } : {}),
         rate,
         securityOnly,
         securityFixBudgetRawMicro: freeFixBudgetMicro(config.plan),
@@ -1626,7 +1752,7 @@ export async function runToolAgent(
   const thisRaw = result.rawMicro + result.securityFix.rawMicro + router.rawMicro + wsCharge.rawMicro + review.rawMicro + media.rawMicro;
   const taskTotals = { parts: part, chargedMicro: prior.chargedMicro + settled.chargedMicro, rawMicro: prior.rawMicro + thisRaw, ms: prior.ms + (Date.now() - startedAt) };
   const withinBudget = taskTotals.chargedMicro < Math.round((longCfg?.longTaskMaxUsd ?? 15) * 1_000_000);
-  let next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[]; draftId?: string } | null = null;
+  let next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[]; draftId?: string; boardPlan?: PlanStep[] } | null = null;
   // A phase stopped by a model/quota error retries with backoff (below) instead of an instant next
   // part: live, three back-to-back parts were throttled again within seconds (lab, 2026-10-29).
   // No next part on crumbs of credit: live, a phase that hit its budget with $0.52 left started
@@ -1643,6 +1769,7 @@ export async function runToolAgent(
       maxParts,
       changed,
       ...(heldDraft ? { draftId: heldDraft.draftId } : {}),
+      ...(board?.plan.length ? { boardPlan: board.plan } : {}),
       handoff: handoffText({ part, maxParts, plan: result.plan, finalText: result.finalText, changed, deleted: [...ctx.deleted], activity: activityLog, failures: result.verification?.failures ?? [], unread, files: ctx.files }),
     };
     notes.unshift(`This is a big task. Everything so far is ${heldDraft ? "kept as a draft (its checks don't pass yet)" : `saved${version !== undefined ? ` (version ${version})` : ""}`}, and Codaq is carrying on with part ${next.part} of up to ${maxParts}.`);
@@ -1738,6 +1865,20 @@ export async function runToolAgent(
   // and working" above a note that booking lookup was broken (eval big-build, 2026-10-28).
   const failing = result.verification?.ok === false && Boolean(stillFailing);
   const message = [phaseLead, ...(failing ? [stillFailing, withoutDoneClaims(lead), ...notes] : [lead, stillFailing, ...notes])].filter(Boolean).join("\n\n");
+  // The Build Board's last word: the plan closed honestly and the summary card (a part that hands
+  // off to the next one leaves the plan open; the next part carries on with it).
+  if (board) {
+    try {
+      if (next) await board.note(`Continuing in part ${next.part} of up to ${next.maxParts}`, "Everything so far is saved; the next part picks up the plan where this one stopped.");
+      else {
+        const stopped = userStopped || Boolean(result.stopped && result.stopped !== "loop");
+        await board.finishPlan(result.verification?.ok !== false, stopped);
+        await board.summary(unfinished ? "" : summaryText(result.finalText), { stopped: userStopped, limitations: [stillFailing ?? "", ...notes].filter(Boolean) });
+      }
+    } catch (e) {
+      console.warn("board summary not sent", (e as Error).message);
+    }
+  }
   const resume =
     !next && !readOnly && (userStopped || result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit" || result.stopped === "loop" || result.stopped === "model_error")
       ? resumeText({ plan: result.plan, finalText: result.finalText, changed, deleted: [...ctx.deleted], activity: activityLog, failures: result.verification?.failures ?? [], files: ctx.files, why: result.stopped ?? "stopped", prompt: job.prompt })
@@ -2063,9 +2204,9 @@ export function withRules(rules: string | undefined, text: string): string {
  * Long tasks: queues the next part (a fresh worker with the full time limit) and moves every
  * editor that followed this part onto it, so the user sees it carry on without doing anything.
  */
-async function startNextPart(job: AgentJob, next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[]; draftId?: string; prior: { chargedMicro: number; rawMicro: number; ms: number } }, route: RouteDecision, followers: string[]) {
-  const continuation: Continuation = { part: next.part, taskId: job.continuation?.taskId ?? job.generationId, route: `${route.intent} ${route.complexity}`, handoff: next.handoff, recent: [...new Set([...next.changed, ...(job.continuation?.recent ?? [])])].slice(0, 80), maxParts: next.maxParts, from: job.generationId, prior: next.prior, ...(next.draftId ? { draftId: next.draftId } : {}) };
-  const nextJob = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: next.generationId, projectId: job.projectId, prompt: job.prompt, model: job.requestedModel ?? "auto", autonomy: job.autonomy, continuation, ...(job.spec ? { specOnly: true } : {}), ...(job.specTask ? { specTask: true } : {}), ...(job.displayPrompt ? { displayPrompt: job.displayPrompt } : {}), ...(job.phase ? { phase: job.phase } : {}), ...(job.phasePlan ? { phasePlan: job.phasePlan } : {}) };
+async function startNextPart(job: AgentJob, next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[]; draftId?: string; boardPlan?: PlanStep[]; prior: { chargedMicro: number; rawMicro: number; ms: number } }, route: RouteDecision, followers: string[]) {
+  const continuation: Continuation = { part: next.part, taskId: job.continuation?.taskId ?? job.generationId, route: `${route.intent} ${route.complexity}`, handoff: next.handoff, recent: [...new Set([...next.changed, ...(job.continuation?.recent ?? [])])].slice(0, 80), maxParts: next.maxParts, from: job.generationId, prior: next.prior, ...(next.draftId ? { draftId: next.draftId } : {}), ...(next.boardPlan?.length ? { boardPlan: next.boardPlan } : {}) };
+  const nextJob = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: next.generationId, projectId: job.projectId, prompt: job.prompt, model: job.requestedModel ?? "auto", autonomy: job.autonomy, continuation, ...(job.spec ? { specOnly: true } : {}), ...(job.specTask ? { specTask: true } : {}), ...(job.board ? { board: true } : {}), ...(job.displayPrompt ? { displayPrompt: job.displayPrompt } : {}), ...(job.phase ? { phase: job.phase } : {}), ...(job.phasePlan ? { phasePlan: job.phasePlan } : {}) };
   try {
     await startLive({ generationId: next.generationId, projectId: job.projectId, sub: job.sub, prompt: job.displayPrompt ?? job.prompt, connectionId: job.connectionId, alsoConnections: followers });
     await lambda.send(new InvokeCommand({ FunctionName: env.required("AWS_LAMBDA_FUNCTION_NAME"), InvocationType: "Event", Payload: Buffer.from(JSON.stringify(nextJob)) }));

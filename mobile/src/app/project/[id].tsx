@@ -324,9 +324,49 @@ export default function ProjectScreen() {
             specs={specs}
             onRunSpec={(prompt) => void send(prompt, { specTask: true })}
             // The server reads the approved plan by its id: the chat shows only "Build this plan."
-            onBuildPlan={(plan) => void send("Build this plan.", { planFrom: plan.generationId })}
             onPhaseStart={(run, mode) => void send(`Build Phase ${run}`, { phase: { run, mode } })}
             onPhaseMode={agent.phaseMode}
+            onBuildPlan={(plan, steps) => void send("Build this plan.", { planFrom: plan.generationId, ...(steps?.length ? { planSteps: steps } : {}) })}
+            board={
+              agent.board
+                ? {
+                    onControl: agent.boardControl,
+                    onRevert: (checkpointId, live) => {
+                      if (live) return agent.boardControl({ op: "revert", checkpointId });
+                      void projectsApi
+                        .restoreCheckpoint(projectId, checkpointId)
+                        .then(() => agent.load())
+                        .catch(() => agent.setNotice({ kind: "error", text: "Couldn't revert to that checkpoint. It may have expired (checkpoints are kept for 30 days)." }));
+                    },
+                    onRejectEdit: (eventId, path, live, g) => {
+                      if (live) return agent.boardControl({ op: "reject_edit", eventId });
+                      if (!g?.version) return;
+                      void projectsApi
+                        .revertFile(projectId, path, g.version)
+                        .then(() => agent.load())
+                        .catch(() => agent.setNotice({ kind: "error", text: `Couldn't undo the change to ${path}.` }));
+                    },
+                  }
+                : undefined
+            }
+            onPreview={() => setPane("preview")}
+            onRestore={
+              canEdit
+                ? (g) =>
+                    showDialog("Restore this version?", "Your project goes back to how it was at this point. Nothing is lost: later versions stay in the history and you can restore them too.", [
+                      { text: "Cancel", style: "cancel" },
+                      {
+                        text: "Restore",
+                        onPress: () =>
+                          projectsApi
+                            .restore(projectId, g.version!)
+                            .then(() => agent.load())
+                            .catch(() => agent.setNotice({ kind: "error", text: "Couldn't restore that version. Try again." })),
+                      },
+                    ])
+                : undefined
+            }
+            onPublish={can(role, "publish") ? () => void publish() : undefined}
             projectId={projectId}
             onStillBroken={(g) => void send(`It's still broken after your last fix ("${g.prompt.slice(0, 200)}"). Don't guess: reproduce it again, add temporary logging around the suspect code, read the values, find the real cause, then make the smallest fix and check it.`)}
             onSteer={(text) => agent.steer(text, { queue: sendBehavior === "queue" && !agent.question })}

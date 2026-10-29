@@ -22,7 +22,8 @@ import { env } from "./env.js";
 import { mergeTaskChanges, type FileMap } from "./merge.js";
 import { HttpError } from "./http.js";
 
-export type DraftKind = "checkpoint" | "failed" | "interrupted";
+/** "step": a Build Board checkpoint after a plan step ("Revert to here"); never listed as a draft. */
+export type DraftKind = "checkpoint" | "failed" | "interrupted" | "step";
 
 export interface DraftMeta {
   draftId: string;
@@ -91,7 +92,7 @@ export const s3Drafts: DraftStore = {
   },
   async list(projectId) {
     const r = await ddb.send(new QueryCommand({ TableName: env.tableName, KeyConditionExpression: "PK = :pk AND begins_with(SK, :d)", ExpressionAttributeValues: { ":pk": `PROJECT#${projectId}`, ":d": "DRAFT#" } }));
-    return (r.Items ?? []).map(toMeta).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, MAX_LISTED);
+    return (r.Items ?? []).map(toMeta).filter((d) => d.kind !== "step").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, MAX_LISTED);
   },
   async mark(projectId, draftId, kind) {
     await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: itemKey(projectId, draftId), UpdateExpression: "SET #k = :k, updatedAt = :u", ConditionExpression: "attribute_exists(PK)", ExpressionAttributeNames: { "#k": "kind" }, ExpressionAttributeValues: { ":k": kind, ":u": new Date().toISOString() } }));
