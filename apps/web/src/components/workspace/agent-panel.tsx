@@ -943,7 +943,7 @@ function AgentReply({
 
         {message && !board?.summary && <Markdown text={message} className={cn("space-y-2.5 text-[15px] leading-relaxed break-words", clean ? "text-white/85" : "text-slate-2")} />}
 
-        {checks && <BuildCheckBadge checks={checks} />}
+        {checks?.build && !board?.summary && <BuildCheckBadge checks={checks} />}
         {checks?.featureTest && checks.featureTest.results.length > 0 && <FeatureTestBadge results={checks.featureTest.results} />}
         {checks?.designs && checks.designs.length > 0 && <DesignsCard designs={checks.designs} />}
         {security && <SecurityBadge report={security} onFix={onSecurityFix} />}
