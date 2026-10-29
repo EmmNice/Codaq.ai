@@ -30,8 +30,8 @@ export interface Continuation {
   draftId?: string;
 }
 
-const PRELOAD_CHARS = 30_000;
-const PRELOAD_FILE_CHARS = 9_000;
+const PRELOAD_CHARS = 60_000;
+const PRELOAD_FILE_CHARS = 15_000;
 
 /**
  * The current contents of the files a later part will most likely touch, so it doesn't spend its
@@ -127,7 +127,7 @@ export function shouldContinue(c: {
 }): boolean {
   // Out of time, or out of this part's credit budget: a big build carries on in a fresh part (each
   // part reserves its own budget, so the customer's balance and spending limit still apply).
-  return c.enabled && (c.stopped === "time" || c.stopped === "budget" || c.stopped === "limit") && c.part < c.maxParts && c.agent && !c.readOnly && !c.securityOnly && c.progress && c.withinBudget;
+  return c.enabled && (c.stopped === "time" || c.stopped === "budget" || c.stopped === "limit" || c.stopped === "model_error") && c.part < c.maxParts && c.agent && !c.readOnly && !c.securityOnly && c.progress && c.withinBudget;
 }
 
 

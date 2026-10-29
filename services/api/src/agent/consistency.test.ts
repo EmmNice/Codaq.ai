@@ -33,3 +33,24 @@ describe("front-end calls the server doesn't serve", () => {
     expect(unservedApiCalls({ "src/App.jsx": 'fetch("/api/whatever")' })).toEqual([]);
   });
 });
+
+describe("demo backend and comments", () => {
+  it("counts in-browser demo routes as served and ignores comments", () => {
+    const files = {
+      "server/index.js": 'app.get("/api/health", h);',
+      "src/lib/demo.js": '/** Registers a demo endpoint: demoRoute("GET", "/api/products/:id", …). */\nexport function demoRoute() {}',
+      "src/lib/payments-demo.js": 'demoRoute("POST", "/api/payments/demo/:reference", async () => ({}));',
+      "src/pages/Pay.jsx": 'api(`/api/payments/demo/${reference}`, { method: "POST" });',
+    };
+    expect(unservedApiCalls(files)).toEqual([]);
+  });
+});
+
+describe("dead links", () => {
+  it("reports links to missing pages, accepts params and wildcards", async () => {
+    const { deadLinks } = await import("./consistency.js");
+    const app = '<Route path="/" /><Route path="/book/:serviceId" /><Route path="/my-booking" />';
+    expect(deadLinks({ "src/App.jsx": app, "src/Home.jsx": '<Link to="/book">Book</Link><Link to="/book/cut">Cut</Link><a href="/my-booking/">Mine</a>' })).toEqual(["src/Home.jsx links to /book"]);
+    expect(deadLinks({ "src/App.jsx": app + '<Route path="*" />', "src/Home.jsx": '<Link to="/nope" />' })).toEqual([]);
+  });
+});
