@@ -34,7 +34,8 @@ export function Timeline({ items, live, clean }: { items: TimelineItem[]; live?:
 
 function WorkCard({ block, live, clean }: { block: Extract<TimelineBlock, { type: "work" }>; live: boolean; clean?: boolean }) {
   const t = useTheme();
-  const [open, setOpen] = useState(false);
+  // Open by default: the model's thinking and steps are there to read without tapping.
+  const [open, setOpen] = useState(true);
   const thinking = block.items[block.items.length - 1]?.kind === "think";
   const current = live ? (block.current ?? (thinking ? "Thinking" : undefined)) : undefined;
   return (
