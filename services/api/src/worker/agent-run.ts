@@ -863,7 +863,9 @@ export async function runToolAgent(
   // Spec mode: only the spec's Markdown changes, so the app's checks, design review and brand kit don't apply.
   const specMode = (Boolean(job.spec) || phasePlanning) && !freeTask;
   if (phase && job.phase) {
-    await setPhased(job.projectId, { status: "running", current: phase.n, mode: job.phase.mode, total: phases.length }).catch(() => undefined);
+    // The mode is the user's (set when they start a phase or switch it); a retry or next part
+    // must not overwrite it (live: "pause after this phase" was undone by the next part).
+    await setPhased(job.projectId, { status: "running", current: phase.n, total: phases.length }).catch(() => undefined);
     await send(job.connectionId, { type: "notice", generationId: job.generationId, message: phaseStatus(phases, phase.n) });
   }
   if (phasePlanning && !files[PHASED_SPEC]) await send(job.connectionId, { type: "notice", generationId: job.generationId, message: PHASED_ANNOUNCE });
