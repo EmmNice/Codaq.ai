@@ -93,6 +93,13 @@ describe("BoardRecorder", () => {
     expect(board().events.find((e) => e.id === "a-r1")).toMatchObject({ status: "skipped", details: { approval: { decision: "modified" } } });
   });
 
+  it("keeps a browser test's screenshot on its card", async () => {
+    const { b, board } = recorder();
+    await b.onLoopEvent({ kind: "tool_start", id: "s1", tool: "check_in_browser", input: { viewport: "mobile" } });
+    await b.onLoopEvent({ kind: "tool_end", id: "s1", tool: "check_in_browser", ok: true, input: { viewport: "mobile" }, result: { ok: true, screenshotUrl: "https://assets.example/x.png" } });
+    expect(board().events[0]).toMatchObject({ type: "browser_test", status: "done", details: { viewport: "mobile", screenshot: "https://assets.example/x.png" } });
+  });
+
   it("closes the plan honestly at the end", async () => {
     const { b, board } = recorder();
     await b.planFromText("<plan>\n- One\n- Two\n</plan>");

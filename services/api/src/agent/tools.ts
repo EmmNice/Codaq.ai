@@ -160,6 +160,11 @@ export interface ToolContext {
    * The Build Board (capability buildBoard): update_plan revises the plan the user sees and
    * returns it with step ids. Unset = no board, and no update_plan tool.
    */
+  /**
+   * Build Board: keeps a browser test's screenshot (on the assets CDN) so its card can show what the
+   * test saw. Returns the URL, or null when the task's screenshot allowance is used up.
+   */
+  testShot?: (png: string) => Promise<string | null>;
   board?: { updatePlan: (steps: { id?: string; title: string; status?: "pending" | "running" | "done" | "failed" | "skipped" }[]) => Promise<string> };
   /** Docs-only tasks: which paths may be written (others are refused). */
   writeAllowed?: { test: (path: string) => boolean; label: string };
@@ -711,7 +716,9 @@ export const TOOLS = [
     summary: (i) => `open in browser (${i.viewport ?? "desktop"}${i.actions?.length ? `, ${i.actions.length} steps` : ""})`,
     handler: async ({ viewport, actions }, ctx) => {
       applyAutofix(ctx);
-      const r = await ctx.browser({ files: ctx.files, viewport: viewport === "mobile" ? { width: 390, height: 844 } : { width: 1280, height: 800 }, actions: actions as BrowserRequest["actions"] });
+      const r = await ctx.browser({ files: ctx.files, viewport: viewport === "mobile" ? { width: 390, height: 844 } : { width: 1280, height: 800 }, actions: actions as BrowserRequest["actions"], ...(ctx.testShot ? { screenshot: true } : {}) });
+      // The card shows what the test saw; the model never gets the image here (look_at_page is for that).
+      const screenshotUrl = r.screenshot && ctx.testShot ? await ctx.testShot(r.screenshot).catch(() => null) : null;
       // Broken images are a failed check, not a footnote: visitors see grey boxes with alt text.
       // Images that were already broken before this task (their src is in the starting files) are
       // reported, not pushed as a fix, so an unrelated request doesn't turn into a redesign.
@@ -739,6 +746,7 @@ export const TOOLS = [
         ...(oldImgs.length ? { note: `${oldImgs.length} image(s) were already broken before this request. Replace them only if the user asked to fix the app or its images; otherwise mention them in your summary.` } : {}),
         text: (actions?.length ? r.visibleText ?? r.text : r.text).slice(0, 1500),
         visibleText: undefined,
+        ...(screenshotUrl ? { screenshotUrl } : {}),
       };
     },
   }),
