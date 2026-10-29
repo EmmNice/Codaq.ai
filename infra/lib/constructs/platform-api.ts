@@ -167,6 +167,8 @@ export class PlatformApi extends Construct {
     route("/projects/{projectId}/files", apigw.HttpMethod.PUT, appInt);
     route("/projects/{projectId}/generations", apigw.HttpMethod.GET, appInt);
     route("/projects/{projectId}/restore/{version}", apigw.HttpMethod.POST, appInt);
+    route("/projects/{projectId}/checkpoints/{draftId}/restore", apigw.HttpMethod.POST, appInt);
+    route("/projects/{projectId}/revert-file", apigw.HttpMethod.POST, appInt);
     // Drafts and live checkpoints (capabilities safeDrafts / livePreview).
     route("/projects/{projectId}/drafts", apigw.HttpMethod.GET, appInt);
     route("/projects/{projectId}/drafts/{draftId}", apigw.HttpMethod.GET, appInt);

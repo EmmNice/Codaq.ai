@@ -157,10 +157,11 @@ export type Capability =
   | "safeDrafts"
   | "liveEdits"
   | "livePreview"
-  | "webTools";
+  | "webTools"
+  | "buildBoard";
 
 /** Capabilities the web app needs to know about (returned by GET /me). */
-export const CLIENT_CAPABILITIES = ["visualEditor", "figmaImport", "safeDrafts", "liveEdits", "livePreview"] as const satisfies readonly Capability[];
+export const CLIENT_CAPABILITIES = ["visualEditor", "figmaImport", "safeDrafts", "liveEdits", "livePreview", "buildBoard"] as const satisfies readonly Capability[];
 
 /** Capabilities enabled on this stage (infra/config/stages.ts). Off unless explicitly listed. */
 export function capability(name: Capability): boolean {

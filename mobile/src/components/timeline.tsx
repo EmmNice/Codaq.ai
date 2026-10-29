@@ -149,7 +149,7 @@ function CodeBlock({ text, maxHeight = 280, render }: { text: string; maxHeight?
 }
 
 /** What a tool did: code, a diff, a command and its output, or what a check found. */
-function DetailView({ d }: { d: ToolDetail }) {
+export function DetailView({ d }: { d: ToolDetail }) {
   const t = useTheme();
   return (
     <View style={{ marginLeft: 22, marginVertical: 4, borderRadius: 8, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.obsidian, overflow: "hidden" }}>
