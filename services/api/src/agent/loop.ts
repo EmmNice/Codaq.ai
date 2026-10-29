@@ -297,6 +297,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
   let modelIndex = 0;
   /** Model calls made when the task last switched to a fallback (to try the chosen model again). */
   let switchedAt = -1;
+  let primaryOutForTheDay = false;
   let anySuccess = false;
   let charge = 0;
   let raw = 0;
@@ -379,7 +380,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
 
     // On a fallback for a while: go back to the chosen model (same provider, so the conversation
     // carries over). Throttling usually clears in a minute; the rest of the task shouldn't pay for it.
-    if (modelIndex > 0 && switchedAt >= 0 && calls.length - switchedAt >= RETRY_PRIMARY_AFTER && deps.models[0]!.provider === deps.models[modelIndex]!.provider) {
+    if (modelIndex > 0 && switchedAt >= 0 && !primaryOutForTheDay && calls.length - switchedAt >= RETRY_PRIMARY_AFTER && deps.models[0]!.provider === deps.models[modelIndex]!.provider) {
       modelIndex = 0;
       switchedAt = -1;
       for (const m of messages) if (m.content) m.content = m.content.filter((b) => !("reasoningContent" in b && b.reasoningContent));
@@ -458,6 +459,8 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       const next = deps.models[modelIndex + 1];
       const canSwitch = next && (!anySuccess || (next.provider === model.provider && TRANSIENT.has(name)));
       if (canSwitch && (UNAVAILABLE.has(name) || TRANSIENT.has(name))) {
+        // A daily quota doesn't come back in minutes: stay on the fallback for the rest of the task.
+        if (modelIndex === 0 && /per day|daily/i.test(String((e as Error).message ?? ""))) primaryOutForTheDay = true;
         modelIndex++;
         switchedAt = calls.length;
         // Reasoning blocks are signed by the model that wrote them; another model must not get them.

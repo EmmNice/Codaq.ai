@@ -175,6 +175,8 @@ export interface AgentJob {
   phasePlan?: RequestSize;
 }
 
+/** Same-provider models a phase may continue on when its model's quota is used up (in order). */
+const PHASE_QUOTA_FALLBACKS = ["claude-sonnet-4-6", "claude-opus-4-6"] as const;
 /** Retries of a phase that stopped unfinished (time, budget, model errors) before it pauses. */
 const MAX_UNFINISHED_PHASE_RETRIES = 2;
 
@@ -322,6 +324,16 @@ export async function runToolAgent(
   const TIER_RANK = { router: 0, fast: 1, balanced: 2, frontier: 3 } as const;
   const sameClass = (m: ModelSpec) => route.complexity === "light" || TIER_RANK[m.tier] >= Math.min(TIER_RANK[model.tier], TIER_RANK.balanced);
   const models = byok ? [model] : [model, ...FALLBACK_MODELS.filter((m: string) => !config.disabledModels.includes(m) && m !== model.id && planOk(m)).map(getModel).filter(cheaper).filter(sameClass)];
+  // Phased build: a phase must not stall on one model's quota (live, Sonnet 4.6's daily token quota
+  // ran out and every phase run failed). As a last resort it continues on another Claude model of
+  // the same class or better; the phase's reserved credit still bounds what it can spend.
+  if (job.phase && !byok && model.provider === "Anthropic") {
+    for (const id of PHASE_QUOTA_FALLBACKS) {
+      if (id === model.id || models.some((m) => m.id === id) || config.disabledModels.includes(id) || !planOk(id)) continue;
+      const m = getModel(id);
+      if (TIER_RANK[m.tier] >= TIER_RANK[model.tier]) models.push(m);
+    }
+  }
   const boost = limitsFor(config.plan).boost;
 
   // Lazily start one workspace container; stopped in the finally below.
