@@ -515,6 +515,7 @@ export const main = handler(async (event: AuthedEvent) => {
           checks: g.checks,
           steps: Array.isArray(g.steps) ? g.steps : undefined,
           intent: g.intent,
+          ...(g.phase ? { phase: g.phase } : {}),
           createdAt: g.createdAt,
         })),
       });

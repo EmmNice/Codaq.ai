@@ -42,6 +42,8 @@ export type ServerMessage =
         stopDetail?: string;
       };
       intent?: string;
+      /** Phased build: this run was a phase (or the plan), its result and the project's progress. */
+      phase?: PhaseInfo;
     }
   | { type: "error"; generationId?: string; code: string; message: string; draftId?: string; balanceMicro?: number }
   | { type: "balance"; balanceMicro: number }
@@ -81,6 +83,30 @@ export type ServerMessage =
   | { type: "idle"; projectId: string };
 
 /** One connection only (answers to the connection's own request). False when it is gone. */
+/** Phased build progress, sent with done (and saved on the generation). */
+export interface PhaseInfo {
+  kind: "plan" | "phase";
+  /** The phase this run built (absent for the plan). */
+  n?: number;
+  title?: string;
+  passed?: boolean;
+  total: number;
+  phases: { n: number; title: string; detail: string; done: boolean }[];
+  /** "Phase 3 of 6 in progress. Phases 1-2 done." */
+  status: string;
+  mode: "auto" | "ask";
+  /** The phase to build next (the editor offers it in "ask" mode; "auto" starts it). */
+  next?: { n: number; title: string };
+  /** Auto mode: the next phase (or a retry) has been queued as this generation. */
+  queued?: string;
+  /** Plain test results of this phase. */
+  tests?: string[];
+  costMicro?: number;
+  totalMicro?: number;
+  /** Before a large build: the expected cost range and its share of the balance. */
+  estimate?: { lowMicro: number; highMicro: number; text: string };
+}
+
 export async function sendTo(connectionId: string, msg: ServerMessage): Promise<boolean> {
   try {
     await api().send(new PostToConnectionCommand({ ConnectionId: connectionId, Data: Buffer.from(JSON.stringify(msg)) }));

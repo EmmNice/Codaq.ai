@@ -44,6 +44,12 @@ import { autoModelFor, byokModelSpec, parseByokChoice, type ByokProvider,
   type PreviousTurn,
   classifierInput,
   unverifiedClaims,
+  estimateSize,
+  isContinueRequest,
+  nextPhase,
+  parsePhases,
+  PHASED_SPEC,
+  type RequestSize,
 } from "@codaq/core";
 import { vetDependencies } from "../agent/packages.js";
 import { AGENT_SYSTEM_PROMPT, CHAT_SYSTEM_PROMPT, parseAgentOutput, PLAN_SYSTEM_PROMPT, projectContext } from "../agent/prompt.js";
@@ -73,6 +79,8 @@ import { send } from "../lib/ws.js";
 import { resolveBilledUsage } from "./usage.js";
 import { runToolAgent } from "./agent-run.js";
 import type { Continuation } from "./handoff.js";
+import { getPhased, retryPhaseLater, type PhaseJob } from "./phased.js";
+import { capability } from "../lib/env.js";
 
 import { bedrock } from "../lib/bedrock.js";
 import { screenInput } from "../lib/guardrail.js";
@@ -123,6 +131,10 @@ export interface GenerateJob {
   continuation?: Continuation;
   /** "Keep fixing" a draft (lib/drafts.ts): start from its files, on top of the current version. */
   draftId?: string;
+  /** Phased build: build phase `run` of the project's SPEC.md (worker/phased.ts). */
+  phase?: PhaseJob;
+  /** Phased build: write or change the phase plan (SPEC.md) instead of building. */
+  phasePlan?: RequestSize;
 }
 
 export { cancelKey } from "../lib/cancel.js";
@@ -247,6 +259,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   if (!isPaidPlan(profile.plan)) {
     job.planOnly = false;
     job.specOnly = false;
+    job.phase = undefined;
     job.autonomy = "ask";
   }
   if (profile.status !== "ACTIVE") {
@@ -265,7 +278,8 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   let rate = rateForPlan(config, profile.plan);
   if ((day.rawCostMicro ?? 0) >= caps.globalMicro) {
     console.error("GLOBAL DAILY SPEND CAP HIT", day);
-    return void (await fail(job, "CAPACITY", "Codaq is at capacity right now. Please try again later."));
+    if (job.phase && (await retryPhaseLater({ ...job, requestedModel: job.model }, "Codaq is at capacity right now", (await getFiles(job.ownerSub ?? job.sub, job.projectId).catch(() => ({}) as Record<string, string>))[PHASED_SPEC]))) return;
+    return void (await fail(job, "CAPACITY", job.phase ? `Codaq is at capacity right now, so Phase ${job.phase.run} is paused. Your app keeps every phase that's done. Say "continue" later and Codaq picks up from Phase ${job.phase.run}.` : "Codaq is at capacity right now. Please try again later."));
   }
   if (profile.plan === "FREE" && (day.freeRawCostMicro ?? 0) >= caps.freeMicro) {
     return void (await fail(job, "FREE_CAPACITY", "Free capacity for today is used up. Upgrade for priority access."));
@@ -309,6 +323,22 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   ]);
   const previous = history.at(-1) ?? null;
   const priorMessages = historyMessages(history);
+  // Phased build: "continue" (or a retry after a pause) picks up the first unfinished phase in
+  // SPEC.md, never the start of the project.
+  if (!job.phase && !job.continuation && capability("phasedBuild") && isPaidPlan(profile.plan) && isContinueRequest(job.prompt) && files[PHASED_SPEC]) {
+    const st = await getPhased(job.projectId).catch(() => null);
+    const nx = nextPhase(parsePhases(files[PHASED_SPEC]));
+    if (st && st.status !== "done" && st.status !== "planned" && nx) {
+      job = { ...job, phase: { run: nx.n, mode: st.mode ?? "ask" }, ...(st.draftPhase === nx.n && st.draftId ? { draftId: st.draftId } : {}) };
+      console.log(JSON.stringify({ event: "PHASE_RESUMED", projectId: job.projectId, phase: nx.n, generationId: job.generationId }));
+    }
+  }
+  if (job.phase) {
+    const run = job.phase.run;
+    const ph = parsePhases(files[PHASED_SPEC]).find((p) => p.n === run);
+    if (!ph) return void (await fail(job, "PHASE_NOT_FOUND", `Phase ${run} isn't in this project's plan (SPEC.md). Ask Codaq to plan the project again.`));
+    if (ph.done) return void (await fail(job, "PHASE_DONE", `Phase ${run} (${ph.title}) is already done and tested. Start the next phase instead.`));
+  }
 
   // 1) Route
   await send(job.connectionId, { type: "status", generationId: job.generationId, stage: "routing" });
@@ -331,7 +361,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   // A later part of a long task keeps the first part's route (no second classification).
   // Plan mode still classifies the message: a greeting or question in Plan mode gets a plain reply,
   // not a plan card with a Build button (only build/change requests become a plan).
-  const c = job.continuation ? { text: job.continuation.route, charge: null } : job.fix || job.securityFix || job.specOnly || job.draftId ? { text: "change standard", charge: null } : job.specTask ? { text: /^Run all remaining tasks/i.test(job.prompt) ? "change heavy" : "change standard", charge: null } : await classify(job.prompt, fileCount > 0, previous, rate);
+  const c = job.continuation ? { text: job.continuation.route, charge: null } : job.phase ? { text: "change heavy", charge: null } : job.fix || job.securityFix || job.specOnly || job.draftId ? { text: "change standard", charge: null } : job.specTask ? { text: /^Run all remaining tasks/i.test(job.prompt) ? "change heavy" : "change standard", charge: null } : await classify(job.prompt, fileCount > 0, previous, rate);
   // BYOK: Codaq absorbs the tiny routing call, so the task charges no Codaq AI credit at all.
   let routerCharge: ChargeBreakdown | null = byok && c.charge ? { ...c.charge, userChargeMicro: 0, rawCostMicro: c.charge.rawCostMicro } : c.charge;
   const paths = Object.keys(files);
@@ -364,6 +394,19 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   if (!job.planOnly && !job.specOnly && !job.specTask && route.intent === "clarify") {
     route = { ...route, intent: fileCount > 0 ? "change" : "build", mode: "agent" };
   }
+  // Phased build (capability phasedBuild): a large request (more than ~4 features or ~15 files) is
+  // planned in phases first. The planner writes SPEC.md only; the user edits it or starts it.
+  const sizeCheck =
+    capability("phasedBuild") && isPaidPlan(profile.plan) && !job.continuation && !job.phase && !job.specOnly && !job.specTask && !job.draftId && !job.fix && !job.securityFix && !job.displayPrompt && (route.intent === "build" || route.intent === "change" || route.intent === "clarify")
+      ? estimateSize(job.prompt, fileCount)
+      : null;
+  const changePhasePlan = capability("phasedBuild") && isPaidPlan(profile.plan) && !job.phase && /^change the phase plan\b/i.test(job.prompt) && parsePhases(files[PHASED_SPEC]).length > 0;
+  if (sizeCheck?.large || changePhasePlan) {
+    job = { ...job, planOnly: false, phasePlan: sizeCheck?.large ? sizeCheck : { modules: [], estimatedFiles: 0, large: true, reason: "the user's change to the plan" } };
+    route = { ...route, intent: "change", mode: "agent", complexity: "standard" };
+    console.log(JSON.stringify({ event: "PHASED_PLAN", projectId: job.projectId, size: sizeCheck?.reason ?? "plan change", generationId: job.generationId }));
+  }
+  if (job.phase) route = { ...route, intent: "change", mode: "agent", complexity: "heavy" };
   // Plan mode produces a plan ONLY when the message asks to build or change something. A greeting,
   // thanks or a question gets a plain chat reply — no plan card, no Build button. A
   // request too vague to build (clarify) also gets a plan.
@@ -425,7 +468,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   if (!chat) {
     await addStats({ router_micro: routerCharge?.userChargeMicro ?? 0 }).catch(() => undefined);
     return runToolAgent(
-      { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", attached: attached ?? undefined, attachments: job.attachments, balanceMicro: profile.balanceMicro, hardDeadline: deadline, autonomy: job.autonomy ?? "ask", securityFix: job.securityFix, fix: job.fix, requestedModel: job.model, continuation: job.continuation, ...(job.draftId ? { draftId: job.draftId } : {}), ...(job.specOnly ? { spec: true } : {}), ...(job.specTask ? { specTask: true } : {}), ...(job.displayPrompt ? { displayPrompt: job.displayPrompt } : {}) },
+      { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", attached: attached ?? undefined, attachments: job.attachments, balanceMicro: profile.balanceMicro, hardDeadline: deadline, autonomy: job.autonomy ?? "ask", securityFix: job.securityFix, fix: job.fix, requestedModel: job.model, continuation: job.continuation, ...(job.draftId ? { draftId: job.draftId } : {}), ...(job.phase ? { phase: job.phase } : {}), ...(job.phasePlan ? { phasePlan: job.phasePlan } : {}), ...(job.specOnly ? { spec: true } : {}), ...(job.specTask ? { specTask: true } : {}), ...(job.displayPrompt ? { displayPrompt: job.displayPrompt } : {}) },
       route,
       model,
       priorMessages,
@@ -813,3 +856,4 @@ async function claimPart(taskId: string, part: number, generationId: string): Pr
     throw e;
   }
 }
+

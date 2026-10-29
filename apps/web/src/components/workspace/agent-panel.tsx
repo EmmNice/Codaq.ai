@@ -37,6 +37,7 @@ import { Markdown } from "./markdown";
 import type { TimelineItem } from "@codaq/core";
 import { Timeline } from "./timeline";
 import { SpecBar, SpecCard } from "./spec-card";
+import { PhaseCard } from "./phase-card";
 import { specOfPaths, type SpecSummary } from "@codaq/core";
 
 export interface StreamState {
@@ -132,6 +133,8 @@ export function AgentPanel({
   onSpecModeChange,
   specs = [],
   onRunSpec,
+  onPhaseStart,
+  onPhaseMode,
 }: {
   generations: Generation[];
   stream: StreamState | null;
@@ -173,6 +176,10 @@ export function AgentPanel({
   specs?: SpecSummary[];
   /** Runs a spec task (the prompt is built by @codaq/core runTaskPrompt / runAllTasksPrompt). */
   onRunSpec?: (prompt: string) => void;
+  /** Phased build: start (or continue with, or retry) phase `run`, auto-continuing or asking after each. */
+  onPhaseStart?: (run: number, mode: "auto" | "ask") => void;
+  /** Phased build: change how the next phase boundary behaves while a phase runs. */
+  onPhaseMode?: (mode: "auto" | "ask") => void;
 }) {
   const { me } = useSession();
   // Own API keys appear in the picker on paid plans (the server enforces the plan too).
@@ -305,6 +312,16 @@ export function AgentPanel({
             />
             )}
             {g.intent === "debug" && i === generations.length - 1 && !stream && onStillBroken && <DebugCheck onStillBroken={() => onStillBroken(g)} />}
+            {g.phase && (g.intent === "phase-plan" || g.intent === "phase") ? (
+              <PhaseCard
+                info={g.phase}
+                latest={i === generations.length - 1}
+                busy={Boolean(stream)}
+                onStart={canBuild && onPhaseStart ? onPhaseStart : undefined}
+                onEditPlan={() => setPrompt("Change the phase plan: ")}
+                onPauseAfter={onPhaseMode ? () => onPhaseMode("ask") : undefined}
+              />
+            ) : null}
             {g.intent === "spec" &&
               (() => {
                 const spec = specs.find((s) => s.name === specOfPaths(g.files));

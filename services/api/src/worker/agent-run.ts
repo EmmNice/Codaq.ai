@@ -11,7 +11,9 @@ import { BRAND_FILE, brandBlock, brandFile, deriveBrand, readBrand } from "../ag
 import { customerSecurity } from "@codaq/core";
 import { wantsNoFileChanges, wantsDocsOnly, isDocsPath } from "../agent/scope.js";
 import { chargeUsage, refundUsage } from "../lib/ledger.js";
-import { isContinueRequest, isPaidPlan, listSpecs, SPEC_ROOT } from "@codaq/core";
+import { isContinueRequest, isPaidPlan, listSpecs, SPEC_ROOT, defaultPhases, initialSpec, logPhase, markPhaseDone, nextPhase, parsePhases, phaseStatus, PHASED_ANNOUNCE, PHASED_SPEC, type Phase, type RequestSize } from "@codaq/core";
+import { addPhaseCost, costEstimate, getPhased, goalOf, phasePlanBrief, phaseRunBrief, phaseTestLines, phaseTestRequest, queuePhase, retryDelayMs, retryPhaseLater, setPhased, type PhaseJob } from "./phased.js";
+import type { PhaseInfo } from "../lib/ws.js";
 import { platformConfig } from "../lib/platform-config.js";
 import { clipCharge, clipConfigured, clipSpec, generateClip, type CLIP_ASPECTS } from "../lib/video-clips.js";
 import { imageBlocks, type Attachment, type AttachmentInput } from "../lib/attachments.js";
@@ -167,7 +169,14 @@ export interface AgentJob {
   specTask?: boolean;
   /** What the chat shows when `prompt` carries more for the model ("Build this plan." + the plan). */
   displayPrompt?: string;
+  /** Phased build: build phase `run` of SPEC.md (worker/phased.ts). */
+  phase?: PhaseJob;
+  /** Phased build: write or change the phase plan (SPEC.md only). */
+  phasePlan?: RequestSize;
 }
+
+/** Retries of a phase that stopped unfinished (time, budget, model errors) before it pauses. */
+const MAX_UNFINISHED_PHASE_RETRIES = 2;
 
 const WEB_LANGS = /\.(jsx|tsx)$/;
 /** Credit check-in step for Ask-first tasks. */
@@ -260,7 +269,14 @@ export async function runToolAgent(
     if (e instanceof TooManyConcurrentError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "TOO_MANY_CONCURRENT", message: "Another generation is still running. Wait for it to finish." }));
     if (e instanceof AccountBlockedError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "ACCOUNT_BLOCKED", message: "Your account is paused." }));
     if (e instanceof SpendingCapError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: "SPENDING_CAP", message: e.message }));
-    if (e instanceof SpendPausedError) return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: e.code, message: e.userMessage }));
+    if (e instanceof SpendPausedError) {
+      // Phased build: a capacity or daily-quota pause waits and retries the same phase (never from zero).
+      if (job.phase && (e.code === "CAPACITY" || e.code === "PAUSED" || e.code === "DAILY_CEILING")) {
+        const spec = (await import("../lib/projects.js").then((m) => m.getFiles(job.ownerSub ?? job.sub, job.projectId)).catch(() => ({}) as FileMap))[PHASED_SPEC];
+        if (await retryPhaseLater(job, e.userMessage.replace(/\.\s*$/, ""), spec)) return;
+      }
+      return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: e.code, message: e.userMessage }));
+    }
     throw e;
   }
 
@@ -277,7 +293,7 @@ export async function runToolAgent(
   let baseVersion = project.version;
   // "Keep fixing" a draft, or the next part of a long task whose work was held as a draft: start
   // from the draft's files replayed onto the current version (the current files stay the base).
-  const fromDraftId = capability("safeDrafts") ? (job.draftId ?? job.continuation?.draftId) : undefined;
+  const fromDraftId = capability("safeDrafts") || job.phase ? (job.draftId ?? job.continuation?.draftId) : undefined;
   const fromDraft: Draft | null = fromDraftId ? await s3Drafts.get(owner, job.projectId, fromDraftId).catch(() => null) : null;
   const draftPaths: string[] = [];
   if (fromDraft) {
@@ -737,8 +753,18 @@ export async function runToolAgent(
 
   // "Don't change the app's files": project files are read-only for this task (agent/scope.ts).
   const readOnly = !freeTask && !job.securityFix && wantsNoFileChanges(job.prompt);
+  // Phased build: the planner writes SPEC.md only (like Spec mode: no app checks); a phase run
+  // builds one phase from SPEC.md and is tested before the next one may start.
+  const phasePlanning = Boolean(job.phasePlan) && !freeTask && !readOnly;
+  const phases: Phase[] = job.phase ? parsePhases(files[PHASED_SPEC]) : [];
+  const phase: Phase | null = job.phase ? (phases.find((p) => p.n === job.phase!.run) ?? null) : null;
   // Spec mode: only the spec's Markdown changes, so the app's checks, design review and brand kit don't apply.
-  const specMode = Boolean(job.spec) && !freeTask;
+  const specMode = (Boolean(job.spec) || phasePlanning) && !freeTask;
+  if (phase && job.phase) {
+    await setPhased(job.projectId, { status: "running", current: phase.n, mode: job.phase.mode, total: phases.length }).catch(() => undefined);
+    await send(job.connectionId, { type: "notice", generationId: job.generationId, message: phaseStatus(phases, phase.n) });
+  }
+  if (phasePlanning && !files[PHASED_SPEC]) await send(job.connectionId, { type: "notice", generationId: job.generationId, message: PHASED_ANNOUNCE });
   // "Add a section to the README. Don't change the app's code": notes and docs only, no app checks.
   const docsOnly = !freeTask && !specMode && !job.securityFix && wantsDocsOnly(job.prompt);
   const ctx: ToolContext = {
@@ -759,7 +785,7 @@ export async function runToolAgent(
     ask: (q) => ask(q),
     requestSecret,
     web: webTools,
-    ...(specMode ? { allowTools: SPEC_TOOLS, writeScope: SPEC_ROOT } : {}),
+    ...(specMode ? { allowTools: SPEC_TOOLS, writeScope: phasePlanning ? PHASED_SPEC : SPEC_ROOT } : {}),
     ...(docsOnly ? { writeAllowed: { test: isDocsPath, label: "notes and docs (Markdown, text, docs/, .gitignore)" } } : {}),
   };
   for (const p of draftPaths) (p in ctx.files ? ctx.changed : ctx.deleted).add(p);
@@ -1069,7 +1095,7 @@ export async function runToolAgent(
             qa.runs++;
             await onEvent({ kind: "verify", text: "Testing the app like a visitor (feature-test agent)" });
             await stream("Testing the features like a visitor would…\n");
-            const t = await testFeatures({ request: job.prompt, plan: planSteps, files: ctx.files, browser: (r) => browserCheck(r), rate, deadline: Math.min(hard - 120_000, Date.now() + 120_000) }).catch((e) => {
+            const t = await testFeatures({ request: phase ? phaseTestRequest(goalOf(files[PHASED_SPEC] ?? ""), phase, phases) : job.prompt, plan: planSteps, files: ctx.files, browser: (r) => browserCheck(r), rate, deadline: Math.min(hard - 120_000, Date.now() + 120_000) }).catch((e) => {
               console.warn("feature test failed (not blocking)", e);
               return null;
             });
@@ -1174,7 +1200,8 @@ export async function runToolAgent(
   // "Continue" after a task that stopped unfinished: its hand-off (plan, where it got to, files,
   // failing checks) and the files it was working on, so it carries on instead of starting over.
   const resumed = !job.continuation && isContinueRequest(job.prompt) ? await lastResume(job.projectId).catch(() => null) : null;
-  const map = job.continuation || resumed ? "" : projectMap(files);
+  // A phase gets SPEC.md and a short file list instead of the whole project (small context).
+  const map = job.continuation || resumed || phase ? "" : projectMap(files);
   if (map) userText = `${userText}\n\n${map}`;
   if (resumed) {
     userText = `${userText}\n\n${resumed.text}`;
@@ -1188,7 +1215,8 @@ export async function runToolAgent(
     if (pre.text) userText = `${userText}\n\n${pre.text}`;
     for (const p of pre.paths) markRead(ctx, p);
   }
-  if (specMode) userText = `${userText}\n\n${specWriteBrief(files)}`;
+  if (specMode) userText = `${userText}\n\n${phasePlanning ? phasePlanBrief(job.phasePlan ?? null, files[PHASED_SPEC]) : specWriteBrief(files)}`;
+  if (phase) userText = `${userText}\n\n${phaseRunBrief(phase, phases, files[PHASED_SPEC] ?? "", files)}`;
   if (fromDraft) userText = `${userText}\n\n(Codaq: this continues from a draft of earlier work that isn't applied yet because its checks failed. Its files are loaded. Fix these first, with the smallest changes:\n${fromDraft.failures.slice(0, 8).map((f) => `- ${f}`).join("\n") || "- (run check_build and fix what it reports)"})`;
   if (readOnly) userText = `${userText}\n\n(Codaq: the user asked for no changes to the project, so its files are read-only in this task. Deliver what they asked without editing files.)`;
   if (freeTask) {
@@ -1218,7 +1246,7 @@ export async function runToolAgent(
   try {
    try {
     result = await runAgentLoop(
-      { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish"), designSystem: capability("visualEditor"), webTools: Boolean(webTools) }) + (specMode || listSpecs(files).length ? SPEC_TASK_RULES : ""), history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
+      { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish"), designSystem: capability("visualEditor"), webTools: Boolean(webTools) }) + (specMode || listSpecs(files).length ? SPEC_TASK_RULES : ""), history: phase ? [] : history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
       {
         converse: async (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => {
           // E6: Stop also aborts the in-flight model call (a call can run for a minute), not just the next turn.
@@ -1272,6 +1300,8 @@ export async function runToolAgent(
         budgetMicro: () => reservedMicro - router.chargeMicro - (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0) - review.chargeMicro - usedMicro(),
         deadline: Math.min(startedAt + AGENT_DEADLINE_MS[complexity], hard),
         hardDeadline: hard,
+        // Phased build: up to three fix attempts per phase before it stops and reports.
+        ...(phase ? { maxRepairRounds: 3 } : {}),
         // Heavy (full-stack/commerce/dashboard) builds were hitting the 40-step cap mid-build in the
         // quality eval. Budget, deadline and hard deadline still bound cost and time.
         // Boost (Scale and up): a larger step budget, so big tasks finish in one go.
@@ -1473,10 +1503,33 @@ export async function runToolAgent(
   let version: number | undefined;
   let mergeConflicts: string[] = [];
   const userStopped = result.stopped === "user";
+  // Phased build: a phase counts only when it finished and every check passed.
+  const phasePassed = Boolean(phase) && !result.stopped && result.verification?.ok === true;
+  // A phase that didn't pass (failed checks, stopped, out of time) never replaces the working app
+  // the finished phases built: its work is kept as a draft and the retry continues from there.
+  const phaseHold = Boolean(phase) && !phasePassed && phases.some((p) => p.done) && changed.length + ctx.deleted.size > 0;
+  const phaseTests = phase ? phaseTestLines(result.verification ?? undefined, qa.last) : [];
+  const addSpecChange = () => {
+    ctx.changed.add(PHASED_SPEC);
+    if (!changed.includes(PHASED_SPEC)) changed.push(PHASED_SPEC);
+  };
+  if (phasePlanning && parsePhases(ctx.files[PHASED_SPEC]).length === 0) {
+    // The planner didn't leave a usable plan: a default one, so the user always gets phases to edit.
+    ctx.files[PHASED_SPEC] = initialSpec(job.prompt, defaultPhases(job.phasePlan ?? { modules: [], estimatedFiles: 0, large: true, reason: "" }));
+    addSpecChange();
+  }
+  if (phase && phasePassed && ctx.files[PHASED_SPEC]) {
+    // Codaq ticks the phase and writes its log entry (not the model), from the real check results.
+    const built = summaryText(result.finalText).replace(/\s+/g, " ").trim().slice(0, 300) || phase.detail;
+    ctx.files[PHASED_SPEC] = logPhase(markPhaseDone(ctx.files[PHASED_SPEC]!, phase.n), phase.n, phase.title, [`Built: ${built}`, ...phaseTests.map((t) => `Test: ${t}`), `Cost: $${(settled.chargedMicro / 1e6).toFixed(2)} of credit`, `Finished: ${nowIso()}`]);
+    addSpecChange();
+  }
   // safeDrafts: a result that fails required checks never replaces a version that worked. It's
   // kept as a draft the user can keep fixing, apply anyway, or discard. (Off on dev/prod, so there
   // the result saves as a version as usual, below.)
-  const decision = capability("safeDrafts") && !readOnly && !specMode && (changed.length || ctx.deleted.size) ? draftDecision({ startFiles, files: ctx.files, report: result.verification?.report, userStopped }) : { hold: false, failures: [] as string[] };
+  const decision = phaseHold
+    ? { hold: true, failures: (result.verification?.failures?.length ? result.verification.failures : [userStopped ? "you stopped the phase before it finished" : `the phase stopped before it finished (${result.stopped ?? "unknown"})`]).slice(0, 8) }
+    : capability("safeDrafts") && !readOnly && !specMode && (changed.length || ctx.deleted.size) ? draftDecision({ startFiles, files: ctx.files, report: result.verification?.report, userStopped }) : { hold: false, failures: [] as string[] };
   let heldDraft: { draftId: string; failures: string[] } | null = null;
   if (decision.hold) {
     const draftId = fromDraftId ?? `d-${taskId}`;
@@ -1582,6 +1635,72 @@ export async function runToolAgent(
   if (!next && (result.stopped === "budget" || result.stopped === "limit") && !userStopped) {
     notes.unshift(`This task reached its ${result.stopped === "budget" ? "credit budget" : "step limit"} before it was finished. What it did is saved${version !== undefined ? ` as version ${version}` : ""}; ask Codaq to continue and it will pick up from there.`);
   }
+  // Phased build: report the phase with its real test results, then queue the next phase (auto),
+  // retry this one (stopped unfinished), or offer the next one (ask after each phase).
+  let phaseInfo: PhaseInfo | undefined;
+  let phaseLead = "";
+  let queuePhaseRun: ((followers: string[]) => Promise<unknown>) | null = null;
+  if (phasePlanning) {
+    const planned = parsePhases(ctx.files[PHASED_SPEC]);
+    const estimate = costEstimate(planned.length, settled.balanceMicro ?? job.balanceMicro);
+    const first = nextPhase(planned);
+    await setPhased(job.projectId, { status: "planned", total: planned.length, ...(first ? { current: first.n } : {}) }).catch(() => undefined);
+    phaseInfo = { kind: "plan", total: planned.length, phases: planned, status: phaseStatus(planned), mode: "ask", ...(first ? { next: { n: first.n, title: first.title } } : {}), estimate };
+    phaseLead = `${files[PHASED_SPEC] ? "The phase plan is updated." : PHASED_ANNOUNCE} ${planned.length} phases, below. ${estimate.text} Edit the plan, or start building: each phase is tested before the next one starts.`;
+  }
+  if (phase && job.phase) {
+    const after = parsePhases(version !== undefined ? ctx.files[PHASED_SPEC] : files[PHASED_SPEC]);
+    const st = await getPhased(job.projectId).catch(() => null);
+    const mode = st?.mode ?? job.phase.mode;
+    const cost = await addPhaseCost(job.projectId, phase.n, settled.chargedMicro).catch(() => ({ phaseMicro: settled.chargedMicro, totalMicro: settled.chargedMicro }));
+    const nx = phasePassed ? nextPhase(after) : null;
+    const attempt = job.phase.attempt ?? 0;
+    const unfinishedStop = !userStopped && !next && (result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit" || result.stopped === "model_error");
+    const lowCredit = (settled.balanceMicro ?? 0) < MIN_BALANCE_TO_GENERATE;
+    const base = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, projectId: job.projectId, requestedModel: job.requestedModel, autonomy: job.autonomy };
+    let queued: string | undefined;
+    let retryNote = "";
+    if (phasePassed && nx && mode === "auto" && !lowCredit && !next) {
+      queued = newId();
+      const id = queued;
+      queuePhaseRun = (followers) => queuePhase(base, nx, { run: nx.n, mode }, followers, { generationId: id, fromGenerationId: job.generationId });
+    } else if (unfinishedStop && attempt < MAX_UNFINISHED_PHASE_RETRIES && !lowCredit) {
+      queued = newId();
+      const id = queued;
+      const delayMs = result.stopped === "model_error" ? retryDelayMs(attempt + 1) : 0;
+      retryNote = `Codaq is retrying Phase ${phase.n} from where it got to${delayMs ? ` in ${Math.round(delayMs / 1000)} seconds` : ""} (retry ${attempt + 1} of ${MAX_UNFINISHED_PHASE_RETRIES}).`;
+      queuePhaseRun = (followers) => queuePhase(base, phase, { run: phase.n, mode, attempt: attempt + 1 }, followers, { generationId: id, fromGenerationId: job.generationId, delayMs, ...(heldDraft ? { draftId: heldDraft.draftId } : {}) });
+    }
+    await setPhased(job.projectId, {
+      status: phasePassed && !nx ? "done" : queued ? "running" : next ? "running" : "paused",
+      ...(phasePassed ? (nx ? { current: nx.n } : {}) : { current: phase.n }),
+      ...(heldDraft ? { draftId: heldDraft.draftId, draftPhase: phase.n } : phasePassed ? { draftId: "", draftPhase: 0 } : {}),
+    }).catch(() => undefined);
+    const costLine = `Cost: $${(cost.phaseMicro / 1e6).toFixed(2)} for this phase, $${(cost.totalMicro / 1e6).toFixed(2)} for the project so far.`;
+    const tests = phaseTests.map((t) => `- ${t}`).join("\n");
+    if (phasePassed) {
+      const then = !nx
+        ? `All ${after.length} phases are built and passed their tests.`
+        : queued
+          ? `Starting Phase ${nx.n} of ${after.length}: ${nx.title}.`
+          : lowCredit
+            ? `Your credit is low, so Codaq stopped after a finished phase. Add credit, then continue with Phase ${nx.n}: ${nx.title}.`
+            : `Next: Phase ${nx.n} of ${after.length}, ${nx.title}. Continue when you're ready.`;
+      phaseLead = `Phase ${phase.n} of ${after.length}, ${phase.title}: passed its tests.\n${tests}\n\n${costLine} ${phaseStatus(after, queued ? nx?.n : undefined)} ${then}`;
+    } else if (next) {
+      phaseLead = `Phase ${phase.n} of ${phases.length}, ${phase.title}: still being built (it continues in a fresh part). ${phaseStatus(phases, phase.n)}`;
+    } else {
+      const kept = heldDraft ? "Your app stays on the working version from the finished phases; this phase's work is kept and the retry continues from it." : "";
+      phaseLead = `Phase ${phase.n} of ${phases.length}, ${phase.title}: ${userStopped ? "stopped before it finished" : "didn't pass its tests yet"}.\n${tests}\n\n${[kept, costLine, retryNote || `Retry Phase ${phase.n} (or say "continue") when you're ready.`].filter(Boolean).join(" ")}`;
+    }
+    phaseInfo = {
+      kind: "phase", n: phase.n, title: phase.title, passed: phasePassed, total: after.length || phases.length, phases: after.length ? after : phases,
+      status: phaseStatus(after.length ? after : phases, queued ? (phasePassed ? nx?.n : phase.n) : undefined), mode,
+      ...(nx ? { next: { n: nx.n, title: nx.title } } : !phasePassed ? { next: { n: phase.n, title: phase.title } } : {}),
+      ...(queued ? { queued } : {}), tests: phaseTests, costMicro: cost.phaseMicro, totalMicro: cost.totalMicro,
+    };
+    console.log(JSON.stringify({ event: "PHASE_RESULT", projectId: job.projectId, phase: phase.n, passed: phasePassed, attempt, stopped: result.stopped ?? null, queued: queued ?? null, mode, costMicro: cost.phaseMicro, totalMicro: cost.totalMicro, generationId: job.generationId }));
+  }
   // Out of time (or budget/steps) without a <summary>, the last text is a half-finished step ("Now wire…"): leave it out.
   // A model error mid-task: whatever the model wrote last is a half-finished step, never the answer
   // (a big build replied "Done." after its model call failed).
@@ -1593,7 +1712,7 @@ export async function runToolAgent(
   // to do" (written before the check ran) is dropped: a big build said "None — the app is complete
   // and working" above a note that booking lookup was broken (eval big-build, 2026-10-28).
   const failing = result.verification?.ok === false && Boolean(stillFailing);
-  const message = (failing ? [stillFailing, withoutDoneClaims(lead), ...notes] : [lead, stillFailing, ...notes]).filter(Boolean).join("\n\n");
+  const message = [phaseLead, ...(failing ? [stillFailing, withoutDoneClaims(lead), ...notes] : [lead, stillFailing, ...notes])].filter(Boolean).join("\n\n");
   const resume =
     !next && !readOnly && (userStopped || result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit" || result.stopped === "loop" || result.stopped === "model_error")
       ? resumeText({ plan: result.plan, finalText: result.finalText, changed, deleted: [...ctx.deleted], activity: activityLog, failures: result.verification?.failures ?? [], files: ctx.files, why: result.stopped ?? "stopped", prompt: job.prompt })
@@ -1664,7 +1783,8 @@ export async function runToolAgent(
         model: result.modelsUsed[0] ?? model.id,
         modelsUsed: result.modelsUsed,
         routeReason: route.reason,
-        intent: specMode ? "spec" : route.intent,
+        intent: phasePlanning ? "phase-plan" : phase ? "phase" : specMode ? "spec" : route.intent,
+        ...(phaseInfo ? { phase: phaseInfo } : {}),
         mode: "agent",
         agent: "tools",
         inputTokens: result.calls.reduce((s, c) => s + c.inputTokens, 0),
@@ -1746,7 +1866,7 @@ export async function runToolAgent(
   });
 
   // Everyone following this part follows the next one (read before "done" closes this part's record).
-  const followers = next ? await liveTargets(job.generationId, job.connectionId).catch(() => [job.connectionId]) : [];
+  const followers = next || queuePhaseRun ? await liveTargets(job.generationId, job.connectionId).catch(() => [job.connectionId]) : [];
   await send(job.connectionId, {
     type: "done",
     generationId: job.generationId,
@@ -1757,10 +1877,12 @@ export async function runToolAgent(
     message: redact(message),
     security: customerSecurity(security),
     checks,
-    intent: specMode ? "spec" : route.intent,
-    ...(next ? { continues: { generationId: next.generationId, part: next.part, maxParts: next.maxParts } } : {}),
+    intent: phasePlanning ? "phase-plan" : phase ? "phase" : specMode ? "spec" : route.intent,
+    ...(phaseInfo ? { phase: phaseInfo } : {}),
+    ...(next ? { continues: { generationId: next.generationId, part: next.part, maxParts: next.maxParts } } : phaseInfo?.queued ? { continues: { generationId: phaseInfo.queued, part: 1, maxParts: 1 } } : {}),
   });
   if (next) await startNextPart(job, { ...next, prior: { chargedMicro: taskTotals.chargedMicro, rawMicro: taskTotals.rawMicro, ms: taskTotals.ms } }, route, followers);
+  else if (queuePhaseRun) await queuePhaseRun(followers);
 
   // What happened, for the weekly recap; the in-app notification; and the "agent run complete" email
   // (only for real build work that took a while, so a quick question doesn't send an email).
@@ -1918,7 +2040,7 @@ export function withRules(rules: string | undefined, text: string): string {
  */
 async function startNextPart(job: AgentJob, next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[]; draftId?: string; prior: { chargedMicro: number; rawMicro: number; ms: number } }, route: RouteDecision, followers: string[]) {
   const continuation: Continuation = { part: next.part, taskId: job.continuation?.taskId ?? job.generationId, route: `${route.intent} ${route.complexity}`, handoff: next.handoff, recent: [...new Set([...next.changed, ...(job.continuation?.recent ?? [])])].slice(0, 80), maxParts: next.maxParts, from: job.generationId, prior: next.prior, ...(next.draftId ? { draftId: next.draftId } : {}) };
-  const nextJob = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: next.generationId, projectId: job.projectId, prompt: job.prompt, model: job.requestedModel ?? "auto", autonomy: job.autonomy, continuation, ...(job.spec ? { specOnly: true } : {}), ...(job.specTask ? { specTask: true } : {}), ...(job.displayPrompt ? { displayPrompt: job.displayPrompt } : {}) };
+  const nextJob = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: next.generationId, projectId: job.projectId, prompt: job.prompt, model: job.requestedModel ?? "auto", autonomy: job.autonomy, continuation, ...(job.spec ? { specOnly: true } : {}), ...(job.specTask ? { specTask: true } : {}), ...(job.displayPrompt ? { displayPrompt: job.displayPrompt } : {}), ...(job.phase ? { phase: job.phase } : {}), ...(job.phasePlan ? { phasePlan: job.phasePlan } : {}) };
   try {
     await startLive({ generationId: next.generationId, projectId: job.projectId, sub: job.sub, prompt: job.displayPrompt ?? job.prompt, connectionId: job.connectionId, alsoConnections: followers });
     await lambda.send(new InvokeCommand({ FunctionName: env.required("AWS_LAMBDA_FUNCTION_NAME"), InvocationType: "Event", Payload: Buffer.from(JSON.stringify(nextJob)) }));

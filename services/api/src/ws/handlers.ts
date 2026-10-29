@@ -11,6 +11,7 @@ import { ddb, newId, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { getProfile } from "../lib/ledger.js";
 import { projectAccess } from "../lib/workspaces.js";
+import { setPhased } from "../worker/phased.js";
 import { can } from "@codaq/core";
 import { DAY, HOUR, hit, MINUTE, slidingHit } from "../lib/rate.js";
 import { getSecurityReport } from "../lib/security-reports.js";
@@ -104,7 +105,11 @@ const Generate = z.object({
   planFrom: z.string().min(1).max(64).optional(),
   /** Images/videos uploaded with POST /attachments (ids). */
   attachments: z.array(z.string().regex(/^[0-9a-f]{20}$/)).max(4).optional(),
+  /** Phased build: start (or continue with) phase `run` of the project's SPEC.md. */
+  phase: z.object({ run: z.number().int().min(1).max(20), mode: z.enum(["auto", "ask"]).default("ask") }).optional(),
 });
+/** Phased build: switch between auto-continue and asking after each phase (takes effect at the next phase boundary). */
+const PhaseMode = z.object({ action: z.literal("phase_mode"), projectId: z.string().min(1).max(64), mode: z.enum(["auto", "ask"]) });
 const Stop = z.object({ action: z.literal("stop"), generationId: z.string().min(1).max(64) });
 /** An editor opened (or came back to) a project: attach it to the task running there, if any. */
 const Subscribe = z.object({ action: z.literal("subscribe"), projectId: z.string().min(1).max(64) });
@@ -242,6 +247,17 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
   const perm = Permission.safeParse(body);
   if (perm.success) {
     await putDecision(sub, perm.data.generationId, perm.data.requestId, perm.data.decision);
+    return ok;
+  }
+  const phaseMode = PhaseMode.safeParse(body);
+  if (phaseMode.success) {
+    const role = await projectAccess(sub, phaseMode.data.projectId).then((a) => a.role).catch(() => null);
+    if (!role || !can(role, "edit")) {
+      await send(connectionId, { type: "error", code: "FORBIDDEN", message: "You can't change how this project is built." });
+      return ok;
+    }
+    await setPhased(phaseMode.data.projectId, { mode: phaseMode.data.mode });
+    await send(connectionId, { type: "notice", generationId: "", message: phaseMode.data.mode === "ask" ? "Codaq will stop after the phase it's on and ask before starting the next one." : "Codaq will carry on to the next phase on its own when each phase passes its tests." });
     return ok;
   }
   const secret = Secret.safeParse(body);
@@ -418,6 +434,7 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     ...(req.specTask && !req.spec && !req.securityFix && !req.fixError ? { specTask: true } : {}),
     ...(req.securityFix ? { securityFix: true, model: "auto" } : {}),
     ...(req.draftId && !req.securityFix ? { draftId: req.draftId } : {}),
+    ...(req.phase && !req.securityFix && !req.fixError ? { phase: { run: req.phase.run, mode: req.phase.mode } } : {}),
   };
   if (masked.found) await send(connectionId, { type: "notice", generationId: job.generationId, message: SECRET_REMOVED_MESSAGE });
   // So an editor that leaves and comes back (or another tab) can follow the task (lib/live.ts).

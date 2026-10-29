@@ -1,0 +1,53 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../lib/db.js", () => ({ ddb: { send: vi.fn() }, newId: () => "id", nowIso: () => "2026-10-29T00:00:00Z" }));
+vi.mock("../lib/live.js", () => ({ startLive: vi.fn() }));
+vi.mock("../lib/ws.js", () => ({ sendTo: vi.fn() }));
+vi.mock("../lib/env.js", () => ({ env: { tableName: "t", required: () => "fn" } }));
+
+const { costEstimate, goalOf, phaseRunBrief, phaseTestLines, phaseTestRequest, retryDelayMs } = await import("./phased.js");
+const { defaultPhases, estimateSize, initialSpec, markPhaseDone, parsePhases } = await import("@codaq/core");
+
+const spec = markPhaseDone(initialSpec("A clinic system for a small private clinic.", defaultPhases(estimateSize("Build a complete clinic management system with patients, appointments, billing, staff roles, and reports."))), 1);
+const phases = parsePhases(spec);
+
+describe("phase briefs", () => {
+  it("a phase gets SPEC.md and builds only itself; Codaq (not the model) ticks it", () => {
+    const b = phaseRunBrief(phases[1]!, phases, spec, { "src/App.jsx": "export default function App(){}" });
+    expect(b).toContain("Phase 2 of 6: Patients");
+    expect(b).toContain("Already built and tested: Phase 1 Foundation");
+    expect(b).toContain("Build ONLY Phase 2");
+    expect(b).toContain("Don't tick the phase");
+    expect(b).toContain("## Phases");
+    expect(b).toContain("src/App.jsx");
+  });
+
+  it("the tester checks this phase and every earlier one", () => {
+    const r = phaseTestRequest(goalOf(spec), phases[2]!, phases);
+    expect(r).toContain("A clinic system for a small private clinic.");
+    expect(r).toMatch(/Foundation[\s\S]*Patients[\s\S]*Appointments/);
+    expect(r).not.toContain("Billing");
+  });
+});
+
+describe("phase results and limits", () => {
+  it("test lines come from the platform's checks", () => {
+    const lines = phaseTestLines(
+      { ok: false, failures: ["Booking form doesn't save"], report: { build: [], browser: { rendered: true, pageErrors: [], mobileOverflowPx: 0 }, backend: { ran: true, failures: [] } } },
+      { results: [{ feature: "Add a patient", works: true }, { feature: "Book an appointment", works: false }] },
+    );
+    expect(lines).toEqual([
+      "Build: passed",
+      "App loads in a browser: yes, no errors; phone layout fits",
+      "Tested like a visitor (this phase and earlier ones): 1 of 2 features work; not yet: Book an appointment",
+      "Server: starts and its endpoints respond",
+      "Still failing: Booking form doesn't save",
+    ]);
+  });
+
+  it("retries back off and the cost warning compares with the balance", () => {
+    expect([1, 2, 3, 4, 5, 6].map(retryDelayMs)).toEqual([30_000, 60_000, 120_000, 240_000, 300_000, 300_000]);
+    expect(costEstimate(6, 50_000_000).text).toMatch(/\$12\.00-\$30\.00 .*about 60% of your balance/);
+    expect(costEstimate(6, 10_000_000).text).toMatch(/more than your balance/);
+  });
+});

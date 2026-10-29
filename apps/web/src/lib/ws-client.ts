@@ -1,6 +1,6 @@
 "use client";
 
-import type { BuildChecks, SecurityReport } from "./api";
+import type { BuildChecks, PhaseInfo, SecurityReport } from "./api";
 import type { TimelineItem, TimelineStep } from "@codaq/core";
 import { idToken } from "./auth";
 import { getConfig } from "./config";
@@ -24,6 +24,8 @@ export type ServerMessage =
       security?: SecurityReport;
       checks?: BuildChecks;
       intent?: string;
+      /** Phased build: the plan, or this phase's result and the project's progress. */
+      phase?: PhaseInfo;
     }
   | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number; /** safeDrafts: the work so far was kept as this draft. */ draftId?: string }
   /** livePreview: the task's latest checkpoint builds; fetch it with GET /projects/{id}/drafts/{draftId}. */

@@ -43,7 +43,7 @@ type FileMap = Record<string, string>;
 /** What a message asks for: a build (false), a plan (true), a spec, or running a spec's task(s). */
 type SendKind = boolean | "spec" | "specTask";
 /** safeDrafts: "Keep fixing" a draft (the task starts from its files). */
-type SendOpts = { draftId?: string };
+type SendOpts = { draftId?: string; phase?: { run: number; mode: "auto" | "ask" } };
 type Tab = "preview" | "code" | "console";
 /** On phones only one panel is visible at a time; "chat" is the agent conversation. */
 type MobilePane = "chat" | Tab;
@@ -263,10 +263,10 @@ function Workspace() {
       const mode = m.mode ?? cur?.mode;
       const base = cur ?? emptyStream(m.prompt, m.generationId);
       if (mode === "chat") {
-        updateStream({ ...base, generationId: m.generationId, stage: "generating", mode, modelLabel: m.modelLabel ?? base.modelLabel, message: streamText.current });
+        updateStream({ ...base, prompt: m.prompt || base.prompt, generationId: m.generationId, stage: "generating", mode, modelLabel: m.modelLabel ?? base.modelLabel, message: streamText.current });
       } else {
         const parsed = liveParse(streamText.current);
-        updateStream({ ...base, generationId: m.generationId, stage: m.stage === "routing" ? "routing" : "generating", mode, modelLabel: m.modelLabel ?? base.modelLabel, plan: parsed.plan, message: parsed.message, summarizing: parsed.summarizing, timeline: m.timeline && m.timeline.length >= (base.timeline?.length ?? 0) ? m.timeline : (base.timeline ?? []) });
+        updateStream({ ...base, prompt: m.prompt || base.prompt, generationId: m.generationId, stage: m.stage === "routing" ? "routing" : "generating", mode, modelLabel: m.modelLabel ?? base.modelLabel, plan: parsed.plan, message: parsed.message, summarizing: parsed.summarizing, timeline: m.timeline && m.timeline.length >= (base.timeline?.length ?? 0) ? m.timeline : (base.timeline ?? []) });
       }
       for (const r of m.pending) {
         if (r.type === "permission_request") setPermission({ requestId: String(r.requestId), kind: String(r.kind), title: String(r.title), detail: String(r.detail), expiresAt: String(r.expiresAt) });
@@ -607,7 +607,7 @@ function Workspace() {
       if (autoPreview) setTab("preview");
       setMobilePane("chat");
       try {
-        await socket.current!.send({ action: "generate", projectId, prompt, model, fixError, autonomy: autonomyRef.current, ...(securityFix ? { securityFix: true } : {}), ...(plan === "spec" ? { spec: true } : plan === "specTask" ? { specTask: true } : plan ? { plan: true } : {}), ...(attachments?.length ? { attachments } : {}), ...(planFrom ? { planFrom } : {}), ...(opts.draftId ? { draftId: opts.draftId } : {}) });
+        await socket.current!.send({ action: "generate", projectId, prompt, model, fixError, autonomy: autonomyRef.current, ...(securityFix ? { securityFix: true } : {}), ...(plan === "spec" ? { spec: true } : plan === "specTask" ? { specTask: true } : plan ? { plan: true } : {}), ...(attachments?.length ? { attachments } : {}), ...(planFrom ? { planFrom } : {}), ...(opts.draftId ? { draftId: opts.draftId } : {}), ...(opts.phase ? { phase: opts.phase } : {}) });
       } catch (e) {
         updateStream(null);
         setNotice({ kind: "error", text: (e as Error).message });
@@ -1171,6 +1171,12 @@ function Workspace() {
               setPlanMode(false);
               void send(prompt, modelRef.current, undefined, false, false, "specTask");
             }}
+            onPhaseStart={(run, mode) => {
+              setPlanMode(false);
+              setSpecMode(false);
+              void send(`Build Phase ${run}`, modelRef.current, undefined, false, false, false, undefined, undefined, { phase: { run, mode } });
+            }}
+            onPhaseMode={(mode) => void socket.current?.send({ action: "phase_mode", projectId, mode }).catch(() => undefined)}
             onBuildPlan={(plan) => {
               setPlanMode(false);
               // The server reads the approved plan by its id: the chat shows only "Build this plan."
