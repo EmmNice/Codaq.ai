@@ -36,6 +36,7 @@ try {
   let resumedAt = 0;
   let followerChecked = false;
   let followerEvents = 0;
+  let liveAtFollow = 0;
   const acks = new Set<string>();
   const t0 = Date.now();
 
@@ -77,14 +78,15 @@ try {
         }, 45_000);
       }
       // 4. A second editor opens mid-build (a refresh): it gets the board so far.
-      if (!followerChecked && live.length >= 15) {
+      if (!followerChecked && live.length >= 40) {
         followerChecked = true;
+        liveAtFollow = new Set(live.map((x) => x.id)).size;
         const sock = h.openSocket();
         sock.onopen = () => sock.send(JSON.stringify({ action: "subscribe", projectId: pid }));
         sock.onmessage = (ev) => {
           const r = JSON.parse(String(ev.data));
           if (r.type === "resume") {
-            followerEvents = (r.timeline ?? []).filter((i: { kind: string }) => i.kind === "event").length;
+            followerEvents = new Set((r.timeline ?? []).filter((i: { kind: string }) => i.kind === "event").map((i: { id: string }) => i.id)).size;
             sock.close();
           }
         };
@@ -92,8 +94,28 @@ try {
     },
     { autonomy: "ask", timeoutMs: 1_700_000, extra: { board: true } },
   );
-  const done = received.find((m) => m.type === "done");
-  console.log(`  ${Math.round((Date.now() - t0) / 1000)}s finished: ${done ? "done" : JSON.stringify(received.at(-1)).slice(0, 200)}`);
+  let done = received.find((m) => m.type === "done");
+  console.log(`  ${Math.round((Date.now() - t0) / 1000)}s part 1 finished: ${done ? `done${done.continues ? " (continues)" : ""}` : JSON.stringify(received.at(-1)).slice(0, 200)}`);
+  // A long task carries on in further parts: follow them like the editor does (subscribe).
+  while (done?.continues) {
+    await sleep(5_000);
+    done = await new Promise<any>((resolve) => {
+      const sock = h.openSocket();
+      const t = setTimeout(() => (sock.close(), resolve(null)), 1_200_000);
+      sock.onopen = () => sock.send(JSON.stringify({ action: "subscribe", projectId: pid }));
+      sock.onmessage = (ev) => {
+        const m = JSON.parse(String(ev.data));
+        if (m.type === "resume") for (const i of m.timeline ?? []) if (i.kind === "event") live.push(i.event);
+        if (m.type === "step" && m.step?.kind === "event") live.push(m.step.event);
+        if (m.type === "idle" || m.type === "done" || m.type === "error") {
+          clearTimeout(t);
+          sock.close();
+          resolve(m.type === "idle" ? { type: "done" } : m);
+        }
+      };
+    });
+    console.log(`  ${Math.round((Date.now() - t0) / 1000)}s next part finished: ${done?.type ?? "timeout"}${done?.continues ? " (continues)" : ""}`);
+  }
   for (let i = 0; i < 120 && (await h.api("GET", `/projects/${pid}`)).body.active; i++) await sleep(10_000);
 
   // ── The live stream ──
@@ -103,7 +125,8 @@ try {
   check("live: work is grouped under plan steps", live.filter((e) => e.step_id).length >= 5, live.filter((e) => e.step_id).length);
   const narration = live.filter((e) => e.type === "thinking" && e.id.startsWith("n")).map((e) => e.title);
   check("live: no filler openers in narration", !narration.some((n) => FILLER.test(n)), narration.filter((n) => FILLER.test(n)));
-  check("live: a second editor mid-build gets the board so far", followerEvents >= 10, followerEvents);
+  // The live record is written about once a second, so a refresh may miss the last moment's events.
+  check("live: a second editor mid-build gets the board so far", followerEvents >= liveAtFollow - 3, { followerEvents, liveAtFollow });
   check("steering: the plan edit, pause and resume were acknowledged", ["plan-edit-1", "pause-1", "resume-1"].every((id) => acks.has(id)), [...acks]);
   if (pausedAt && resumedAt) {
     const started = live.filter((e) => e.id.startsWith("t-") && e.status === "running" && Date.parse(e.timestamp) > pausedAt + 30_000 && Date.parse(e.timestamp) < resumedAt);
@@ -137,7 +160,7 @@ try {
       const r = await h.api("POST", `/projects/${pid}/checkpoints/${cp}/restore`);
       check("revert to here: restores the checkpoint as a new version", r.status === 200 && r.body.version === before + 1, r);
     } else check("revert to here: a checkpoint exists", false);
-    const last = gens.at(-1);
+    const last = [...gens].reverse().find((g: any) => g.version);
     const edit = saved.events.find((e) => e.type === "file_edit" && e.status === "done" && e.details?.path);
     if (edit && last?.version) {
       const r = await h.api("POST", `/projects/${pid}/revert-file`, { path: edit.details!.path, version: last.version });
@@ -146,6 +169,7 @@ try {
     writeFileSync(artifact("build-board", `board-${STACK}.json`), JSON.stringify({ plan: saved.plan, summary: saved.summary, events: saved.events.map((e) => ({ id: e.id, step: e.step_id, type: e.type, status: e.status, title: e.title })) }, null, 2));
   }
   const charged = gens.reduce((sum: number, g: any) => sum + (g.chargedMicro ?? 0), 0) / 1e6;
+  console.log(`  parts: ${gens.map((g: any) => `${g.stopped ?? "finished"} (${g.checks?.toolCalls ?? "?"} tools)`).join(", ")}`);
   console.log(`  ${gens.length} part(s), $${charged.toFixed(2)}, ${Math.round((Date.now() - t0) / 1000)}s`);
 } catch (e) {
   check("no unexpected error", false, (e as Error).stack);

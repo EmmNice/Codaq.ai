@@ -57,6 +57,8 @@ export interface BoardOptions {
   now?: () => Date;
   /** The project files right now (to remember a file before it's edited). */
   files: () => Record<string, string>;
+  /** Long tasks: this part's number, so later parts' events never reuse an earlier part's ids. */
+  part?: number;
 }
 
 export class BoardRecorder {
@@ -68,6 +70,7 @@ export class BoardRecorder {
   private readonly send: BoardOptions["send"];
   private readonly now: () => Date;
   private readonly files: () => Record<string, string>;
+  private readonly part: string;
   private readonly started = new Map<string, string>();
   /** Per step and check, how many times in a row it failed. */
   private readonly failures = new Map<string, number>();
@@ -86,10 +89,11 @@ export class BoardRecorder {
     this.send = o.send;
     this.now = o.now ?? (() => new Date());
     this.files = o.files;
+    this.part = o.part && o.part > 1 ? `${o.part}_` : "";
   }
 
   private id(prefix: string) {
-    return `${prefix}${++this.seq}`;
+    return `${prefix}${this.part}${++this.seq}`;
   }
   private newStepId = () => `p${++this.stepSeq}`;
 
@@ -286,7 +290,7 @@ export class BoardRecorder {
 
   // ── Steering results ──────────────────────────────────────────────────────────────────────
   async paused(on: boolean, n: number): Promise<void> {
-    await this.emit({ id: `pause-${n}`, type: "thinking", step_id: this.currentStep()?.id, title: on ? "Paused. Waiting for you to resume." : "Paused, then resumed", status: on ? "pending" : "done", details: { text: on ? "The build stops at the next safe point and waits." : undefined } });
+    await this.emit({ id: `pause-${this.part}${n}`, type: "thinking", step_id: this.currentStep()?.id, title: on ? "Paused. Waiting for you to resume." : "Paused, then resumed", status: on ? "pending" : "done", details: { text: on ? "The build stops at the next safe point and waits." : undefined } });
   }
 
   async checkpoint(step: PlanStep | undefined, checkpointId: string, files: number): Promise<void> {
