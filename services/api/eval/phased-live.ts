@@ -177,6 +177,10 @@ if (STEP === "run") {
       await phaseMode(pid, "ask");
       log(`\n## 3. User control ${new Date().toISOString()}: "Pause after this phase" (mode -> ask) while Phase 2 runs`);
       r.stage = "pausing";
+    } else if (r.stage === "pausing" && item?.status === "running" && item?.mode !== "ask") {
+      // The pause request was overwritten (bug fixed 2026-10-29): ask again, as the user would.
+      await phaseMode(pid, "ask");
+      log(`- ${new Date().toISOString()} BUG seen: Codaq went on to Phase ${item?.current} although the user asked to pause; asked again (mode -> ask)`);
     } else if (r.stage === "pausing" && doneN >= 2 && item?.status === "paused") {
       log(`- ${new Date().toISOString()} paused at the phase boundary after Phase 2, as asked (app keeps Phases 1-2)`);
       await setCap(1);

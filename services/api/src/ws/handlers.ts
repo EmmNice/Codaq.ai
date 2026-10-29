@@ -462,6 +462,8 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     ...(req.phase && !req.securityFix && !req.fixError ? { phase: { run: req.phase.run, mode: req.phase.mode } } : {}),
     ...(req.board ? { board: true } : {}),
   };
+  // Phased build: starting a phase is the user choosing auto-continue or ask-after-each-phase.
+  if (job.phase) await setPhased(req.projectId, { mode: job.phase.mode }).catch(() => undefined);
   if (masked.found) await send(connectionId, { type: "notice", generationId: job.generationId, message: SECRET_REMOVED_MESSAGE });
   // So an editor that leaves and comes back (or another tab) can follow the task (lib/live.ts).
   await startLive({ generationId: job.generationId, projectId: req.projectId, sub, prompt: req.securityFix ? "Fix the security problems found by the security check." : req.prompt, connectionId }).catch((e) =>
