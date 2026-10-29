@@ -12,7 +12,7 @@ import { customerSecurity } from "@codaq/core";
 import { wantsNoFileChanges, wantsDocsOnly, isDocsPath } from "../agent/scope.js";
 import { chargeUsage, refundUsage } from "../lib/ledger.js";
 import { isContinueRequest, isPaidPlan, listSpecs, SPEC_ROOT, defaultPhases, initialSpec, logPhase, markPhaseDone, nextPhase, parsePhases, phaseStatus, PHASED_ANNOUNCE, PHASED_SPEC, type Phase, type RequestSize } from "@codaq/core";
-import { addPhaseCost, costEstimate, getPhased, goalOf, phasePlanBrief, phaseRunBrief, phaseTestLines, phaseTestRequest, queuePhase, retryDelayMs, retryPhaseLater, setPhased, type PhaseJob } from "./phased.js";
+import { addPhaseCost, costEstimate, getPhased, goalOf, MAX_PHASE_RETRIES, phasePlanBrief, phaseRunBrief, phaseTestLines, phaseTestRequest, queuePhase, retryDelayMs, retryPhaseLater, setPhased, type PhaseJob } from "./phased.js";
 import type { PhaseInfo } from "../lib/ws.js";
 import { platformConfig } from "../lib/platform-config.js";
 import { clipCharge, clipConfigured, clipSpec, generateClip, type CLIP_ASPECTS } from "../lib/video-clips.js";
@@ -1508,7 +1508,7 @@ export async function runToolAgent(
   // A phase that didn't pass (failed checks, stopped, out of time) never replaces the working app
   // the finished phases built: its work is kept as a draft and the retry continues from there.
   const phaseHold = Boolean(phase) && !phasePassed && phases.some((p) => p.done) && changed.length + ctx.deleted.size > 0;
-  const phaseTests = phase ? phaseTestLines(result.verification ?? undefined, qa.last) : [];
+  const phaseTests = phase ? phaseTestLines(result.verification ?? undefined, qa.last, result.stopped) : [];
   const addSpecChange = () => {
     ctx.changed.add(PHASED_SPEC);
     if (!changed.includes(PHASED_SPEC)) changed.push(PHASED_SPEC);
@@ -1607,7 +1607,9 @@ export async function runToolAgent(
   const taskTotals = { parts: part, chargedMicro: prior.chargedMicro + settled.chargedMicro, rawMicro: prior.rawMicro + thisRaw, ms: prior.ms + (Date.now() - startedAt) };
   const withinBudget = taskTotals.chargedMicro < Math.round((longCfg?.longTaskMaxUsd ?? 15) * 1_000_000);
   let next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[]; draftId?: string } | null = null;
-  const continueArgs = { enabled: maxParts > 1, stopped: result.stopped, part, maxParts, agent: route.mode === "agent", readOnly, securityOnly: freeTask, progress: changed.length + ctx.deleted.size > 0, withinBudget };
+  // A phase stopped by a model/quota error retries with backoff (below) instead of an instant next
+  // part: live, three back-to-back parts were throttled again within seconds (lab, 2026-10-29).
+  const continueArgs = { enabled: maxParts > 1 && !(job.phase && result.stopped === "model_error"), stopped: result.stopped, part, maxParts, agent: route.mode === "agent", readOnly, securityOnly: freeTask, progress: changed.length + ctx.deleted.size > 0, withinBudget };
   // Diagnosable: a part that stopped for time and didn't continue says which condition stopped it.
   if (result.stopped === "time" && !shouldContinue(continueArgs)) console.log(JSON.stringify({ event: "LONG_TASK_NOT_CONTINUED", generationId: job.generationId, capability: capability("longTasks"), configParts: longCfg?.longTaskParts ?? null, ...continueArgs }));
   if (shouldContinue(continueArgs)) {
@@ -1664,11 +1666,11 @@ export async function runToolAgent(
       queued = newId();
       const id = queued;
       queuePhaseRun = (followers) => queuePhase(base, nx, { run: nx.n, mode }, followers, { generationId: id, fromGenerationId: job.generationId });
-    } else if (unfinishedStop && attempt < MAX_UNFINISHED_PHASE_RETRIES && !lowCredit) {
+    } else if (unfinishedStop && attempt < (result.stopped === "model_error" ? MAX_PHASE_RETRIES : MAX_UNFINISHED_PHASE_RETRIES) && !lowCredit) {
       queued = newId();
       const id = queued;
       const delayMs = result.stopped === "model_error" ? retryDelayMs(attempt + 1) : 0;
-      retryNote = `Codaq is retrying Phase ${phase.n} from where it got to${delayMs ? ` in ${Math.round(delayMs / 1000)} seconds` : ""} (retry ${attempt + 1} of ${MAX_UNFINISHED_PHASE_RETRIES}).`;
+      retryNote = `Codaq is retrying Phase ${phase.n} from where it got to${delayMs ? ` in ${Math.round(delayMs / 1000)} seconds` : ""} (retry ${attempt + 1} of ${result.stopped === "model_error" ? MAX_PHASE_RETRIES : MAX_UNFINISHED_PHASE_RETRIES}).`;
       queuePhaseRun = (followers) => queuePhase(base, phase, { run: phase.n, mode, attempt: attempt + 1 }, followers, { generationId: id, fromGenerationId: job.generationId, delayMs, ...(heldDraft ? { draftId: heldDraft.draftId } : {}) });
     }
     await setPhased(job.projectId, {
