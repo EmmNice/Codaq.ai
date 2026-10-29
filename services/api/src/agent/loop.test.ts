@@ -426,3 +426,19 @@ describe("cutOffText", () => {
     expect(t).toContain("// codaq:more");
   });
 });
+
+describe("context trimming keeps the prompt cache", () => {
+  it("trims in one step to well below the trigger, then leaves earlier messages alone", async () => {
+    const { compact } = await import("./loop.js");
+    const big = "x".repeat(20_000);
+    const msgs = Array.from({ length: 14 }, (_, i) => ({ role: (i % 2 ? "user" : "assistant") as "user" | "assistant", content: [{ toolResult: { toolUseId: `t${i}`, content: [{ text: big }] } }] })) as never[];
+    compact(msgs);
+    const sizeAfter = JSON.stringify(msgs).length;
+    expect(sizeAfter).toBeLessThan(125_000);
+    const snapshot = JSON.stringify(msgs.slice(0, 8));
+    // A few more turns: still under the trigger, so nothing earlier changes (cache stays valid).
+    (msgs as unknown[]).push({ role: "assistant", content: [{ text: "y".repeat(30_000) }] }, { role: "user", content: [{ text: "z" }] });
+    compact(msgs);
+    expect(JSON.stringify(msgs.slice(0, 8))).toBe(snapshot);
+  });
+});
