@@ -32,6 +32,12 @@ const MAX_MODEL_CALLS = 40;
 const MAX_TOOL_CALLS = 80;
 const MAX_RESULT_CHARS = 16_000;
 const COMPACT_ABOVE_CHARS = 220_000;
+/**
+ * Trimming goes well below the trigger in one step. Every change to an earlier message throws away
+ * the prompt cache from that point on, and cache writes cost ~12x cache reads: trimming one more old
+ * message on every turn made cache writes 70% of a big build's AI cost (eval big-build, 2026-10-28).
+ */
+const COMPACT_TO_CHARS = 110_000;
 const SAME_FAILURE_WARN = 3;
 const SAME_FAILURE_STOP = 5;
 
@@ -235,7 +241,7 @@ const chars = (messages: Message[]) =>
 const estTokens = (n: number) => Math.ceil((n / 4) * 1.1);
 
 /** Replaces old tool outputs with a stub once the conversation gets long (keeps cost bounded). */
-function compact(messages: Message[]) {
+export function compact(messages: Message[]) {
   // Keep only the newest screenshot: older ones cost tokens on every turn and are out of date.
   let seenImage = false;
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -248,13 +254,17 @@ function compact(messages: Message[]) {
       }
     }
   }
-  if (chars(messages) < COMPACT_ABOVE_CHARS) return;
+  let size = chars(messages);
+  if (size < COMPACT_ABOVE_CHARS) return;
+  // Oldest first, until well under the trigger; the latest 6 messages are always kept whole.
   for (const m of messages.slice(0, -6)) {
     for (const block of m.content ?? []) {
+      if (size < COMPACT_TO_CHARS) return;
       const r = (block as ContentBlock.ToolResultMember).toolResult;
       const first = r?.content?.[0] as { text?: string } | undefined;
       if (r && first?.text && first.text.length > 300) {
-        r.content = [{ text: `${first.text.slice(0, 200)}… [older output removed to save space]` }];
+        size -= first.text.length - 250;
+        r.content = [{ text: `${first.text.slice(0, 200)}… [older output removed to save space; read the file again if you need it]` }];
       }
     }
   }
