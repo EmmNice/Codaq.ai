@@ -135,6 +135,8 @@ export interface LoopDeps {
    * needed because a fix broke the build. `userText` should be securityFixText(...).
    */
   securityOnly?: { fingerprints: string[] };
+  /** Automatic repair rounds after a failed final check (default MAX_REPAIR_ROUNDS; the Build Board allows 3). */
+  maxRepairRounds?: number;
 }
 
 /** The instruction for one security-fix round. */
@@ -290,6 +292,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
   const system: SystemContentBlock[] = [{ text: input.system }];
   const messages: Message[] = [...input.history, { role: "user", content: [{ text: input.userText }, ...(input.images ?? [])] }];
   const tools = toolSpecs(deps.ctx);
+  const maxRepairs = deps.maxRepairRounds ?? MAX_REPAIR_ROUNDS;
   const calls: ModelCall[] = [];
   const failures = new Map<string, number>();
   let modelIndex = 0;
@@ -516,7 +519,8 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       const results: ContentBlock[] = [];
       for (const u2 of uses) {
         const { toolUseId, name, input: toolInput } = u2.toolUse!;
-        toolCalls++;
+        // Keeping the user's plan board current is bookkeeping, not work: it doesn't use up the cap.
+        if (name !== "update_plan") toolCalls++;
         if (await deps.isCancelled()) return done("user");
         if (Date.now() >= hard) {
           results.push({ toolResult: { toolUseId, status: "error", content: [{ text: JSON.stringify({ ok: false, error: "Out of time: this step was not run. Finish now with a <summary> of what is done and what isn't." }) }] } });
@@ -604,7 +608,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
     // problems; if the last repair round left MORE problems and no round is left, go back to that version.
     const fails = verification.failures.length;
     if (!best || fails < best.fails) best = { fails, files: { ...deps.ctx.files }, changed: new Set(deps.ctx.changed), deleted: new Set(deps.ctx.deleted), verification };
-    else if (fails > best.fails && repairRounds > 0 && !(repairRounds < MAX_REPAIR_ROUNDS) && !deps.securityOnly) {
+    else if (fails > best.fails && repairRounds > 0 && !(repairRounds < maxRepairs) && !deps.securityOnly) {
       for (const k of Object.keys(deps.ctx.files)) if (!(k in best.files)) delete deps.ctx.files[k];
       Object.assign(deps.ctx.files, best.files);
       deps.ctx.changed.clear();
@@ -617,7 +621,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
     }
 
     // Ordinary problems first (build, runtime, layout): the customer's normal repair rounds.
-    if (!verification.ok && repairRounds < MAX_REPAIR_ROUNDS) {
+    if (!verification.ok && repairRounds < maxRepairs) {
       if (outputTokensForTime(hard - Date.now()) < MIN_TURN_OUTPUT_TOKENS) return done("time", "No time left for a repair round.");
       repairRounds++;
       if (deps.securityOnly) {
@@ -625,12 +629,12 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
         freeMode = true;
         freeStartedAt = Date.now();
       }
-      await deps.onEvent({ kind: "repair", text: `Repair round ${repairRounds} of ${MAX_REPAIR_ROUNDS}` });
+      await deps.onEvent({ kind: "repair", text: `Repair round ${repairRounds} of ${maxRepairs}` });
       messages.push({
         role: "user",
         content: [
           {
-            text: `Codaq's automatic check after your changes found problems:\n${verification.failures.map((f) => `- ${f}`).join("\n")}\n\nReproduce, fix the root cause with the smallest change, rerun the relevant check, then finish with an updated <summary>. This is repair round ${repairRounds} of ${MAX_REPAIR_ROUNDS}.`,
+            text: `Codaq's automatic check after your changes found problems:\n${verification.failures.map((f) => `- ${f}`).join("\n")}\n\nReproduce, fix the root cause with the smallest change, rerun the relevant check, then finish with an updated <summary>. This is repair round ${repairRounds} of ${maxRepairs}.`,
           },
         ],
       });

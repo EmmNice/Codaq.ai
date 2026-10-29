@@ -43,7 +43,7 @@ type FileMap = Record<string, string>;
 /** What a message asks for: a build (false), a plan (true), a spec, or running a spec's task(s). */
 type SendKind = boolean | "spec" | "specTask";
 /** safeDrafts: "Keep fixing" a draft (the task starts from its files). */
-type SendOpts = { draftId?: string };
+type SendOpts = { draftId?: string; /** "Build this plan" with the steps the user edited. */ planSteps?: string[] };
 type Tab = "preview" | "code" | "console";
 /** On phones only one panel is visible at a time; "chat" is the agent conversation. */
 type MobilePane = "chat" | Tab;
@@ -607,13 +607,13 @@ function Workspace() {
       if (autoPreview) setTab("preview");
       setMobilePane("chat");
       try {
-        await socket.current!.send({ action: "generate", projectId, prompt, model, fixError, autonomy: autonomyRef.current, ...(securityFix ? { securityFix: true } : {}), ...(plan === "spec" ? { spec: true } : plan === "specTask" ? { specTask: true } : plan ? { plan: true } : {}), ...(attachments?.length ? { attachments } : {}), ...(planFrom ? { planFrom } : {}), ...(opts.draftId ? { draftId: opts.draftId } : {}) });
+        await socket.current!.send({ action: "generate", projectId, prompt, model, fixError, autonomy: autonomyRef.current, ...(securityFix ? { securityFix: true } : {}), ...(plan === "spec" ? { spec: true } : plan === "specTask" ? { specTask: true } : plan ? { plan: true } : {}), ...(attachments?.length ? { attachments } : {}), ...(planFrom ? { planFrom } : {}), ...(planFrom && opts.planSteps?.length ? { planSteps: opts.planSteps } : {}), ...(opts.draftId ? { draftId: opts.draftId } : {}), ...(caps.buildBoard ? { board: true } : {}) });
       } catch (e) {
         updateStream(null);
         setNotice({ kind: "error", text: (e as Error).message });
       }
     },
-    [files, me.balanceMicro, projectId, updateStream, updateSteers, paid, autonomyChosen, setAutonomy, autoPreview, endLiveTask],
+    [files, me.balanceMicro, projectId, updateStream, updateSteers, paid, autonomyChosen, setAutonomy, autoPreview, endLiveTask, caps.buildBoard],
   );
   useEffect(() => {
     sendRef.current = send;
@@ -1171,11 +1171,44 @@ function Workspace() {
               setPlanMode(false);
               void send(prompt, modelRef.current, undefined, false, false, "specTask");
             }}
-            onBuildPlan={(plan) => {
+            onBuildPlan={(plan, steps) => {
               setPlanMode(false);
               // The server reads the approved plan by its id: the chat shows only "Build this plan."
-              void send("Build this plan.", modelRef.current, undefined, false, false, false, undefined, plan.generationId);
+              void send("Build this plan.", modelRef.current, undefined, false, false, false, undefined, plan.generationId, steps?.length ? { planSteps: steps } : {});
             }}
+            board={
+              caps.buildBoard
+                ? {
+                    onControl: (control) => {
+                      const id = streamRef.current?.generationId;
+                      if (id) void socket.current?.send({ action: "board", generationId: id, clientId: `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, control });
+                    },
+                    onRevert: (checkpointId, live) => {
+                      const id = streamRef.current?.generationId;
+                      if (live) {
+                        if (id) void socket.current?.send({ action: "board", generationId: id, clientId: `b${Date.now().toString(36)}`, control: { op: "revert", checkpointId } });
+                        return;
+                      }
+                      void api(`/projects/${projectId}/checkpoints/${checkpointId}/restore`, { method: "POST" })
+                        .then(() => load())
+                        .catch(() => setNotice({ kind: "error", text: "Couldn't revert to that checkpoint. It may have expired (checkpoints are kept for 30 days)." }));
+                    },
+                    onRejectEdit: (eventId, path, live, g) => {
+                      const id = streamRef.current?.generationId;
+                      if (live) {
+                        if (id) void socket.current?.send({ action: "board", generationId: id, clientId: `b${Date.now().toString(36)}`, control: { op: "reject_edit", eventId } });
+                        return;
+                      }
+                      if (!g?.version) return;
+                      void api(`/projects/${projectId}/revert-file`, { body: { path, version: g.version } })
+                        .then(() => load())
+                        .catch(() => setNotice({ kind: "error", text: `Couldn't undo the change to ${path}.` }));
+                    },
+                    onPreview: () => show("preview"),
+                    onPublish: can(role, "publish") ? () => setCloudOpen(true) : undefined,
+                  }
+                : undefined
+            }
             starting={starting}
             onPickRepo={role === "owner" && paths.length === 0 && !project.importedFrom?.repo ? () => setRepoPicker(true) : undefined}
             onStop={() => {
@@ -1226,9 +1259,9 @@ function Workspace() {
               if (canSend) void socket.current?.send({ action: "steer", generationId: cur.generationId, clientId: id, text });
               updateSteers([...steersRef.current, { id, text, status: canSend ? "sent" : "queued" }]);
             }}
-            onDecide={(requestId, decision) => {
+            onDecide={(requestId, decision, note) => {
               const id = streamRef.current?.generationId;
-              if (id) void socket.current?.send({ action: "permission", generationId: id, requestId, decision });
+              if (id) void socket.current?.send({ action: "permission", generationId: id, requestId, decision, ...(note ? { note } : {}) });
               setPermission(null);
             }}
             onOpenFile={(f) => {

@@ -102,6 +102,10 @@ const Generate = z.object({
   draftId: z.string().regex(/^[\w-]{4,64}$/).optional(),
   /** "Build this plan": the Plan-mode reply to build. The chat shows only the short prompt. */
   planFrom: z.string().min(1).max(64).optional(),
+  /** "Build this plan" after the user edited, reordered, added or deleted steps on the plan card. */
+  planSteps: z.array(z.string().trim().min(2).max(200)).min(1).max(20).optional(),
+  /** The editor draws the Build Board (structured events). Used when the stage has buildBoard on. */
+  board: z.boolean().optional(),
   /** Images/videos uploaded with POST /attachments (ids). */
   attachments: z.array(z.string().regex(/^[0-9a-f]{20}$/)).max(4).optional(),
 });
@@ -111,7 +115,17 @@ const Subscribe = z.object({ action: z.literal("subscribe"), projectId: z.string
 /** A message for a task that is already running ("live steering"). */
 const Steer = z.object({ action: z.literal("steer"), generationId: z.string().min(1).max(64), clientId: z.string().regex(/^[\w-]{4,64}$/), text: z.string().trim().min(1).max(4000) });
 /** The user's answer to a permission request. */
-const Permission = z.object({ action: z.literal("permission"), generationId: z.string().min(1).max(64), requestId: z.string().regex(/^[\w-]{4,64}$/), decision: z.enum(["approved", "denied"]) });
+const Permission = z.object({ action: z.literal("permission"), generationId: z.string().min(1).max(64), requestId: z.string().regex(/^[\w-]{4,64}$/), decision: z.enum(["approved", "denied"]), /** "Modify": what to do instead. */ note: z.string().trim().min(1).max(2000).optional() });
+
+/** Build Board steering: pause/resume, plan edits, "Revert to here", "Reject this change". */
+const BoardOp = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("pause") }),
+  z.object({ op: z.literal("resume") }),
+  z.object({ op: z.literal("plan"), steps: z.array(z.object({ id: z.string().regex(/^p\d{1,4}$/).optional(), title: z.string().trim().min(2).max(200) })).min(1).max(20) }),
+  z.object({ op: z.literal("revert"), checkpointId: z.string().regex(/^step-[\w-]{4,80}$/) }),
+  z.object({ op: z.literal("reject_edit"), eventId: z.string().regex(/^t-[\w-]{1,80}$/) }),
+]);
+export const Board = z.object({ action: z.literal("board"), generationId: z.string().min(1).max(64), clientId: z.string().regex(/^[\w-]{4,64}$/), control: BoardOp });
 /** The user's answer to request_secret: the value (stored encrypted here, never sent to the worker) or null to skip. */
 export const Secret = z.object({
   action: z.literal("secret"),
@@ -239,9 +253,19 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     await putSteer(sub, steer.data.generationId, steer.data.clientId, steer.data.text);
     return ok;
   }
+  const board = Board.safeParse(body);
+  if (board.success) {
+    if ((await hit("STEER", sub, MINUTE)) > 20) {
+      await send(connectionId, { type: "error", generationId: board.data.generationId, code: "RATE_LIMITED", message: "You're sending changes too quickly. Wait a moment." });
+      return ok;
+    }
+    const c = board.data.control;
+    await putSteer(sub, board.data.generationId, board.data.clientId, c.op, c);
+    return ok;
+  }
   const perm = Permission.safeParse(body);
   if (perm.success) {
-    await putDecision(sub, perm.data.generationId, perm.data.requestId, perm.data.decision);
+    await putDecision(sub, perm.data.generationId, perm.data.requestId, perm.data.decision, perm.data.note);
     return ok;
   }
   const secret = Secret.safeParse(body);
@@ -400,6 +424,7 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
       await send(connectionId, { type: "error", code: "PLAN_NOT_FOUND", message: "That plan isn't available any more. Ask Codaq for a new plan." });
       return ok;
     }
+    if (req.planSteps?.length) approvedPlan += `\n\nThe user edited the steps before building. Build exactly these steps, in this order (they replace the steps above):\n${req.planSteps.map((t) => `- ${t}`).join("\n")}`;
   }
 
   const job: GenerateJob = {
@@ -418,6 +443,7 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     ...(req.specTask && !req.spec && !req.securityFix && !req.fixError ? { specTask: true } : {}),
     ...(req.securityFix ? { securityFix: true, model: "auto" } : {}),
     ...(req.draftId && !req.securityFix ? { draftId: req.draftId } : {}),
+    ...(req.board ? { board: true } : {}),
   };
   if (masked.found) await send(connectionId, { type: "notice", generationId: job.generationId, message: SECRET_REMOVED_MESSAGE });
   // So an editor that leaves and comes back (or another tab) can follow the task (lib/live.ts).

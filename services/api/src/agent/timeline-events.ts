@@ -212,15 +212,34 @@ export function compactTimeline<T extends { kind: string; detail?: ToolDetail; t
     if (c.code !== d.code || c.diff !== d.diff || c.output !== d.output || c.text !== d.text) c.truncated = true;
     return Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined)) as ToolDetail;
   };
-  const out = items.map((it) => (it.detail ? { ...it, detail: trim(it.detail) } : { ...it, ...(it.text && it.text.length > 2_000 ? { text: `${it.text.slice(0, 2_000)}…` } : {}) }));
+  // Build Board events keep their details on the event: trimmed the same way (their own fields stay).
+  const trimEvent = (it: T): T => {
+    const ev = (it as { event?: { details?: Record<string, unknown> } }).event;
+    if (!ev?.details) return it;
+    const { added, removed, created, deleted, steps, summary, approval, checkpointId, files, attempt, maxAttempts, httpStatus, request, viewport, screenshot, editedBy, exitCode, path, lang, ...rest } = ev.details;
+    const keep = { added, removed, created, deleted, steps, summary, approval, checkpointId, files, attempt, maxAttempts, httpStatus, request, viewport, screenshot, editedBy, exitCode, path, lang };
+    const t = trim(rest as ToolDetail);
+    const text = typeof rest.text === "string" && rest.text.length > 2_000 ? `${rest.text.slice(0, 2_000)}\n…` : (rest.text as string | undefined);
+    return { ...it, event: { ...ev, details: Object.fromEntries(Object.entries({ ...keep, ...t, text, ...(t.truncated || text !== rest.text ? { truncated: true } : {}) }).filter(([, v]) => v !== undefined)) } } as T;
+  };
+  const out = items.map((it) => ((it as { kind: string }).kind === "event" ? trimEvent(it) : it.detail ? { ...it, detail: trim(it.detail) } : { ...it, ...(it.text && it.text.length > 2_000 ? { text: `${it.text.slice(0, 2_000)}…` } : {}) }));
   let size = JSON.stringify(out).length;
   const order = [...out.keys()].sort((a, b) => {
-    const cheap = (i: number) => (out[i]!.tool === "read_file" || out[i]!.tool === "search_files" || out[i]!.tool === "list_files" ? 0 : 1);
+    const cheap = (i: number) => (out[i]!.tool === "read_file" || out[i]!.tool === "search_files" || out[i]!.tool === "list_files" || (out[i] as { event?: { type?: string } }).event?.type === "thinking" ? 0 : 1);
     return cheap(a) - cheap(b) || a - b;
   });
   for (const i of order) {
     if (size <= budget) break;
     const it = out[i]!;
+    const ev = (it as { event?: { type?: string; details?: Record<string, unknown> } }).event;
+    if (ev?.details && ev.type !== "plan" && ev.type !== "summary" && ev.type !== "approval_request") {
+      const { diff, code, output, text, problems, ...light } = ev.details;
+      const heavy = JSON.stringify({ diff, code, output, text, problems }).length;
+      if (heavy <= 2) continue;
+      size -= heavy;
+      out[i] = { ...it, event: { ...ev, details: { ...light, truncated: true } } } as T;
+      continue;
+    }
     if (!it.detail) continue;
     size -= JSON.stringify(it.detail).length;
     out[i] = { ...it, detail: undefined, hasDetail: false } as T;

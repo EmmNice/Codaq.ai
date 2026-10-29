@@ -15,6 +15,8 @@
  * The server sends `step` messages; clients fold them with applyStep() and draw groupTimeline().
  */
 
+import type { BuildEvent } from "./build-board.js";
+
 export type ToolStatus = "running" | "ok" | "error";
 
 /** What a tool did, for the row's detail view (each part size-capped by the server). */
@@ -41,7 +43,9 @@ export type TimelineItem =
   | { kind: "say"; id: string; text: string }
   | { kind: "think"; id: string; text: string }
   | { kind: "tool"; id: string; tool: string; label: string; status: ToolStatus; detail?: ToolDetail; hasDetail?: boolean }
-  | { kind: "check"; id: string; text: string; ok?: boolean };
+  | { kind: "check"; id: string; text: string; ok?: boolean }
+  /** A Build Board event (build-board.ts); a newer copy with the same id replaces it. */
+  | { kind: "event"; id: string; event: BuildEvent };
 
 /** One server message: a new item, or an update to an existing one (same id). */
 export type TimelineStep = TimelineItem | { kind: "update"; id: string; status?: ToolStatus; label?: string; detail?: ToolDetail; hasDetail?: boolean };
@@ -71,7 +75,7 @@ export function applyStep(items: readonly TimelineItem[], step: TimelineStep): T
 
 export type TimelineBlock =
   | { type: "say"; id: string; text: string }
-  | { type: "work"; id: string; items: Exclude<TimelineItem, { kind: "say" }>[]; thoughts: number; tools: number; running: boolean; current?: string; lead?: string };
+  | { type: "work"; id: string; items: Exclude<TimelineItem, { kind: "say" } | { kind: "event" }>[]; thoughts: number; tools: number; running: boolean; current?: string; lead?: string };
 
 /**
  * Groups the flat timeline the way Kiro shows it: a short narration that leads straight into work
@@ -85,6 +89,7 @@ export function groupTimeline(items: readonly TimelineItem[]): TimelineBlock[] {
   let work: Extract<TimelineBlock, { type: "work" }> | null = null;
   let lead: { id: string; text: string } | null = null;
   for (const it of items) {
+    if (it.kind === "event") continue; // drawn by the Build Board, not the classic timeline
     if (it.kind === "say") {
       // A narration that didn't lead any work (two in a row) becomes its own block.
       if (lead) out.push({ type: "say", id: lead.id, text: lead.text });
