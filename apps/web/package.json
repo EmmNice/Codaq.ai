@@ -14,7 +14,9 @@
     "verify:visual": "tsx scripts/verify-visual.ts",
     "verify:workspace-ui": "tsx scripts/verify-workspace-ui.ts",
     "export:docs": "tsx scripts/export-docs-knowledge.ts",
-    "verify:composer": "esbuild scripts/verify-composer.ts --bundle --platform=node --format=esm --packages=external --outfile=.verify-composer.mjs --log-level=error && node .verify-composer.mjs"
+    "verify:composer": "esbuild scripts/verify-composer.ts --bundle --platform=node --format=esm --packages=external --outfile=.verify-composer.mjs --log-level=error && node .verify-composer.mjs",
+    "verify:board": "esbuild scripts/verify-board.ts --bundle --platform=node --format=esm --packages=external --outfile=.verify-board.mjs --log-level=error && node .verify-board.mjs",
+    "verify:mobile-board": "esbuild scripts/verify-mobile-board.ts --bundle --platform=node --format=esm --packages=external --outfile=.verify-mobile-board.mjs --log-level=error && node .verify-mobile-board.mjs"
   },
   "dependencies": {
     "@codaq/core": "0.1.0",
