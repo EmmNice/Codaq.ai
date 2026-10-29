@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { applyStep, isStopRequest, maskChatSecrets, MIN_BALANCE_TO_GENERATE, onlySecrets, SECRET_REMOVED_MESSAGE, WORKER_TIMEOUT_SECONDS } from "@codaq/core";
-import type { TimelineItem } from "@codaq/core";
+import type { BoardControlInput, TimelineItem } from "@codaq/core";
 import type { FileMap } from "@codaq/core/preview";
 import { accountApi, projectsApi, type Generation, type Project } from "./api";
 import { userMessage } from "./errors";
@@ -80,6 +80,7 @@ const newId = () => `m${Date.now().toString(36)}${Math.random().toString(36).sli
 
 export function useAgent(projectId: string, model: string, autonomy: "ask" | "auto" = "ask") {
   const { me, setBalance, refreshProjects, setMe } = useSession();
+  const boardOn = Boolean(me?.capabilities?.buildBoard);
   const [project, setProject] = useState<Project | null>(null);
   const [files, setFiles] = useState<FileMap>({});
   const [generations, setGenerations] = useState<Generation[]>([]);
@@ -436,7 +437,7 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
   }, [projectId]);
 
   const send = useCallback(
-    async (rawPrompt: string, opts: { fixError?: string; auto?: boolean; model?: string; securityFix?: boolean; plan?: boolean; spec?: boolean; specTask?: boolean; planFrom?: string; attachments?: string[]; autonomy?: "ask" | "auto" } = {}) => {
+    async (rawPrompt: string, opts: { fixError?: string; auto?: boolean; model?: string; securityFix?: boolean; plan?: boolean; spec?: boolean; specTask?: boolean; planFrom?: string; planSteps?: string[]; attachments?: string[]; autonomy?: "ask" | "auto" } = {}) => {
       if (streamRef.current) return;
       // A pasted key never leaves the phone (the server checks again).
       if (onlySecrets(rawPrompt)) {
@@ -465,14 +466,14 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
       lastPrompt.current = prompt;
       setStream({ generationId: null, stage: "connecting", prompt, plan: [], message: "", writing: null, filesWritten: [], created: [], summarizing: false, costMicro: 0 });
       try {
-        await socket.current!.send({ action: "generate", projectId, prompt, model: opts.model ?? modelRef.current, fixError: opts.fixError, autonomy: opts.autonomy ?? autonomyRef.current, ...(opts.securityFix ? { securityFix: true } : {}), ...(opts.spec ? { spec: true } : opts.specTask ? { specTask: true } : opts.plan ? { plan: true } : {}), ...(opts.attachments?.length ? { attachments: opts.attachments } : {}), ...(opts.planFrom ? { planFrom: opts.planFrom } : {}) });
+        await socket.current!.send({ action: "generate", projectId, prompt, model: opts.model ?? modelRef.current, fixError: opts.fixError, autonomy: opts.autonomy ?? autonomyRef.current, ...(opts.securityFix ? { securityFix: true } : {}), ...(opts.spec ? { spec: true } : opts.specTask ? { specTask: true } : opts.plan ? { plan: true } : {}), ...(opts.attachments?.length ? { attachments: opts.attachments } : {}), ...(opts.planFrom ? { planFrom: opts.planFrom } : {}), ...(opts.planFrom && opts.planSteps?.length ? { planSteps: opts.planSteps } : {}), ...(boardOn ? { board: true } : {}) });
       } catch (e) {
         task.current = null;
         setStream(null);
         setNotice({ kind: "error", text: userMessage(e) });
       }
     },
-    [me?.balanceMicro, projectId, setSteers, setStream],
+    [me?.balanceMicro, boardOn, projectId, setSteers, setStream],
   );
   useEffect(() => {
     sendRef.current = send;
@@ -516,10 +517,16 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
     stopRef.current = stop;
   }, [stop]);
 
-  const decide = useCallback((requestId: string, decision: "approved" | "denied") => {
+  const decide = useCallback((requestId: string, decision: "approved" | "denied", note?: string) => {
     const id = streamRef.current?.generationId;
-    if (id) void socket.current?.send({ action: "permission", generationId: id, requestId, decision });
+    if (id) void socket.current?.send({ action: "permission", generationId: id, requestId, decision, ...(note ? { note } : {}) });
     setPermission(null);
+  }, []);
+
+  /** Build Board steering of the running task (pause, plan edits, revert, reject a change). */
+  const boardControl = useCallback((control: BoardControlInput) => {
+    const id = streamRef.current?.generationId;
+    if (id) void socket.current?.send({ action: "board", generationId: id, clientId: `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, control });
   }, []);
 
   /** Answers a secret request: the value (stored encrypted by the server) or null to skip. */
@@ -562,6 +569,9 @@ export function useAgent(projectId: string, model: string, autonomy: "ask" | "au
     steer,
     stop,
     decide,
+    boardControl,
+    /** The stage draws the Build Board. */
+    board: boardOn,
     onPreviewProblems,
     recoveries,
     /** Diagnostics builds: drop the socket like the OS does, to exercise recovery. */

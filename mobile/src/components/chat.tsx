@@ -1,4 +1,5 @@
-import { formatCredits, formatElapsed, MODELS, MODES, specOfPaths, type SpecSummary, type TimelineItem } from "@codaq/core";
+import { boardFromTimeline, formatCredits, formatElapsed, MODELS, MODES, specOfPaths, type BoardControlInput, type SpecSummary, type TimelineItem } from "@codaq/core";
+import { BuildBoardView, NowDoingBar, PlanEditor, type BoardHandlers } from "./build-board";
 import { ModelLogo } from "./model-logo";
 import * as Clipboard from "expo-clipboard";
 import { timeAgo } from "@/lib/time";
@@ -6,7 +7,7 @@ import { ModeSwitch, PlusMenu } from "./plus-menu";
 import { SpecBar, SpecCard } from "./spec-card";
 import { ArrowDown, ArrowUp, Check, ChevronDown, ClipboardList, Hammer, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, Share2, ShieldAlert, ShieldCheck, Sparkles, Copy } from "lucide-react-native";
 import { AttachmentChips, useAttachments } from "@/components/attachments";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { ActivityIndicator, Image, KeyboardAvoidingView, type NativeScrollEvent, type NativeSyntheticEvent, Linking, Modal, Pressable, ScrollView, Share, TextInput, View, type ScrollViewInstance } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -244,8 +245,20 @@ function FeatureTestBadge({ results }: { results: { feature: string; works: bool
 }
 
 /** A Plan-mode reply: review it, then build it with one tap. */
-function PlanCard({ plan, onBuild, onEdit }: { plan: string; onBuild?: () => void; onEdit?: () => void }) {
+/** The steps of a Plan-mode reply ("- step" / "1. step" lines), for editing before the build. */
+function planStepLines(plan: string): string[] {
+  return plan
+    .split("\n")
+    .map((l) => l.match(/^\s*(?:[-*•]|\d+[.)])\s+(.+)$/)?.[1]?.replace(/\*\*/g, "").trim() ?? "")
+    .filter((l) => l.length > 2)
+    .slice(0, 20);
+}
+
+function PlanCard({ plan, onBuild, onEdit, editable }: { plan: string; onBuild?: (steps?: string[]) => void; onEdit?: () => void; editable?: boolean }) {
   const t = useTheme();
+  const [editing, setEditing] = useState(false);
+  const [edited, setEdited] = useState<string[] | null>(null);
+  const lines = planStepLines(plan);
   return (
     <View style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: t.line, backgroundColor: t.fill, overflow: "hidden" }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: t.lineSoft }}>
@@ -253,12 +266,33 @@ function PlanCard({ plan, onBuild, onEdit }: { plan: string; onBuild?: () => voi
         <Text tone="slate2" weight="500" style={{ fontSize: 12, flex: 1 }}>Plan</Text>
         <Text tone="slate" style={{ fontSize: 11 }}>Nothing is built until you say so</Text>
       </View>
-      <View style={{ paddingHorizontal: 14, paddingVertical: 10 }}>
-        <Markdown text={plan} />
-      </View>
-      {onBuild || onEdit ? (
-        <View style={{ flexDirection: "row", gap: 8, paddingHorizontal: 14, paddingBottom: 12 }}>
-          {onBuild ? <Button title="Build this plan" icon={<Hammer size={14} color="#fff" />} onPress={onBuild} style={{ minHeight: 36, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} /> : null}
+      {editing ? (
+        <PlanEditor
+          initial={(edited ?? lines).map((title) => ({ title }))}
+          saveLabel="Save steps"
+          hint="Edit, reorder, add or delete steps. Codaq builds them in this order."
+          onCancel={() => setEditing(false)}
+          onSave={(steps) => {
+            setEdited(steps.map((x) => x.title));
+            setEditing(false);
+          }}
+        />
+      ) : edited ? (
+        <View style={{ paddingHorizontal: 14, paddingVertical: 10, gap: 4 }}>
+          <Text tone="slate" style={{ fontSize: 11 }}>Steps (edited by you)</Text>
+          {edited.map((x, i) => (
+            <Text key={i} tone="white" style={{ fontSize: 14 }}>{i + 1}. {x}</Text>
+          ))}
+        </View>
+      ) : (
+        <View style={{ paddingHorizontal: 14, paddingVertical: 10 }}>
+          <Markdown text={plan} />
+        </View>
+      )}
+      {(onBuild || onEdit) && !editing ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 14, paddingBottom: 12 }}>
+          {onBuild ? <Button title="Build this plan" icon={<Hammer size={14} color="#fff" />} onPress={() => onBuild(edited ?? undefined)} style={{ minHeight: 36, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} /> : null}
+          {onBuild && editable && lines.length ? <Button title="Edit steps" variant="outline" onPress={() => setEditing(true)} style={{ minHeight: 36, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} /> : null}
           {onEdit ? <Button title="Change something" variant="outline" onPress={onEdit} style={{ minHeight: 36, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} /> : null}
         </View>
       ) : null}
@@ -282,7 +316,10 @@ function AgentReply({
   onOpenFile,
   steps,
   timeline,
+  boardHandlers,
 }: {
+  /** The Build Board's actions; a timeline with board events is drawn as the board. */
+  boardHandlers?: BoardHandlers;
   /** Saved steps of a finished task (older tasks, before the timeline). */
   steps?: string[];
   /** Narration, reasoning and tools in order (paid plans; the agent's own plan is never shown). */
@@ -305,6 +342,7 @@ function AgentReply({
   const clean = useClean();
   const paid = usePaid();
   const activityLines = (activity ?? "").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("<"));
+  const board = timeline ? boardFromTimeline(timeline) : null;
   return (
     <View style={clean ? { gap: 6 } : { flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
       {clean ? (
@@ -324,7 +362,9 @@ function AgentReply({
             </View>
           ) : null}
           {/* Narration, then "Thought + Tools" cards (tap a tool for its code, diff or output). Older tasks keep their steps card. */}
-          {paid && timeline?.length ? (
+          {paid && board ? (
+            <BuildBoardView board={board} handlers={boardHandlers ?? { live: false }} />
+          ) : paid && timeline?.length ? (
             <Timeline items={timeline} live={live} clean={clean} />
           ) : (
             <>
@@ -333,7 +373,7 @@ function AgentReply({
             </>
           )}
           {/* No file names or code in the conversation (Details and Code have them). */}
-          {message ? <View testID="chat-reply" collapsable={false}><Markdown text={message} /></View> : null}
+          {message && !board?.summary ? <View testID="chat-reply" collapsable={false}><Markdown text={message} /></View> : null}
           {checks ? <BuildCheckBadge checks={checks} /> : null}
           {checks?.featureTest?.results.length ? <FeatureTestBadge results={checks.featureTest.results} /> : null}
           {checks?.designs?.length ? <DesignsCard designs={checks.designs} /> : null}
@@ -494,7 +534,18 @@ export function Chat({
   onStillBroken,
   specs = [],
   onRunSpec,
+  board,
+  onPreview,
+  onPublish,
 }: {
+  /** The Build Board (stage capability buildBoard): steering and post-build actions. */
+  board?: {
+    onControl: (control: BoardControlInput) => void;
+    onRevert: (checkpointId: string, live: boolean) => void;
+    onRejectEdit: (eventId: string, path: string, live: boolean, g?: Generation) => void;
+  };
+  onPreview?: () => void;
+  onPublish?: () => void;
   generations: Generation[];
   stream: StreamState | null;
   steers: SentMessage[];
@@ -520,7 +571,7 @@ export function Chat({
   onRunSpec?: (prompt: string) => void;
   onSteer: (text: string) => void;
   onStop: () => void;
-  onDecide: (requestId: string, decision: "approved" | "denied") => void;
+  onDecide: (requestId: string, decision: "approved" | "denied", note?: string) => void;
   /** Your own API key was refused: switch to Codaq's models (and retry the last request). */
   onUseCodaqModels?: () => void;
   onSecret: (requestId: string, value: string | null) => void;
@@ -533,7 +584,7 @@ export function Chat({
   /** New, empty project: offer to work on a GitHub/GitLab repository instead. */
   onPickRepo?: () => void;
   /** "Build this plan" on a Plan-mode reply. */
-  onBuildPlan?: (plan: Generation) => void;
+  onBuildPlan?: (plan: Generation, steps?: string[]) => void;
   /** Enables Details (steps and changes) on finished tasks. */
   projectId?: string;
   /** After a bug fix: "Still broken" sends Codaq back to find the real cause. */
@@ -557,7 +608,24 @@ export function Chat({
   const [details, setDetails] = useState<Generation | null>(null);
   const [fixed, setFixed] = useState<string | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
   const busy = Boolean(stream);
+  const focusInput = useCallback(() => input.current?.focus(), []);
+  const liveBoard = board && stream?.timeline ? boardFromTimeline(stream.timeline) : null;
+  const handlersFor = (g: Generation | null, latest: boolean): BoardHandlers | undefined => {
+    if (!board) return undefined;
+    const live = g === null;
+    const after = latest && !stream;
+    return {
+      live,
+      onPlanChange: live ? (steps) => board.onControl({ op: "plan", steps }) : undefined,
+      onDecide: live ? onDecide : undefined,
+      onRevert: live || after ? (id) => board.onRevert(id, live) : undefined,
+      onRejectEdit: live || (after && g?.version) ? (id, path) => board.onRejectEdit(id, path, live, g ?? undefined) : undefined,
+      onEditFile: onOpenFile,
+      ...(after ? { onPreview, onPublish, onContinue: focusInput } : {}),
+    };
+  };
   const attach = useAttachments();
 
   // Follow new output only while you're at the bottom. Drag up to read and it stays put (a
@@ -683,7 +751,8 @@ export function Chat({
               {g.intent === "plan" ? (
                 <PlanCard
                   plan={g.message}
-                  onBuild={gi === generations.length - 1 && !stream && canBuild && onBuildPlan ? () => onBuildPlan(g) : undefined}
+                  onBuild={gi === generations.length - 1 && !stream && canBuild && onBuildPlan ? (steps) => onBuildPlan(g, steps) : undefined}
+                  editable={Boolean(board)}
                   onEdit={gi === generations.length - 1 && !stream ? () => setPrompt("Change the plan: ") : undefined}
                 />
               ) : (
@@ -699,6 +768,7 @@ export function Chat({
                 onOpenFile={onOpenFile}
                 steps={g.steps}
                 timeline={g.timeline}
+                boardHandlers={handlersFor(g, gi === generations.length - 1)}
                 footer={<ReplyFooter g={g} onDetails={projectId && ((g.files ?? []).length > 0 || (g.steps?.length ?? 0) > 0) ? () => setDetails(g) : undefined} />}
               />
               )}
@@ -739,6 +809,7 @@ export function Chat({
               message={stream.mode === "chat" ? stream.message : ""}
               activity={stream.mode !== "chat" ? stream.message : ""}
               timeline={stream.timeline}
+              boardHandlers={handlersFor(null, true)}
               onOpenFile={onOpenFile}
               footer={null}
             />
@@ -751,7 +822,7 @@ export function Chat({
                 <Text tone="slate" style={{ fontSize: 11 }}>{m.status === "waiting" ? "Queued: runs when this task finishes" : m.status === "applied" ? "Applied" : m.status === "sent" ? "Codaq will apply this at its next step" : stream.mode === "chat" ? "Will be sent when this reply finishes" : "Sending…"}</Text>
               </View>
             ))}
-            {permission ? (
+            {permission && !liveBoard?.waiting.some((e) => e.details?.approval?.requestId === permission.requestId) ? (
               <View accessibilityRole="alert" style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: `${t.warning}66`, backgroundColor: `${t.warning}1a`, padding: 14 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                   <ShieldAlert size={16} color={t.warning} />
@@ -828,10 +899,14 @@ export function Chat({
             return <SpecBar spec={spec} onRun={canBuild && !disabled ? onRunSpec : undefined} onOpen={() => onOpenFile(`${spec.dir}tasks.md`)} />;
           })()
         : null}
+      {busy && stream && liveBoard ? (
+        <NowDoingBar board={liveBoard} stopping={stream.stopping} onPause={() => board!.onControl({ op: "pause" })} onResume={() => board!.onControl({ op: "resume" })} onStop={onStop} />
+      ) : null}
       <View style={{ padding: 12 }}>
         <View style={{ borderRadius: radius["2xl"], borderWidth: 1, borderColor: t.line, backgroundColor: t.obsidian, padding: 10 }}>
           <AttachmentChips items={attach.items} onRemove={attach.remove} />
           <TextInput
+            ref={input}
             value={prompt}
             onChangeText={setPrompt}
             editable={!disabled}

@@ -156,6 +156,11 @@ export interface ToolContext {
    */
   allowTools?: ReadonlySet<string>;
   writeScope?: string;
+  /**
+   * The Build Board (capability buildBoard): update_plan revises the plan the user sees and
+   * returns it with step ids. Unset = no board, and no update_plan tool.
+   */
+  board?: { updatePlan: (steps: { id?: string; title: string; status?: "pending" | "running" | "done" | "failed" | "skipped" }[]) => Promise<string> };
   /** Docs-only tasks: which paths may be written (others are refused). */
   writeAllowed?: { test: (path: string) => boolean; label: string };
 }
@@ -1162,6 +1167,31 @@ export const TOOLS = [
       approvals.set(key, decision);
       if (decision === "approved") return { ok: true, approved: true };
       return { ok: true, approved: false, note: decision === "denied" ? "The user said no. Don't do it; continue another way." : "No answer in time. Treat it as no; continue without it and mention it in your summary." };
+    },
+  }),
+
+  define({
+    name: "update_plan",
+    description:
+      "Update the plan the user watches. Send the WHOLE plan every time, in order, with each step's status: mark a step running when you start it and done when its check passed (failed / skipped when that's the truth). Keep the ids you were given; new steps have no id. Call it when you start each step, when you finish it, and when the user changes what they want. Returns the plan with ids.",
+    available: (ctx) => Boolean(ctx.board),
+    schema: z.object({
+      steps: z.array(z.object({ id: z.string().max(20).optional(), title: z.string().min(2).max(200), status: z.enum(["pending", "running", "done", "failed", "skipped"]) })).min(1).max(20),
+    }),
+    jsonSchema: {
+      type: "object",
+      properties: {
+        steps: {
+          type: "array",
+          items: { type: "object", properties: { id: { type: "string" }, title: { type: "string" }, status: { type: "string", enum: ["pending", "running", "done", "failed", "skipped"] } }, required: ["title", "status"] },
+        },
+      },
+      required: ["steps"],
+    },
+    summary: (i) => `update plan (${i.steps.length} steps)`,
+    handler: async ({ steps }, ctx) => {
+      if (!ctx.board) return { ok: false, error: "No plan board in this task." };
+      return { ok: true, plan: await ctx.board.updatePlan(steps) };
     },
   }),
 

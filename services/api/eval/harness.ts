@@ -240,6 +240,11 @@ export class Harness {
     return { done, error, model: status?.model as string | undefined, latencyMs: Date.now() - started };
   }
 
+  /** A second editor (another tab, or the same one after a refresh) on the same account. */
+  openSocket(): WebSocket {
+    return new WebSocket(`${this.out.WsUrl}?token=${this.token}`);
+  }
+
   /**
    * A two-way session, like a user watching the editor: starts a task, calls `onMessage` for every
    * server message with a `reply` function for steering / permission answers, and resolves on done/error.
@@ -248,7 +253,7 @@ export class Harness {
     projectId: string,
     prompt: string,
     onMessage: (m: any, reply: (msg: object) => void) => void,
-    opts: { model?: string; autonomy?: "ask" | "auto"; timeoutMs?: number } = {},
+    opts: { model?: string; autonomy?: "ask" | "auto"; timeoutMs?: number; extra?: Record<string, unknown> } = {},
   ): Promise<any[]> {
     const wait = this.lastPrompt + MIN_GAP_MS - Date.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
@@ -257,7 +262,7 @@ export class Harness {
     const received: any[] = [];
     await new Promise<void>((resolve, reject) => {
       const t = setTimeout(() => reject(new Error(`ws timeout; got ${JSON.stringify(received.slice(-2))}`)), opts.timeoutMs ?? 600_000);
-      sock.onopen = () => sock.send(JSON.stringify({ action: "generate", projectId, model: opts.model ?? "auto", prompt, autonomy: opts.autonomy ?? "ask" }));
+      sock.onopen = () => sock.send(JSON.stringify({ action: "generate", projectId, model: opts.model ?? "auto", prompt, autonomy: opts.autonomy ?? "ask", ...(opts.extra ?? {}) }));
       sock.onerror = () => reject(new Error("ws error"));
       sock.onmessage = (e) => {
         const m = JSON.parse(String(e.data));
