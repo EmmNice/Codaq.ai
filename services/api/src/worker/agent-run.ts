@@ -329,7 +329,9 @@ export async function runToolAgent(
   // the same class or better; the phase's reserved credit still bounds what it can spend.
   if (job.phase && !byok && model.provider === "Anthropic") {
     for (const id of PHASE_QUOTA_FALLBACKS) {
-      if (id === model.id || models.some((m) => m.id === id) || config.disabledModels.includes(id) || !planOk(id)) continue;
+      // Not limited to the plan's model picker: the customer didn't pick it, Codaq switches only
+      // when the chosen model's quota is used up (live: Opus is Team-only, so Scale phases stalled).
+      if (id === model.id || models.some((m) => m.id === id) || config.disabledModels.includes(id)) continue;
       const m = getModel(id);
       if (TIER_RANK[m.tier] >= TIER_RANK[model.tier]) models.push(m);
     }
