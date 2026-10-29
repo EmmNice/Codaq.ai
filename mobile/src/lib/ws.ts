@@ -1,5 +1,5 @@
 import type { BuildChecks, SecurityReport } from "./api";
-import type { TimelineItem, TimelineStep } from "@codaq/core";
+import type { BoardControlInput, TimelineItem, TimelineStep } from "@codaq/core";
 import { idToken } from "./auth";
 import { config } from "./config";
 import { OFFLINE_MESSAGE } from "./errors";
@@ -60,7 +60,9 @@ export type ClientMessage =
   /** Follow a project: the server answers resume (a task is running, with what it did so far) or idle. */
   | { action: "subscribe"; projectId: string }
   | { action: "steer"; generationId: string; clientId: string; text: string }
-  | { action: "permission"; generationId: string; requestId: string; decision: "approved" | "denied" }
+  | { action: "permission"; generationId: string; requestId: string; decision: "approved" | "denied"; note?: string }
+  /** Build Board steering: pause/resume, plan edits, revert to a checkpoint, reject a change. */
+  | { action: "board"; generationId: string; clientId: string; control: BoardControlInput }
   /** value null = skip. Never log this message: it carries the secret. */
   | { action: "secret"; generationId: string; requestId: string; value: string | null };
 

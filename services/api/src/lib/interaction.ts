@@ -17,11 +17,22 @@ import { env } from "./env.js";
 const steerPk = (generationId: string) => `STEER#${generationId}`;
 const permKey = (generationId: string, requestId: string) => ({ PK: `PERM#${generationId}`, SK: requestId });
 
-export async function putSteer(sub: string, generationId: string, clientId: string, text: string) {
+/**
+ * Build Board steering that isn't a chat message: pause/resume, plan edits, "Revert to here",
+ * "Reject this change". It travels on the same per-task queue as messages, so order is kept.
+ */
+export type BoardControl =
+  | { op: "pause" }
+  | { op: "resume" }
+  | { op: "plan"; steps: { id?: string; title: string }[] }
+  | { op: "revert"; checkpointId: string }
+  | { op: "reject_edit"; eventId: string };
+
+export async function putSteer(sub: string, generationId: string, clientId: string, text: string, control?: BoardControl) {
   await ddb.send(
     new PutCommand({
       TableName: env.tableName,
-      Item: { PK: steerPk(generationId), SK: `${nowIso()}#${clientId}`, sub, clientId, text, ttl: ttlIn(6 * 3600) },
+      Item: { PK: steerPk(generationId), SK: `${nowIso()}#${clientId}`, sub, clientId, text, ...(control ? { control } : {}), ttl: ttlIn(6 * 3600) },
     }),
   );
 }
@@ -29,7 +40,7 @@ export async function putSteer(sub: string, generationId: string, clientId: stri
 /** Returns a poller that yields each of the owner's new messages exactly once, oldest first. */
 export function steerPoller(sub: string, generationId: string) {
   let after = "";
-  return async (): Promise<{ id: string; text: string }[]> => {
+  return async (): Promise<{ id: string; text: string; control?: BoardControl }[]> => {
     const r = await ddb.send(
       new QueryCommand({
         TableName: env.tableName,
@@ -40,19 +51,19 @@ export function steerPoller(sub: string, generationId: string) {
     );
     const items = r.Items ?? [];
     if (items.length) after = String(items.at(-1)!.SK);
-    return items.filter((i) => i.sub === sub).map((i) => ({ id: String(i.clientId), text: String(i.text) }));
+    return items.filter((i) => i.sub === sub).map((i) => ({ id: String(i.clientId), text: String(i.text), ...(i.control ? { control: i.control as BoardControl } : {}) }));
   };
 }
 
 export type PermissionDecision = "approved" | "denied";
 
-export async function putDecision(sub: string, generationId: string, requestId: string, decision: PermissionDecision) {
+export async function putDecision(sub: string, generationId: string, requestId: string, decision: PermissionDecision, /** "Modify": what the user wants instead. */ note?: string) {
   // Only the task's own user can answer, and another account can't overwrite their answer.
   await ddb
     .send(
       new PutCommand({
         TableName: env.tableName,
-        Item: { ...permKey(generationId, requestId), sub, decision, decidedAt: nowIso(), ttl: ttlIn(6 * 3600) },
+        Item: { ...permKey(generationId, requestId), sub, decision, ...(note ? { note: note.slice(0, 2000) } : {}), decidedAt: nowIso(), ttl: ttlIn(6 * 3600) },
         ConditionExpression: "attribute_not_exists(PK) OR #s = :sub",
         ExpressionAttributeNames: { "#s": "sub" },
         ExpressionAttributeValues: { ":sub": sub },
@@ -109,6 +120,12 @@ export async function getSecretOutcome(sub: string, generationId: string, reques
 }
 
 export async function getDecision(sub: string, generationId: string, requestId: string): Promise<PermissionDecision | null> {
+  return (await getDecisionRecord(sub, generationId, requestId))?.decision ?? null;
+}
+
+/** The decision and, for "Modify", what the user asked for instead. */
+export async function getDecisionRecord(sub: string, generationId: string, requestId: string): Promise<{ decision: PermissionDecision; note?: string } | null> {
   const r = await ddb.send(new GetCommand({ TableName: env.tableName, Key: permKey(generationId, requestId), ConsistentRead: true }));
-  return r.Item && r.Item.sub === sub ? (r.Item.decision as PermissionDecision) : null;
+  if (!r.Item || r.Item.sub !== sub) return null;
+  return { decision: r.Item.decision as PermissionDecision, ...(typeof r.Item.note === "string" ? { note: r.Item.note } : {}) };
 }

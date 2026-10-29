@@ -28,6 +28,8 @@ export interface Continuation {
   prior?: { chargedMicro: number; rawMicro: number; ms: number };
   /** safeDrafts: the previous part's work was held as a draft (checks failing); continue from it. */
   draftId?: string;
+  /** Build Board: the plan as it stood, so the next part carries on with the same steps. */
+  boardPlan?: { id: string; title: string; status: "pending" | "running" | "done" | "failed" | "skipped" | "awaiting_approval" }[];
 }
 
 const PRELOAD_CHARS = 60_000;
