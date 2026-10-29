@@ -146,7 +146,11 @@ export default function Home() {
             {greetingName ? `${greetingName}, what` : "What"} are we working on today?
           </Text>
           {me.status !== "ACTIVE" ? <Alert>Your account is paused. Contact support for help.</Alert> : null}
-          {me.balanceMicro < 100_000 && me.status === "ACTIVE" ? <Alert kind="info">You&apos;re out of credit.</Alert> : null}
+          {me.balanceMicro < 100_000 && me.status === "ACTIVE" ? (
+            <Pressable accessibilityRole="link" onPress={() => router.push("/plans")} testID="out-of-credit">
+              <Alert kind="info">You&apos;re out of credit. Tap to see plans.</Alert>
+            </Pressable>
+          ) : null}
           {error ? <Alert>{error}</Alert> : null}
           {startError ? <Alert>{startError}</Alert> : null}
           {projects[0] ? <JumpBackIn project={projects[0]} /> : null}

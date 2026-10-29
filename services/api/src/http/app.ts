@@ -588,6 +588,32 @@ export const main = handler(async (event: AuthedEvent) => {
       await s3Drafts.remove(a.ownerSub, id!, String(event.pathParameters?.draftId));
       return json(200, { ok: true });
     }
+    // Build Board "Revert to here" after the task ended: the project becomes the step checkpoint
+    // (a new version; nothing is lost, the current version stays in history). Code only.
+    case "POST /projects/{projectId}/checkpoints/{draftId}/restore": {
+      const a = await projectWith(me.sub, id!, "edit");
+      const draftId = String(event.pathParameters?.draftId);
+      if (!/^step-[\w-]{4,80}$/.test(draftId)) throw new HttpError(400, "INVALID_CHECKPOINT");
+      const cp = await s3Drafts.get(a.ownerSub, id!, draftId);
+      if (!cp || cp.kind !== "step" || cp.projectId !== id) throw new HttpError(404, "CHECKPOINT_NOT_FOUND");
+      const version = await saveVersion(a.ownerSub, id!, cp.files, { model: "checkpoint" });
+      await audit({ actor: me.sub, action: "CHECKPOINT_RESTORE", target: id!, details: { draftId, version } });
+      return json(200, { version });
+    }
+    // Build Board "Reject this change" after the task ended: one file goes back to how it was
+    // before that task (the version before the task's own), everything else stays.
+    case "POST /projects/{projectId}/revert-file": {
+      const a = await projectWith(me.sub, id!, "edit");
+      const { path, version: v } = parseBody(event, z.object({ path: z.string().min(1).max(300), version: z.number().int().min(1) }));
+      if (v > a.project.version) throw new HttpError(400, "INVALID_VERSION");
+      const [before, current] = await Promise.all([getVersionFiles(a.ownerSub, id!, v - 1), getFiles(a.ownerSub, id!)]);
+      const next = { ...current };
+      if (path in before) next[path] = before[path]!;
+      else delete next[path];
+      if (next[path] === current[path] && (path in next) === (path in current)) return json(200, { version: a.project.version, unchanged: true });
+      const version = await saveVersion(a.ownerSub, id!, next);
+      return json(200, { version });
+    }
     case "POST /projects/{projectId}/restore/{version}": {
       const a = await projectWith(me.sub, id!, "edit");
       const v = Number(event.pathParameters?.version);
