@@ -207,6 +207,82 @@ export function boardFromTimeline(items: readonly { kind: string; event?: unknow
   return buildBoard(events);
 }
 
+/**
+ * One plain line for a plan step, for the simple view (the default for non-technical builders):
+ * what changed and whether its checks passed, in words, instead of every file, command and test.
+ */
+export interface StepDigest {
+  /** "6 changes · 2 checks passed · fixed 1 problem" (empty when nothing has happened yet). */
+  line: string;
+  changes: number;
+  checksPassed: number;
+  checksFailed: number;
+  /** Problems found and then fixed in this step (a failed check followed by a pass). */
+  fixed: number;
+  /** The agent's latest one-sentence note on this step ("Adding the photo grid now."). */
+  note?: string;
+  /** Still failing and not retried yet: worth showing even in the simple view. */
+  openProblem?: BuildEvent;
+  /** The step's checkpoint, for "Revert to here". */
+  checkpoint?: BuildEvent;
+  /** Approvals in this step still waiting for the user (always shown). */
+  waiting: BuildEvent[];
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+export function stepDigest(events: readonly BuildEvent[]): StepDigest {
+  const changes = events.filter((e) => e.type === "file_edit" && e.status === "done").length;
+  const checks = events.filter((e) => (e.type === "browser_test" || e.type === "api_test") && e.status !== "running");
+  const checksPassed = checks.filter((e) => e.status === "done").length;
+  const errors = events.filter((e) => e.type === "error");
+  const lastError = errors.at(-1);
+  // A later passing check means the problem was dealt with.
+  const passedAfter = (e: BuildEvent) => events.some((x) => x.timestamp > e.timestamp && (x.type === "browser_test" || x.type === "api_test" || x.type === "command") && x.status === "done");
+  const open = lastError && !passedAfter(lastError) ? lastError : undefined;
+  const fixed = errors.filter((e) => e !== open).length;
+  const checksFailed = checks.length - checksPassed;
+  const parts = [changes ? plural(changes, "change") : "", checksPassed ? `${plural(checksPassed, "check")} passed` : "", fixed ? `fixed ${plural(fixed, "problem")}` : ""].filter(Boolean);
+  const note = events.filter((e) => e.type === "thinking" && /^n/.test(e.id) && !e.details?.text).at(-1)?.title;
+  return {
+    line: parts.join(" · "),
+    changes,
+    checksPassed,
+    checksFailed,
+    fixed,
+    ...(note ? { note } : {}),
+    ...(open ? { openProblem: open } : {}),
+    ...(events.some((e) => e.type === "checkpoint") ? { checkpoint: events.filter((e) => e.type === "checkpoint").at(-1) } : {}),
+    waiting: events.filter((e) => e.type === "approval_request" && e.status === "awaiting_approval"),
+  };
+}
+
+/**
+ * The now-doing line in everyday words: "Writing the login page", "Testing it on a phone",
+ * "Checking the app works". Technical titles (commands, file names) are kept for the details view.
+ */
+export function plainNow(e: BuildEvent | undefined, step?: PlanStep): string {
+  if (!e) return step ? step.title : "Getting started";
+  switch (e.type) {
+    case "file_edit":
+      return step ? `Working on: ${step.title}` : "Writing code";
+    case "browser_test":
+      return e.details?.viewport === "mobile" ? "Testing it on a phone screen" : "Testing it in a browser";
+    case "api_test":
+      return "Testing the app's server";
+    case "command":
+      return /build|check/i.test(e.title) ? "Checking the app builds" : /test/i.test(e.title) ? "Running the tests" : /install/i.test(e.title) ? "Installing what the app needs" : "Setting things up";
+    case "thinking":
+      return /^n/.test(e.id) ? e.title : "Thinking it through";
+    case "error":
+      return "Fixing a problem it found";
+    case "approval_request":
+      return "Waiting for your approval";
+    default:
+      return e.title;
+  }
+}
+
 /** "Retrying (1/3)", or "Failed 3 times" once the tries are used up. */
 export function retryLabel(attempt: number, max = MAX_STEP_ATTEMPTS): string {
   return attempt >= max ? `Failed ${max} times` : `Retrying (${attempt}/${max})`;

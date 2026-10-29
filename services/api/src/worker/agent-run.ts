@@ -133,6 +133,8 @@ const lambda = new LambdaClient({});
  * 6 parts, $57); at $25 a part usually runs until its time limit instead. The customer's balance,
  * spending limit and the task's total cap (longTaskMaxUsd) still apply.
  */
+/** Build Board: browser-test screenshots kept per task. */
+const MAX_TEST_SHOTS = 12;
 const BUDGET_MICRO = { light: usd(0.75), standard: usd(3), heavy: usd(25) } as const;
 
 export interface AgentJob {
@@ -907,6 +909,9 @@ export async function runToolAgent(
     const b = new BoardRecorder({ runId: taskId, send: (step) => pushSteps([step]), files: () => ctx.files, part: job.continuation?.part });
     board = b;
     ctx.board = { updatePlan: (steps) => b.updatePlan(steps, "agent") };
+    // Browser test screenshots for the board's cards: a few per task (each is a CDN upload).
+    let shots = 0;
+    ctx.testShot = async (png) => (++shots > MAX_TEST_SHOTS ? null : storeAsset(job.projectId, Buffer.from(png, "base64"), "png", "image/png"));
     // A later part of a long task carries on with the same plan.
     if (job.continuation?.boardPlan?.length) {
       const plan = await b.restorePlan(job.continuation.boardPlan).catch(() => "");

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyStep, groupTimeline, type TimelineItem } from "./timeline.js";
-import { boardFromTimeline, buildBoard, diffStats, formatDuration, mergePlan, parseSummarySections, planStepsFromText, retryLabel, stripFiller, type BuildEvent, type PlanStep } from "./build-board.js";
+import { boardFromTimeline, buildBoard, diffStats, plainNow, stepDigest, formatDuration, mergePlan, parseSummarySections, planStepsFromText, retryLabel, stripFiller, type BuildEvent, type PlanStep } from "./build-board.js";
 
 const at = (n: number) => new Date(Date.UTC(2026, 9, 28, 10, 0, n)).toISOString();
 const ev = (e: Partial<BuildEvent> & Pick<BuildEvent, "id" | "type">): BuildEvent => ({ run_id: "g1", title: e.id, status: "done", timestamp: at(0), ...e });
@@ -109,5 +109,30 @@ describe("text helpers", () => {
   it("splits a summary into sections", () => {
     const s = parseSummarySections("Built a photo app with login.\n\n**Check manually:**\n- Sign in with a real Google account\n\nLimitations:\n- No video uploads");
     expect(s).toEqual({ built: ["Built a photo app with login."], manual: ["Sign in with a real Google account"], limitations: ["No video uploads"] });
+  });
+});
+
+describe("simple view", () => {
+  it("sums a step up in plain words and knows when a problem was fixed", () => {
+    const evs = [
+      ev({ id: "n1", type: "thinking", title: "Adding the photo grid now.", timestamp: at(1) }),
+      ev({ id: "t-1", type: "file_edit", timestamp: at(2) }),
+      ev({ id: "t-2", type: "file_edit", timestamp: at(3) }),
+      ev({ id: "x1", type: "error", status: "failed", details: { attempt: 1, maxAttempts: 3 }, timestamp: at(4) }),
+      ev({ id: "t-3", type: "browser_test", timestamp: at(5) }),
+      ev({ id: "c1", type: "checkpoint", details: { checkpointId: "step-g-p1" }, timestamp: at(6) }),
+    ];
+    const d = stepDigest(evs);
+    expect(d.line).toBe("2 changes · 1 check passed · fixed 1 problem");
+    expect(d.note).toBe("Adding the photo grid now.");
+    expect(d.openProblem).toBeUndefined();
+    expect(d.checkpoint?.id).toBe("c1");
+    expect(stepDigest(evs.slice(0, 4)).openProblem?.id).toBe("x1");
+  });
+
+  it("says what's happening without commands or file names", () => {
+    expect(plainNow(ev({ id: "t-9", type: "command", title: "Running npm run build" }))).toBe("Checking the app builds");
+    expect(plainNow(ev({ id: "t-9", type: "browser_test", details: { viewport: "mobile" } }))).toBe("Testing it on a phone screen");
+    expect(plainNow(ev({ id: "t-9", type: "file_edit", title: "Editing App.jsx" }), { id: "p1", title: "Photo gallery", status: "running" })).toBe("Working on: Photo gallery");
   });
 });

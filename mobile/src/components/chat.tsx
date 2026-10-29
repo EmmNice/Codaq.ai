@@ -5,7 +5,7 @@ import * as Clipboard from "expo-clipboard";
 import { timeAgo } from "@/lib/time";
 import { ModeSwitch, PlusMenu } from "./plus-menu";
 import { SpecBar, SpecCard } from "./spec-card";
-import { ArrowDown, ArrowUp, Check, ChevronDown, ClipboardList, Hammer, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, Share2, ShieldAlert, ShieldCheck, Sparkles, Copy } from "lucide-react-native";
+import { ArrowDown, ArrowUp, Check, RotateCcw, ChevronDown, ClipboardList, Hammer, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, Share2, ShieldAlert, ShieldCheck, Sparkles, Copy } from "lucide-react-native";
 import { AttachmentChips, useAttachments } from "@/components/attachments";
 import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { ActivityIndicator, Image, KeyboardAvoidingView, type NativeScrollEvent, type NativeSyntheticEvent, Linking, Modal, Pressable, ScrollView, Share, TextInput, View, type ScrollViewInstance } from "react-native";
@@ -537,6 +537,7 @@ export function Chat({
   board,
   onPreview,
   onPublish,
+  onRestore,
 }: {
   /** The Build Board (stage capability buildBoard): steering and post-build actions. */
   board?: {
@@ -546,6 +547,8 @@ export function Chat({
   };
   onPreview?: () => void;
   onPublish?: () => void;
+  /** "Restore" on an earlier reply: the project goes back to that version (as a new version). */
+  onRestore?: (g: Generation) => void;
   generations: Generation[];
   stream: StreamState | null;
   steers: SentMessage[];
@@ -769,7 +772,7 @@ export function Chat({
                 steps={g.steps}
                 timeline={g.timeline}
                 boardHandlers={handlersFor(g, gi === generations.length - 1)}
-                footer={<ReplyFooter g={g} onDetails={projectId && ((g.files ?? []).length > 0 || (g.steps?.length ?? 0) > 0) ? () => setDetails(g) : undefined} />}
+                footer={<ReplyFooter g={g} onDetails={projectId && ((g.files ?? []).length > 0 || (g.steps?.length ?? 0) > 0) ? () => setDetails(g) : undefined} onRestore={onRestore && gi < generations.length - 1 && g.version && !stream ? () => onRestore(g) : undefined} />}
               />
               )}
               {g.intent === "spec"
@@ -985,7 +988,7 @@ export function Chat({
 
 
 /** Under each reply: "Copy · more ›"; "more" shows credits, time, model and Details. */
-function ReplyFooter({ g, onDetails }: { g: Generation; onDetails?: () => void }) {
+function ReplyFooter({ g, onDetails, onRestore }: { g: Generation; onDetails?: () => void; onRestore?: () => void }) {
   const t = useTheme();
   const [more, setMore] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -1018,6 +1021,12 @@ function ReplyFooter({ g, onDetails }: { g: Generation; onDetails?: () => void }
           {onDetails ? (
             <Pressable accessibilityRole="button" hitSlop={8} onPress={onDetails}>
               <Text tone="slate2" style={{ fontSize: 12 }}>Details</Text>
+            </Pressable>
+          ) : null}
+          {onRestore ? (
+            <Pressable testID="reply-restore" accessibilityRole="button" hitSlop={8} onPress={onRestore} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              <RotateCcw size={12} color={t.slate2} />
+              <Text tone="slate2" style={{ fontSize: 12 }}>Restore</Text>
             </Pressable>
           ) : null}
         </View>

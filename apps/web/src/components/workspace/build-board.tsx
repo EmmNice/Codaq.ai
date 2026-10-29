@@ -6,7 +6,7 @@
  * steps, reject a file change, revert to a checkpoint. Finished, it is the saved record of the build.
  */
 import { useEffect, useMemo, useState } from "react";
-import { formatDuration, type BuildBoard, type BuildEvent, type BuildEventStatus, type PlanStep } from "@codaq/core";
+import { formatDuration, plainNow, retryLabel, stepDigest, type BuildBoard, type BuildEvent, type BuildEventStatus, type PlanStep } from "@codaq/core";
 import { cn } from "@codaq/ui";
 import {
   ArrowDown,
@@ -74,15 +74,47 @@ export function StatusIcon({ status, className }: { status: BuildEventStatus; cl
 
 const STATUS_LABEL: Record<BuildEventStatus, string> = { pending: "Not started", running: "In progress", done: "Done", failed: "Failed", skipped: "Skipped", awaiting_approval: "Waiting for you" };
 
+const DETAIL_KEY = "codaq.board.details";
+
+/** Simple by default (like other app builders): steps in plain words; "Show details" for every file, command and test. */
+function useDetailed(): [boolean, (v: boolean) => void] {
+  const [on, setOn] = useState(() => typeof window !== "undefined" && window.localStorage.getItem(DETAIL_KEY) === "1");
+  return [on, (v) => {
+    setOn(v);
+    if (typeof window !== "undefined") window.localStorage.setItem(DETAIL_KEY, v ? "1" : "0");
+  }];
+}
+
 export function BuildBoardView({ board, handlers }: { board: BuildBoard; handlers: BoardHandlers }) {
+  const [detailed, setDetailed] = useDetailed();
+  const stepGroups = board.groups.filter((g) => g.step);
+  // Work outside the plan's steps: only what needs the user (approvals, an open problem) in the simple view.
+  const loose = board.groups.filter((g) => !g.step).flatMap((g) => g.events);
+  const looseShown = detailed ? [] : loose.filter((e) => (e.type === "approval_request" && e.status === "awaiting_approval") || (e.type === "error" && e === loose.filter((x) => x.type === "error").at(-1) && !loose.some((x) => x.timestamp > e.timestamp && x.status === "done" && x.type !== "thinking")));
   return (
     <div className="space-y-3" data-testid="build-board">
       {board.plan.length > 0 && <PlanPanel board={board} onChange={handlers.live ? handlers.onPlanChange : undefined} />}
-      <div className="space-y-4">
-        {board.groups.map((g, i) => (
-          <StepGroup key={g.step?.id ?? `loose-${i}`} index={g.step ? board.plan.findIndex((s) => s.id === g.step!.id) : -1} step={g.step} events={g.events} handlers={handlers} />
-        ))}
+      <div className="flex justify-end">
+        <button type="button" onClick={() => setDetailed(!detailed)} aria-pressed={detailed} className="rounded-md px-2 py-1 text-[11px] text-slate hover:bg-white/10 hover:text-white" data-testid="board-details-toggle">
+          {detailed ? "Hide details" : "Show details"}
+        </button>
       </div>
+      {detailed ? (
+        <div className="space-y-4">
+          {board.groups.map((g, i) => (
+            <StepGroup key={g.step?.id ?? `loose-${i}`} index={g.step ? board.plan.findIndex((s) => s.id === g.step!.id) : -1} step={g.step} events={g.events} handlers={handlers} />
+          ))}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {stepGroups.map((g) => (
+            <SimpleStep key={g.step!.id} step={g.step!} index={board.plan.findIndex((s) => s.id === g.step!.id)} events={g.events} handlers={handlers} />
+          ))}
+          {looseShown.map((e) => (
+            <EventCard key={e.id} event={e} handlers={handlers} />
+          ))}
+        </div>
+      )}
       {board.summary && <SummaryCard event={board.summary} handlers={handlers} />}
     </div>
   );
@@ -215,7 +247,7 @@ export function NowDoingBar({ board, stopping, onPause, onResume, onStop }: { bo
   const startedAt = board?.startedAt ? Date.parse(board.startedAt) : now;
   const since = current ? Date.parse(current.timestamp) : startedAt;
   const step = board?.currentStep;
-  const title = stopping ? "Stopping" : paused ? "Paused. Codaq waits until you resume." : current?.title ?? (step ? `Working on: ${step.title}` : "Thinking");
+  const title = stopping ? "Stopping" : paused ? "Paused. Codaq waits until you resume." : plainNow(current, step);
   return (
     <div className="mx-3 -mb-1 rounded-t-xl border border-b-0 border-white/10 bg-charcoal-2/95 px-3 py-2 backdrop-blur" aria-live="polite" data-testid="now-doing">
       <div className="flex items-center gap-2 text-xs">
@@ -256,7 +288,53 @@ export function isPaused(board: BuildBoard): boolean {
   return last?.status === "pending";
 }
 
-// ── C. Activity feed ──────────────────────────────────────────────────────────────────────────
+// ── C. Activity feed: the simple view ──
+
+/** One plan step in plain words: what it's doing, what changed, whether its checks passed. */
+function SimpleStep({ step, index, events, handlers }: { step: PlanStep; index: number; events: BuildEvent[]; handlers: BoardHandlers }) {
+  const [open, setOpen] = useState(false);
+  const d = stepDigest(events);
+  const running = step.status === "running";
+  const problem = d.openProblem;
+  return (
+    <section aria-label={`Step ${index + 1}: ${step.title}`} className={cn("rounded-xl border px-3 py-2.5", running ? "border-pink/30 bg-pink/[0.04]" : "border-white/[0.07] bg-white/[0.02]")}>
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-start gap-2 text-left">
+        <StatusIcon status={step.status} className="mt-[3px]" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14px] break-words text-white">{step.title}</span>
+          {running && d.note && <span className="mt-0.5 block text-[13px] break-words text-slate-2">{d.note}</span>}
+          {d.line && <span className="mt-0.5 block text-[12px] text-slate">{d.line}</span>}
+        </span>
+        {events.length > 0 && <ChevronRight className={cn("mt-[3px] size-3.5 shrink-0 text-slate transition", open && "rotate-90")} />}
+      </button>
+      {problem && (
+        <p className="mt-2 ml-6 flex items-start gap-1.5 text-[12.5px] text-[#ffd0d9]">
+          <TriangleAlert className="mt-[2px] size-3.5 shrink-0 text-danger" />
+          {problem.details?.attempt ? (problem.details.attempt >= (problem.details.maxAttempts ?? 3) ? "Codaq couldn't fix a problem here after 3 tries and needs your help." : `Found a problem and is fixing it. ${retryLabel(problem.details.attempt, problem.details.maxAttempts)}`) : "Found a problem and is fixing it."}
+        </p>
+      )}
+      {d.waiting.map((e) => (
+        <div key={e.id} className="mt-2">
+          <ApprovalCard e={e} handlers={handlers} />
+        </div>
+      ))}
+      {d.checkpoint?.details?.checkpointId && handlers.onRevert && !open && (
+        <div className="mt-1.5 ml-6">
+          <CheckpointRow e={d.checkpoint} handlers={handlers} compact />
+        </div>
+      )}
+      {open && (
+        <div className="mt-2 ml-[6px] space-y-1.5 border-l border-white/10 pl-3">
+          {events.filter((e) => !(e.type === "approval_request" && e.status === "awaiting_approval")).map((e) => (
+            <EventCard key={e.id} event={e} handlers={handlers} />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ── C. Activity feed: details ──────────────────────────────────────────────────────────────────────────
 
 function StepGroup({ step, index, events, handlers }: { step?: PlanStep; index: number; events: BuildEvent[]; handlers: BoardHandlers }) {
   if (!events.length && !step) return null;
@@ -439,12 +517,12 @@ function ErrorCard({ e }: { e: BuildEvent }) {
   );
 }
 
-function CheckpointRow({ e, handlers }: { e: BuildEvent; handlers: BoardHandlers }) {
+function CheckpointRow({ e, handlers, compact }: { e: BuildEvent; handlers: BoardHandlers; compact?: boolean }) {
   const id = e.details?.checkpointId;
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-white/15 px-2.5 py-1.5 text-[12.5px] text-slate-2">
+    <div className={cn("flex flex-wrap items-center gap-2 text-[12.5px] text-slate-2", !compact && "rounded-lg border border-dashed border-white/15 px-2.5 py-1.5")}>
       <Flag className="size-3.5 shrink-0 text-pink" />
-      <span className="min-w-0 flex-1 break-words">{e.title}</span>
+      <span className="min-w-0 flex-1 break-words">{compact ? "Saved a restore point" : e.title}</span>
       {id && handlers.onRevert && (
         <button
           type="button"
@@ -536,6 +614,7 @@ function ApprovalCard({ e, handlers }: { e: BuildEvent; handlers: BoardHandlers 
 function SummaryCard({ event: e, handlers }: { event: BuildEvent; handlers: BoardHandlers }) {
   const s = e.details?.summary;
   const failing = useMemo(() => s?.tested.filter((t) => !t.ok).length ?? 0, [s]);
+  const [showTests, setShowTests] = useState(false);
   if (!s) return null;
   return (
     <section className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.03]" aria-label="Build summary" data-testid="build-summary">
@@ -547,8 +626,14 @@ function SummaryCard({ event: e, handlers }: { event: BuildEvent; handlers: Boar
         <SummarySection title="What was built">
           <Markdown text={s.built.join("\n\n")} className="space-y-1.5 leading-relaxed break-words text-white/85" />
         </SummarySection>
-        <SummarySection title={`What was tested${s.tested.length ? ` · ${s.tested.length - failing} passed${failing ? `, ${failing} failed` : ""}` : ""}`}>
-          {s.tested.length ? (
+        <SummarySection title="What was tested">
+          {s.tested.length && !showTests ? (
+            <button type="button" onClick={() => setShowTests(true)} className="flex items-center gap-1.5 text-left text-white/85 hover:text-white">
+              {failing ? <X className="size-3.5 shrink-0 text-danger" /> : <Check className="size-3.5 shrink-0 text-success" />}
+              {failing ? `${failing} of ${s.tested.length} checks failed` : `All ${s.tested.length} checks passed`}
+              <ChevronRight className="size-3.5 text-slate" />
+            </button>
+          ) : s.tested.length ? (
             <ul className="space-y-1">
               {s.tested.map((t, i) => (
                 <li key={i} className="flex items-start gap-2">
