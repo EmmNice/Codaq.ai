@@ -185,7 +185,7 @@ describe("agent loop", () => {
     const ctx = context({ "a.txt": "x" });
     const { converse, seen } = scripted([
       { tools: [{ name: "read_file", input: { path: "a.txt" } }] },
-      ...Array.from({ length: 4 }, () => ({ error: "ThrottlingException" })),
+      ...Array.from({ length: 7 }, () => ({ error: "ThrottlingException" })), // past the throttle retries
       { text: "<summary>Finished on the fallback.</summary>" },
     ]);
     const r = await runAgentLoop({ system: "s", history: [], userText: "go" }, deps({ converse, ctx, models: [sonnet, haiku], retryBaseMs: 1 }));
@@ -195,10 +195,26 @@ describe("agent loop", () => {
     expect(r.modelsUsed).toEqual([sonnet.id, haiku.id]);
   });
 
+  it("goes back to the chosen model a few calls after a fallback", async () => {
+    const ctx = context({ "a.txt": "x" });
+    const steps = [
+      { tools: [{ name: "list_files", input: {} }] },
+      ...Array.from({ length: 7 }, () => ({ error: "ThrottlingException" })),
+      ...Array.from({ length: 8 }, () => ({ tools: [{ name: "list_files", input: {} }] })),
+      { text: "<summary>Done.</summary>" },
+    ];
+    const { converse, seen } = scripted(steps);
+    const r = await runAgentLoop({ system: "s", history: [], userText: "go" }, deps({ converse, ctx, models: [sonnet, haiku], retryBaseMs: 1 }));
+    expect(r.stopped).toBeUndefined();
+    const used = seen.map((x) => x.model);
+    expect(used).toContain(haiku.id);
+    expect(used.at(-1)).toBe(sonnet.id); // back on the chosen model
+  });
+
   it("does not switch to another provider mid-task", async () => {
     const ctx = context({ "a.txt": "x" });
     const nova = { ...haiku, id: "nova-pro", provider: "Amazon" } as ModelSpec;
-    const { converse } = scripted([{ tools: [{ name: "read_file", input: { path: "a.txt" } }] }, ...Array.from({ length: 4 }, () => ({ error: "ThrottlingException" }))]);
+    const { converse } = scripted([{ tools: [{ name: "read_file", input: { path: "a.txt" } }] }, ...Array.from({ length: 7 }, () => ({ error: "ThrottlingException" }))]);
     const r = await runAgentLoop({ system: "s", history: [], userText: "go" }, deps({ converse, ctx, models: [sonnet, nova], retryBaseMs: 1 }));
     expect(r.stopped).toBe("model_error");
   });
@@ -227,6 +243,39 @@ describe("agent loop", () => {
     const r = await runAgentLoop({ system: "s", history: [], userText: "x" }, deps({ converse, ctx, verify }));
     expect(r.repairRounds).toBe(2);
     expect(r.verification?.ok).toBe(false);
+  });
+
+  it("keeps the better version when the last repair round makes things worse (ship best)", async () => {
+    const ctx = context({ "src/App.jsx": "v1" });
+    let checks = 0;
+    // v1: 1 problem. Repair 1 (v2): 1 problem. Repair 2 (v3): 3 problems.
+    const verify = async (): Promise<Verification> => {
+      checks++;
+      return checks < 3 ? { ok: false, failures: ["overlap"], report: {} } : { ok: false, failures: ["overlap", "blank page", "runtime error"], report: {} };
+    };
+    const { converse } = scripted([
+      { text: "<summary>Built it.</summary>" },
+      { tools: [{ name: "read_file", input: { path: "src/App.jsx" } }] },
+      { tools: [{ name: "write_file", input: { path: "src/App.jsx", content: "v2" } }] },
+      { text: "<summary>Fixed.</summary>" },
+      { tools: [{ name: "write_file", input: { path: "src/App.jsx", content: "v3" } }] },
+      { text: "<summary>Fixed again.</summary>" },
+    ]);
+    const r = await runAgentLoop({ system: "s", history: [], userText: "build" }, deps({ converse, ctx, verify }));
+    expect(r.repairRounds).toBe(2);
+    expect(r.keptBest).toBe(true);
+    expect(ctx.files["src/App.jsx"]).toBe("v1"); // the first version with the fewest problems
+    expect(r.verification?.failures).toEqual(["overlap"]);
+    expect(r.finalText).toMatch(/kept the earlier version.*<\/summary>$/s);
+  });
+
+  it("doesn't restore anything when the last round is no worse", async () => {
+    const ctx = context({ "src/App.jsx": "v1" });
+    const verify = async (): Promise<Verification> => ({ ok: false, failures: ["overlap"], report: {} });
+    const { converse } = scripted([{ text: "<summary>a</summary>" }, { tools: [{ name: "read_file", input: { path: "src/App.jsx" } }] }, { tools: [{ name: "write_file", input: { path: "src/App.jsx", content: "v2" } }] }, { text: "<summary>b</summary>" }, { text: "<summary>c</summary>" }]);
+    const r = await runAgentLoop({ system: "s", history: [], userText: "x" }, deps({ converse, ctx, verify }));
+    expect(r.keptBest).toBeUndefined();
+    expect(ctx.files["src/App.jsx"]).toBe("v2");
   });
 
   it("stops a loop that keeps repeating the same failing step", async () => {
@@ -375,5 +424,21 @@ describe("cutOffText", () => {
     expect(t).toContain("about 133 lines");
     expect(t).toMatch(/Don't retry the same write/);
     expect(t).toContain("// codaq:more");
+  });
+});
+
+describe("context trimming keeps the prompt cache", () => {
+  it("trims in one step to well below the trigger, then leaves earlier messages alone", async () => {
+    const { compact } = await import("./loop.js");
+    const big = "x".repeat(20_000);
+    const msgs = Array.from({ length: 14 }, (_, i) => ({ role: (i % 2 ? "user" : "assistant") as "user" | "assistant", content: [{ toolResult: { toolUseId: `t${i}`, content: [{ text: big }] } }] })) as never[];
+    compact(msgs);
+    const sizeAfter = JSON.stringify(msgs).length;
+    expect(sizeAfter).toBeLessThan(125_000);
+    const snapshot = JSON.stringify(msgs.slice(0, 8));
+    // A few more turns: still under the trigger, so nothing earlier changes (cache stays valid).
+    (msgs as unknown[]).push({ role: "assistant", content: [{ text: "y".repeat(30_000) }] }, { role: "user", content: [{ text: "z" }] });
+    compact(msgs);
+    expect(JSON.stringify(msgs.slice(0, 8))).toBe(snapshot);
   });
 });

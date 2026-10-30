@@ -4,6 +4,9 @@ import { Aws, Duration, RemovalPolicy, aws_secretsmanager as secretsmanager, aws
 import { Construct } from "constructs";
 import type { StageConfig } from "../config/stages.js";
 
+/** Region a stage calls Amazon Bedrock from (its own daily and per-minute limits). */
+export const bedrockRegionOf = (config: StageConfig): string => config.bedrockRegion ?? Aws.REGION;
+
 /**
  * Resolves an AWS-managed prefix list id (e.g. the S3 or DynamoDB gateway range) at deploy time,
  * so a security group can allow egress to it. CDK has no native lookup for managed lists.
@@ -86,6 +89,7 @@ export class ServiceFunction extends nodejs.NodejsFunction {
       },
       environment: {
         STAGE: props.config.stage,
+        BEDROCK_REGION: bedrockRegionOf(props.config),
         SECURITY_DEFAULT_MODE: props.config.securityDefaultMode,
         // Comma list of enabled capabilities (infra/config/stages.ts); empty on dev/prod by default.
         CODAQ_CAPABILITIES: Object.entries(props.config.capabilities ?? {}).filter(([, on]) => on).map(([k]) => k).join(","),

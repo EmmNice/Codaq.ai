@@ -111,10 +111,20 @@ export interface GenerateJob {
   securityFix?: boolean;
   /** Plan mode: reply with a plan to approve (chat only, nothing changes). */
   planOnly?: boolean;
+  /** Spec mode: the agent writes a spec under .codaq/specs/ and changes nothing else (agent/spec.ts). */
+  specOnly?: boolean;
+  /** Running a spec's task(s): always the agent, never chat. */
+  specTask?: boolean;
+  /** The editor shows the Build Board (structured events); needs capability buildBoard. */
+  board?: boolean;
+  /** What the chat shows when `prompt` carries more for the model ("Build this plan." + the plan). */
+  displayPrompt?: string;
   /** Images/videos attached to the message, already checked to be the caller's (lib/attachments.ts). */
   attachments?: Attachment[];
   /** Long tasks: a later part of a task that ran out of time (worker/handoff.ts). */
   continuation?: Continuation;
+  /** "Keep fixing" a draft (lib/drafts.ts): start from its files, on top of the current version. */
+  draftId?: string;
 }
 
 export { cancelKey } from "../lib/cancel.js";
@@ -238,6 +248,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   // directly, whatever the client sent (an old app or a crafted request).
   if (!isPaidPlan(profile.plan)) {
     job.planOnly = false;
+    job.specOnly = false;
     job.autonomy = "ask";
   }
   if (profile.status !== "ACTIVE") {
@@ -320,7 +331,9 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   // nothing about whether the user wants code written.
   const fileCount = Object.keys(files).length;
   // A later part of a long task keeps the first part's route (no second classification).
-  const c = job.continuation ? { text: job.continuation.route, charge: null } : job.fix || job.securityFix ? { text: "change standard", charge: null } : job.planOnly ? { text: "clarify standard", charge: null } : await classify(job.prompt, fileCount > 0, previous, rate);
+  // Plan mode still classifies the message: a greeting or question in Plan mode gets a plain reply,
+  // not a plan card with a Build button (only build/change requests become a plan).
+  const c = job.continuation ? { text: job.continuation.route, charge: null } : job.fix || job.securityFix || job.specOnly || job.draftId ? { text: "change standard", charge: null } : job.specTask ? { text: /^Run all remaining tasks/i.test(job.prompt) ? "change heavy" : "change standard", charge: null } : await classify(job.prompt, fileCount > 0, previous, rate);
   // BYOK: Codaq absorbs the tiny routing call, so the task charges no Codaq AI credit at all.
   let routerCharge: ChargeBreakdown | null = byok && c.charge ? { ...c.charge, userChargeMicro: 0, rawCostMicro: c.charge.rawCostMicro } : c.charge;
   const paths = Object.keys(files);
@@ -347,9 +360,20 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   }
   // Codaq modes are priced differently (Fast below the plan rate, Max above). Auto keeps the plan rate.
   rate = rateFor(config, profile.plan, route.codaqMode);
-  // Plan mode, or a request too vague to build: a plan card the user can build with one tap.
-  if (job.planOnly) route = { ...route, intent: "clarify", mode: "chat" };
-  const planning = route.mode === "chat" && (job.planOnly || route.intent === "clarify");
+  // Build mode (the user did NOT ask for a plan or spec): a borderline request builds rather than
+  // returning a plan card. Selecting Build means build — a "clarify" from the classifier becomes a
+  // change/build run; the agent asks a short question itself only if a detail is genuinely missing.
+  if (!job.planOnly && !job.specOnly && !job.specTask && route.intent === "clarify") {
+    route = { ...route, intent: fileCount > 0 ? "change" : "build", mode: "agent" };
+  }
+  // Plan mode produces a plan ONLY when the message asks to build or change something. A greeting,
+  // thanks or a question gets a plain chat reply — no plan card, no Build button. A
+  // request too vague to build (clarify) also gets a plan.
+  const planRequested = Boolean(job.planOnly) && (route.intent === "build" || route.intent === "change" || route.intent === "clarify" || route.intent === "deploy");
+  if (planRequested) route = { ...route, intent: "clarify", mode: "chat" };
+  // A spec is written (and its tasks run) by the agent, whatever the classifier would say.
+  if (job.specOnly || job.specTask || job.draftId) route = { ...route, intent: "change", mode: "agent" };
+  const planning = route.mode === "chat" && (planRequested || route.intent === "clarify");
   const chat = route.mode === "chat";
   // Plans without the agent are refused before anything is reserved or charged (no plan is like this
   // by default; kept so staff or a future plan can switch the agent off).
@@ -403,7 +427,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   if (!chat) {
     await addStats({ router_micro: routerCharge?.userChargeMicro ?? 0 }).catch(() => undefined);
     return runToolAgent(
-      { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", attached: attached ?? undefined, attachments: job.attachments, balanceMicro: profile.balanceMicro, hardDeadline: deadline, autonomy: job.autonomy ?? "ask", securityFix: job.securityFix, fix: job.fix, requestedModel: job.model, continuation: job.continuation },
+      { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", attached: attached ?? undefined, attachments: job.attachments, balanceMicro: profile.balanceMicro, hardDeadline: deadline, autonomy: job.autonomy ?? "ask", securityFix: job.securityFix, fix: job.fix, requestedModel: job.model, continuation: job.continuation, ...(job.draftId ? { draftId: job.draftId } : {}), ...(job.specOnly ? { spec: true } : {}), ...(job.specTask ? { specTask: true } : {}), ...(job.board ? { board: true } : {}), ...(job.displayPrompt ? { displayPrompt: job.displayPrompt } : {}) },
       route,
       model,
       priorMessages,
@@ -665,7 +689,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
         type: "GENERATION",
         sub: job.sub,
         generationId: job.generationId,
-        prompt: job.prompt.slice(0, 8000),
+        prompt: (job.displayPrompt ?? job.prompt).slice(0, 8000),
         message: parsed.message,
         files: changed,
         created: changed.filter((f) => !(f in files)),

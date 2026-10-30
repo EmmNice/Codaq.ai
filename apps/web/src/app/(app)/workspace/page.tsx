@@ -7,6 +7,7 @@ import { ArrowLeft, Bug, Check, Code2, Download, Eye, Frame, GitPullRequest, Loa
 import { agentRequestFor, applyVisualPatches, findNode, parseNodeId, VisualHistory, type PreviewSelection, type VisualPatch } from "@codaq/core/visual";
 import { VisualInspector, type InspectorEdit } from "@/components/workspace/visual-inspector";
 import { FigmaImportDialog } from "@/components/workspace/figma-import";
+import { DraftsBanner } from "@/components/workspace/drafts-banner";
 import { ProjectCheck } from "@/components/workspace/project-check";
 import { RepoPicker } from "@/components/workspace/repo-picker";
 import { importApi } from "@/lib/integrations";
@@ -26,7 +27,7 @@ import { FileTree } from "@/components/workspace/file-tree";
 import { Preview } from "@/components/workspace/preview";
 import { RunConsole } from "@/components/workspace/run-console";
 import type { ModelChoice } from "@/components/prompt/model-picker";
-import { api, ApiError, type Generation, type Project, type SecurityBlockedDetails } from "@/lib/api";
+import { api, ApiError, drafts as draftsApi, type DraftMeta, type Generation, type Project, type SecurityBlockedDetails } from "@/lib/api";
 import { takeAutostart } from "@/lib/autostart";
 import { liveParse } from "@/lib/live-parse";
 import { useBack } from "@/lib/nav";
@@ -36,9 +37,13 @@ import { CodaqSocket, type ServerMessage } from "@/lib/ws-client";
 import { confirmDialog } from "@/components/app/confirm";
 import { TaskDetails } from "@/components/workspace/task-details";
 import { can, maskChatSecrets, onlySecrets, ROLE_DESCRIPTIONS, ROLE_LABELS, SECRET_REMOVED_MESSAGE } from "@codaq/core";
-import { applyStep, isStopRequest } from "@codaq/core";
+import { applyStep, isStopRequest, listSpecs } from "@codaq/core";
 
 type FileMap = Record<string, string>;
+/** What a message asks for: a build (false), a plan (true), a spec, or running a spec's task(s). */
+type SendKind = boolean | "spec" | "specTask";
+/** safeDrafts: "Keep fixing" a draft (the task starts from its files). */
+type SendOpts = { draftId?: string; /** "Build this plan" with the steps the user edited. */ planSteps?: string[] };
 type Tab = "preview" | "code" | "console";
 /** On phones only one panel is visible at a time; "chat" is the agent conversation. */
 type MobilePane = "chat" | Tab;
@@ -51,6 +56,7 @@ const ERROR_MESSAGES: Record<string, Notice["kind"]> = {
   MODEL_NOT_IN_PLAN: "upgrade",
   SPENDING_CAP: "upgrade",
   NOTHING_TO_FIX: "info",
+  TASK_RUNNING: "info",
   SECRET_REMOVED: "info",
 };
 
@@ -114,7 +120,7 @@ function Workspace() {
   // Ask first / Autonomous and Plan mode are paid features (the server enforces it too).
   const paid = me.plan !== "FREE";
   const autonomyChosen = useAutonomyChosen();
-  const [planDefault] = usePlanDefault();
+  const [planDefault, setPlanDefault] = usePlanDefault();
   const [sendBehavior] = useSendBehavior();
   const [autoPreview] = useAutoPreview();
   const [model, setModel] = useModelChoice();
@@ -151,9 +157,20 @@ function Workspace() {
   /** True between a finished build and the preview reporting whether it runs. */
   const awaitingCheck = useRef(false);
   const autoFixRef = useRef<((problems: string[]) => void) | null>(null);
-  const sendRef = useRef<((prompt: string, model: ModelChoice, fixError?: string, auto?: boolean, securityFix?: boolean, plan?: boolean, attachments?: string[]) => Promise<void>) | null>(null);
+  const sendRef = useRef<((prompt: string, model: ModelChoice, fixError?: string, auto?: boolean, securityFix?: boolean, plan?: SendKind, attachments?: string[], planFrom?: string, opts?: SendOpts) => Promise<void>) | null>(null);
   /** Plan mode: the next message gets a plan to approve instead of a build. */
-  const [planMode, setPlanMode] = useState(() => paid && planDefault);
+  const [planMode, setPlanModeRaw] = useState(() => paid && planDefault);
+  /** Spec mode: the next message gets a spec (requirements, design, tasks) instead of a build. */
+  const [specMode, setSpecModeRaw] = useState(false);
+  // One or the other: a spec already contains its plan.
+  const setPlanMode = useCallback((on: boolean) => {
+    setPlanModeRaw(on);
+    if (on) setSpecModeRaw(false);
+  }, []);
+  const setSpecMode = useCallback((on: boolean) => {
+    setSpecModeRaw(on);
+    if (on) setPlanModeRaw(false);
+  }, []);
   /** The finished task whose Details are open. */
   const [details, setDetails] = useState<Generation | null>(null);
   // Keep a ref in sync so socket callbacks always see the latest stream state.
@@ -192,6 +209,31 @@ function Workspace() {
   const syncHistory = () => setHistoryState({ canUndo: visualHistory.current.canUndo, canRedo: visualHistory.current.canRedo });
   const [figmaOpen, setFigmaOpen] = useState(false);
 
+  // ── Drafts, live edits and the live preview (capabilities safeDrafts, liveEdits, livePreview) ──
+  const caps = me.capabilities ?? {};
+  const capsRef = useRef(caps);
+  useEffect(() => {
+    capsRef.current = caps;
+  });
+  /** Work kept aside instead of replacing the current version. */
+  const [draftList, setDraftList] = useState<DraftMeta[]>([]);
+  /** The draft whose files the preview shows instead of the current version. */
+  const [draftView, setDraftView] = useState<{ draftId: string; files: FileMap } | null>(null);
+  const [draftBusy, setDraftBusy] = useState<string | null>(null);
+  /** The running task's latest checkpoint that builds (the preview follows it while the task works). */
+  const [liveFiles, setLiveFiles] = useState<FileMap | null>(null);
+  const liveSeq = useRef(0);
+  /** Files the user edited while a task runs, and what each was before their first edit. */
+  const userEdits = useRef<FileMap>({});
+  const userEditBase = useRef<Record<string, string | undefined>>({});
+  /** Saves a pending editor change at once (before loading what a task saved, so it's never lost). */
+  const flushRef = useRef<() => Promise<void>>(async () => undefined);
+  const refreshDrafts = useCallback(async () => {
+    if (!capsRef.current.safeDrafts) return;
+    const r = await draftsApi.list(projectId).catch(() => null);
+    if (r) setDraftList(r.drafts);
+  }, [projectId]);
+
   const load = useCallback(async () => {
     const [p, g] = await Promise.all([
       api<{ project: Project; files: FileMap; active?: ActiveTask }>(`/projects/${projectId}`),
@@ -202,8 +244,9 @@ function Workspace() {
     baseFiles.current = p.files;
     setGenerations(g.generations);
     setActiveFile((cur) => (cur && cur in p.files ? cur : pickDefaultFile(Object.keys(p.files))));
+    void refreshDrafts();
     return p;
-  }, [projectId]);
+  }, [projectId, refreshDrafts]);
 
   // ── Live stream handling ─────────────────────────────────────────────
   /** Rebuilds the live view from the server's snapshot of a task that is still running. */
@@ -235,14 +278,24 @@ function Workspace() {
     [updateStream],
   );
 
+  /** A task ended: its live preview and the user's live edits (saved by now) are done with. */
+  const endLiveTask = useCallback(() => {
+    setLiveFiles(null);
+    liveSeq.current = 0;
+    userEdits.current = {};
+    userEditBase.current = {};
+  }, []);
+
   /** The task ended while this tab wasn't listening: show the saved result. */
   const settleMissed = useCallback(async () => {
     const cur = streamRef.current;
     if (!cur?.generationId) return;
     try {
+      await flushRef.current();
       await load();
     } finally {
       if (streamRef.current?.generationId === cur.generationId) {
+        endLiveTask();
         updateStream(null);
         streamText.current = "";
         setPermission(null);
@@ -253,7 +306,7 @@ function Workspace() {
       void refreshProjects();
       void refresh();
     }
-  }, [load, refresh, refreshProjects, updateStream, updateSteers]);
+  }, [load, refresh, refreshProjects, updateStream, updateSteers, endLiveTask]);
 
   const onServerMessage = useCallback(
     async (m: ServerMessage) => {
@@ -353,6 +406,20 @@ function Workspace() {
         setQuestion((q) => (q?.requestId === m.requestId ? null : q));
         return;
       }
+      if (m.type === "preview_ready") {
+        // The task's work so far builds: show it (fetched over HTTP; WebSocket frames are too small).
+        if (!capsRef.current.livePreview || m.seq <= liveSeq.current) return;
+        liveSeq.current = m.seq;
+        const { seq, generationId } = m;
+        void draftsApi
+          .get(projectId, m.draftId)
+          .then((r) => {
+            if (streamRef.current?.generationId !== generationId || seq < liveSeq.current) return;
+            setLiveFiles({ ...r.draft.files, ...userEdits.current });
+          })
+          .catch(() => undefined);
+        return;
+      }
       if (m.type === "delta") {
         streamText.current += m.text;
         if (cur.mode === "chat") {
@@ -364,6 +431,8 @@ function Workspace() {
         // Show files as they are written: base files + streamed versions.
         const merged = { ...baseFiles.current, ...parsed.files };
         for (const d of parsed.deletes) delete merged[d];
+        // What the user typed while the task works stays in the editor (the task takes it in).
+        Object.assign(merged, userEdits.current);
         setFiles(merged);
         if (parsed.writing) setActiveFile(parsed.writing);
         setChanged(new Set(Object.keys(parsed.files)));
@@ -392,6 +461,9 @@ function Workspace() {
         streamText.current = "";
         lastEvent.current = Date.now();
         updateStream(emptyStream(cur.prompt, m.continues.generationId));
+        // The next part has its own checkpoints; the last live preview stays until its first one.
+        liveSeq.current = 0;
+        await flushRef.current();
         await load().catch(() => undefined);
         return;
       }
@@ -410,9 +482,11 @@ function Workspace() {
           setNotice({ kind: "info", text: "The response hit its length limit. Ask Codaq to continue to finish the remaining files." });
         }
         // The saved turn replaces the live one (the panel hides the live copy once it is there),
-        // so the message never disappears in between.
+        // so the message never disappears in between. An edit still waiting to save goes first.
+        await flushRef.current();
         await load().catch(() => undefined);
         if (streamRef.current?.generationId === m.generationId || !streamRef.current?.generationId) {
+          endLiveTask();
           updateStream(null);
           streamText.current = "";
           updateSteers([]);
@@ -423,6 +497,8 @@ function Workspace() {
           return;
         }
         if (m.stopped || m.mode === "chat" || m.files.length === 0) return;
+        // Held as a draft: the current version still works, so there is nothing to auto-fix in it.
+        if (m.checks?.draft) return;
         // Self-healing: the preview reports build/runtime errors (see onProblems) and build errors
         // are fixed here, one automatic attempt per user request. Security findings are not: the
         // server already fixed what it could inside the task, for free; the rest is shown with a
@@ -443,12 +519,17 @@ function Workspace() {
         setSecret(null);
         updateSteers([]);
         streamText.current = "";
+        await flushRef.current();
+        endLiveTask();
         setFiles(baseFiles.current);
+        void refreshDrafts();
+        // A task that crashed keeps what it wrote before (a draft, or a saved version): show it.
+        if (m.code === "AGENT_ERROR") void load().catch(() => undefined);
         // A refused own key was already explained, with the switch button: keep that message.
         if (!byokNoticeRef.current) setNotice({ kind: ERROR_MESSAGES[m.code] ?? "error", text: m.message });
       }
     },
-    [load, refreshProjects, setBalance, updateStream, updateSteers, flushSteers, projectId, resumeFrom, settleMissed],
+    [load, refreshProjects, setBalance, setModel, updateStream, updateSteers, flushSteers, projectId, resumeFrom, settleMissed, endLiveTask, refreshDrafts],
   );
   const onServerMessageRef = useRef(onServerMessage);
   useEffect(() => {
@@ -486,7 +567,7 @@ function Workspace() {
   }, [projectId, settleMissed]);
 
   const send = useCallback(
-    async (rawPrompt: string, model: ModelChoice, fixError?: string, auto = false, securityFix = false, plan = false, attachments?: string[]) => {
+    async (rawPrompt: string, model: ModelChoice, fixError?: string, auto = false, securityFix = false, plan: SendKind = false, attachments?: string[], planFrom?: string, opts: SendOpts = {}) => {
       if (streamRef.current) return;
       // A pasted key never leaves the browser (the server checks again).
       if (onlySecrets(rawPrompt)) {
@@ -511,6 +592,8 @@ function Workspace() {
         return;
       }
       streamText.current = "";
+      endLiveTask();
+      setDraftView(null);
       // An automatic fix starts from the freshly loaded files (load() already set them).
       if (!auto) baseFiles.current = files;
       setStreamBase(baseFiles.current);
@@ -524,13 +607,13 @@ function Workspace() {
       if (autoPreview) setTab("preview");
       setMobilePane("chat");
       try {
-        await socket.current!.send({ action: "generate", projectId, prompt, model, fixError, autonomy: autonomyRef.current, ...(securityFix ? { securityFix: true } : {}), ...(plan ? { plan: true } : {}), ...(attachments?.length ? { attachments } : {}) });
+        await socket.current!.send({ action: "generate", projectId, prompt, model, fixError, autonomy: autonomyRef.current, ...(securityFix ? { securityFix: true } : {}), ...(plan === "spec" ? { spec: true } : plan === "specTask" ? { specTask: true } : plan ? { plan: true } : {}), ...(attachments?.length ? { attachments } : {}), ...(planFrom ? { planFrom } : {}), ...(planFrom && opts.planSteps?.length ? { planSteps: opts.planSteps } : {}), ...(opts.draftId ? { draftId: opts.draftId } : {}), ...(caps.buildBoard ? { board: true } : {}) });
       } catch (e) {
         updateStream(null);
         setNotice({ kind: "error", text: (e as Error).message });
       }
     },
-    [files, me.balanceMicro, projectId, updateStream, updateSteers, paid, autonomyChosen, setAutonomy, autoPreview],
+    [files, me.balanceMicro, projectId, updateStream, updateSteers, paid, autonomyChosen, setAutonomy, autoPreview, endLiveTask, caps.buildBoard],
   );
   useEffect(() => {
     sendRef.current = send;
@@ -603,10 +686,14 @@ function Workspace() {
    * Saves the whole file map, guarded by the version it was based on: the server refuses to
    * overwrite a newer save (another tab, a Codaq task). `onConflict` handles that refusal.
    */
-  const queueSave = (next: FileMap, delayMs: number, onConflict?: () => void) => {
+  const pendingSave = useRef<(() => Promise<void>) | null>(null);
+  const inflightSave = useRef<Promise<void> | null>(null);
+  const queueSave = (next: FileMap, delayMs: number, onConflict?: () => void | Promise<void>) => {
     setSaveState("dirty");
     if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(async () => {
+    const run = async () => {
+      pendingSave.current = null;
+      saveTimer.current = null;
       setSaveState("saving");
       try {
         const r = await api<{ version: number }>(`/projects/${projectId}/files`, { method: "PUT", body: { files: next, baseVersion: projectVersion.current } });
@@ -616,14 +703,63 @@ function Workspace() {
         setSaveState("saved");
       } catch (e) {
         setSaveState("dirty");
-        if (onConflict && e instanceof ApiError && e.code === "VERSION_CONFLICT") onConflict();
+        if (onConflict && e instanceof ApiError && e.code === "VERSION_CONFLICT") await onConflict();
         else setNotice({ kind: "error", text: `Couldn't save: ${(e as Error).message}` });
       }
-    }, delayMs);
+    };
+    const start = () => {
+      const p = run().finally(() => {
+        if (inflightSave.current === p) inflightSave.current = null;
+      });
+      inflightSave.current = p;
+    };
+    pendingSave.current = run;
+    saveTimer.current = setTimeout(start, delayMs);
+    flushRef.current = async () => {
+      if (pendingSave.current === run) {
+        if (saveTimer.current) clearTimeout(saveTimer.current);
+        start();
+      }
+      await inflightSave.current?.catch(() => undefined);
+    };
   };
 
+  /**
+   * liveEdits: Codaq saved its work while the user's edit was waiting, so the save was refused.
+   * Their edits go on top of Codaq's version (the user's version of a file wins, as on the server).
+   */
+  const rebaseLiveEdits = async () => {
+    const mine = { ...userEdits.current };
+    try {
+      const r = await api<{ project: Project; files: FileMap }>(`/projects/${projectId}`);
+      const both = Object.keys(mine).filter((p) => r.files[p] !== userEditBase.current[p] && r.files[p] !== mine[p]);
+      const next = { ...r.files, ...mine };
+      const s = await api<{ version: number }>(`/projects/${projectId}/files`, { method: "PUT", body: { files: next, baseVersion: r.project.version } });
+      baseFiles.current = next;
+      projectVersion.current = s.version;
+      setProject((p) => (p ? { ...p, version: s.version } : p));
+      setSaveState("saved");
+      if (both.length) setNotice({ kind: "info", text: `You and Codaq both changed ${both.join(", ")}. Your version was kept; ask Codaq again if its change there is still needed.` });
+    } catch (e) {
+      setSaveState("dirty");
+      setNotice({ kind: "error", text: `Couldn't save: ${(e as Error).message}` });
+    }
+  };
+
+  /** liveEdits: the user keeps editing while an agent task works; it takes the edits in at its next step. */
+  const liveEditable = Boolean(caps.liveEdits) && Boolean(stream) && stream?.mode !== "chat";
   const onEdit = (value: string) => {
-    if (!activeFile || stream) return;
+    if (!activeFile) return;
+    if (stream) {
+      if (!liveEditable) return;
+      // Saved onto the version the task started from, never with the task's unsaved work in it.
+      if (!(activeFile in userEditBase.current)) userEditBase.current[activeFile] = baseFiles.current[activeFile];
+      userEdits.current = { ...userEdits.current, [activeFile]: value };
+      setFiles((f) => ({ ...f, [activeFile]: value }));
+      setLiveFiles((f) => (f ? { ...f, [activeFile]: value } : f));
+      queueSave({ ...baseFiles.current, ...userEdits.current }, 1200, rebaseLiveEdits);
+      return;
+    }
     const next = { ...files, [activeFile]: value };
     setFiles(next);
     queueSave(next, 1200);
@@ -741,16 +877,69 @@ function Workspace() {
     await load();
   };
 
+  // ── Drafts (safeDrafts) ──
+  const previewDraft = async (draftId: string | null) => {
+    if (!draftId) return setDraftView(null);
+    try {
+      const r = await draftsApi.get(projectId, draftId);
+      setVisualMode(false);
+      setSelection(null);
+      setDraftView({ draftId, files: r.draft.files });
+      show("preview");
+    } catch (e) {
+      setNotice({ kind: "error", text: (e as Error).message });
+      void refreshDrafts();
+    }
+  };
+  const keepFixingDraft = (d: DraftMeta) => {
+    setDraftView(null);
+    const ask = d.kind === "failed" ? "Keep fixing this draft until its checks pass." : "Carry on with this draft from where the task stopped.";
+    void sendRef.current?.(`${ask}${d.prompt ? ` What was asked: ${d.prompt}` : ""}`, modelRef.current, undefined, false, false, false, undefined, undefined, { draftId: d.draftId });
+  };
+  const applyDraftNow = async (d: DraftMeta) => {
+    setDraftBusy(d.draftId);
+    try {
+      await flushRef.current();
+      const r = await draftsApi.apply(projectId, d.draftId);
+      setDraftView(null);
+      await load();
+      setNotice({
+        kind: "info",
+        text: `Draft applied as version ${r.version}. It isn't published.${r.conflicts.length ? ` You had changed ${r.conflicts.join(", ")} since; your version was kept.` : ""}`,
+      });
+    } catch (e) {
+      setNotice({ kind: "error", text: (e as Error).message });
+    } finally {
+      setDraftBusy(null);
+      void refreshDrafts();
+    }
+  };
+  const discardDraft = async (d: DraftMeta) => {
+    setDraftBusy(d.draftId);
+    try {
+      await draftsApi.discard(projectId, d.draftId);
+      setDraftView((v) => (v?.draftId === d.draftId ? null : v));
+    } catch (e) {
+      setNotice({ kind: "error", text: (e as Error).message });
+    } finally {
+      setDraftBusy(null);
+      void refreshDrafts();
+    }
+  };
+
   const paths = useMemo(() => Object.keys(files).sort(), [files]);
+  const specs = useMemo(() => listSpecs(files), [files]);
   // The preview only gets complete files: the one still being written keeps its previous version.
   const previewFiles = useMemo(() => {
+    if (draftView && !stream) return draftView.files;
+    if (stream && liveFiles) return liveFiles;
     const writing = stream?.writing;
     if (!writing) return files;
     const next = { ...files };
     if (writing in streamBase) next[writing] = streamBase[writing]!;
     else delete next[writing];
     return next;
-  }, [files, stream?.writing, streamBase]);
+  }, [files, stream, streamBase, liveFiles, draftView]);
   const liveBalance = Math.max(0, me.balanceMicro - (stream?.costMicro ?? 0));
 
   if (loadError) {
@@ -963,7 +1152,7 @@ function Workspace() {
             notice={notice}
             disabled={me.status !== "ACTIVE" || !canEdit}
             disabledReason={canEdit ? undefined : "Viewers can't use the AI on this project."}
-            onSend={(p, m, a) => void send(p, m, undefined, false, false, paid && planMode, a)}
+            onSend={(p, m, a) => void send(p, m, undefined, false, false, paid && specMode ? "spec" : paid && planMode, a)}
             planMode={planMode}
             onDetails={setDetails}
             onStillBroken={(g) => {
@@ -973,11 +1162,53 @@ function Workspace() {
                 modelRef.current,
               );
             }}
-            onPlanModeChange={paid ? setPlanMode : undefined}
-            onBuildPlan={(plan) => {
+            onPlanModeChange={paid ? (on) => { setPlanMode(on); setPlanDefault(on); } : undefined}
+            specMode={specMode}
+            onSpecModeChange={paid ? setSpecMode : undefined}
+            specs={specs}
+            onRunSpec={(prompt) => {
+              setSpecMode(false);
               setPlanMode(false);
-              void send(`Build this plan.\n\n${plan}`, modelRef.current);
+              void send(prompt, modelRef.current, undefined, false, false, "specTask");
             }}
+            onBuildPlan={(plan, steps) => {
+              setPlanMode(false);
+              // The server reads the approved plan by its id: the chat shows only "Build this plan."
+              void send("Build this plan.", modelRef.current, undefined, false, false, false, undefined, plan.generationId, steps?.length ? { planSteps: steps } : {});
+            }}
+            board={
+              caps.buildBoard
+                ? {
+                    onControl: (control) => {
+                      const id = streamRef.current?.generationId;
+                      if (id) void socket.current?.send({ action: "board", generationId: id, clientId: `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, control });
+                    },
+                    onRevert: (checkpointId, live) => {
+                      const id = streamRef.current?.generationId;
+                      if (live) {
+                        if (id) void socket.current?.send({ action: "board", generationId: id, clientId: `b${Date.now().toString(36)}`, control: { op: "revert", checkpointId } });
+                        return;
+                      }
+                      void api(`/projects/${projectId}/checkpoints/${checkpointId}/restore`, { method: "POST" })
+                        .then(() => load())
+                        .catch(() => setNotice({ kind: "error", text: "Couldn't revert to that checkpoint. It may have expired (checkpoints are kept for 30 days)." }));
+                    },
+                    onRejectEdit: (eventId, path, live, g) => {
+                      const id = streamRef.current?.generationId;
+                      if (live) {
+                        if (id) void socket.current?.send({ action: "board", generationId: id, clientId: `b${Date.now().toString(36)}`, control: { op: "reject_edit", eventId } });
+                        return;
+                      }
+                      if (!g?.version) return;
+                      void api(`/projects/${projectId}/revert-file`, { body: { path, version: g.version } })
+                        .then(() => load())
+                        .catch(() => setNotice({ kind: "error", text: `Couldn't undo the change to ${path}.` }));
+                    },
+                    onPreview: () => show("preview"),
+                    onPublish: can(role, "publish") ? () => setCloudOpen(true) : undefined,
+                  }
+                : undefined
+            }
             starting={starting}
             onPickRepo={role === "owner" && paths.length === 0 && !project.importedFrom?.repo ? () => setRepoPicker(true) : undefined}
             onStop={() => {
@@ -1028,9 +1259,9 @@ function Workspace() {
               if (canSend) void socket.current?.send({ action: "steer", generationId: cur.generationId, clientId: id, text });
               updateSteers([...steersRef.current, { id, text, status: canSend ? "sent" : "queued" }]);
             }}
-            onDecide={(requestId, decision) => {
+            onDecide={(requestId, decision, note) => {
               const id = streamRef.current?.generationId;
-              if (id) void socket.current?.send({ action: "permission", generationId: id, requestId, decision });
+              if (id) void socket.current?.send({ action: "permission", generationId: id, requestId, decision, ...(note ? { note } : {}) });
               setPermission(null);
             }}
             onOpenFile={(f) => {
@@ -1060,14 +1291,32 @@ function Workspace() {
           <div className="relative min-h-0 flex-1">
             <div className={cn("absolute inset-0", tab !== "preview" && "invisible")}>
               <div className="flex h-full">
-                <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 flex-1 flex-col">
+                  {caps.safeDrafts && (
+                    <DraftsBanner
+                      drafts={draftList}
+                      previewing={draftView?.draftId ?? null}
+                      busy={draftBusy}
+                      disabled={Boolean(stream) || !canEdit}
+                      onPreview={(id) => void previewDraft(id)}
+                      onKeepFixing={keepFixingDraft}
+                      onApply={(d) => void applyDraftNow(d)}
+                      onDiscard={(d) => void discardDraft(d)}
+                    />
+                  )}
+                  <div className="min-h-0 flex-1">
                   <Preview
                     files={previewFiles}
                     badge={!(me.limits.removeBadge && project?.hideBadge === true)}
                     streaming={Boolean(stream)}
-                    onProblems={onPreviewProblems}
-                    onFix={(err) => void send("Fix the errors shown in the preview so the app runs correctly.", "auto", err)}
-                    visualEdit={visualMode && canVisualEdit}
+                    // A draft's problems are the draft's: fixing them continues the draft, never a surprise fix of the current version.
+                    onProblems={draftView ? undefined : onPreviewProblems}
+                    onFix={(err) => {
+                      const d = draftView && draftList.find((x) => x.draftId === draftView.draftId);
+                      if (d) keepFixingDraft(d);
+                      else void send("Fix the errors shown in the preview so the app runs correctly.", "auto", err);
+                    }}
+                    visualEdit={visualMode && canVisualEdit && !draftView}
                     highlight={visualMode ? (selection?.id ?? null) : null}
                     onSelect={(sel: PreviewSelection, builtFrom) => setSelection({ id: sel.loc, chain: sel.chain, builtFrom })}
                     toolbar={
@@ -1100,6 +1349,7 @@ function Workspace() {
                       ) : null
                     }
                   />
+                  </div>
                 </div>
                 {visualMode && canVisualEdit && !stream && (
                   <div className="hidden lg:flex">
@@ -1143,10 +1393,11 @@ function Workspace() {
                     />
                     <span className="hidden truncate font-mono text-slate-2 md:inline">{activeFile ?? "No file selected"}</span>
                     {stream?.writing === activeFile && activeFile && <span className="text-pink">writing…</span>}
+                    {liveEditable && canEdit && <span className="hidden shrink-0 text-slate lg:inline">Codaq is working. Your edits save and it takes them in at its next step.</span>}
                   </div>
                   <div className="min-h-0 flex-1">
                     {activeFile ? (
-                      <CodeEditor path={activeFile} value={files[activeFile] ?? ""} onChange={onEdit} readOnly={Boolean(stream) || !canEdit} />
+                      <CodeEditor path={activeFile} value={files[activeFile] ?? ""} onChange={onEdit} readOnly={(Boolean(stream) && !liveEditable) || !canEdit} />
                     ) : (
                       <div className="flex h-full items-center justify-center text-sm text-slate">Select a file to view its code.</div>
                     )}

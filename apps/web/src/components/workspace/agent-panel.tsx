@@ -3,13 +3,13 @@
 import { ModelLogo } from "@/components/prompt/model-logo";
 import { formatCredits, formatElapsed, MODELS, MODES } from "@codaq/core";
 import { AttachmentChips, useAttachments } from "@/components/prompt/attachments";
-import { PlanPill, PlusMenu } from "@/components/prompt/plus-menu";
+import { ModeSwitch, PlusMenu } from "@/components/prompt/plus-menu";
 import { timeAgo } from "@/lib/time";
 import { VoiceButton } from "@/components/prompt/voice-button";
 import { useByokKeys } from "@/lib/byok";
 import { useSession } from "@/components/app/session";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, ClipboardList, Copy, Download, Hammer, GitPullRequest,
   MessageCircleQuestion,
   Zap,
@@ -34,8 +34,11 @@ import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker"
 import { useModelChoice } from "@/lib/agent-prefs";
 import { securityView, type BuildChecks, type Generation, type SecurityReport } from "@/lib/api";
 import { Markdown } from "./markdown";
-import type { TimelineItem } from "@codaq/core";
+import { boardFromTimeline, type BoardControlInput, type TimelineItem } from "@codaq/core";
 import { Timeline } from "./timeline";
+import { BuildBoardView, NowDoingBar, PlanEditor, type BoardHandlers } from "./build-board";
+import { SpecBar, SpecCard } from "./spec-card";
+import { specOfPaths, type SpecSummary } from "@codaq/core";
 
 export interface StreamState {
   generationId: string | null;
@@ -126,6 +129,11 @@ export function AgentPanel({
   onBuildPlan,
   onDetails,
   onStillBroken,
+  specMode = false,
+  onSpecModeChange,
+  specs = [],
+  onRunSpec,
+  board,
 }: {
   generations: Generation[];
   stream: StreamState | null;
@@ -148,18 +156,36 @@ export function AgentPanel({
   steers?: SteerItem[];
   permission?: PendingPermission | null;
   question?: PendingQuestion | null;
-  onDecide?: (requestId: string, decision: "approved" | "denied") => void;
+  onDecide?: (requestId: string, decision: "approved" | "denied", note?: string) => void;
+  /**
+   * The Build Board (capability buildBoard): steering a running build and acting on a finished one.
+   * Unset = the classic timeline.
+   */
+  board?: {
+    onControl: (control: BoardControlInput) => void;
+    onRevert: (checkpointId: string, live: boolean) => void;
+    onRejectEdit: (eventId: string, path: string, live: boolean, g?: Generation) => void;
+    onPreview: () => void;
+    onPublish?: () => void;
+  };
   secret?: PendingSecret | null;
   /** value null = skip. */
   onSecret?: (requestId: string, value: string | null) => void;
   /** Plan mode: Codaq replies with a plan to approve; nothing changes until "Build this plan". */
   planMode?: boolean;
   onPlanModeChange?: (on: boolean) => void;
-  onBuildPlan?: (plan: string) => void;
+  onBuildPlan?: (plan: Generation, steps?: string[]) => void;
   /** Details of a finished task: its steps and the changes it made. */
   onDetails?: (g: Generation) => void;
   /** After a bug fix: "Still broken" sends Codaq back with the evidence (Debug mode follow-up). */
   onStillBroken?: (g: Generation) => void;
+  /** Spec mode (paid): Codaq writes requirements, design and tasks under .codaq/specs/; nothing else changes. */
+  specMode?: boolean;
+  onSpecModeChange?: (on: boolean) => void;
+  /** The project's specs (from its files), for the spec cards and the next-task bar. */
+  specs?: SpecSummary[];
+  /** Runs a spec task (the prompt is built by @codaq/core runTaskPrompt / runAllTasksPrompt). */
+  onRunSpec?: (prompt: string) => void;
 }) {
   const { me } = useSession();
   // Own API keys appear in the picker on paid plans (the server enforces the plan too).
@@ -168,14 +194,31 @@ export function AgentPanel({
   const canBuild = me.limits?.agent !== false;
   // Paid plans get the clean conversation layout: plain replies on the page, quiet user messages,
   // the agent's steps folded away (like a code assistant), instead of chat bubbles.
-  // One clean layout for everyone (like Replit). Thought/Tools cards and Plan mode are paid features.
+  // One clean layout for everyone. Thought/Tools cards and Plan mode are paid features.
   const clean = true;
   const paid = me.plan !== "FREE";
   const [prompt, setPrompt] = useState("");
   // Remembered across refreshes, so a chosen model doesn't snap back to Auto.
   const [model, setModel] = useModelChoice();
   const scroller = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const focusInput = useCallback(() => input.current?.focus(), []);
   const busy = Boolean(stream);
+  // The live board, from the running task's timeline (its "event" items).
+  const liveBoard = board && stream?.timeline ? boardFromTimeline(stream.timeline) : null;
+  const handlersFor = (g: Generation | null, latest: boolean): BoardHandlers | undefined => {
+    if (!board) return undefined;
+    const live = g === null;
+    return {
+      live,
+      onPlanChange: live ? (steps) => board.onControl({ op: "plan", steps }) : undefined,
+      onDecide: live ? onDecide : undefined,
+      onRevert: live || (latest && !stream) ? (id) => board.onRevert(id, live) : undefined,
+      onRejectEdit: live || (latest && !stream && g?.version) ? (id, path) => board.onRejectEdit(id, path, live, g ?? undefined) : undefined,
+      onEditFile: onOpenFile,
+      ...(latest && !stream ? { onPreview: board.onPreview, onPublish: board.onPublish, onContinue: focusInput } : {}),
+    };
+  };
   const attach = useAttachments();
 
   // Follow new output only while you're at the bottom. Scroll up to read and it stays put
@@ -264,7 +307,8 @@ export function AgentPanel({
               <PlanCard
                 clean={clean}
                 plan={g.message}
-                onBuild={i === generations.length - 1 && !stream && canBuild && onBuildPlan ? () => onBuildPlan(g.message) : undefined}
+                onBuild={i === generations.length - 1 && !stream && canBuild && onBuildPlan ? (steps) => onBuildPlan(g, steps) : undefined}
+                editable={Boolean(board)}
                 onEdit={i === generations.length - 1 && !stream ? () => setPrompt("Change the plan: ") : undefined}
               />
             ) : (
@@ -282,6 +326,7 @@ export function AgentPanel({
               onOpenFile={onOpenFile}
               steps={paid ? g.steps : undefined}
               timeline={paid ? g.timeline : undefined}
+              boardHandlers={handlersFor(g, i === generations.length - 1)}
               footer={
                 <ReplyFooter
                   g={g}
@@ -292,6 +337,19 @@ export function AgentPanel({
             />
             )}
             {g.intent === "debug" && i === generations.length - 1 && !stream && onStillBroken && <DebugCheck onStillBroken={() => onStillBroken(g)} />}
+            {g.intent === "spec" &&
+              (() => {
+                const spec = specs.find((s) => s.name === specOfPaths(g.files));
+                const latest = i === generations.length - 1 && !stream;
+                return spec ? (
+                  <SpecCard
+                    spec={spec}
+                    onOpenFile={onOpenFile}
+                    onRun={latest && canBuild && onRunSpec ? onRunSpec : undefined}
+                    onEdit={latest && onSpecModeChange ? () => (onSpecModeChange(true), setPrompt(`Change the ${spec.name} spec: `)) : undefined}
+                  />
+                ) : null;
+              })()}
           </Turn>
           ),
         )}
@@ -307,7 +365,8 @@ export function AgentPanel({
             <AgentReply
               clean={clean}
               live
-              timeline={stream.timeline}
+              timeline={paid ? stream.timeline : undefined}
+              boardHandlers={handlersFor(null, true)}
               status={
                 stream.stopping
                   ? "Stopping…"
@@ -344,7 +403,7 @@ export function AgentPanel({
                 </span>
               </div>
             ))}
-            {permission && (
+            {permission && !liveBoard?.waiting.some((e) => e.details?.approval?.requestId === permission.requestId) && (
               <div role="alertdialog" aria-label="Permission needed" className="rounded-xl border border-warning/40 bg-warning/10 p-3.5 text-sm">
                 <p className="flex items-center gap-1.5 font-medium text-white">
                   <ShieldAlert className="size-4 text-warning" /> Codaq needs your permission
@@ -415,9 +474,28 @@ export function AgentPanel({
       )}
       </div>
 
-      {busy && clean && stream && (
+      {busy && clean && stream && liveBoard && (
+        <NowDoingBar
+          board={liveBoard}
+          stopping={stream.stopping}
+          onPause={() => board!.onControl({ op: "pause" })}
+          onResume={() => board!.onControl({ op: "resume" })}
+          onStop={onStop}
+        />
+      )}
+      {busy && clean && stream && !liveBoard && (
         <WorkingBar stream={stream} onStop={onStop} />
       )}
+      {!busy &&
+        (() => {
+          // The spec the conversation last worked on, else the first one with open tasks.
+          const recent = [...generations].reverse().map((g) => specOfPaths(g.files)).find(Boolean);
+          const spec = specs.find((s) => s.name === recent && s.next) ?? specs.find((s) => s.next);
+          const last = generations.at(-1);
+          // The latest reply's own card already offers it.
+          if (!spec || (last?.intent === "spec" && specOfPaths(last.files) === spec.name)) return null;
+          return <SpecBar spec={spec} onRun={canBuild && !disabled ? onRunSpec : undefined} onOpen={() => onOpenFile(`${spec.dir}tasks.md`)} />;
+        })()}
       <form
         className="p-3"
         onSubmit={(e) => {
@@ -443,6 +521,7 @@ export function AgentPanel({
             Message Codaq
           </label>
           <textarea
+            ref={input}
             id="agent-prompt"
             rows={2}
             value={prompt}
@@ -455,23 +534,37 @@ export function AgentPanel({
                 submit();
               }
             }}
-            placeholder={disabled && disabledReason ? disabledReason : busy ? (question ? "Type your answer…" : "Message Codaq while it works…") : planMode ? "What should we plan?" : !canBuild ? "Ask Codaq a question…" : generations.length ? "Ask for a change…" : "Describe your app…"}
+            placeholder={disabled && disabledReason ? disabledReason : busy ? (question ? "Type your answer…" : "Message Codaq while it works…") : specMode ? "Describe the feature to spec…" : planMode ? "What should we plan?" : !canBuild ? "Ask Codaq a question…" : generations.length ? "Ask for a change…" : "Describe your app…"}
             className="block w-full resize-none bg-transparent px-1.5 py-1 text-base text-white sm:text-[15px] outline-none placeholder:text-slate focus-visible:outline-none"
           />
-          <div className="mt-1.5 flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
+          <div className="mt-1.5 flex items-center justify-between gap-1.5">
+            {/* Gives way first on a narrow screen: the model name truncates; the mode pill and send stay whole. */}
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
               <PlusMenu
                 disabled={disabled}
                 onFiles={busy ? undefined : (f) => void attach.add(f)}
                 attachDisabled={attach.items.length >= 4}
-                planMode={planMode}
-                onPlanModeChange={busy ? undefined : onPlanModeChange}
+
                 onRepo={busy || !onPickRepo || generations.length > 0 ? undefined : onPickRepo}
               />
               <ModelPicker value={model} onChange={setModel} direction="up" modes={me.modes} models={me.models} byok={byokKeys ?? undefined} currentPlan={me.plan} />
-              {planMode && onPlanModeChange && !busy && <PlanPill onOff={() => onPlanModeChange(false)} />}
+              {onPlanModeChange && (
+                <ModeSwitch
+                  mode={specMode ? "spec" : planMode ? "plan" : "build"}
+                  disabled={busy || disabled}
+                  specs={Boolean(onSpecModeChange)}
+                  onChange={(m) => {
+                    if (m === "plan") onPlanModeChange(true);
+                    else if (m === "spec") onSpecModeChange?.(true);
+                    else {
+                      onPlanModeChange(false);
+                      onSpecModeChange?.(false);
+                    }
+                  }}
+                />
+              )}
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
             <VoiceButton disabled={disabled} onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />
             {busy ? (
               <div className="flex items-center gap-1.5">
@@ -524,7 +617,7 @@ function Turn({ prompt, children, clean, meta }: { prompt: string; children: Rea
   );
 }
 
-/** Long messages (a pasted brief, "Build this plan" with the plan) fold after a few lines. */
+/** Long messages (a pasted brief) fold after a few lines. */
 function LongText({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   const long = text.length > 420 || text.split("\n").length > 8;
@@ -547,7 +640,7 @@ function modelLabel(id?: string): string {
 }
 
 /**
- * Under each reply: "Copy · more ›" (like Replit). "more" opens the details that used to stack
+ * Under each reply: "Copy · more ›". "more" opens the details that used to stack
  * under every message: credits used, time, the task's Details and Restore.
  */
 function ReplyFooter({ g, onDetails, onRestore }: { g: Generation; onDetails?: () => void; onRestore?: () => void }) {
@@ -624,21 +717,60 @@ function DebugCheck({ onStillBroken }: { onStillBroken: () => void }) {
 }
 
 /** A plan from Plan mode: review it, then build it with one tap. */
-function PlanCard({ plan, onBuild, onEdit, clean }: { plan: string; onBuild?: () => void; onEdit?: () => void; clean?: boolean }) {
+/** The steps of a Plan-mode reply ("- step" / "1. step" lines), for editing before the build. */
+function planStepLines(plan: string): string[] {
+  return plan
+    .split("\n")
+    .map((l) => l.match(/^\s*(?:[-*•]|\d+[.)])\s+(.+)$/)?.[1]?.replace(/\*\*/g, "").trim() ?? "")
+    .filter((l) => l.length > 2)
+    .slice(0, 20);
+}
+
+function PlanCard({ plan, onBuild, onEdit, clean, editable }: { plan: string; onBuild?: (steps?: string[]) => void; onEdit?: () => void; clean?: boolean; editable?: boolean }) {
+  const [editing, setEditing] = useState(false);
+  const [edited, setEdited] = useState<string[] | null>(null);
+  const lines = planStepLines(plan);
   return (
     <div className={cn("overflow-hidden rounded-xl border", clean ? "border-white/10 bg-white/[0.03]" : "border-pink/30 bg-pink/[0.04]")}>
       <p className="flex items-center gap-2 border-b border-white/[0.06] px-4 py-2.5 text-xs font-medium text-slate-2">
         <ClipboardList className="size-3.5 text-pink" /> Plan
         <span className="ml-auto text-[11px] font-normal text-slate">Nothing is built until you say so</span>
       </p>
-      <div className="px-4 py-3">
-        <Markdown text={plan} className="space-y-2.5 text-[14.5px] leading-relaxed break-words text-white/85" />
-      </div>
-      {(onBuild || onEdit) && (
+      {editing ? (
+        <PlanEditor
+          initial={(edited ?? lines).map((title) => ({ title }))}
+          saveLabel="Save steps"
+          hint="Edit, reorder, add or delete steps. Codaq builds them in this order."
+          onCancel={() => setEditing(false)}
+          onSave={(steps) => {
+            setEdited(steps.map((s) => s.title));
+            setEditing(false);
+          }}
+        />
+      ) : edited ? (
+        <div className="px-4 py-3">
+          <p className="mb-1.5 text-[11px] text-slate">Steps (edited by you)</p>
+          <ol className="list-decimal space-y-1 pl-5 text-[14px] text-white/85">
+            {edited.map((t, i) => (
+              <li key={i} className="break-words">{t}</li>
+            ))}
+          </ol>
+        </div>
+      ) : (
+        <div className="px-4 py-3">
+          <Markdown text={plan} className="space-y-2.5 text-[14.5px] leading-relaxed break-words text-white/85" />
+        </div>
+      )}
+      {(onBuild || onEdit) && !editing && (
         <div className="flex flex-wrap gap-2 border-t border-white/[0.06] px-4 py-3">
           {onBuild && (
-            <button type="button" onClick={onBuild} className="btn-primary px-3.5 py-1.5 text-xs">
+            <button type="button" onClick={() => onBuild(edited ?? undefined)} className="btn-primary px-3.5 py-1.5 text-xs">
               <Hammer className="size-3.5" /> Build this plan
+            </button>
+          )}
+          {onBuild && editable && lines.length > 0 && (
+            <button type="button" onClick={() => setEditing(true)} className="btn-outline px-3.5 py-1.5 text-xs">
+              Edit steps
             </button>
           )}
           {onEdit && (
@@ -690,7 +822,7 @@ function WorkingBar({ stream, onStop }: { stream: StreamState; onStop: () => voi
 }
 
 /**
- * Paid plans: what Codaq did, like Kiro's "Thought + Tools (N)" cards. One folded card per task:
+ * Paid plans: what Codaq did, as "Thought + Tools (N)" cards. One folded card per task:
  * live it shows the current step in italics with "Thinking (N)"; finished, "Tools (N)". Open it for
  * every step. Never code or raw output.
  */
@@ -700,14 +832,14 @@ function Steps({ lines, live, clean }: { lines: string[]; live?: boolean; clean?
   const last = lines[lines.length - 1]!.replace(/^[+!?]\s*/, "");
   const reads = lines.filter((l) => /^\+?\s*(Reading|Searching|Looking|Checking|Testing|Choosing)/i.test(l.replace(/^[+!?]\s*/, ""))).length;
   return (
-    <div className={cn("overflow-hidden rounded-lg", clean ? "border-l-2 border-violet-400/70 bg-white/[0.04]" : "border border-line-soft bg-obsidian/60")}>
+    <div className={cn("overflow-hidden rounded-lg", clean ? "border-l-2 border-pink/70 bg-white/[0.04]" : "border border-line-soft bg-obsidian/60")}>
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[13px] text-slate-2 hover:text-white">
-        <Sparkles className={cn("size-3.5 shrink-0 text-violet-300", live && "animate-pulse")} />
+        <Sparkles className={cn("size-3.5 shrink-0 text-pink", live && "animate-pulse")} />
         <span className={cn("min-w-0 flex-1 truncate", live && "italic text-white/80")}>{live ? last : ""}</span>
-        <span className="shrink-0 text-xs text-violet-300">
+        <span className="shrink-0 text-xs text-pink">
           {live ? `Thinking (${lines.length})` : reads ? `Thought (${reads}) + Tools (${lines.length - reads})` : `Tools (${lines.length})`}
         </span>
-        <ChevronDown className={cn("size-3.5 shrink-0 text-violet-300 transition", !open && "-rotate-90")} />
+        <ChevronDown className={cn("size-3.5 shrink-0 text-pink transition", !open && "-rotate-90")} />
       </button>
       {open && (
         <ul className="max-h-64 space-y-1 overflow-y-auto border-t border-white/[0.06] px-3 py-2">
@@ -747,7 +879,10 @@ function AgentReply({
   steps,
   showTools,
   timeline,
+  boardHandlers,
 }: {
+  /** The Build Board's actions; with them, a timeline that has board events is drawn as the board. */
+  boardHandlers?: BoardHandlers;
   /** Saved steps of a finished task (paid plans see them as a Tools card). */
   steps?: string[];
   /** The task timeline (narration, reasoning, tools); replaces the older steps card when present. */
@@ -771,6 +906,8 @@ function AgentReply({
   onSecurityFix?: () => void;
 }) {
   const activityLines = (activity ?? "").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("<"));
+  // Saved builds keep their board even if the stage later turns it off (read-only then).
+  const board = timeline ? boardFromTimeline(timeline) : null;
   return (
     <div className={cn("flex items-start", clean ? "flex-col gap-1.5" : "gap-2.5")}>
       {clean ? (
@@ -791,7 +928,9 @@ function AgentReply({
         {/* What the agent is doing: its narration, then "Thought + Tools" cards (open a tool to see
             the code, diff or output). The agent's own plan is never shown. Older tasks without a
             timeline keep their one-line steps card. */}
-        {timeline && timeline.length > 0 ? (
+        {board ? (
+          (live ? showTools : true) && <BuildBoardView board={board} handlers={boardHandlers ?? { live: false }} />
+        ) : timeline && timeline.length > 0 ? (
           (live ? showTools : true) && <Timeline items={timeline} live={live} clean={clean} />
         ) : (
           <>
@@ -802,9 +941,9 @@ function AgentReply({
 
         {/* No file names or code in the conversation: builders see what changed in words; files are in Details and Code. */}
 
-        {message && <Markdown text={message} className={cn("space-y-2.5 text-[15px] leading-relaxed break-words", clean ? "text-white/85" : "text-slate-2")} />}
+        {message && !board?.summary && <Markdown text={message} className={cn("space-y-2.5 text-[15px] leading-relaxed break-words", clean ? "text-white/85" : "text-slate-2")} />}
 
-        {checks && <BuildCheckBadge checks={checks} />}
+        {checks?.build && !board?.summary && <BuildCheckBadge checks={checks} />}
         {checks?.featureTest && checks.featureTest.results.length > 0 && <FeatureTestBadge results={checks.featureTest.results} />}
         {checks?.designs && checks.designs.length > 0 && <DesignsCard designs={checks.designs} />}
         {security && <SecurityBadge report={security} onFix={onSecurityFix} />}
