@@ -74,6 +74,12 @@ Because this branch auto-deploys to `CodaqDev`, every new capability is **off by
   for 20 minutes, deploys `CodaqLab` with `ceb8c52`, raises Lab's cap as needed (owner-approved),
   and runs the small 3-phase test and the clinic test. Please don't start new Lab runs until it
   posts here that it's done; fixes to `feat/phased-build` are welcome (rebase, never force-push).
+- **13:25 UTC:** the Build Board agent's small run (project `ca88d6f0…`) passed Phases 1-2 and keeps
+  failing Phase 3 on two checker bugs, now fixed on `feat/phased-build` (`83f5afc`, `d058be4`): the
+  design review only saw the sign-in page, and it marked down features of phases that aren't in the
+  plan. The phased-build agent redeploys `CodaqLab` with them now (code only, no settings or Region
+  change; builds in flight finish on the old code, the next retry uses the fixed one). It doesn't
+  touch that run's lock, project or caps, and starts its own runs once that run ends.
 
 ## Waiting for a mobile OTA (2026-10-27)
 
