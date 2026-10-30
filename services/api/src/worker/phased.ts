@@ -113,7 +113,12 @@ Every table with its columns and relations (the foundation creates them; later p
 ## Pages and routes
 Every page with its route, and which phase builds it.
 ## Key decisions
-Stack, data storage, roles and permissions, anything the user asked for.
+Stack, data storage, roles and permissions, anything the user asked for. Always include "Preview and
+testing": the app must work in Codaq's preview, which has no server, through the in-browser demo
+backend (add_module mobile-web: api() calls go to demoRoute handlers when API_URL is empty; sign-in
+with auth-otp and registerAuthDemo, code 123456, or an equivalent demo sign-in). Write the exact demo
+sign-in steps for each role here (e.g. "Admin: phone 0800 000 0001, code 123456"), so Codaq's visitor
+tester and the owner can sign in.
 ## Phase log
 (empty: Codaq adds a summary here as each phase passes its tests)
 
@@ -129,6 +134,9 @@ ${done.length ? `Already built and tested: ${done.map((p) => `Phase ${p.n} ${p.t
 ${PHASED_SPEC} below is the project's memory (goal, schema, routes, decisions, what earlier phases built). Follow it instead of guessing; read the files you need before changing them.
 Rules:
 - Build ONLY Phase ${phase.n}. Don't start later phases, even small parts of them.
+- The preview has no server: every endpoint this phase adds or uses also gets an in-browser demo handler
+  (demoRoute with demoTable data, using the same rules as the server), and sign-in works with the demo
+  sign-in in Key decisions.${done.length ? "" : " This first phase sets that up: add_module mobile-web and auth-otp (registerAuthDemo), seed one demo user per role, and write their sign-in steps under Key decisions."} Codaq's visitor tester uses the app exactly like that, and a feature that only works against the real server counts as not working.
 - When it's built, check it works: the build passes, the app loads, this phase's forms and pages work, its endpoints respond, and the earlier phases' features still work.
 - Update ${PHASED_SPEC} before you finish: the database schema, pages and routes and key decisions as they now are. Don't tick the phase and don't write its Phase log entry: Codaq does both after its own tests pass.
 - Finish with a <summary> of one to three plain sentences: what this phase added and what to try.)
@@ -144,7 +152,8 @@ export function phaseTestRequest(goal: string, phase: Phase, phases: Phase[], sp
   // The tester needs what a real user would be told: demo sign-in details and other key decisions
   // (live: without them it couldn't sign in and reported every feature behind sign-in as broken).
   const decisions = spec.match(/##\s+key decisions\s*\n([\s\S]*?)(\n##\s|$)/i)?.[1]?.trim().slice(0, 1200) ?? "";
-  return `${goal}\nBuilt so far (test all of these):\n${upTo.map((p) => `- ${p.title}${p.detail ? `: ${p.detail}` : ""}`).join("\n")}${decisions ? `\n\nKey decisions (includes any demo sign-in details to use):\n${decisions}` : ""}`;
+  const later = phases.filter((p) => p.n > phase.n);
+  return `${goal}\nBuilt so far (test all of these):\n${upTo.map((p) => `- ${p.title}${p.detail ? `: ${p.detail}` : ""}`).join("\n")}${later.length ? `\nNot built yet (later phases; don't test them): ${later.map((p) => p.title).join(", ")}.` : ""}${decisions ? `\n\nKey decisions (includes the demo sign-in details to use):\n${decisions}` : ""}`;
 }
 
 export const goalOf = (spec: string) => spec.match(/##\s+goal\s*\n([\s\S]*?)(\n##\s|$)/i)?.[1]?.trim().slice(0, 600) ?? "";
