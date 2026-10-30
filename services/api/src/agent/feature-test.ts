@@ -41,6 +41,7 @@ You get the user's request and the app's planned features. Pick the 3-6 features
 2. Judge from what is visible afterwards whether the feature REALLY did its job: results changed, an item appeared in the cart, a detail page opened with the right content, a confirmation showed, the count went up. Looking right is not enough; it must react correctly.
 3. If an action failed because you guessed wrong, try once more with the controls list; don't blame the app for your own wrong selector.
 Ignore purely decorative things and things that need real payment, email or third-party accounts.
+Sign-in: the preview runs the app with an in-browser demo backend. Use the demo sign-in details given in the request (for example a phone number and the code 123456); a demo OTP code counts as working sign-in, not a third-party account. Every try starts from a fresh page with empty storage, so start each try that needs an account with the sign-in actions. Only test the features the request says are built.
 When you're done, call report once with every feature you tested. Be honest and specific: "Searching 'goblin' still shows all 8 stories" is useful; "search broken" is not.`;
 
 const TOOLS: Tool[] = [

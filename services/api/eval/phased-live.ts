@@ -135,7 +135,7 @@ if (STEP === "run") {
   // One live run on Lab at a time (docs/COORDINATION.md): the lock is held across rounds (a 45-minute
   // lease, renewed every minute while a round runs) and released by STEP=final.
   const lock = new TestLock(h.out.TableName!, "phased-clinic", r.lockOwner);
-  await lock.acquire(60_000);
+  await lock.acquire(Number(process.env.LOCK_WAIT_MS ?? 60_000));
   if (r.lockOwner !== lock.owner) {
     r.lockOwner = lock.owner;
     save(r);
@@ -311,6 +311,7 @@ if (STEP === "status" || STEP === "final") {
   const phaseRuns = g.filter((x) => x.intent === "phase");
   console.log(`[${new Date().toISOString()}] ${phases.filter((p) => p.done).length}/${phases.length} phases done; state=${item?.status} current=${item?.current} mode=${item?.mode} total=$${((item?.totalMicro ?? 0) / 1e6).toFixed(2)}; phase runs=${phaseRuns.length}`);
   for (const r of phaseRuns) console.log(`  - ${r.prompt}: passed=${r.phase?.passed} tests=${JSON.stringify(r.phase?.tests ?? [])} cost=$${((r.phase?.costMicro ?? 0) / 1e6).toFixed(2)}`);
+  if (process.env.FT) for (const r of phaseRuns.slice(-Number(process.env.FT))) console.log(`  # ${r.createdAt} ${JSON.stringify(r.checks?.featureTest ?? null).slice(0, 2500)}`);
   if (process.env.VERBOSE) for (const r of g.slice(-6)) console.log(`  * ${r.createdAt} ${r.intent} ${r.status ?? ""} ${String(r.message ?? r.error ?? "").replace(/\s+/g, " ").slice(0, 500)}`);
   if (STEP === "final") {
     const since = s.startedAt ? Date.parse(s.startedAt) - 60_000 : Date.now() - 6 * 3600_000;
