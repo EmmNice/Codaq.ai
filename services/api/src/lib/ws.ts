@@ -43,7 +43,7 @@ export type ServerMessage =
       };
       intent?: string;
     }
-  | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number }
+  | { type: "error"; generationId?: string; code: string; message: string; draftId?: string; balanceMicro?: number }
   | { type: "balance"; balanceMicro: number }
   /** The customer's own API key (BYOK) was refused: out of credit, revoked, no permission. */
   | { type: "byok_problem"; generationId: string; provider: string; code: string; message: string }
@@ -64,6 +64,8 @@ export type ServerMessage =
   /** Ask first (capability askBusinessDetails): name, address, phone… with a countdown before placeholders. */
   | { type: "details_request"; generationId: string; requestId: string; fields: { key: string; label: string; hint: string; value: string }[]; seconds: number; expiresAt: string }
   | { type: "details_resolved"; generationId: string; requestId: string; outcome: "provided" | "skipped" | "timeout" }
+  /** livePreview: the task's latest checkpoint builds; the editor fetches it (GET /projects/{id}/drafts/{draftId}). */
+  | { type: "preview_ready"; generationId: string; draftId: string; seq: number }
   /** Answer to {action:"subscribe"}: the task running on the project, so far. */
   | {
       type: "resume";
@@ -105,10 +107,20 @@ export async function send(connectionId: string, msg: ServerMessage): Promise<bo
   const results = await Promise.all(
     to.map(async (c) => {
       const delivered = await sendTo(c, msg);
-      if (!delivered) markGone(generationId, c);
+      if (!delivered) {
+        // A connection API Gateway calls gone gets nothing more from this task. Logged, so a client
+        // that missed the end of a task can be traced (eval board-gates "stuck", 2026-10-30).
+        console.log(JSON.stringify({ event: "WS_GONE", generationId, connectionId: c, type: msg.type }));
+        markGone(generationId, c);
+      }
       return delivered;
     }),
   );
+  // The end of a task: who it reached. A "done" that reached nobody is recovered by the clients'
+  // watchdog (they reload the saved task), but should be rare.
+  if (msg.type === "done" || msg.type === "error") {
+    console.log(JSON.stringify({ event: "WS_FINAL", generationId, type: msg.type, targets: to.length, delivered: results.filter(Boolean).length, origin: connectionId, originTargeted: to.includes(connectionId), bytes: JSON.stringify(msg).length }));
+  }
   await record(msg as { type: string; generationId: string }).catch((e) => console.warn("live record failed", (e as Error).name));
   return results.some(Boolean);
 }

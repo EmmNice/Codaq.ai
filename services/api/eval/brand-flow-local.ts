@@ -2,7 +2,7 @@
  * The website → pitch deck → launch graphics flow, run with the real agent loop, tools, prompt and
  * models, locally (no deploy): a real browser renders and checks the app and the designs.
  *   CHROMIUM_PATH=... npx tsx eval/brand-flow-local.ts
- * Writes every render to $OUT (default /projects/sandbox/logs/brand-flow) for a look.
+ * Writes every render to $OUT (default eval/results/artifacts/brand-flow) for a look.
  * Not covered here: the deployed worker's wiring, paid image generation, the workspace container.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -16,11 +16,12 @@ import { TOOL_AGENT_SYSTEM_PROMPT } from "../src/agent/tool-prompt.js";
 import type { FileMap, ToolContext } from "../src/agent/tools.js";
 import { buildApp } from "@codaq/core/preview";
 import { bedrock } from "../src/lib/bedrock.js";
+import { artifactDir } from "./artifacts.js";
 
 /** Same as worker/agent-run.ts withToday (not imported: that module needs a deployed stage's settings). */
 const withToday = (text: string, now = new Date()) => `${text}\n\n(Today is ${now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}.)`;
 
-const OUT = process.env.OUT ?? "/projects/sandbox/logs/brand-flow";
+const OUT = process.env.OUT ?? artifactDir("brand-flow");
 mkdirSync(OUT, { recursive: true });
 const MODEL = getModel(process.env.MODEL ?? "claude-sonnet-4-6");
 const PROMPTS = ["Build a website for my coffee brand.", "Turn this into a pitch deck.", "Now create launch graphics in the same style."];

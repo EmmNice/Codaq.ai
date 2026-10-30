@@ -61,6 +61,7 @@ import { activeTask } from "../lib/live.js";
 import { maskChatSecrets } from "@codaq/core";
 import { capability, CLIENT_CAPABILITIES } from "../lib/env.js";
 import { getAppDatabase, MAX_DATABASES } from "../lib/app-db.js";
+import { applyDraft, s3Drafts } from "../lib/drafts.js";
 
 const CreateProject = z.object({
   name: z.string().trim().min(1).max(80),
@@ -553,6 +554,64 @@ export const main = handler(async (event: AuthedEvent) => {
         database: db && db.sub === a.ownerSub ? { engine: "Codaq Database (PostgreSQL)", host: db.host, createdAt: db.createdAt } : null,
         included: MAX_DATABASES[owner?.plan ?? "FREE"] ?? 1,
       });
+    }
+    // ── Drafts (capability safeDrafts): kept work that isn't the current version ──
+    case "GET /projects/{projectId}/drafts": {
+      if (!capability("safeDrafts") && !capability("livePreview")) return json(200, { drafts: [] });
+      await projectAccess(me.sub, id!);
+      // Checkpoints of running tasks are the live preview's business, not a list of drafts.
+      return json(200, { drafts: (await s3Drafts.list(id!)).filter((d) => d.kind !== "checkpoint") });
+    }
+    case "GET /projects/{projectId}/drafts/{draftId}": {
+      const a = await projectAccess(me.sub, id!);
+      const d = await s3Drafts.get(a.ownerSub, id!, String(event.pathParameters?.draftId));
+      if (!d) throw new HttpError(404, "DRAFT_NOT_FOUND");
+      return json(200, { draft: d });
+    }
+    case "POST /projects/{projectId}/drafts/{draftId}/apply": {
+      const a = await projectWith(me.sub, id!, "edit");
+      const draftId = String(event.pathParameters?.draftId);
+      const r = await applyDraft(a.ownerSub, id!, draftId, {
+        drafts: s3Drafts,
+        current: async () => ({ version: (await getProject(a.ownerSub, id!)).version, files: await getFiles(a.ownerSub, id!) }),
+        versionFiles: (v) => getVersionFiles(a.ownerSub, id!, v),
+        save: (files, expectedVersion) => saveVersion(a.ownerSub, id!, files, { expectedVersion, model: "draft" }),
+        validate: validateFiles,
+        isConflict: (e) => e instanceof VersionConflictError,
+      });
+      await audit({ actor: me.sub, action: "DRAFT_APPLY", target: id!, details: { draftId, version: r.version, conflicts: r.conflicts } });
+      return json(200, r);
+    }
+    case "DELETE /projects/{projectId}/drafts/{draftId}": {
+      const a = await projectWith(me.sub, id!, "edit");
+      await s3Drafts.remove(a.ownerSub, id!, String(event.pathParameters?.draftId));
+      return json(200, { ok: true });
+    }
+    // Build Board "Revert to here" after the task ended: the project becomes the step checkpoint
+    // (a new version; nothing is lost, the current version stays in history). Code only.
+    case "POST /projects/{projectId}/checkpoints/{draftId}/restore": {
+      const a = await projectWith(me.sub, id!, "edit");
+      const draftId = String(event.pathParameters?.draftId);
+      if (!/^step-[\w-]{4,80}$/.test(draftId)) throw new HttpError(400, "INVALID_CHECKPOINT");
+      const cp = await s3Drafts.get(a.ownerSub, id!, draftId);
+      if (!cp || cp.kind !== "step" || cp.projectId !== id) throw new HttpError(404, "CHECKPOINT_NOT_FOUND");
+      const version = await saveVersion(a.ownerSub, id!, cp.files, { model: "checkpoint" });
+      await audit({ actor: me.sub, action: "CHECKPOINT_RESTORE", target: id!, details: { draftId, version } });
+      return json(200, { version });
+    }
+    // Build Board "Reject this change" after the task ended: one file goes back to how it was
+    // before that task (the version before the task's own), everything else stays.
+    case "POST /projects/{projectId}/revert-file": {
+      const a = await projectWith(me.sub, id!, "edit");
+      const { path, version: v } = parseBody(event, z.object({ path: z.string().min(1).max(300), version: z.number().int().min(1) }));
+      if (v > a.project.version) throw new HttpError(400, "INVALID_VERSION");
+      const [before, current] = await Promise.all([getVersionFiles(a.ownerSub, id!, v - 1), getFiles(a.ownerSub, id!)]);
+      const next = { ...current };
+      if (path in before) next[path] = before[path]!;
+      else delete next[path];
+      if (next[path] === current[path] && (path in next) === (path in current)) return json(200, { version: a.project.version, unchanged: true });
+      const version = await saveVersion(a.ownerSub, id!, next);
+      return json(200, { version });
     }
     case "POST /projects/{projectId}/restore/{version}": {
       const a = await projectWith(me.sub, id!, "edit");

@@ -8,6 +8,11 @@
  */
 import { chromium } from "playwright";
 import { Harness } from "../../../services/api/eval/harness";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+
+/** Screenshots go to apps/web/scripts/output/ (gitignored). */
+const artifact = (name: string) => (mkdirSync(join(process.cwd(), "scripts", "output"), { recursive: true }), join(process.cwd(), "scripts", "output", name));
 
 const h = new Harness(process.env.STACK ?? "CodaqLab");
 const fail: string[] = [];
@@ -36,7 +41,7 @@ try {
   await planOn.waitFor({ timeout: 60_000 }).then(() => planOn.click()).catch(() => undefined);
   const box = page.getByPlaceholder(/Describe your app|Ask for a change/);
   await box.waitFor({ timeout: 60_000 }).catch(async (e) => {
-    await page.screenshot({ path: "/projects/sandbox/home/chat-scroll-fail.png" });
+    await page.screenshot({ path: artifact("chat-scroll-fail.png") });
     console.log("URL", page.url(), "\n", (await page.locator("body").innerText()).slice(0, 800));
     throw e;
   });
@@ -49,7 +54,7 @@ try {
     await page.getByRole("button", { name: "Continue" }).click();
   }).catch(() => undefined);
   await page.getByPlaceholder("Message Codaq while it works…").waitFor({ timeout: 90_000 }).catch(async (e) => {
-    await page.screenshot({ path: "/projects/sandbox/home/chat-scroll-fail.png" });
+    await page.screenshot({ path: artifact("chat-scroll-fail.png") });
     console.log("URL", page.url(), "\n", (await page.locator("body").innerText()).slice(0, 1200));
     throw e;
   });
@@ -86,7 +91,7 @@ try {
   await page.waitForTimeout(20_000);
   const follow = await pos();
   check("…and it follows the build again", follow.max - follow.top < 80, follow);
-  await page.screenshot({ path: "/projects/sandbox/home/chat-scroll.png" });
+  await page.screenshot({ path: artifact("chat-scroll.png") });
 } finally {
   await browser.close();
   await h.teardown();

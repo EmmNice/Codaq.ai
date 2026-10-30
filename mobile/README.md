@@ -81,6 +81,22 @@ Every native module the app uses ships in Expo Go. For store builds use EAS
 `eas.json`: the `preview` profile builds an internal APK against **CodaqDev**. `production` has no
 stage config yet; add it (and store credentials) before the first store build.
 
+## Shipping changes to the phone app
+
+Every change that affects something the app also shows (UI, copy, models, plans, chat) is made in
+`mobile/` in the same piece of work, checked with `npx tsc --noEmit`, `npx expo lint` and
+`npm test`, and shipped by OTA after the server is deployed:
+
+- `CodaqDev` deployed → `node scripts/publish-update.mjs preview "<what changed>"` (the owner's phone
+  runs `preview`).
+- `production` channel: only with the owner's go-ahead. The script refuses it; publish with the
+  `production` profile's settings from `eas.json` after `npm run release:check` passes and the
+  update's runtime matches the latest production build.
+- The Expo token comes from `EXPO_TOKEN` or AWS Secrets Manager `codaq/expo-token`. An update counts
+  as published only when the command prints its update group id.
+- OTA ships JavaScript and assets only. A new native module or an `app.json` plugin or permission
+  change needs a new EAS build first; the script refuses mismatched runtimes.
+
 ## Local builds and OTA updates
 
 - **Local release APK** (~1–5 min, no EAS queue): `npx expo prebuild --platform android --clean`

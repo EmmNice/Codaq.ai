@@ -9,7 +9,7 @@
  *  - grade the screenshots with an INDEPENDENT vision judge (Sonnet — not the builder's own Haiku review),
  *  - for full-stack briefs, run the backend in a real container and call it,
  *  - record the build's model usage and cost per model/task from its generation record.
- * Results: eval/results/quality/<case>.json + screenshots in .kiro/artifacts/screenshots/quality/.
+ * Results: eval/results/quality/<case>.json + screenshots in eval/results/artifacts/screenshots/quality/.
  * `quality-report.test.ts` aggregates them (scores, originality matrix, cost by model).
  */
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -25,13 +25,14 @@ const ONLY = process.env.QUALITY_ONLY?.split(",").map((s) => s.trim());
 /** "before" = baseline pipeline, "after" = current pipeline. Kept apart so they can be compared. */
 const TAG = process.env.QUALITY_TAG ?? "after";
 const RESULTS = new URL(`./results/quality/${TAG}/`, import.meta.url).pathname;
-const SHOTS = `/projects/sandbox/.kiro/artifacts/screenshots/quality/${TAG}`;
+const SHOTS = artifact(`screenshots/quality/${TAG}`);
 /** codaq-<stage>- prefix for this stack (CodaqDev → codaq-dev-, CodaqLab → codaq-lab-). */
 const FN_PREFIX = `codaq-${STACK.replace(/^Codaq/, "").toLowerCase()}-`;
 const BROWSER_FN = `${FN_PREFIX}browser-check`;
 const JUDGE_MODEL = "us.anthropic.claude-sonnet-4-6";
 
 import { QUALITY_CASES } from "./quality-cases.js";
+import { artifact } from "./artifacts.js";
 
 const JUDGE = `You are an independent senior product designer and QA lead grading an AI-built web app for a demanding client.
 You get the client's brief and screenshots: DESKTOP top of page, DESKTOP mid-page, MOBILE.
