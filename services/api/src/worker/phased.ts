@@ -158,6 +158,18 @@ export function phaseTestRequest(goal: string, phase: Phase, phases: Phase[], sp
   return `${goal}\nBuilt so far (test all of these):\n${upTo.map((p) => `- ${p.title}${p.detail ? `: ${p.detail}` : ""}`).join("\n")}${later.length ? `\nNot built yet (later phases; don't test them): ${later.map((p) => p.title).join(", ")}.` : ""}${decisions ? `\n\nKey decisions (includes the demo sign-in details to use):\n${decisions}` : ""}`;
 }
 
+/**
+ * What the design reviewer of a phase is told: only what's built so far. The project goal lists
+ * every feature, so a reviewer given it marked down "requirements" for features of later (or
+ * removed) phases (small acceptance run, 2026-10-30: 7.7/10 failed for "no Reports section").
+ * Whether features work is the visitor tester's job.
+ */
+export function phaseDesignRequest(phase: Phase, phases: Phase[]): string {
+  const upTo = phases.filter((p) => p.n <= phase.n);
+  const later = phases.filter((p) => p.n > phase.n);
+  return `An app built in phases; this is the design check after Phase ${phase.n} of ${phases.length}.\nBuilt so far (judge the design of these, and that they're all there):\n${upTo.map((p) => `- ${p.title}${p.detail ? `: ${p.detail}` : ""}`).join("\n")}${later.length ? `\nNot built yet, on purpose (later phases): ${later.map((p) => p.title).join(", ")}. Their absence is expected: don't mark it down or list it as a problem.` : "\nThis is the last phase: the whole app is built."}\nAnything not listed above is out of scope for this check.`;
+}
+
 export const goalOf = (spec: string) => spec.match(/##\s+goal\s*\n([\s\S]*?)(\n##\s|$)/i)?.[1]?.trim().slice(0, 600) ?? "";
 
 const lambda = new LambdaClient({});

@@ -13,7 +13,7 @@ import { customerSecurity } from "@codaq/core";
 import { wantsNoFileChanges, wantsDocsOnly, isDocsPath } from "../agent/scope.js";
 import { chargeUsage, refundUsage } from "../lib/ledger.js";
 import { isContinueRequest, isPaidPlan, listSpecs, SPEC_ROOT, defaultPhases, initialSpec, logPhase, markPhaseDone, nextPhase, parsePhases, phaseStatus, PHASED_ANNOUNCE, PHASED_SPEC, type Phase, type RequestSize } from "@codaq/core";
-import { addPhaseCost, costEstimate, getPhased, goalOf, MAX_PHASE_RETRIES, phasePlanBrief, phaseRunBrief, phaseTestLines, pausePhase, phaseTestRequest, queuePhase, retryDelayMs, retryPhaseLater, setPhased, type PhaseJob } from "./phased.js";
+import { addPhaseCost, costEstimate, getPhased, goalOf, MAX_PHASE_RETRIES, phasePlanBrief, phaseRunBrief, phaseTestLines, pausePhase, phaseDesignRequest, phaseTestRequest, queuePhase, retryDelayMs, retryPhaseLater, setPhased, type PhaseJob } from "./phased.js";
 import type { PhaseInfo } from "../lib/ws.js";
 import { platformConfig } from "../lib/platform-config.js";
 import { clipCharge, clipConfigured, clipSpec, generateClip, type CLIP_ASPECTS } from "../lib/video-clips.js";
@@ -1315,7 +1315,7 @@ export async function runToolAgent(
             const dr = await reviewDesign({
               // A phase's prompt is just "Build Phase 2": the reviewer gets what the phase builds (live,
               // it scored phases low because it "couldn't see what was asked").
-              request: phase ? `${phaseTestRequest(goalOf(ctx.files[PHASED_SPEC] ?? ""), phase, phases, ctx.files[PHASED_SPEC] ?? "")}\n(${inside[0]?.screenshot ? "The desktop and phone screenshots show the app after signing in as a demo user; the extra screenshot is the sign-in page." : "The screenshots show the first screen; apps with sign-in open on the sign-in page."} Judge only what this phase and earlier ones built.)` : job.prompt, desktopPng: inside[0]?.screenshot ?? b.screenshot, mobilePng: inside[1]?.screenshot ?? mobile.screenshot, midPng: mid?.screenshot, endPng: end?.screenshot, pageText: b.text, rate }).catch((e) => {
+              request: phase ? `${phaseDesignRequest(phase, phases)}\n(${inside[0]?.screenshot ? "The desktop and phone screenshots show the app after signing in as a demo user; the extra screenshot is the sign-in page." : "The screenshots show the first screen; apps with sign-in open on the sign-in page."} Judge only what this phase and earlier ones built.)` : job.prompt, desktopPng: inside[0]?.screenshot ?? b.screenshot, mobilePng: inside[1]?.screenshot ?? mobile.screenshot, midPng: mid?.screenshot, endPng: end?.screenshot, pageText: b.text, rate }).catch((e) => {
               console.warn("design review failed (not blocking)", e);
               return null;
             });

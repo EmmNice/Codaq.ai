@@ -5,7 +5,7 @@ vi.mock("../lib/live.js", () => ({ startLive: vi.fn() }));
 vi.mock("../lib/ws.js", () => ({ sendTo: vi.fn() }));
 vi.mock("../lib/env.js", () => ({ env: { tableName: "t", required: () => "fn" } }));
 
-const { costEstimate, goalOf, phaseRunBrief, phaseTestLines, phaseTestRequest, retryDelayMs } = await import("./phased.js");
+const { costEstimate, goalOf, phaseDesignRequest, phaseRunBrief, phaseTestLines, phaseTestRequest, retryDelayMs } = await import("./phased.js");
 const { defaultPhases, estimateSize, initialSpec, markPhaseDone, parsePhases } = await import("@codaq/core");
 
 const spec = markPhaseDone(initialSpec("A clinic system for a small private clinic.", defaultPhases(estimateSize("Build a complete clinic management system with patients, appointments, billing, staff roles, and reports."))), 1);
@@ -31,6 +31,16 @@ describe("phase briefs", () => {
     expect(r).toMatch(/Not built yet \(later phases; don't test them\): .*Billing/);
     const withLogin = phaseTestRequest(goalOf(spec), phases[0]!, phases, `${spec.replace("## Key decisions", "## Key decisions\n- Demo staff account: reception@clinic.test / clinic123.")}`);
     expect(withLogin).toContain("reception@clinic.test / clinic123");
+  });
+});
+
+describe("phase design request", () => {
+  it("lists only what's built, and says later phases are expected to be missing", () => {
+    const r = phaseDesignRequest(phases[1]!, phases);
+    expect(r).toMatch(/Foundation[\s\S]*Patients/);
+    expect(r.split("Not built yet")[0]).not.toContain("Billing");
+    expect(r).toMatch(/Not built yet, on purpose .*Billing/);
+    expect(phaseDesignRequest(phases.at(-1)!, phases)).toContain("This is the last phase");
   });
 });
 
