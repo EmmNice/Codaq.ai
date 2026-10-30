@@ -1273,7 +1273,10 @@ export async function runToolAgent(
                   browserCheck({ files: ctx.files, screenshot: true, scrollTo: 1 }).catch(() => null),
                 ])
               : [null, null];
-            const dr = await reviewDesign({ request: job.prompt, desktopPng: b.screenshot, mobilePng: mobile.screenshot, midPng: mid?.screenshot, endPng: end?.screenshot, pageText: b.text, rate }).catch((e) => {
+            const dr = await reviewDesign({
+              // A phase's prompt is just "Build Phase 2": the reviewer gets what the phase builds (live,
+              // it scored phases low because it "couldn't see what was asked").
+              request: phase ? `${phaseTestRequest(goalOf(ctx.files[PHASED_SPEC] ?? ""), phase, phases, ctx.files[PHASED_SPEC] ?? "")}\n(The screenshots show the first screen; apps with sign-in open on the sign-in page.)` : job.prompt, desktopPng: b.screenshot, mobilePng: mobile.screenshot, midPng: mid?.screenshot, endPng: end?.screenshot, pageText: b.text, rate }).catch((e) => {
               console.warn("design review failed (not blocking)", e);
               return null;
             });
