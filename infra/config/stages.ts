@@ -49,6 +49,13 @@ export interface StageConfig {
    * (docs/COORDINATION.md). Read by the services from the CODAQ_CAPABILITIES variable.
    */
   capabilities: Capabilities;
+  /**
+   * Region the services call Amazon Bedrock from. Bedrock's daily token limit ("Cross-Model Max
+   * Tokens Per Day") and per-minute limits are per account AND per Region, so a stage that calls
+   * from another Region has its own limits: lab and dev testing can't use up production's.
+   * Unset = the stack's Region (us-east-1).
+   */
+  bedrockRegion?: string;
   /** CloudWatch alarms (each one past AWS's free 10 costs $0.10 a month). Off for the lab test stack. */
   alarms?: boolean;
   /**
@@ -125,6 +132,8 @@ const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoK
 export const STAGES: Record<StageConfig["stage"], StageConfig> = {
   dev: {
     stage: "dev",
+    // Own Bedrock limits, separate from production (see StageConfig.bedrockRegion).
+    bedrockRegion: "us-east-2",
     publicSiteUrl: "https://getcodaq.com",
     supportEmail: "support@getcodaq.com",
     // Interim on-call: the AWS identity that operates this account. Replace with the on-call list.
@@ -178,6 +187,8 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
   // dev/prod. Only synthesized with -c lab=true (see infra/bin/app.ts).
   lab: {
     stage: "lab",
+    // Own Bedrock limits, separate from production (see StageConfig.bedrockRegion).
+    bedrockRegion: "us-east-2",
     publicSiteUrl: "https://getcodaq.com",
     supportEmail: "support@getcodaq.com",
     alertEmails: [], // experimental stage: no pager emails

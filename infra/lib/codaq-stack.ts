@@ -39,7 +39,7 @@ import { BEDROCK_MODELS, PlatformApi } from "./constructs/platform-api.js";
 import { PublishedApps } from "./constructs/published-apps.js";
 import { StaffAuth } from "./constructs/staff-auth.js";
 import { StaticSite } from "./constructs/static-site.js";
-import { grantDeletion, REPO_ROOT, resourceName, ServiceFunction } from "./shared.js";
+import { grantDeletion, REPO_ROOT, resourceName, ServiceFunction, bedrockRegionOf } from "./shared.js";
 
 export interface CodaqStackProps extends StackProps {
   config: StageConfig;
@@ -282,9 +282,9 @@ export class CodaqStack extends Stack {
         actions: ["bedrock:InvokeModel"],
         resources: [
           ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:*::foundation-model/${m}`),
-          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.${m}`),
+          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${bedrockRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/us.${m}`),
           // Same models through the global profile (lib/bedrock.ts: used when a US daily quota runs out).
-          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/global.${m}`),
+          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${bedrockRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/global.${m}`),
         ],
       }),
     );
@@ -294,7 +294,7 @@ export class CodaqStack extends Stack {
     modelAccess.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ["bedrock:InvokeModel"],
-        resources: ["arn:aws:bedrock:*::foundation-model/*", `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/us.*`, `arn:aws:bedrock:${Aws.REGION}:${Aws.ACCOUNT_ID}:inference-profile/global.*`],
+        resources: ["arn:aws:bedrock:*::foundation-model/*", `arn:aws:bedrock:${bedrockRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/us.*`, `arn:aws:bedrock:${bedrockRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/global.*`],
       }),
     );
     new events.Rule(this, "ModelAccessSchedule", { schedule: events.Schedule.rate(Duration.hours(1)), targets: [new targets.LambdaFunction(modelAccess, { retryAttempts: 1 })] });
