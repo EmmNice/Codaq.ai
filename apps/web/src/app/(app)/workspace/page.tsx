@@ -1097,6 +1097,18 @@ function Workspace() {
           projectId={projectId}
           baseVersion={project?.version}
           onClose={() => setFigmaOpen(false)}
+          onScreenshot={(ids) => {
+            setFigmaOpen(false);
+            void send(
+              "Recreate the design in the attached screenshot as a React component with Tailwind classes. Use Flexbox and Grid that match the layout (no absolute positioning for page structure), the same text exactly as shown, and colours, spacing and font sizes as close to the image as you can. Put it in src/figma/ and show it in the app. Don't add content that isn't in the screenshot; use grey boxes where the photos are.",
+              modelRef.current,
+              undefined,
+              false,
+              false,
+              false,
+              ids,
+            );
+          }}
           onImported={(r) => {
             setFigmaOpen(false);
             visualHistory.current.clear();
@@ -1106,7 +1118,8 @@ function Workspace() {
               setActiveFile(r.path);
               show("preview");
             });
-            const notes = r.warnings.length ? ` Notes: ${r.warnings.join(" ")}` : "";
+            const photos = r.images?.copied ? ` ${r.images.copied} photo${r.images.copied === 1 ? "" : "s"} copied.` : "";
+            const notes = `${photos}${r.warnings.length ? ` Notes: ${r.warnings.join(" ")}` : ""}`;
             setNotice({
               kind: "info",
               text: r.mode === "component" ? `Imported the design as ${r.path} (${r.stats.nodes} layers). Ask Codaq to place <${r.component} /> where it belongs, or import it yourself.${notes}` : `Imported the design as a new app (${r.stats.nodes} layers).${notes}`,

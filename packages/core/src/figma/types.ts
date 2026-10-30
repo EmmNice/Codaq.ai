@@ -14,6 +14,9 @@ export interface FigmaPaint {
   color?: FigmaColor;
   gradientStops?: { position: number; color: FigmaColor }[];
   gradientHandlePositions?: { x: number; y: number }[];
+  /** IMAGE paints: the file's image id (resolved to a URL by GET /v1/files/:key/images). */
+  imageRef?: string;
+  scaleMode?: "FILL" | "FIT" | "TILE" | "STRETCH" | string;
 }
 
 export interface FigmaEffect {
@@ -79,4 +82,6 @@ export interface FigmaNode {
   characters?: string;
   style?: FigmaTypeStyle;
   fillGeometry?: { path: string; windingRule?: "NONZERO" | "EVENODD" | string }[];
+  /** Outline of the stroke as a fill shape (geometry=paths): how line icons are drawn. */
+  strokeGeometry?: { path: string; windingRule?: "NONZERO" | "EVENODD" | string }[];
 }
