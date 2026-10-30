@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 /**
  * Acceptance test for phased building (capability phasedBuild), on a throwaway account.
  * Phases are queued by the server, so the test drives it in steps that can span several shells
@@ -88,7 +89,8 @@ const phaseMode = async (projectId: string, mode: "auto" | "ask") => {
  * failure (platform cap $1) → "continue" → retries with backoff → quota restored → resumes the
  * next phase → auto to the end → STEP=final.
  */
-type Run = State & { capBefore: number | null; stage: string; waitingSince?: number; retriedPhase?: number; notes?: string[] };
+type Run = State & { capBefore: number | null; stage: string; waitingSince?: number; retriedPhase?: number; notes?: string[]; kept?: { version: number; files: Record<string, string> }; recovery?: string[] };
+const digest = (f: Record<string, string>) => createHash("sha256").update(JSON.stringify(Object.keys(f).sort().map((k) => [k, f[k]]))).digest("hex").slice(0, 12);
 const RUN_STATE = `${DIR}phased-run.json`;
 const save = (r: Run) => writeFileSync(RUN_STATE, JSON.stringify(r));
 async function ownAccount(snap?: HarnessSnapshot): Promise<HarnessSnapshot> {
@@ -183,6 +185,9 @@ if (STEP === "run") {
       log(`- ${new Date().toISOString()} BUG seen: Codaq went on to Phase ${item?.current} although the user asked to pause; asked again (mode -> ask)`);
     } else if (r.stage === "pausing" && doneN >= 2 && item?.status === "paused") {
       log(`- ${new Date().toISOString()} paused at the phase boundary after Phase 2, as asked (app keeps Phases 1-2)`);
+      const kept = await h.project(pid);
+      r.kept = { version: kept.version, files: kept.files };
+      log(`- working app before the failure: version ${kept.version}, ${Object.keys(kept.files).length} files, digest ${digest(kept.files)}`);
       await setCap(1);
       log(`\n## 4. Deliberate quota failure ${new Date().toISOString()}: platform daily cap set to $1 (today's spend is far above it)`);
       await phaseMode(pid, "auto");
@@ -197,6 +202,14 @@ if (STEP === "run") {
     } else if (r.stage === "after-quota" && item?.status === "paused") {
       const g = await gens(pid);
       const lastGen = g.at(-1);
+      if (lastGen?.phase?.passed === false && r.kept && !(r.recovery ?? []).some((x) => x.startsWith(`Phase ${lastGen.phase.n} failed`))) {
+        const now = await h.project(pid);
+        const same = now.version === r.kept.version && digest(now.files) === digest(r.kept.files);
+        const lost = Object.keys(r.kept.files).filter((f) => !(f in now.files));
+        const line = `Phase ${lastGen.phase.n} failed (${lastGen.phase.status ?? ""}); working app: version ${now.version} (was ${r.kept.version}), digest ${digest(now.files)} (was ${digest(r.kept.files)}), files lost: ${lost.length}; unchanged=${same}; held draft=${Boolean(item?.draftId)}`;
+        r.recovery = [...(r.recovery ?? []), line];
+        log(`- ${new Date().toISOString()} RECOVERY CHECK: ${line}`);
+      }
       if (lastGen?.phase?.passed === false && r.retriedPhase !== lastGen.phase.n) {
         log(`- ${new Date().toISOString()} Phase ${lastGen.phase.n} didn't pass (${(lastGen.phase.tests ?? []).join(" · ")}); user taps Retry`);
         r.retriedPhase = lastGen.phase.n;
@@ -257,8 +270,20 @@ if (STEP === "quota") {
   }
 }
 
+if (STEP === "abandon") {
+  // Stops the current run's phase chain (a user Stop never retries) so a fresh run can start.
+  const s: Run = JSON.parse(readFileSync(RUN_STATE, "utf8"));
+  await ownAccount(s.snap);
+  await phaseMode(s.projectId, "ask");
+  const token = (h as unknown as { token: string }).token;
+  const ws = new WebSocket(`${h.out.WsUrl}?token=${token}`);
+  await new Promise<void>((res) => (ws.onopen = () => (ws.send(JSON.stringify({ action: "stop", generationId: process.env.GEN })), setTimeout(res, 3000))));
+  ws.close();
+  console.log(`stop sent for ${process.env.GEN}`);
+}
+
 if (STEP === "status" || STEP === "final") {
-  const s: State = JSON.parse(readFileSync(RUN_STATE, "utf8"));
+  const s: Run = JSON.parse(readFileSync(RUN_STATE, "utf8"));
   await ownAccount(s.snap);
   const g = await gens(s.projectId);
   const files = (await h.project(s.projectId)).files;
@@ -267,6 +292,7 @@ if (STEP === "status" || STEP === "final") {
   const phaseRuns = g.filter((x) => x.intent === "phase");
   console.log(`[${new Date().toISOString()}] ${phases.filter((p) => p.done).length}/${phases.length} phases done; state=${item?.status} current=${item?.current} mode=${item?.mode} total=$${((item?.totalMicro ?? 0) / 1e6).toFixed(2)}; phase runs=${phaseRuns.length}`);
   for (const r of phaseRuns) console.log(`  - ${r.prompt}: passed=${r.phase?.passed} tests=${JSON.stringify(r.phase?.tests ?? [])} cost=$${((r.phase?.costMicro ?? 0) / 1e6).toFixed(2)}`);
+  if (process.env.VERBOSE) for (const r of g.slice(-6)) console.log(`  * ${r.createdAt} ${r.intent} ${r.status ?? ""} ${String(r.message ?? r.error ?? "").replace(/\s+/g, " ").slice(0, 500)}`);
   if (STEP === "final") {
     const since = s.startedAt ? Date.parse(s.startedAt) - 60_000 : Date.now() - 6 * 3600_000;
     const ev = (await workerEvents(since, '?PHASE_RESULT ?PHASE_QUEUED ?PHASE_RETRY_SCHEDULED ?PHASE_RESUMED')).filter((l) => l.includes(s.projectId) || l.includes("PHASE_QUEUED") || l.includes("PHASE_RETRY"));
@@ -284,6 +310,20 @@ if (STEP === "status" || STEP === "final") {
     const allDone = phases.length > 0 && phases.every((p) => p.done);
     const everyTested = phaseRuns.length > 0 && phaseRuns.every((r) => (r.phase?.tests ?? []).length > 0);
     const lastFeature = [...phaseRuns].reverse().find((r) => r.checks?.featureTest?.results?.length)?.checks?.featureTest?.results ?? [];
+    // Every phase that was marked done must have had a visitor feature test with every feature working.
+    const passedRuns = phaseRuns.filter((r) => r.phase?.passed);
+    const featureLine = (r: any) => (r.phase?.tests ?? []).find((t: string) => /^Tested like a visitor/.test(t)) ?? "";
+    const strict = passedRuns.map((r) => { const m = featureLine(r).match(/(\d+) of (\d+) features work/); return { n: r.phase?.n, ok: Boolean(m && m[1] === m[2] && Number(m[2]) > 0), line: featureLine(r) || "NO VISITOR TEST" }; });
+    log(`\n## 7. Feature test on every completed phase`);
+    for (const x of strict) log(`- Phase ${x.n}: ${x.ok ? "PASS" : "FAIL"} — ${x.line}`);
+    const distinctDone = new Set(strict.filter((x) => x.ok).map((x) => x.n));
+    log(`- PASS every completed phase feature-tested with all features working: ${strict.length > 0 && strict.every((x) => x.ok)} (${distinctDone.size}/${phases.length} phases)`);
+    log(`\n## 8. Recovery after a failed phase`);
+    for (const x of s.recovery ?? []) log(`- ${x}`);
+    if (s.kept) {
+      const lost = Object.keys(s.kept.files).filter((f) => !(f in files));
+      log(`- final app still has every file from Phases 1-2: ${lost.length === 0}${lost.length ? ` (missing: ${lost.slice(0, 5).join(", ")})` : ""}; final version ${(await h.project(s.projectId)).version} > ${s.kept.version}`);
+    }
     log(`- PASS all phases done: ${allDone}; every phase shows test results: ${everyTested}; quota failure retried and resumed: ${retried}; final build clean: ${build.errors.length === 0}; last visitor test: ${lastFeature.filter((x: any) => x.works).length}/${lastFeature.length}`);
     writeFileSync(`${DIR}phased-SPEC-final.md`, files["SPEC.md"] ?? "");
     if (process.env.CLEANUP === "1") await (h as unknown as { cleanupOwnAccount(): Promise<void> }).cleanupOwnAccount();
