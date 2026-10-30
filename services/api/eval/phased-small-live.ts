@@ -1,0 +1,275 @@
+/**
+ * Phased build acceptance test, small (3 phases), run end to end by one owner on CodaqLab:
+ *   1. several phases complete, each tested before the next starts
+ *   2. the user approves sensitive steps while it builds (an editor that answers like a person)
+ *   3. database changes in later phases, with earlier work kept
+ *   4. a deliberate failure (platform daily cap lowered to $1 at a phase boundary) and recovery
+ *      (Codaq retries on its own; the cap goes back to $40; the phase runs and passes)
+ *   5. every phase's completion message ("done") reaches the editor
+ * Spending guard: stops at the Lab daily cap ($40 raw, never raised here) and at the first
+ * "Too many tokens per day". Holds the Lab test lock for the whole run.
+ *   STACK=CodaqLab npx tsx eval/phased-small-live.ts
+ */
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { CloudWatchLogsClient, FilterLogEventsCommand } from "@aws-sdk/client-cloudwatch-logs";
+import { boardFromTimeline, parsePhases } from "@codaq/core";
+import { buildApp } from "@codaq/core/preview";
+import { Harness } from "./harness.js";
+
+const STACK = process.env.STACK ?? "CodaqLab";
+if (STACK !== "CodaqLab") throw new Error("Lab only");
+const CAP_USD = 40; // the owner's Lab cap; this test lowers it for the failure step and puts it back, never above
+const PROMPT = "Build a complete inventory system for a small shop with products, suppliers, stock movements, low-stock alerts and reports.";
+const KEEP = 3; // phases kept from the plan (Foundation + 2 features)
+const MAX_MS = Number(process.env.MAX_MINUTES ?? 150) * 60_000;
+const DIR = new URL("./results/artifacts/phased-small/", import.meta.url).pathname;
+mkdirSync(DIR, { recursive: true });
+const LOG = `${DIR}log-${new Date().toISOString().replace(/[:.]/g, "-")}.md`;
+const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
+const cw = new CloudWatchLogsClient({});
+const h = new Harness(STACK);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const t0 = Date.now();
+const at = () => `${new Date().toISOString().slice(11, 19)} +${Math.round((Date.now() - t0) / 60000)}m`;
+const log = (s: string) => (console.log(s), appendFileSync(LOG, `${s}\n`));
+const results: { name: string; ok: boolean; detail?: unknown }[] = [];
+const check = (name: string, ok: boolean, detail?: unknown) => {
+  results.push({ name, ok, detail });
+  log(`${ok ? "PASS" : "FAIL"}  ${name}${detail === undefined ? "" : `: ${JSON.stringify(detail).slice(0, 600)}`}`);
+};
+const PLATFORM = { PK: "CONFIG", SK: "PLATFORM" };
+const setCap = (usd: number) => {
+  if (usd > CAP_USD) throw new Error(`refusing to raise the Lab cap above $${CAP_USD}`);
+  return ddb.send(new UpdateCommand({ TableName: h.out.TableName, Key: PLATFORM, UpdateExpression: "SET globalDailyRawCapUsd = :v", ExpressionAttributeValues: { ":v": usd } }));
+};
+/** Today's Lab AI spend (raw AWS cost) as the platform counts it for the daily cap. */
+const spentToday = async () => Number((await ddb.send(new GetCommand({ TableName: h.out.TableName, Key: { PK: "STATS", SK: `DAY#${new Date().toISOString().slice(0, 10)}` }, ConsistentRead: true }))).Item?.committedRawMicro ?? 0) / 1e6;
+async function workerLog(sinceMs: number, pattern: string): Promise<string[]> {
+  const out: string[] = [];
+  let token: string | undefined;
+  for (let i = 0; i < 20; i++) {
+    const r = await cw.send(new FilterLogEventsCommand({ logGroupName: "/aws/lambda/codaq-lab-worker", startTime: sinceMs, filterPattern: pattern, nextToken: token }));
+    for (const e of r.events ?? []) out.push(String(e.message));
+    token = r.nextToken;
+    if (!token) break;
+  }
+  return out;
+}
+const json = (l: string) => {
+  try {
+    return JSON.parse(l.slice(l.indexOf("{")));
+  } catch {
+    return null;
+  }
+};
+
+// ── The editor: one socket, like the web app, answering approvals and questions ─────────────────
+type Editor = { send: (m: object) => void; got: any[]; approvals: { kind: string; title: string; at: number }[]; dones: { generationId: string; at: number; phase?: unknown }[]; reconnects: number; close: () => void };
+async function editor(projectId: string): Promise<Editor> {
+  const token = (h as unknown as { token: string }).token;
+  const ed: Editor = { send: () => undefined, got: [], approvals: [], dones: [], reconnects: -1, close: () => undefined };
+  let closed = false;
+  const open = () =>
+    new Promise<void>((resolve) => {
+      const ws = new WebSocket(`${h.out.WsUrl}?token=${token}`);
+      ed.reconnects++;
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ action: "subscribe", projectId }));
+        ed.send = (m) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
+        resolve();
+      };
+      ws.onmessage = (e) => {
+        const m = JSON.parse(String(e.data));
+        if (m.type !== "delta" && m.type !== "step") ed.got.push({ ...m, _at: Date.now() });
+        if (m.type === "permission_request") {
+          ed.approvals.push({ kind: m.kind, title: m.title, at: Date.now() });
+          log(`- ${at()} approval asked (${m.kind}): ${m.title} → Approve`);
+          ed.send({ action: "permission", generationId: m.generationId, requestId: m.requestId, decision: "approved" });
+        }
+        if (m.type === "question") {
+          const answer = (m.options ?? [])[0] ?? "Use the sensible default.";
+          log(`- ${at()} question: ${m.question} → ${answer}`);
+          ed.send({ action: "steer", generationId: m.generationId, clientId: `q${Date.now()}`, text: answer });
+        }
+        if (m.type === "secret_request") ed.send({ action: "secret", generationId: m.generationId, requestId: m.requestId, value: null });
+        if (m.type === "notice" && /retry Phase|at capacity|couldn't start/i.test(m.message ?? "")) log(`- ${at()} notice: ${m.message}`);
+        if (m.type === "done") {
+          ed.dones.push({ generationId: m.generationId, at: Date.now(), phase: m.phase });
+          log(`- ${at()} done reached the editor: ${m.generationId}${m.phase ? ` (phase ${JSON.stringify({ n: m.phase.n, passed: m.phase.passed })})` : ""}`);
+        }
+      };
+      // A real editor reconnects and re-subscribes (the server answers with resume or idle).
+      ws.onclose = () => {
+        if (!closed) setTimeout(() => void open(), 1_000);
+      };
+      ed.close = () => {
+        closed = true;
+        ws.close();
+      };
+    });
+  await open();
+  return ed;
+}
+
+const phasedItem = async (pid: string) => (await ddb.send(new GetCommand({ TableName: h.out.TableName, Key: { PK: `PROJECT#${pid}`, SK: "PHASED" }, ConsistentRead: true }))).Item;
+const gens = async (pid: string) => ((await h.api("GET", `/projects/${pid}/generations`)).body.generations ?? []) as any[];
+const sqlOf = (files: Record<string, string>) => Object.entries(files).filter(([k]) => /\.sql$|schema\.(prisma|ts|js)$|migrations?\//.test(k)).map(([k, v]) => `-- ${k}\n${v}`).join("\n");
+
+let ed: Editor | null = null;
+let stopReason = "";
+try {
+  // ── Before starting ──
+  log(`# Phased build acceptance (small) — ${STACK} — ${new Date().toISOString()}\n`);
+  // The shared Lab test lock (one live run at a time), held and renewed for the whole run, and a
+  // fresh test account; both released at teardown.
+  await h.setup(1_000_000, { lockWaitMs: Number(process.env.LOCK_WAIT_MS ?? 60_000) });
+  const cap = (await ddb.send(new GetCommand({ TableName: h.out.TableName, Key: PLATFORM }))).Item?.globalDailyRawCapUsd;
+  const spent0 = await spentToday();
+  log(`- ${at()} Lab cap $${cap}, spent today $${spent0.toFixed(2)}, lock held`);
+  if (Number(cap) !== CAP_USD) throw new Error(`Lab cap is $${cap}, expected $${CAP_USD}: not starting`);
+  if (spent0 > CAP_USD - 25) throw new Error(`only $${(CAP_USD - spent0).toFixed(2)} of today's $${CAP_USD} left: not enough for 3 phases, not starting`);
+  if ((await workerLog(Date.now() - 3600_000, '"Too many tokens per day"')).length) throw new Error("daily token limit hit in the last hour: not starting");
+
+  // A fresh paid account (balance for the phases).
+  const hh = h as unknown as { email: string; login(): Promise<string>; token: string; sub: string };
+  await ddb.send(new UpdateCommand({ TableName: h.out.TableName, Key: { PK: `USER#${hh.sub}`, SK: "PROFILE" }, UpdateExpression: "SET balanceMicro = :b, #p = :p", ExpressionAttributeNames: { "#p": "plan" }, ExpressionAttributeValues: { ":b": 200_000_000, ":p": "SCALE" } }));
+  const pid = await h.createProject("Shop inventory");
+  ed = await editor(pid);
+
+  // ── 1. Plan ──
+  const planStart = Date.now();
+  ed.send({ action: "generate", projectId: pid, model: "auto", prompt: PROMPT, autonomy: "ask", board: true });
+  while (!ed.dones.length && Date.now() - planStart < 600_000) await sleep(2_000);
+  let files = (await h.project(pid)).files as Record<string, string>;
+  const planned = parsePhases(files["SPEC.md"]);
+  log(`\n## Plan (${Math.round((Date.now() - planStart) / 1000)}s): ${planned.length} phases: ${planned.map((p) => `${p.n}.${p.title}`).join(" | ")}`);
+  check("plan: a large request is planned in phases (SPEC.md, foundation first)", planned.length >= 3 && /foundation/i.test(planned[0]!.title), planned.map((p) => p.title));
+  if (planned.length < 3) throw new Error("no phase plan");
+  // Keep the first three phases (the user edits SPEC.md, as they may).
+  const lines = files["SPEC.md"]!.split("\n");
+  const keep = new Set(planned.slice(0, KEEP).map((p) => p.n));
+  const trimmed = lines.filter((l) => {
+    const m = l.match(/^\s*[-*]\s+\[( |x|X)\]\s+(\d+)[.)]/);
+    return !m || keep.has(Number(m[2]));
+  });
+  await h.api("PUT", `/projects/${pid}/files`, { files: { ...files, "SPEC.md": trimmed.join("\n") } });
+  const phases = parsePhases(trimmed.join("\n"));
+  log(`- kept ${phases.length}: ${phases.map((p) => `${p.n}.${p.title} (${p.detail})`).join(" | ")}`);
+
+  // ── 2. Phase 1, then pause at the boundary ("ask" after each phase) ──
+  const startSpend = await spentToday();
+  ed.send({ action: "generate", projectId: pid, model: "auto", prompt: "Build Phase 1", phase: { run: 1, mode: "ask" }, autonomy: "ask", board: true });
+  let kept: { version: number; files: Record<string, string> } | null = null;
+  let stage: "p1" | "fail" | "recover" | "rest" | "done" = "p1";
+  let capLoweredAt = 0;
+  let last = "";
+  while (Date.now() - t0 < MAX_MS && (stage as string) !== "done") {
+    await sleep(20_000);
+    // Guards: the Lab cap (outside the deliberate failure) and Bedrock's daily token limit.
+    const spent = await spentToday();
+    if (stage !== "fail" && spent >= CAP_USD) {
+      stopReason = `Lab daily cap reached ($${spent.toFixed(2)} of $${CAP_USD})`;
+      break;
+    }
+    const daily = (await workerLog(Date.now() - 120_000, '"Too many tokens per day"'))[0];
+    if (daily) {
+      stopReason = `Bedrock daily token limit: ${daily.slice(0, 200)}`;
+      break;
+    }
+    files = (await h.project(pid)).files;
+    const ph = parsePhases(files["SPEC.md"]);
+    const item = await phasedItem(pid);
+    const doneN = ph.filter((p) => p.done).length;
+    const line = `${doneN}/${ph.length} phases done; state=${item?.status} current=${item?.current} mode=${item?.mode}; spent today $${spent.toFixed(2)}`;
+    if (line !== last) log(`- ${at()} ${line}`);
+    last = line;
+    if (ph.length && doneN === ph.length) {
+      stage = "done";
+      break;
+    }
+    if (stage === "p1" && doneN >= 1 && item?.status === "paused") {
+      const p = await h.project(pid);
+      kept = { version: p.version, files: p.files };
+      log(`\n## Deliberate failure ${at()}: Phase 1 done and paused (version ${p.version}, ${Object.keys(p.files).length} files). Lab cap → $1, then "continue"`);
+      await setCap(1);
+      capLoweredAt = Date.now();
+      ed.send({ action: "phase_mode", projectId: pid, mode: "auto" });
+      ed.send({ action: "generate", projectId: pid, model: "auto", prompt: "continue", autonomy: "ask", board: true });
+      stage = "fail";
+    } else if (stage === "fail" && Date.now() - capLoweredAt > 100_000) {
+      const p = await h.project(pid);
+      check("failure: while Codaq couldn't build, the working app stayed as Phase 1 left it", Boolean(kept) && p.version === kept!.version && Object.keys(kept!.files).every((f) => f in p.files), { version: p.version, was: kept?.version });
+      await setCap(CAP_USD);
+      log(`- ${at()} Lab cap back to $${CAP_USD}; waiting for Codaq's own retry`);
+      stage = "recover";
+    } else if (stage === "recover" && doneN >= 2) {
+      stage = "rest";
+    }
+  }
+  if (stage === "fail") await setCap(CAP_USD); // never leave the cap lowered
+  if (!stopReason && stage !== "done") stopReason = `time limit (${MAX_MS / 60000} min) reached at stage ${stage}`;
+  if (stopReason) log(`\n**STOPPED: ${stopReason}**`);
+  await sleep(15_000);
+
+  // ── Results ──
+  const all = await gens(pid);
+  const runs = all.filter((g) => g.intent === "phase");
+  files = (await h.project(pid)).files;
+  const ph = parsePhases(files["SPEC.md"]);
+  const item = await phasedItem(pid);
+  const spentEnd = await spentToday();
+  log(`\n## Results (${Math.round((Date.now() - t0) / 60000)} min)`);
+  for (const r of runs) log(`- ${r.createdAt.slice(11, 19)} ${r.prompt}: passed=${r.phase?.passed} stopped=${r.stopped ?? "-"} cost=$${((r.phase?.costMicro ?? r.chargedMicro ?? 0) / 1e6).toFixed(2)} | ${(r.phase?.tests ?? []).join(" · ").slice(0, 300)}`);
+  check("1. all phases completed", ph.length === KEEP && ph.every((p) => p.done), ph.map((p) => `${p.done ? "[x]" : "[ ]"} ${p.n}.${p.title}`));
+  const passed = runs.filter((r) => r.phase?.passed);
+  const visitor = (r: any) => ((r.phase?.tests ?? []).find((t: string) => /Tested like a visitor/.test(t)) ?? "").match(/(\d+) of (\d+) features work/);
+  check("1. each completed phase was tested in the app, all features working", passed.length >= ph.filter((p) => p.done).length && passed.every((r) => { const m = visitor(r); return Boolean(m && m[1] === m[2]); }), passed.map((r) => (r.phase?.tests ?? []).find((t: string) => /visitor/.test(t))));
+  check("1. phases ran in order, each after the previous passed", passed.map((r) => r.phase?.n).join(",") === [...new Set(passed.map((r) => r.phase?.n))].sort().join(","), passed.map((r) => r.phase?.n));
+
+  const boardApprovals = runs.flatMap((r) => boardFromTimeline(r.timeline ?? [])?.events.filter((e) => e.type === "approval_request") ?? []);
+  check("2. Codaq asked the user to approve a sensitive step while building", ed.approvals.length > 0, ed.approvals);
+  check("2. each approval shows on the Build Board as approved", boardApprovals.length > 0 && boardApprovals.every((e) => e.details?.approval?.decision === "approved"), boardApprovals.map((e) => ({ t: e.title, d: e.details?.approval?.decision })));
+  check("2. every phase kept the Build Board", runs.length > 0 && runs.every((r) => Boolean(boardFromTimeline(r.timeline ?? []))), runs.map((r) => Boolean(boardFromTimeline(r.timeline ?? []))));
+
+  const sql = sqlOf(files);
+  const tables = [...sql.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?["`]?(\w+)/gi)].map((m) => m[1]!.toLowerCase());
+  writeFileSync(`${DIR}schema.sql`, sql);
+  check("3. later phases changed the database (more tables than after Phase 1)", tables.length >= 2 && Boolean(kept) && tables.length > [...sqlOf(kept!.files).matchAll(/create\s+table/gi)].length, { tables, afterPhase1: kept ? [...sqlOf(kept.files).matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?["`]?(\w+)/gi)].map((m) => m[1]) : null });
+  const lost = kept ? Object.keys(kept.files).filter((f) => !(f in files) && f !== "SPEC.md") : ["(no Phase 1 snapshot)"];
+  check("3. nothing from Phase 1 was lost", lost.length === 0, lost.slice(0, 10));
+  const keptTables = kept ? [...sqlOf(kept.files).matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?["`]?(\w+)/gi)].map((m) => m[1]!.toLowerCase()) : [];
+  check("3. Phase 1's tables are still in the schema", keptTables.every((t) => tables.includes(t)), { keptTables, tables });
+  const build = buildApp(files, "preview");
+  check("3. the final app builds", build.errors.length === 0, build.errors.slice(0, 2));
+
+  const ev = (await workerLog(t0 - 60_000, '?PHASE_RETRY_SCHEDULED ?PHASE_RESULT')).map(json).filter((e) => e?.projectId === pid);
+  const retries = ev.filter((e) => e.event === "PHASE_RETRY_SCHEDULED");
+  check("4. the deliberate failure was retried automatically", retries.length > 0, retries.map((e) => `${e.phase}/${e.attempt} ${e.reason}`));
+  check("4. after the cap was restored, the failed phase ran and passed", passed.some((r) => r.phase?.n === 2), passed.map((r) => r.phase?.n));
+
+  const finals = (await workerLog(t0 - 60_000, '"WS_FINAL"')).map(json).filter((e) => e && runs.some((r) => r.generationId === e.generationId));
+  const gone = (await workerLog(t0 - 60_000, '"WS_GONE"')).map(json).filter((e) => e && runs.some((r) => r.generationId === e.generationId));
+  const finishedRuns = runs.filter((r) => !r.stopped || r.phase?.passed);
+  const notReached = finishedRuns.filter((r) => !ed!.dones.some((d) => d.generationId === r.generationId)).map((r) => r.generationId);
+  check("5. every phase's completion message reached the editor", finishedRuns.length > 0 && notReached.length === 0, { notReached, reconnects: ed.reconnects });
+  check("5. the server logged each completion as delivered", finals.length > 0 && finals.every((e) => e.delivered >= 1), finals.map((e) => `${e.generationId.slice(0, 6)} ${e.delivered}/${e.targets}`));
+  check("5. no editor connection was dropped by API Gateway", gone.length === 0, gone);
+
+  log(`\n## Cost and time`);
+  log(`- Lab AI spend for this test (raw AWS cost): $${(spentEnd - startSpend).toFixed(2)} (today $${spentEnd.toFixed(2)} of $${CAP_USD})`);
+  log(`- charged to the test account: $${(all.reduce((s, g) => s + (g.chargedMicro ?? 0), 0) / 1e6).toFixed(2)}; per phase: ${JSON.stringify(Object.fromEntries(Object.entries(item?.costs ?? {}).map(([k, v]) => [k, `$${(Number(v) / 1e6).toFixed(2)}`])))}`);
+  log(`- duration: ${Math.round((Date.now() - t0) / 60000)} min; editor reconnects: ${ed.reconnects}`);
+} catch (e) {
+  stopReason ||= (e as Error).message;
+  check("ran without an unexpected error", false, (e as Error).stack?.slice(0, 800));
+} finally {
+  await setCap(CAP_USD).catch(() => undefined);
+  ed?.close();
+  await h.teardown().catch(() => undefined);
+}
+const failed = results.filter((r) => !r.ok);
+writeFileSync(`${DIR}results.json`, JSON.stringify({ stopReason, results }, null, 2));
+log(failed.length ? `\nFAILED ${failed.length}/${results.length}${stopReason ? ` (stopped: ${stopReason})` : ""}` : `\nALL ${results.length} CHECKS PASSED`);
+process.exit(failed.length ? 1 : 0);
