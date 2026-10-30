@@ -264,6 +264,12 @@ export class Harness {
       const t = setTimeout(() => reject(new Error(`ws timeout; got ${JSON.stringify(received.slice(-2))}`)), opts.timeoutMs ?? 600_000);
       sock.onopen = () => sock.send(JSON.stringify({ action: "generate", projectId, model: opts.model ?? "auto", prompt, autonomy: opts.autonomy ?? "ask", ...(opts.extra ?? {}) }));
       sock.onerror = () => reject(new Error("ws error"));
+      // A socket API Gateway closed (idle, or dropped) never gets "done": say so at once instead of
+      // waiting for the timeout, with what arrived last.
+      sock.onclose = (e) => {
+        clearTimeout(t);
+        reject(new Error(`ws closed before the task ended (code ${e.code}); last: ${JSON.stringify(received.slice(-2)).slice(0, 400)}`));
+      };
       sock.onmessage = (e) => {
         const m = JSON.parse(String(e.data));
         if (m.type !== "delta") received.push(m);
