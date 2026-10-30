@@ -1859,7 +1859,7 @@ export async function runToolAgent(
     const attempt = job.phase.attempt ?? 0;
     const unfinishedStop = !userStopped && !next && (phaseUntested || result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit" || result.stopped === "model_error");
     const lowCredit = (settled.balanceMicro ?? 0) < MIN_BALANCE_TO_GENERATE;
-    const base = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, projectId: job.projectId, requestedModel: job.requestedModel, autonomy: job.autonomy };
+    const base = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, projectId: job.projectId, requestedModel: job.requestedModel, autonomy: job.autonomy, ...(job.board ? { board: true } : {}) };
     let queued: string | undefined;
     let retryNote = "";
     if (phasePassed && nx && mode === "auto" && !lowCredit && !next) {
