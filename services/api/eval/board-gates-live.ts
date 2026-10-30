@@ -38,6 +38,7 @@ const h = new Harness(STACK);
 async function run(pid: string, prompt: string, on: (m: any, reply: (msg: object) => void, live: BuildEvent[]) => void) {
   const live: BuildEvent[] = [];
   const before = (await h.generations(pid)).length;
+  let lost: string | null = null;
   const msgs = await h.converse(
     pid,
     prompt,
@@ -47,7 +48,12 @@ async function run(pid: string, prompt: string, on: (m: any, reply: (msg: object
       on(m, reply, live);
     },
     { autonomy: "ask", timeoutMs: 1_200_000, extra: { board: true } },
-  );
+  ).catch((e: Error) => {
+    lost = e.message;
+    return [] as any[];
+  });
+  // The completion message (what tells the editor the build is finished) must reach the client.
+  check(`completion: "done" reached the editor (${prompt.slice(0, 40)}…)`, !lost && msgs.some((x) => x.type === "done"), lost ?? undefined);
   for (let i = 0; i < 90 && (await h.api("GET", `/projects/${pid}`)).body.active; i++) await sleep(10_000);
   // A long task may continue in more parts: the board is all of this task's parts together.
   const gens = await h.generations(pid);
