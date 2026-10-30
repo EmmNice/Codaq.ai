@@ -3,7 +3,7 @@
  * engine uses, in ONE place. Stored as a DynamoDB item (PK "CONFIG", SK "SECURITY") that staff edit
  * in the console (Security → Policy); missing or invalid values fall back to these defaults, so a
  * fresh stage is protected without any setup. Nothing in the enforcement code hard-codes a
- * threshold — it reads the normalised policy.
+ * threshold; it reads the normalised policy.
  *
  * Design rules (also in docs/security/README.md):
  *  - Deterministic, server-side checks enforce everything. AI analysis only adds explanations and
@@ -64,7 +64,7 @@ export interface SignalWeight {
 
 export interface SecurityPolicy {
   /** Kill switch for automated responses: "monitor" logs every decision but enforces only the
-   *  baseline controls (auth, billing integrity, ceilings) — for safe rollout. */
+   *  baseline controls (auth, billing integrity, ceilings), for safe rollout. */
   mode: "enforce" | "monitor";
   signals: Record<SignalKind, SignalWeight>;
   /** Risk score half-life: old behaviour fades so a past mistake doesn't follow a customer forever. */
@@ -220,7 +220,7 @@ export const DEFAULT_SECURITY_POLICY: SecurityPolicy = {
   },
   login: { attemptsPerAccountPerHour: 30, resetEmailsPerHour: 5, globalFailuresPer10Min: 300 },
   usage: { promptsPerMinute: 10, throttledPromptsPerMinute: 4, checkoutsPerHour: 10, crossTenantDenialsPerHour: 20 },
-  // Paid plans are limited by their prepaid balance, not a daily reset — these are only a runaway
+  // Paid plans are limited by their prepaid balance, not a daily reset; these are only a runaway
   // backstop, set well above any normal day's use so a paying customer never hits a daily wall.
   dailyCeilingUsd: { FREE: 20, PAYG: 2000, PRO: 2000, SCALE: 5000, TEAM: 10000 },
   warnAtPct: 80,
