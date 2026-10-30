@@ -1,7 +1,7 @@
 import { formatUsd } from "@codaq/core";
 import { cn } from "@codaq/ui";
 
-/** "$4.85 / $5.00" — floors so users never see more than they have. */
+/** "$4.85 / $5.00". Floors so users never see more than they have. */
 export function CreditBadge({ balanceMicro, totalMicro, className, live }: {
   balanceMicro: number;
   totalMicro: number;
