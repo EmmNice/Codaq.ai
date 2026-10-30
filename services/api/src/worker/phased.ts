@@ -22,6 +22,12 @@ export interface PhaseJob {
   mode: PhaseMode;
   /** Retries of this phase after a capacity/quota error or an unfinished run (0 = first try). */
   attempt?: number;
+  /**
+   * Waits at the spending limit before the phase could start (no work ran). Counted apart from
+   * attempt, so waiting out the limit doesn't use up the phase's retries (live: three waits left
+   * Phase 2 with none, and it paused after one untested run).
+   */
+  waits?: number;
 }
 
 export interface PhasedState {
@@ -261,7 +267,7 @@ export async function retryPhaseLater(
 ): Promise<boolean> {
   const ph = job.phase;
   if (!ph) return false;
-  const attempt = (ph.attempt ?? 0) + 1;
+  const attempt = (ph.waits ?? 0) + 1;
   if (attempt > MAX_PHASE_RETRIES) return false;
   const delayMs = retryDelayMs(attempt);
   const status = phaseStatus(parsePhases(specMd), ph.run);
@@ -271,7 +277,7 @@ export async function retryPhaseLater(
   const queued = await queuePhase(
     { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, projectId: job.projectId, requestedModel: job.requestedModel, autonomy: job.autonomy, prompt: job.prompt, ...(job.board ? { board: true } : {}) },
     { n: ph.run, title: "", detail: "", done: false },
-    { ...ph, attempt },
+    { ...ph, waits: attempt },
     [],
     { delayMs, generationId: job.generationId, sameTask: true, ...(job.draftId ? { draftId: job.draftId } : {}) },
   );
