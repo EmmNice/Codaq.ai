@@ -149,7 +149,7 @@ export const main = handler(async (event: AuthedEvent) => {
       const body = parseBody(event, CreateTicket);
       const profile = await getProfile(me.sub);
       if (!profile) throw new HttpError(404, "PROFILE_NOT_FOUND");
-      // A paused/suspended customer must still be able to contact support — only bans are blocked.
+      // A paused/suspended customer must still be able to contact support; only bans are blocked.
       if (profile.status === "BANNED") throw new HttpError(403, "ACCOUNT_BLOCKED", "This account is closed.");
       if (body.projectId) await getProject(me.sub, body.projectId); // must be their own project (404 otherwise)
       if ((await bumpDailyTicketCount(me.sub)) > L.ticketsPerDay) {

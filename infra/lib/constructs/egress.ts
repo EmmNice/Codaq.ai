@@ -31,7 +31,7 @@ export interface EgressProps {
  * Untrusted agent workspaces and Console runs move to isolated subnets with no internet route.
  * Their only way out is this allowlisting forward proxy; AWS is reached through VPC endpoints.
  * So a container can't exfiltrate to the open internet, reach cloud metadata, or touch internal
- * infrastructure even if it ignores the proxy env vars — there is simply no route.
+ * infrastructure even if it ignores the proxy env vars, because there is no route.
  *
  *   taskSg   attach to untrusted tasks: egress only to the proxy, the endpoints, S3 and VPC DNS
  *   proxyUrl HTTP(S)_PROXY value for those tasks

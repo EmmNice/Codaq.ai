@@ -3,7 +3,7 @@
  *
  * Every entry is a real Unsplash photo (free licence) that was HTTP-verified and visually reviewed
  * (subject confirmed by eye), then tagged by industry, subject and the page sections it suits.
- * The agent's find_images tool searches this library so each section gets an on-topic photo —
+ * The agent's find_images tool searches this library so each section gets an on-topic photo:
  * no random placeholders, no guessed URLs that 404, no grey boxes. When nothing relevant matches,
  * the tool says so and the agent uses an intentional gradient/icon/typographic block instead.
  */

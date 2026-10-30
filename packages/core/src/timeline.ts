@@ -78,10 +78,10 @@ export type TimelineBlock =
   | { type: "work"; id: string; items: Exclude<TimelineItem, { kind: "say" } | { kind: "event" }>[]; thoughts: number; tools: number; running: boolean; current?: string; lead?: string };
 
 /**
- * Groups the flat timeline the way Kiro shows it: a short narration that leads straight into work
+ * Groups the flat timeline into blocks: a short narration that leads straight into work
  * ("Let me read the files I'll change." → the reads it then does) is folded into that work block
- * as its `lead`, so the thought and the actions it triggered read as one unit — not a floating
- * sentence sitting above a separate "Tools (N)" box. A narration with no work after it (a closing
+ * as its `lead`, so the thought and the actions it triggered read as one unit instead of a floating
+ * sentence above a separate "Tools (N)" box. A narration with no work after it (a closing
  * remark, or two narrations in a row) stands alone as prose.
  */
 export function groupTimeline(items: readonly TimelineItem[]): TimelineBlock[] {

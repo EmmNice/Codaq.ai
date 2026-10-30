@@ -146,7 +146,7 @@ describe("providers", () => {
     expect(r.model).toBe("gemini-pro-latest");
   });
   it("Gemini's real free-tier reply (limit: 0 after a long preamble) means this model, not no credit", async () => {
-    // Recorded from Google on 2026-10-25 for a free-tier key asking for gemini-3.1-pro.
+    // Recorded from Google for a free-tier key asking for gemini-3.1-pro.
     const message =
       "You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_input_token_count, limit: 0, model: gemini-3.1-pro, description: Generate content input tokens per day limit exceeded on Free Tier.";
     // Google pretty-prints its errors, which pushes "limit: 0" past the first 400 characters.

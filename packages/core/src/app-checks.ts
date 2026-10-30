@@ -69,7 +69,7 @@ const PUBLIC_PATH = /\/(auth|login|signin|signup|register|otp|verify|webhooks?|h
 /**
  * Middleware the file defines from a guard, by any name: `const requireReception = requireRole("reception")`,
  * `const staffOnly = authenticate(...)`. Without this, routes guarded by such names were reported as
- * open (6 false criticals on one clinic build, which pushed the agent into needless security rounds).
+ * open, which sent the agent into needless security fixes.
  */
 function localGuards(content: string): RegExp | null {
   const names = [...content.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([A-Za-z_$][\w$.]*)\s*\(/g)].filter((m) => GUARD.test(m[2]!) || /^require[A-Z]/.test(m[2]!)).map((m) => m[1]!);

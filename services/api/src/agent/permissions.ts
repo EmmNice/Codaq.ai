@@ -5,7 +5,7 @@
  * anything that changes what the user keeps or ships:
  *   - deleting a file the user already had,
  *   - replacing most of a substantial existing file in one go,
- *   - adding a dependency that is obscure, brand new or doesn't exist (supply-chain risk) — judged
+ *   - adding a dependency that is obscure, brand new or doesn't exist (supply-chain risk), judged
  *     by real weekly downloads, so ordinary tooling (vite plugins, postcss…) never prompts,
  *   - writing migrations/SQL that destroy data (DROP TABLE, DROP COLUMN, TRUNCATE…),
  *   - commands that destroy data or rewrite history wherever they point (prisma migrate reset,
