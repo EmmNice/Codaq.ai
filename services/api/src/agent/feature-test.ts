@@ -183,7 +183,33 @@ export async function testFeatures(input: {
     }
     messages.push({ role: "user", content: results });
   }
-  return null; // ran out of turns without a report: no verdict (never blocks the build)
+  // Out of turns or time: one last call that must report what was found, so a long app (sign-in
+  // first) still gets a verdict instead of none (phased acceptance, 2026-10-30: four phase attempts
+  // ended "not tested" because the tester never reached its report).
+  if (Date.now() < input.deadline + 30_000) {
+    const last = messages.at(-1);
+    const nudge = { text: "Time is up. Call report now with every planned feature: works=true only for what you actually saw working; for the rest, works=false with what you saw." };
+    if (last?.role === "user") last.content = [...(last.content ?? []), nudge];
+    else messages.push({ role: "user", content: [nudge] });
+    const res = await bedrock
+      .send(new ConverseCommand({ modelId: model.bedrockModelId, system: [{ text: SYSTEM }], messages, toolConfig: { tools: TOOLS, toolChoice: { tool: { name: "report" } } }, inferenceConfig: { maxTokens: 1500, temperature: 0 } }))
+      .catch(() => null);
+    if (res) {
+      usage.inputTokens += res.usage?.inputTokens ?? 0;
+      usage.outputTokens += res.usage?.outputTokens ?? 0;
+      const call = (res.output?.message?.content ?? []).find((b): b is ContentBlock.ToolUseMember => "toolUse" in b && b.toolUse?.name === "report");
+      if (call) {
+        const raw = ((call.toolUse!.input as { results?: unknown[] })?.results ?? []) as Partial<FeatureResult>[];
+        const charge = computeCharge(usage, model.pricing, input.rate);
+        const results = raw
+          .filter((r) => r && typeof r.feature === "string")
+          .slice(0, 8)
+          .map((r) => ({ feature: String(r.feature).slice(0, 80), works: Boolean(r.works), evidence: String(r.evidence ?? "").slice(0, 240), ...(r.works ? {} : { problem: String(r.problem ?? r.evidence ?? "").slice(0, 240) }) }));
+        if (results.length) return { results, tries, usage: { ...usage, chargeMicro: charge.userChargeMicro, rawMicro: charge.rawCostMicro } } as FeatureTestReport;
+      }
+    }
+  }
+  return null; // no verdict (never blocks the build)
 }
 
 /** Repair-round text for the builder: only features that don't work, in plain words. */
