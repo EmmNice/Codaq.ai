@@ -1046,7 +1046,7 @@ export async function runToolAgent(
   const review = { chargeMicro: 0, rawMicro: 0, inputTokens: 0, outputTokens: 0, runs: 0, last: null as DesignReview | null };
   // Feature tests (a separate small tester using the app): their cost is added to the review's,
   // which every total already includes; these counters are for the report and stats.
-  const qa = { runs: 0, inputTokens: 0, outputTokens: 0, chargeMicro: 0, rawMicro: 0, last: null as FeatureTestReport | null, filesKey: "" };
+  const qa = { runs: 0, inputTokens: 0, outputTokens: 0, chargeMicro: 0, rawMicro: 0, last: null as FeatureTestReport | null, filesKey: "", round: 0, verifyRounds: 0 };
   // Visual self-healing (capability visualHeal): detect rendering defects on screenshots, give the
   // agent one heal round, and keep it only if re-verification shows it helped (else revert).
   const heal = {
@@ -1149,6 +1149,7 @@ export async function runToolAgent(
   };
 
   const verify = async (): Promise<Verification> => {
+    qa.verifyRounds++;
     const failures: string[] = [];
     const report: Record<string, unknown> = {};
     // Nothing in the project changed and the task wasn't a fix: the app is exactly what the user
@@ -1270,6 +1271,7 @@ export async function runToolAgent(
             if (t) {
               qa.last = t;
               qa.filesKey = appFilesKey(ctx.files);
+              qa.round = qa.verifyRounds;
               qa.inputTokens += t.usage.inputTokens;
               qa.outputTokens += t.usage.outputTokens;
               qa.chargeMicro += t.usage.chargeMicro;
@@ -1703,13 +1705,17 @@ export async function runToolAgent(
   // A web phase also needs a real visitor feature test: checks that skipped it don't count.
   // ...and that test must have passed on the files being saved (a later repair round without a new
   // test doesn't count: it could break what the test saw working).
-  const featureTested = !hasWebEntry(ctx.files) || (qa.last !== null && qa.last.results.length > 0 && qa.last.results.every((r) => r.works) && qa.filesKey === appFilesKey(ctx.files));
+  // Tested in the final verification (the one that passed): files the platform itself adds after the
+  // test in that round (lockfiles from the server check, SPEC.md) don't count as untested changes
+  // (live: 8 of 8 worked, then the phase was refused as "not tested" and its retries ran out).
+  const featureTested = !hasWebEntry(ctx.files) || (qa.last !== null && qa.last.results.length > 0 && qa.last.results.every((r) => r.works) && (qa.round === qa.verifyRounds || qa.filesKey === appFilesKey(ctx.files)));
+  if (phase && !featureTested && qa.last) console.log(JSON.stringify({ event: "PHASE_UNTESTED", generationId: job.generationId, testRound: qa.round, verifyRounds: qa.verifyRounds, sameFiles: qa.filesKey === appFilesKey(ctx.files), allWork: qa.last.results.every((r) => r.works) }));
   const phaseUntested = Boolean(phase) && !result.stopped && result.verification?.ok === true && !featureTested;
   const phasePassed = Boolean(phase) && !result.stopped && result.verification?.ok === true && featureTested;
   // A phase that didn't pass (failed checks, stopped, out of time) never replaces the working app
   // the finished phases built: its work is kept as a draft and the retry continues from there.
   const phaseHold = Boolean(phase) && !phasePassed && phases.some((p) => p.done) && changed.length + ctx.deleted.size > 0;
-  const phaseTests = phase ? [...phaseTestLines(result.verification ?? undefined, qa.last, result.stopped), ...(phaseUntested ? ["Tested like a visitor: not yet (the visitor test didn't finish), so the phase isn't marked done"] : [])] : [];
+  const phaseTests = phase ? [...phaseTestLines(result.verification ?? undefined, qa.last, result.stopped), ...(phaseUntested ? [qa.last ? "Tested like a visitor: not on the final version (it changed after the test), so the phase isn't marked done and is tested again" : "Tested like a visitor: not yet (the visitor test didn't finish), so the phase isn't marked done"] : [])] : [];
   const addSpecChange = () => {
     ctx.changed.add(PHASED_SPEC);
     if (!changed.includes(PHASED_SPEC)) changed.push(PHASED_SPEC);
@@ -1901,13 +1907,13 @@ export async function runToolAgent(
       queued = newId();
       const id = queued;
       queuePhaseRun = (followers) => queuePhase(base, nx, { run: nx.n, mode }, followers, { generationId: id, fromGenerationId: job.generationId });
-    } else if (unfinishedStop && attempt < (result.stopped === "model_error" || result.stopped === "capacity" ? MAX_PHASE_RETRIES : MAX_UNFINISHED_PHASE_RETRIES) && !lowCredit) {
+    } else if (unfinishedStop && attempt < (result.stopped === "model_error" || result.stopped === "capacity" ? MAX_PHASE_RETRIES : MAX_UNFINISHED_PHASE_RETRIES + (phaseUntested ? 2 : 0)) && !lowCredit) {
       queued = newId();
       const id = queued;
       // Waiting matters for these: the model or the spending limit needs time (the retry's own start is
       // refused while the limit holds, and is scheduled again with backoff).
       const delayMs = result.stopped === "model_error" || result.stopped === "capacity" ? retryDelayMs(attempt + 1) : 0;
-      retryNote = `Codaq is retrying Phase ${phase.n} from where it got to${delayMs ? ` in ${Math.round(delayMs / 1000)} seconds` : ""} (retry ${attempt + 1} of ${result.stopped === "model_error" || result.stopped === "capacity" ? MAX_PHASE_RETRIES : MAX_UNFINISHED_PHASE_RETRIES}).`;
+      retryNote = `Codaq is retrying Phase ${phase.n} from where it got to${delayMs ? ` in ${Math.round(delayMs / 1000)} seconds` : ""} (retry ${attempt + 1} of ${result.stopped === "model_error" || result.stopped === "capacity" ? MAX_PHASE_RETRIES : MAX_UNFINISHED_PHASE_RETRIES + (phaseUntested ? 2 : 0)}).`;
       queuePhaseRun = (followers) => queuePhase(base, phase, { run: phase.n, mode, attempt: attempt + 1 }, followers, { generationId: id, fromGenerationId: job.generationId, delayMs, ...(heldDraft ? { draftId: heldDraft.draftId } : {}) });
     }
     await setPhased(job.projectId, {
