@@ -49,7 +49,7 @@ describe("phase results and limits", () => {
 
   it("retries back off and the cost warning compares with the balance", () => {
     expect([1, 2, 3, 4, 5, 6].map(retryDelayMs)).toEqual([30_000, 60_000, 120_000, 240_000, 300_000, 300_000]);
-    expect(costEstimate(6, 50_000_000).text).toMatch(/\$12\.00-\$30\.00 .*about 60% of your balance/);
-    expect(costEstimate(6, 10_000_000).text).toMatch(/more than your balance/);
+    expect(costEstimate(6, 300_000_000).text).toMatch(/\$48\.00-\$120\.00 .*about 40% of your balance/);
+    expect(costEstimate(6, 50_000_000).text).toMatch(/more than your balance/);
   });
 });
