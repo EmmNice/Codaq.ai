@@ -7,12 +7,13 @@
  * any workspace container time. Everything that stops the task (budget, time, limit, loop, model
  * error) is reported, never hidden.
  */
+import { createHash } from "node:crypto";
 import { BRAND_FILE, brandBlock, brandFile, deriveBrand, readBrand } from "../agent/brand.js";
 import { customerSecurity } from "@codaq/core";
 import { wantsNoFileChanges, wantsDocsOnly, isDocsPath } from "../agent/scope.js";
 import { chargeUsage, refundUsage } from "../lib/ledger.js";
 import { isContinueRequest, isPaidPlan, listSpecs, SPEC_ROOT, defaultPhases, initialSpec, logPhase, markPhaseDone, nextPhase, parsePhases, phaseStatus, PHASED_ANNOUNCE, PHASED_SPEC, type Phase, type RequestSize } from "@codaq/core";
-import { addPhaseCost, costEstimate, getPhased, goalOf, MAX_PHASE_RETRIES, phasePlanBrief, phaseRunBrief, phaseTestLines, phaseTestRequest, queuePhase, retryDelayMs, retryPhaseLater, setPhased, type PhaseJob } from "./phased.js";
+import { addPhaseCost, costEstimate, getPhased, goalOf, MAX_PHASE_RETRIES, phasePlanBrief, phaseRunBrief, phaseTestLines, pausePhase, phaseTestRequest, queuePhase, retryDelayMs, retryPhaseLater, setPhased, type PhaseJob } from "./phased.js";
 import type { PhaseInfo } from "../lib/ws.js";
 import { platformConfig } from "../lib/platform-config.js";
 import { clipCharge, clipConfigured, clipSpec, generateClip, type CLIP_ASPECTS } from "../lib/video-clips.js";
@@ -216,7 +217,15 @@ export function changedLines(before: Record<string, string>, after: Record<strin
 export const DESIGN_REVIEW_MIN_CHANGED_LINES = 25;
 /** Tools after which the task's files may have changed (a checkpoint is due). */
 const FILE_CHANGING_TOOLS = new Set(["write_file", "edit_file", "delete_file", "rename_file", "add_module", "use_template", "provision_database"]);
-const PHASE_TEST_RESERVE_MS = 240_000;
+// Phased build: the visitor test signs in on every try, so it gets more time and turns, and the
+// build stops early enough to leave that time (live: a 2-minute tester ran out with no verdict).
+const PHASE_TEST_RESERVE_MS = 420_000;
+const PHASE_TESTER_MS = 240_000;
+/** The app's files without SPEC.md (Codaq writes it after the tests), for "were these the files tested?". */
+const appFilesKey = (files: FileMap) =>
+  createHash("sha1")
+    .update(JSON.stringify(Object.keys(files).filter((f) => f !== PHASED_SPEC).sort().map((f) => [f, files[f]])))
+    .digest("hex");
 const LAUNCH_TEST_REQUEST = "Check this app is ready for real users: use every main feature end to end the way a real visitor would (sign up or sign in if it has accounts, the main tasks, forms, saving and seeing data again).";
 const hasWebEntry = (files: FileMap) => Boolean(buildApp(files, "preview").entry);
 const workspaceLanguage = (files: FileMap): "node" | "python" | "go" =>
@@ -285,6 +294,7 @@ export async function runToolAgent(
       if (job.phase && (e.code === "CAPACITY" || e.code === "PAUSED" || e.code === "DAILY_CEILING")) {
         const spec = (await import("../lib/projects.js").then((m) => m.getFiles(job.ownerSub ?? job.sub, job.projectId)).catch(() => ({}) as FileMap))[PHASED_SPEC];
         if (await retryPhaseLater(job, e.userMessage.replace(/\.\s*$/, ""), spec)) return;
+        await pausePhase(job.projectId, job.phase.run);
       }
       return void (await send(job.connectionId, { type: "error", generationId: job.generationId, code: e.code, message: e.userMessage }));
     }
@@ -1036,7 +1046,7 @@ export async function runToolAgent(
   const review = { chargeMicro: 0, rawMicro: 0, inputTokens: 0, outputTokens: 0, runs: 0, last: null as DesignReview | null };
   // Feature tests (a separate small tester using the app): their cost is added to the review's,
   // which every total already includes; these counters are for the report and stats.
-  const qa = { runs: 0, inputTokens: 0, outputTokens: 0, chargeMicro: 0, rawMicro: 0, last: null as FeatureTestReport | null };
+  const qa = { runs: 0, inputTokens: 0, outputTokens: 0, chargeMicro: 0, rawMicro: 0, last: null as FeatureTestReport | null, filesKey: "" };
   // Visual self-healing (capability visualHeal): detect rendering defects on screenshots, give the
   // agent one heal round, and keep it only if re-verification shows it helped (else revert).
   const heal = {
@@ -1143,7 +1153,7 @@ export async function runToolAgent(
     const report: Record<string, unknown> = {};
     // Nothing in the project changed and the task wasn't a fix: the app is exactly what the user
     // already had, so checking it would only push repair rounds (and edits) nobody asked for.
-    if ((ctx.changed.size === 0 && ctx.deleted.size === 0 && route.intent !== "debug" && route.intent !== "test" && !launchCheck && !job.prompt.match(/\b(fix|bug|broken|error|not working)\b/i)) || readOnly || specMode || docsOnly) {
+    if ((ctx.changed.size === 0 && ctx.deleted.size === 0 && !phase && route.intent !== "debug" && route.intent !== "test" && !launchCheck && !job.prompt.match(/\b(fix|bug|broken|error|not working)\b/i)) || readOnly || specMode || docsOnly) {
       report.skipped = readOnly ? "read-only request" : specMode ? "spec only" : docsOnly ? "docs only" : "no project changes";
       return { ok: true, failures: [], report };
     }
@@ -1248,16 +1258,18 @@ export async function runToolAgent(
           // but don't work. Only once the page is mechanically clean, at most twice per task.
           // Phased build: every phase is feature-tested, not just the first (later phases route as changes).
           const wantsFeatureTest = !freeTask && !partialSpecTask && (Boolean(phase) || launchCheck || route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
-          if (failures.length === 0 && wantsFeatureTest && qa.runs < 2 && hard - Date.now() > 150_000) {
+          if (failures.length === 0 && wantsFeatureTest && qa.runs < (phase ? 3 : 2) && hard - Date.now() > 150_000) {
             qa.runs++;
             await onEvent({ kind: "verify", text: "Testing the app like a visitor (feature-test agent)" });
             await stream("Testing the features like a visitor would…\n");
-            const t = await testFeatures({ request: phase ? phaseTestRequest(goalOf(ctx.files[PHASED_SPEC] ?? files[PHASED_SPEC] ?? ""), phase, phases, ctx.files[PHASED_SPEC] ?? files[PHASED_SPEC] ?? "") : launchCheck ? LAUNCH_TEST_REQUEST : job.prompt, plan: planSteps, files: ctx.files, browser: (r) => browserCheck(r), rate, deadline: Math.min(hard - 120_000, Date.now() + 120_000) }).catch((e) => {
+            const t = await testFeatures({ request: phase ? phaseTestRequest(goalOf(ctx.files[PHASED_SPEC] ?? files[PHASED_SPEC] ?? ""), phase, phases, ctx.files[PHASED_SPEC] ?? files[PHASED_SPEC] ?? "") : launchCheck ? LAUNCH_TEST_REQUEST : job.prompt, plan: planSteps, files: ctx.files, browser: (r) => browserCheck(r), rate, deadline: Math.min(hard - 120_000, Date.now() + (phase ? PHASE_TESTER_MS : 120_000)), ...(phase ? { maxTurns: 18 } : {}) }).catch((e) => {
               console.warn("feature test failed (not blocking)", e);
               return null;
             });
+            console.log(JSON.stringify({ event: "FEATURE_TEST", generationId: job.generationId, phase: phase?.n ?? null, verdict: Boolean(t), tries: t?.tries ?? null, works: t ? t.results.filter((x) => x.works).length : null, total: t?.results.length ?? null, signIn: Boolean(t?.signIn) }));
             if (t) {
               qa.last = t;
+              qa.filesKey = appFilesKey(ctx.files);
               qa.inputTokens += t.usage.inputTokens;
               qa.outputTokens += t.usage.outputTokens;
               qa.chargeMicro += t.usage.chargeMicro;
@@ -1280,7 +1292,18 @@ export async function runToolAgent(
             await onEvent({ kind: "verify", text: "Reviewing the design (design-review agent)" });
             // Long pages: also show the reviewer the middle, so weak sections below the hero are caught.
             const long = (b.pageHeight ?? 0) > 1600;
-            const [mid, end] = long
+            // A staff app opens on its sign-in page: for a phase, the reviewer also sees the app after
+            // the demo sign-in the visitor test used (live: Phase 1 failed review for "only the sign-in
+            // page is visible" while 8 of 8 features worked).
+            const inside = phase && qa.last?.signIn?.length
+              ? await Promise.all([
+                  browserCheck({ files: ctx.files, screenshot: true, actions: qa.last.signIn, waitMs: 800 }).catch(() => null),
+                  browserCheck({ files: ctx.files, viewport: { width: 390, height: 844 }, screenshot: true, actions: qa.last.signIn, waitMs: 800 }).catch(() => null),
+                ])
+              : [null, null];
+            const [mid, end] = inside[0]?.screenshot
+              ? [{ screenshot: b.screenshot }, null]
+              : long
               ? await Promise.all([
                   browserCheck({ files: ctx.files, screenshot: true, scrollTo: 0.5 }).catch(() => null),
                   browserCheck({ files: ctx.files, screenshot: true, scrollTo: 1 }).catch(() => null),
@@ -1289,7 +1312,7 @@ export async function runToolAgent(
             const dr = await reviewDesign({
               // A phase's prompt is just "Build Phase 2": the reviewer gets what the phase builds (live,
               // it scored phases low because it "couldn't see what was asked").
-              request: phase ? `${phaseTestRequest(goalOf(ctx.files[PHASED_SPEC] ?? ""), phase, phases, ctx.files[PHASED_SPEC] ?? "")}\n(The screenshots show the first screen; apps with sign-in open on the sign-in page.)` : job.prompt, desktopPng: b.screenshot, mobilePng: mobile.screenshot, midPng: mid?.screenshot, endPng: end?.screenshot, pageText: b.text, rate }).catch((e) => {
+              request: phase ? `${phaseTestRequest(goalOf(ctx.files[PHASED_SPEC] ?? ""), phase, phases, ctx.files[PHASED_SPEC] ?? "")}\n(${inside[0]?.screenshot ? "The desktop and phone screenshots show the app after signing in as a demo user; the extra screenshot is the sign-in page." : "The screenshots show the first screen; apps with sign-in open on the sign-in page."} Judge only what this phase and earlier ones built.)` : job.prompt, desktopPng: inside[0]?.screenshot ?? b.screenshot, mobilePng: inside[1]?.screenshot ?? mobile.screenshot, midPng: mid?.screenshot, endPng: end?.screenshot, pageText: b.text, rate }).catch((e) => {
               console.warn("design review failed (not blocking)", e);
               return null;
             });
@@ -1671,13 +1694,15 @@ export async function runToolAgent(
   const userStopped = result.stopped === "user";
   // Phased build: a phase counts only when it finished and every check passed.
   // A web phase also needs a real visitor feature test: checks that skipped it don't count.
-  const featureTested = !hasWebEntry(ctx.files) || qa.last !== null;
+  // ...and that test must have passed on the files being saved (a later repair round without a new
+  // test doesn't count: it could break what the test saw working).
+  const featureTested = !hasWebEntry(ctx.files) || (qa.last !== null && qa.last.results.length > 0 && qa.last.results.every((r) => r.works) && qa.filesKey === appFilesKey(ctx.files));
   const phaseUntested = Boolean(phase) && !result.stopped && result.verification?.ok === true && !featureTested;
   const phasePassed = Boolean(phase) && !result.stopped && result.verification?.ok === true && featureTested;
   // A phase that didn't pass (failed checks, stopped, out of time) never replaces the working app
   // the finished phases built: its work is kept as a draft and the retry continues from there.
   const phaseHold = Boolean(phase) && !phasePassed && phases.some((p) => p.done) && changed.length + ctx.deleted.size > 0;
-  const phaseTests = phase ? [...phaseTestLines(result.verification ?? undefined, qa.last, result.stopped), ...(phaseUntested ? ["Tested like a visitor: not yet (no time was left for the feature test), so the phase isn't marked done"] : [])] : [];
+  const phaseTests = phase ? [...phaseTestLines(result.verification ?? undefined, qa.last, result.stopped), ...(phaseUntested ? ["Tested like a visitor: not yet (the visitor test didn't finish), so the phase isn't marked done"] : [])] : [];
   const addSpecChange = () => {
     ctx.changed.add(PHASED_SPEC);
     if (!changed.includes(PHASED_SPEC)) changed.push(PHASED_SPEC);

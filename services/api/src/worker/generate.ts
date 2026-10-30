@@ -79,7 +79,7 @@ import { send } from "../lib/ws.js";
 import { resolveBilledUsage } from "./usage.js";
 import { runToolAgent } from "./agent-run.js";
 import type { Continuation } from "./handoff.js";
-import { getPhased, retryPhaseLater, type PhaseJob } from "./phased.js";
+import { getPhased, pausePhase, retryPhaseLater, type PhaseJob } from "./phased.js";
 import { capability } from "../lib/env.js";
 
 import { bedrock } from "../lib/bedrock.js";
@@ -281,6 +281,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   if ((day.rawCostMicro ?? 0) >= caps.globalMicro) {
     console.error("GLOBAL DAILY SPEND CAP HIT", day);
     if (job.phase && (await retryPhaseLater({ ...job, requestedModel: job.model }, "Codaq is at capacity right now", (await getFiles(job.ownerSub ?? job.sub, job.projectId).catch(() => ({}) as Record<string, string>))[PHASED_SPEC]))) return;
+    if (job.phase) await pausePhase(job.projectId, job.phase.run);
     return void (await fail(job, "CAPACITY", job.phase ? `Codaq is at capacity right now, so Phase ${job.phase.run} is paused. Your app keeps every phase that's done. Say "continue" later and Codaq picks up from Phase ${job.phase.run}.` : "Codaq is at capacity right now. Please try again later."));
   }
   if (profile.plan === "FREE" && (day.freeRawCostMicro ?? 0) >= caps.freeMicro) {
