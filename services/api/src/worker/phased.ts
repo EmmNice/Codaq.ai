@@ -165,7 +165,7 @@ const lambda = new LambdaClient({});
  * following the current task onto it. `delayMs` waits here first (a retry with backoff).
  */
 export async function queuePhase(
-  base: { sub: string; ownerSub?: string; connectionId: string; projectId: string; requestedModel?: string; autonomy?: "ask" | "auto"; prompt?: string },
+  base: { sub: string; ownerSub?: string; connectionId: string; projectId: string; requestedModel?: string; autonomy?: "ask" | "auto"; prompt?: string; /** The editor draws the Build Board: every phase keeps it. */ board?: boolean },
   phase: Phase,
   job: PhaseJob,
   followers: string[],
@@ -185,6 +185,7 @@ export async function queuePhase(
     model: base.requestedModel ?? "auto",
     autonomy: base.autonomy ?? "auto",
     phase: job,
+    ...(base.board ? { board: true } : {}),
     ...(opts.draftId ? { draftId: opts.draftId } : {}),
   };
   try {
@@ -212,7 +213,7 @@ export const runningStatus = (phases: Phase[], n: number) => phaseStatus(phases,
  * following it. False when the retries are used up (the phase pauses; "continue" resumes it).
  */
 export async function retryPhaseLater(
-  job: { sub: string; ownerSub?: string; connectionId: string; projectId: string; generationId: string; prompt: string; requestedModel?: string; autonomy?: "ask" | "auto"; draftId?: string; phase?: PhaseJob },
+  job: { sub: string; ownerSub?: string; connectionId: string; projectId: string; generationId: string; prompt: string; requestedModel?: string; autonomy?: "ask" | "auto"; draftId?: string; phase?: PhaseJob; board?: boolean },
   reason: string,
   specMd?: string,
 ): Promise<boolean> {
@@ -226,7 +227,7 @@ export async function retryPhaseLater(
   await sendTo(job.connectionId, { type: "notice", generationId: job.generationId, message: `${reason}. Nothing is lost: Codaq will retry Phase ${ph.run} in ${Math.round(delayMs / 1000)} seconds (attempt ${attempt} of ${MAX_PHASE_RETRIES}). ${status}`.trim() });
   console.log(JSON.stringify({ event: "PHASE_RETRY_SCHEDULED", projectId: job.projectId, phase: ph.run, attempt, delayMs, reason }));
   const queued = await queuePhase(
-    { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, projectId: job.projectId, requestedModel: job.requestedModel, autonomy: job.autonomy, prompt: job.prompt },
+    { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, projectId: job.projectId, requestedModel: job.requestedModel, autonomy: job.autonomy, prompt: job.prompt, ...(job.board ? { board: true } : {}) },
     { n: ph.run, title: "", detail: "", done: false },
     { ...ph, attempt },
     [],
