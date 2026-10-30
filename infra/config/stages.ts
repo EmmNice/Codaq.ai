@@ -3,7 +3,7 @@
  * contacts — nothing environment-specific is hardcoded in the stack or the services.
  *
  * Values can be overridden at deploy time with CDK context, e.g.
- *   npx cdk deploy CodaqProd -c alertEmails=ops@codaq.com -c consoleOrigins=https://console.codaq.com
+ *   npx cdk deploy CodaqProd -c prod=true -c alertEmails=ops@codaq.com -c consoleOrigins=https://console.codaq.com
  */
 export interface StageConfig {
   /** "lab" is an isolated, opt-in stage for feature/eval work (see docs/COORDINATION.md). */
@@ -231,7 +231,7 @@ export function resolveStage(stage: StageConfig["stage"], context: (key: string)
     globalDailyRawCapCeilingUsd: num(context("globalDailyRawCapCeilingUsd")) ?? base.globalDailyRawCapCeilingUsd,
     freeDailyRawCapCeilingUsd: num(context("freeDailyRawCapCeilingUsd")) ?? base.freeDailyRawCapCeilingUsd,
     emailDomain: (context("emailDomain") as string | undefined) ?? base.emailDomain,
-    // Enable sending once DNS is verified: npx cdk deploy CodaqProd -c emailEnabled=true
+    // Enable sending once DNS is verified: npx cdk deploy CodaqProd -c prod=true -c emailEnabled=true
     emailEnabled: context("emailEnabled") === "true" || context("emailEnabled") === true || base.emailEnabled,
     // Enable verified capabilities on a stage, e.g. -c capabilities=imageGeneration,logoKit
     // ...and switch some off again (e.g. a before/after comparison on lab): -c capabilitiesOff=verifiedFinish
