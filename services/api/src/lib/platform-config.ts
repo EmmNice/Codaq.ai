@@ -43,9 +43,32 @@ export async function isModelEnabled(id: ModelId): Promise<boolean> {
   return !(await platformConfig()).disabledModels.includes(id);
 }
 
-/** Daily raw-spend caps actually in force: the deployed defaults, or the console setting (up to the ceiling). */
+/**
+ * Daily raw-spend caps actually in force: the deployed defaults, or the console setting (up to the
+ * ceiling). Read fresh (consistent read, no cache): a lowered cap must apply to the very next task
+ * and model call, not up to 15 s later (a phase continued 2 s after the cap was lowered to $1 still
+ * started, phased acceptance 2026-10-30). If the read fails, the cached value is used.
+ */
 export async function spendCaps(): Promise<{ globalMicro: number; freeMicro: number }> {
-  return capsFor(await platformConfig());
+  try {
+    const res = await ddb.send(new GetCommand({ TableName: env.tableName, Key: CONFIG_KEY, ConsistentRead: true }));
+    const value = normalizeConfig(res.Item as Partial<PlatformConfig> | undefined);
+    cached = { at: Date.now(), value };
+    return capsFor(value);
+  } catch {
+    return capsFor(await platformConfig());
+  }
+}
+
+/**
+ * Whether today's platform spend has reached its cap (the global cap; for Free, also the Free cap).
+ * Running tasks check it before every model call and stop when it is reached.
+ */
+export async function spendLimitReached(free: boolean): Promise<boolean> {
+  const { getDayStats } = await import("./ledger.js");
+  const [caps, d] = await Promise.all([spendCaps(), getDayStats()]);
+  const day = d as Record<string, unknown>;
+  return Number(day.committedRawMicro ?? 0) > caps.globalMicro || (free && Number(day.freeCommittedRawMicro ?? 0) > caps.freeMicro);
 }
 
 export function capsFor(c: Pick<PlatformConfig, "globalDailyRawCapUsd" | "freeDailyRawCapUsd">): { globalMicro: number; freeMicro: number } {
