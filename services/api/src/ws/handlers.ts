@@ -1,7 +1,7 @@
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { resolveAttachments, type Attachment } from "../lib/attachments.js";
 import type { HttpError } from "../lib/http.js";
-import { DeleteCommand, GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { activeRestriction, AUP_BLOCK_MESSAGE, maskChatSecrets, onlySecrets, SECRET_REMOVED_MESSAGE, errorSignature, isModeChoice, promptInjection, screenPrompt, isModelId, parseByokChoice, keys, modelReachable, MODELS, shouldBreakLoop } from "@codaq/core";
 import type { APIGatewayProxyResultV2, APIGatewayProxyWebsocketEventV2 } from "aws-lambda";
 import { CognitoJwtVerifier } from "aws-jwt-verify";
@@ -15,7 +15,7 @@ import { can } from "@codaq/core";
 import { DAY, HOUR, hit, MINUTE, slidingHit } from "../lib/rate.js";
 import { getSecurityReport } from "../lib/security-reports.js";
 import { send, sendTo } from "../lib/ws.js";
-import { attach, startLive } from "../lib/live.js";
+import { activeTask, attach, startLive } from "../lib/live.js";
 import { holdDetails, pendingSecretRequest, putDecision, putDetails, putSteer, resolveSecretRequest, type SecretOutcome } from "../lib/interaction.js";
 import { cleanDetails } from "@codaq/core";
 import { MAX_VALUE, ProjectEnvError, setProjectVar } from "../lib/project-env.js";
@@ -70,6 +70,13 @@ export async function disconnect(event: APIGatewayProxyWebsocketEventV2): Promis
   return ok;
 }
 
+/** The text of a Plan-mode reply on this project (one of its recent turns), or null. */
+async function planText(projectId: string, generationId: string): Promise<string | null> {
+  const r = await ddb.send(new QueryCommand({ TableName: env.tableName, KeyConditionExpression: "PK = :pk AND begins_with(SK, :g)", ExpressionAttributeValues: { ":pk": `PROJECT#${projectId}`, ":g": "GEN#" }, ScanIndexForward: false, Limit: 20 }));
+  const g = (r.Items ?? []).find((i) => i.generationId === generationId && i.intent === "plan");
+  return typeof g?.message === "string" && g.message.trim() ? g.message.slice(0, 8000) : null;
+}
+
 async function connectionSub(connectionId: string): Promise<string | null> {
   const r = await ddb.send(new GetCommand({ TableName: env.tableName, Key: keys.connection(connectionId) }));
   return (r.Item?.sub as string | undefined) ?? null;
@@ -88,6 +95,18 @@ const Generate = z.object({
   securityFix: z.boolean().optional(),
   /** Plan mode: a plan to approve, nothing is changed. */
   plan: z.boolean().optional(),
+  /** Spec mode: write requirements, design and tasks under .codaq/specs/ (nothing else changes). */
+  spec: z.boolean().optional(),
+  /** Running a task of a spec ("Run task 2…" / "Run all remaining tasks…"): always the agent. */
+  specTask: z.boolean().optional(),
+  /** "Keep fixing" a draft whose checks failed (capability safeDrafts). */
+  draftId: z.string().regex(/^[\w-]{4,64}$/).optional(),
+  /** "Build this plan": the Plan-mode reply to build. The chat shows only the short prompt. */
+  planFrom: z.string().min(1).max(64).optional(),
+  /** "Build this plan" after the user edited, reordered, added or deleted steps on the plan card. */
+  planSteps: z.array(z.string().trim().min(2).max(200)).min(1).max(20).optional(),
+  /** The editor draws the Build Board (structured events). Used when the stage has buildBoard on. */
+  board: z.boolean().optional(),
   /** Images/videos uploaded with POST /attachments (ids). */
   attachments: z.array(z.string().regex(/^[0-9a-f]{20}$/)).max(4).optional(),
 });
@@ -97,7 +116,17 @@ const Subscribe = z.object({ action: z.literal("subscribe"), projectId: z.string
 /** A message for a task that is already running ("live steering"). */
 const Steer = z.object({ action: z.literal("steer"), generationId: z.string().min(1).max(64), clientId: z.string().regex(/^[\w-]{4,64}$/), text: z.string().trim().min(1).max(4000) });
 /** The user's answer to a permission request. */
-const Permission = z.object({ action: z.literal("permission"), generationId: z.string().min(1).max(64), requestId: z.string().regex(/^[\w-]{4,64}$/), decision: z.enum(["approved", "denied"]) });
+const Permission = z.object({ action: z.literal("permission"), generationId: z.string().min(1).max(64), requestId: z.string().regex(/^[\w-]{4,64}$/), decision: z.enum(["approved", "denied"]), /** "Modify": what to do instead. */ note: z.string().trim().min(1).max(2000).optional() });
+
+/** Build Board steering: pause/resume, plan edits, "Revert to here", "Reject this change". */
+const BoardOp = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("pause") }),
+  z.object({ op: z.literal("resume") }),
+  z.object({ op: z.literal("plan"), steps: z.array(z.object({ id: z.string().regex(/^p\d{1,4}$/).optional(), title: z.string().trim().min(2).max(200) })).min(1).max(20) }),
+  z.object({ op: z.literal("revert"), checkpointId: z.string().regex(/^step-[\w-]{4,80}$/) }),
+  z.object({ op: z.literal("reject_edit"), eventId: z.string().regex(/^t-[\w-]{1,80}$/) }),
+]);
+export const Board = z.object({ action: z.literal("board"), generationId: z.string().min(1).max(64), clientId: z.string().regex(/^[\w-]{4,64}$/), control: BoardOp });
 /** The user's answer to request_secret: the value (stored encrypted here, never sent to the worker) or null to skip. */
 /** Answer to a business-details request (brand name, address, phone…), or skip. */
 export const Details = z.object({
@@ -235,9 +264,19 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     await putSteer(sub, steer.data.generationId, steer.data.clientId, steer.data.text);
     return ok;
   }
+  const board = Board.safeParse(body);
+  if (board.success) {
+    if ((await hit("STEER", sub, MINUTE)) > 20) {
+      await send(connectionId, { type: "error", generationId: board.data.generationId, code: "RATE_LIMITED", message: "You're sending changes too quickly. Wait a moment." });
+      return ok;
+    }
+    const c = board.data.control;
+    await putSteer(sub, board.data.generationId, board.data.clientId, c.op, c);
+    return ok;
+  }
   const perm = Permission.safeParse(body);
   if (perm.success) {
-    await putDecision(sub, perm.data.generationId, perm.data.requestId, perm.data.decision);
+    await putDecision(sub, perm.data.generationId, perm.data.requestId, perm.data.decision, perm.data.note);
     return ok;
   }
   const details = Details.safeParse(body);
@@ -390,19 +429,42 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     }
   }
 
+  // One task per project at a time: two tasks editing the same files race and waste credit (seen when
+  // "Continue" was sent twice). Messages for the running task go to it as live steering instead.
+  const running = await activeTask(req.projectId).catch(() => null);
+  if (running) {
+    await send(connectionId, { type: "error", code: "TASK_RUNNING", message: "Codaq is already working on this project. Send your message while it works and it will read it, or press Stop first." });
+    return ok;
+  }
+
+  // "Build this plan": the agent gets the approved plan's full text; the chat keeps the short prompt.
+  let approvedPlan: string | null = null;
+  if (req.planFrom && !req.securityFix && !req.fixError) {
+    approvedPlan = await planText(req.projectId, req.planFrom);
+    if (!approvedPlan) {
+      await send(connectionId, { type: "error", code: "PLAN_NOT_FOUND", message: "That plan isn't available any more. Ask Codaq for a new plan." });
+      return ok;
+    }
+    if (req.planSteps?.length) approvedPlan += `\n\nThe user edited the steps before building. Build exactly these steps, in this order (they replace the steps above):\n${req.planSteps.map((t) => `- ${t}`).join("\n")}`;
+  }
+
   const job: GenerateJob = {
     sub,
     ownerSub: access.ownerSub,
     connectionId,
     generationId: newId(),
     projectId: req.projectId,
-    prompt: req.securityFix ? "Fix the security problems Codaq's security gate found." : req.fixError ? `${req.prompt}\n\nError to fix:\n${req.fixError}` : req.prompt,
+    prompt: req.securityFix ? "Fix the security problems Codaq's security gate found." : req.fixError ? `${req.prompt}\n\nError to fix:\n${req.fixError}` : approvedPlan ? `${req.prompt}\n\n${approvedPlan}` : req.prompt,
+    ...(approvedPlan ? { displayPrompt: req.prompt } : {}),
     model: req.model,
     fix: Boolean(req.fixError),
     autonomy: req.autonomy,
     ...(attachments.length ? { attachments } : {}),
-    ...(req.plan && !req.securityFix && !req.fixError ? { planOnly: true } : {}),
+    ...(req.spec && !req.securityFix && !req.fixError ? { specOnly: true } : req.plan && !req.securityFix && !req.fixError ? { planOnly: true } : {}),
+    ...(req.specTask && !req.spec && !req.securityFix && !req.fixError ? { specTask: true } : {}),
     ...(req.securityFix ? { securityFix: true, model: "auto" } : {}),
+    ...(req.draftId && !req.securityFix ? { draftId: req.draftId } : {}),
+    ...(req.board ? { board: true } : {}),
   };
   if (masked.found) await send(connectionId, { type: "notice", generationId: job.generationId, message: SECRET_REMOVED_MESSAGE });
   // So an editor that leaves and comes back (or another tab) can follow the task (lib/live.ts).

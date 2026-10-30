@@ -8,10 +8,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { Harness, type HarnessSnapshot } from "./harness.js";
+import { artifactDir } from "./artifacts.js";
 
 const STACK = process.env.STACK ?? "CodaqDev";
 const STEP = Number(process.env.STEP ?? 1);
-const OUT = process.env.OUT ?? "/projects/sandbox/logs/brand-live";
+const OUT = process.env.OUT ?? artifactDir("brand-live");
 const STATE = `${OUT}/state.json`;
 mkdirSync(OUT, { recursive: true });
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));

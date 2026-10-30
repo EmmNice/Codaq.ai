@@ -323,11 +323,15 @@ function fixImportPaths(path: string, code: string, files: FileMap, lowerIndex: 
   });
 }
 
-/** Current versions for packages the web app commonly imports without listing them. */
+/**
+ * Current versions for packages the web app commonly imports without listing them. Each one must be
+ * free of known High/Critical advisories (OSV), or every app that relies on it is blocked from
+ * publishing by the security gate: checked 2026-10-28 (axios 1.7, zod 3, nanoid 5 were not).
+ */
 const KNOWN_VERSIONS: Record<string, string> = {
   react: "^18.3.1",
   "react-dom": "^18.3.1",
-  "react-router-dom": "^6.30.1",
+  "react-router-dom": "^6.30.6",
   "lucide-react": "^0.460.0",
   recharts: "^2.15.0",
   "framer-motion": "^11.15.0",
@@ -337,20 +341,20 @@ const KNOWN_VERSIONS: Record<string, string> = {
   dayjs: "^1.11.13",
   zustand: "^5.0.2",
   "@tanstack/react-query": "^5.62.0",
-  axios: "^1.7.9",
-  uuid: "^11.0.3",
-  nanoid: "^5.0.9",
+  axios: "^1.21.0",
+  uuid: "^11.1.1",
+  nanoid: "^6.0.2",
   "react-hot-toast": "^2.4.1",
   sonner: "^1.7.1",
-  "react-hook-form": "^7.54.0",
-  zod: "^3.24.1",
+  "react-hook-form": "^7.91.0",
+  zod: "^4.6.7",
   "@supabase/supabase-js": "^2.47.0",
   "chart.js": "^4.4.7",
   "react-chartjs-2": "^5.2.0",
   "canvas-confetti": "^1.9.3",
   "react-markdown": "^9.0.1",
   marked: "^15.0.4",
-  dompurify: "^3.2.3",
+  dompurify: "^3.4.17",
   "qrcode.react": "^4.2.0",
   "@headlessui/react": "^2.2.0",
 };

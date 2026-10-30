@@ -25,7 +25,9 @@ export type ServerMessage =
       checks?: BuildChecks;
       intent?: string;
     }
-  | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number }
+  | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number; /** safeDrafts: the work so far was kept as this draft. */ draftId?: string }
+  /** livePreview: the task's latest checkpoint builds; fetch it with GET /projects/{id}/drafts/{draftId}. */
+  | { type: "preview_ready"; generationId: string; draftId: string; seq: number }
   | { type: "notice"; generationId: string; message: string; requestId?: string }
   | { type: "byok_problem"; generationId: string; provider: string; code: string; message: string }
   | { type: "steer_ack"; generationId: string; ids: string[] }

@@ -46,7 +46,7 @@ const PRIMARY = [
   { href: "/integrations", label: "Integrations", icon: Layers },
 ];
 
-/** Less-used pages, under More (like Replit). The logo goes Home. */
+/** Less-used pages, under More. The logo goes Home. */
 const MORE = [
   { href: "/deployments", label: "Deployments", icon: Rocket },
   { href: "/workspaces", label: "Workspaces", icon: Users },

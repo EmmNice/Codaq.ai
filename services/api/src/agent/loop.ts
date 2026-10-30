@@ -16,6 +16,11 @@ import { computeChargeDetailed, MIN_TURN_OUTPUT_TOKENS, outputTokensForTime, PLA
 import { runTool, toolSpecs, type ToolContext } from "./tools.js";
 
 export const MAX_REPAIR_ROUNDS = 2;
+const KEPT_BEST_NOTE = "Note: the last automatic repair made things worse, so Codaq kept the earlier version, which had fewer problems. That repair's changes weren't saved.";
+/** Adds a line to the reply inside its <summary> (what the customer sees), or at the end. */
+function withNote(text: string, note: string): string {
+  return /<\/summary>/.test(text) ? text.replace(/<\/summary>(?![\s\S]*<\/summary>)/, `\n\n${note}</summary>`) : `${text}\n\n${note}`;
+}
 /** Automatic security-fix rounds (scan → fix → rescan); free to the customer. */
 export const MAX_SECURITY_ROUNDS = 5;
 
@@ -27,6 +32,12 @@ const MAX_MODEL_CALLS = 40;
 const MAX_TOOL_CALLS = 80;
 const MAX_RESULT_CHARS = 16_000;
 const COMPACT_ABOVE_CHARS = 220_000;
+/**
+ * Trimming goes well below the trigger in one step. Every change to an earlier message throws away
+ * the prompt cache from that point on, and cache writes cost ~12x cache reads: trimming one more old
+ * message on every turn made cache writes 70% of a big build's AI cost (eval big-build, 2026-10-28).
+ */
+const COMPACT_TO_CHARS = 110_000;
 const SAME_FAILURE_WARN = 3;
 const SAME_FAILURE_STOP = 5;
 
@@ -124,6 +135,8 @@ export interface LoopDeps {
    * needed because a fix broke the build. `userText` should be securityFixText(...).
    */
   securityOnly?: { fingerprints: string[] };
+  /** Automatic repair rounds after a failed final check (default MAX_REPAIR_ROUNDS; the Build Board allows 3). */
+  maxRepairRounds?: number;
 }
 
 /** The instruction for one security-fix round. */
@@ -140,6 +153,8 @@ export interface LoopResult {
   stopped?: StopReason;
   stopDetail?: string;
   repairRounds: number;
+  /** A final repair round left more problems than an earlier state, which was restored. */
+  keptBest?: boolean;
   /** Turns the agent was sent back to check its own work before finishing (0 or 1). */
   selfCheckRounds?: number;
   /** Security-fix rounds run (free to the customer). */
@@ -159,6 +174,10 @@ const UNAVAILABLE = new Set(["ResourceNotFoundException", "AccessDeniedException
 /** Temporary Bedrock conditions worth retrying. */
 const TRANSIENT = new Set(["ServiceUnavailableException", "ThrottlingException", "InternalServerException", "ModelTimeoutException", "ModelStreamErrorException"]);
 const TRANSIENT_RETRIES = 3;
+/** Throttling is a shared quota that clears in seconds to a minute: wait longer before switching model. */
+const THROTTLE_RETRIES = 6;
+/** After a fallback, the chosen model is tried again this many model calls later. */
+const RETRY_PRIMARY_AFTER = 6;
 
 /**
  * What to do after a reply hit its output limit. The limit can be small near the end of a part
@@ -224,7 +243,7 @@ const chars = (messages: Message[]) =>
 const estTokens = (n: number) => Math.ceil((n / 4) * 1.1);
 
 /** Replaces old tool outputs with a stub once the conversation gets long (keeps cost bounded). */
-function compact(messages: Message[]) {
+export function compact(messages: Message[]) {
   // Keep only the newest screenshot: older ones cost tokens on every turn and are out of date.
   let seenImage = false;
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -237,13 +256,17 @@ function compact(messages: Message[]) {
       }
     }
   }
-  if (chars(messages) < COMPACT_ABOVE_CHARS) return;
+  let size = chars(messages);
+  if (size < COMPACT_ABOVE_CHARS) return;
+  // Oldest first, until well under the trigger; the latest 6 messages are always kept whole.
   for (const m of messages.slice(0, -6)) {
     for (const block of m.content ?? []) {
+      if (size < COMPACT_TO_CHARS) return;
       const r = (block as ContentBlock.ToolResultMember).toolResult;
       const first = r?.content?.[0] as { text?: string } | undefined;
       if (r && first?.text && first.text.length > 300) {
-        r.content = [{ text: `${first.text.slice(0, 200)}… [older output removed to save space]` }];
+        size -= first.text.length - 250;
+        r.content = [{ text: `${first.text.slice(0, 200)}… [older output removed to save space; read the file again if you need it]` }];
       }
     }
   }
@@ -269,14 +292,20 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
   const system: SystemContentBlock[] = [{ text: input.system }];
   const messages: Message[] = [...input.history, { role: "user", content: [{ text: input.userText }, ...(input.images ?? [])] }];
   const tools = toolSpecs(deps.ctx);
+  const maxRepairs = deps.maxRepairRounds ?? MAX_REPAIR_ROUNDS;
   const calls: ModelCall[] = [];
   const failures = new Map<string, number>();
   let modelIndex = 0;
+  /** Model calls made when the task last switched to a fallback (to try the chosen model again). */
+  let switchedAt = -1;
   let anySuccess = false;
   let charge = 0;
   let raw = 0;
   let toolCalls = 0;
   let repairRounds = 0;
+  /** The verified state with the fewest problems so far (restored if a final repair made it worse). */
+  let best: { fails: number; files: Record<string, string>; changed: Set<string>; deleted: Set<string>; verification: Verification } | null = null;
+  let keptBest = false;
   let selfChecked = false;
   let selfCheckRounds = 0;
   let securityRounds = 0;
@@ -298,7 +327,8 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
   }
 
   const done = (stopped?: StopReason, stopDetail?: string): LoopResult => ({
-    finalText,
+    finalText: keptBest ? withNote(finalText, KEPT_BEST_NOTE) : finalText,
+    ...(keptBest ? { keptBest: true } : {}),
     plan,
     calls,
     chargeMicro: charge,
@@ -347,6 +377,15 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       else messages.push({ role: "user", content: [block] });
     }
     compact(messages);
+
+    // On a fallback for a while: go back to the chosen model (same provider, so the conversation
+    // carries over). Throttling usually clears in a minute; the rest of the task shouldn't pay for it.
+    if (modelIndex > 0 && switchedAt >= 0 && calls.length - switchedAt >= RETRY_PRIMARY_AFTER && deps.models[0]!.provider === deps.models[modelIndex]!.provider) {
+      modelIndex = 0;
+      switchedAt = -1;
+      for (const m of messages) if (m.content) m.content = m.content.filter((b) => !("reasoningContent" in b && b.reasoningContent));
+      await deps.onEvent({ kind: "model", model: deps.models[0]!.id, text: `${deps.models[0]!.label} is back, so it continues this task.` });
+    }
 
     const model = deps.models[modelIndex]!;
     // A call must be able to finish before the hard deadline, even at a slow output speed.
@@ -402,7 +441,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
           break;
         } catch (e) {
           const n = (e as { name?: string }).name ?? "";
-          if (!TRANSIENT.has(n) || attempt >= TRANSIENT_RETRIES || Date.now() > Math.min(deps.deadline, hard)) throw e;
+          if (!TRANSIENT.has(n) || attempt >= (n === "ThrottlingException" ? THROTTLE_RETRIES : TRANSIENT_RETRIES) || Date.now() > Math.min(deps.deadline, hard)) throw e;
           // Throttling is a shared account quota: back off longer (with jitter) than for a blip.
           const base = (deps.retryBaseMs ?? 1500) * (n === "ThrottlingException" ? 2 : 1);
           await new Promise((r) => setTimeout(r, base * 2 ** attempt * (0.75 + Math.random() * 0.5)));
@@ -421,12 +460,14 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       const canSwitch = next && (!anySuccess || (next.provider === model.provider && TRANSIENT.has(name)));
       if (canSwitch && (UNAVAILABLE.has(name) || TRANSIENT.has(name))) {
         modelIndex++;
+        switchedAt = calls.length;
         // Reasoning blocks are signed by the model that wrote them; another model must not get them.
         if (anySuccess) for (const m of messages) if (m.content) m.content = m.content.filter((b) => !("reasoningContent" in b && b.reasoningContent));
         await deps.onEvent({ kind: "model", model: deps.models[modelIndex]!.id, text: `${model.label} is unavailable right now, so ${deps.models[modelIndex]!.label} is continuing this task.` });
         turn--;
         continue;
       }
+      console.warn(JSON.stringify({ event: "AGENT_MODEL_ERROR", model: model.id, name, message: String((e as Error).message ?? "").slice(0, 300), calls: calls.length }));
       return done("model_error", `${model.label}: ${name || (e as Error).message}`.slice(0, 300));
     }
     anySuccess = true;
@@ -478,7 +519,8 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       const results: ContentBlock[] = [];
       for (const u2 of uses) {
         const { toolUseId, name, input: toolInput } = u2.toolUse!;
-        toolCalls++;
+        // Keeping the user's plan board current is bookkeeping, not work: it doesn't use up the cap.
+        if (name !== "update_plan") toolCalls++;
         if (await deps.isCancelled()) return done("user");
         if (Date.now() >= hard) {
           results.push({ toolResult: { toolUseId, status: "error", content: [{ text: JSON.stringify({ ok: false, error: "Out of time: this step was not run. Finish now with a <summary> of what is done and what isn't." }) }] } });
@@ -562,8 +604,24 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       text: verification.ok && !secFailures.length ? "Checks passed" : `Checks found ${verification.failures.length + secFailures.length} problem(s)${secFailures.length ? ` (${secFailures.length} security)` : ""}`,
     });
 
+    // Ship the best version (open-design's "ship_best" fallback): remember the files with the fewest
+    // problems; if the last repair round left MORE problems and no round is left, go back to that version.
+    const fails = verification.failures.length;
+    if (!best || fails < best.fails) best = { fails, files: { ...deps.ctx.files }, changed: new Set(deps.ctx.changed), deleted: new Set(deps.ctx.deleted), verification };
+    else if (fails > best.fails && repairRounds > 0 && !(repairRounds < maxRepairs) && !deps.securityOnly) {
+      for (const k of Object.keys(deps.ctx.files)) if (!(k in best.files)) delete deps.ctx.files[k];
+      Object.assign(deps.ctx.files, best.files);
+      deps.ctx.changed.clear();
+      for (const c of best.changed) deps.ctx.changed.add(c);
+      deps.ctx.deleted.clear();
+      for (const d of best.deleted) deps.ctx.deleted.add(d);
+      verification = { ...best.verification, report: { ...best.verification.report, keptBest: { problemsInLast: fails, problemsKept: best.fails } } };
+      keptBest = true;
+      await deps.onEvent({ kind: "repair", text: `The last repair made things worse (${fails} problems vs ${best.fails}), so Codaq kept the better version` });
+    }
+
     // Ordinary problems first (build, runtime, layout): the customer's normal repair rounds.
-    if (!verification.ok && repairRounds < MAX_REPAIR_ROUNDS) {
+    if (!verification.ok && repairRounds < maxRepairs) {
       if (outputTokensForTime(hard - Date.now()) < MIN_TURN_OUTPUT_TOKENS) return done("time", "No time left for a repair round.");
       repairRounds++;
       if (deps.securityOnly) {
@@ -571,12 +629,12 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
         freeMode = true;
         freeStartedAt = Date.now();
       }
-      await deps.onEvent({ kind: "repair", text: `Repair round ${repairRounds} of ${MAX_REPAIR_ROUNDS}` });
+      await deps.onEvent({ kind: "repair", text: `Repair round ${repairRounds} of ${maxRepairs}` });
       messages.push({
         role: "user",
         content: [
           {
-            text: `Codaq's automatic check after your changes found problems:\n${verification.failures.map((f) => `- ${f}`).join("\n")}\n\nReproduce, fix the root cause with the smallest change, rerun the relevant check, then finish with an updated <summary>. This is repair round ${repairRounds} of ${MAX_REPAIR_ROUNDS}.`,
+            text: `Codaq's automatic check after your changes found problems:\n${verification.failures.map((f) => `- ${f}`).join("\n")}\n\nReproduce, fix the root cause with the smallest change, rerun the relevant check, then finish with an updated <summary>. This is repair round ${repairRounds} of ${maxRepairs}.`,
           },
         ],
       });

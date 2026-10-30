@@ -15,9 +15,24 @@ const NO_CHANGES = [
   /\b(leave|keep)\s+(the|my)\s+(app|code|files|project|site)\s+(as it is|as is|unchanged|alone)\b/i,
 ];
 
+/**
+ * "Add a Setup section to README.md. Don't change the app's code": the user protects the app but
+ * names a file to write, so the task isn't read-only (the README must be writable). Only notes,
+ * docs and config files count; code files named this way stay protected by the rest of the prompt.
+ */
+const EXPLICIT_DOC_WRITE = /\b(add|write|update|create|put|append|edit|save)\b[^.!?\n]{0,80}?(\breadme(\.md)?\b|\.gitignore\b|\b[\w/-]+\.(md|mdx|txt)\b|\bdocs?\b|\bchangelog\b)/i;
+
 export function wantsNoFileChanges(prompt: string): boolean {
-  return NO_CHANGES.some((re) => re.test(prompt));
+  return NO_CHANGES.some((re) => re.test(prompt)) && !EXPLICIT_DOC_WRITE.test(prompt);
 }
+
+/** "Add a section to README.md. Don't change the app's code": only notes and docs may be written. */
+export function wantsDocsOnly(prompt: string): boolean {
+  return NO_CHANGES.some((re) => re.test(prompt)) && EXPLICIT_DOC_WRITE.test(prompt);
+}
+
+/** Files a docs-only task may write: Markdown/text notes, docs/, .gitignore. */
+export const isDocsPath = (p: string) => /\.(md|mdx|txt)$/i.test(p) || /(^|\/)\.gitignore$/.test(p) || /^docs\//.test(p);
 
 /** Tools that create, change or delete project files (or push them). */
 export const FILE_WRITE_TOOLS = new Set(["write_file", "edit_file", "delete_file", "rename_file", "add_module", "use_template", "create_logo", "push_to_repo"]);

@@ -63,7 +63,7 @@ export interface Me {
   heardFrom?: string;
   role?: string;
   /** Features enabled on this stage (absent on older API versions = off). */
-  capabilities?: { visualEditor?: boolean; figmaImport?: boolean };
+  capabilities?: { visualEditor?: boolean; figmaImport?: boolean; safeDrafts?: boolean; liveEdits?: boolean; livePreview?: boolean; buildBoard?: boolean };
 }
 
 export interface Project {
@@ -162,7 +162,37 @@ export interface BuildChecks {
   featureTest?: { results: { feature: string; works: boolean }[] };
   /** Graphics made with the design tool in this task (latest version of each), ready to download. */
   designs?: { url: string; name: string; format: string; width: number; height: number }[];
+  /** safeDrafts: the result failed required checks, so it was kept as a draft (the current version is unchanged). */
+  draft?: { draftId: string; failures: string[] };
+  /** liveEdits: the user's saves the task took in while it worked (conflicts: the user's version won). */
+  liveEdits?: { taken: string[]; conflicts: string[] };
 }
+
+/** Work kept aside instead of replacing the current version (GET /projects/{id}/drafts). */
+export interface DraftMeta {
+  draftId: string;
+  projectId: string;
+  generationId: string;
+  /** failed: its required checks fail. interrupted: the task stopped (crash, time-out) before finishing. */
+  kind: "checkpoint" | "failed" | "interrupted";
+  baseVersion: number;
+  failures: string[];
+  changed: string[];
+  prompt: string;
+  createdAt: string;
+  updatedAt: string;
+  seq: number;
+}
+export interface Draft extends DraftMeta {
+  files: Record<string, string>;
+}
+
+export const drafts = {
+  list: (projectId: string) => api<{ drafts: DraftMeta[] }>(`/projects/${projectId}/drafts`),
+  get: (projectId: string, draftId: string) => api<{ draft: Draft }>(`/projects/${projectId}/drafts/${encodeURIComponent(draftId)}`),
+  apply: (projectId: string, draftId: string) => api<{ version: number; conflicts: string[]; applied: string[] }>(`/projects/${projectId}/drafts/${encodeURIComponent(draftId)}/apply`, { method: "POST" }),
+  discard: (projectId: string, draftId: string) => api<{ ok: true }>(`/projects/${projectId}/drafts/${encodeURIComponent(draftId)}`, { method: "DELETE" }),
+};
 
 export type Severity = "critical" | "high" | "medium" | "low";
 

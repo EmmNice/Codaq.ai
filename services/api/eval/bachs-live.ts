@@ -13,8 +13,9 @@
  */
 import { readFileSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { CreateTableCommand, DeleteTableCommand, DynamoDBClient, waitUntilTableExists } from "@aws-sdk/client-dynamodb";
+import { artifact } from "./artifacts.js";
 
-const STATE = "/projects/sandbox/.bachs-live.json";
+const STATE = artifact(".bachs-live.json");
 const region = process.env.AWS_REGION ?? "us-east-1";
 const raw = new DynamoDBClient({ region });
 const phase = process.argv[2];

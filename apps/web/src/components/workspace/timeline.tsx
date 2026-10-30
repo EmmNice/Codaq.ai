@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The task timeline, like Kiro: the agent's short narration, then a "Thought (N) + Tools (M)" card
+ * The task timeline: the agent's short narration, then a "Thought (N) + Tools (M)" card
  * per stretch of work. Open a card for the reasoning (italic) and the tools; open a tool to see what
  * it did (the code it wrote, the diff, the command and its output, what a check found).
  * Same data and grouping as the mobile app (@codaq/core timeline).
@@ -29,16 +29,17 @@ export function Timeline({ items, live, clean }: { items: TimelineItem[]; live?:
 }
 
 function WorkCard({ block, live, clean }: { block: Extract<TimelineBlock, { type: "work" }>; live: boolean; clean?: boolean }) {
-  const [open, setOpen] = useState(false);
+  // Open by default: the model's thinking and steps are there to read without tapping.
+  const [open, setOpen] = useState(true);
   const lastThought = [...block.items].reverse().find((x) => x.kind === "think");
   const current = live ? (block.current ?? (lastThought?.kind === "think" ? "Thinking" : undefined)) : undefined;
   return (
-    <div className={cn("overflow-hidden rounded-lg", clean ? "border-l-2 border-violet-400/70 bg-white/[0.04]" : "border border-line-soft bg-obsidian/60")}>
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-slate-2 hover:text-white">
-        <Sparkles className={cn("size-3.5 shrink-0 text-violet-300", live && "animate-pulse")} />
-        <span className={cn("min-w-0 flex-1 truncate", current && "italic text-white/80")}>{current ? `${current}…` : ""}</span>
-        <span className="shrink-0 text-xs text-violet-300">{workTitle(block)}</span>
-        <ChevronDown className={cn("size-3.5 shrink-0 text-violet-300 transition", !open && "-rotate-90")} />
+    <div className={cn("overflow-hidden rounded-lg", clean ? "border-l-2 border-pink/70 bg-white/[0.04]" : "border border-line-soft bg-obsidian/60")}>
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-start gap-2 px-3 py-2 text-left text-[13px] text-slate-2 hover:text-white">
+        <Sparkles className={cn("mt-0.5 size-3.5 shrink-0 text-pink", live && "animate-pulse")} />
+        <span className={cn("min-w-0 flex-1", block.lead ? "line-clamp-2 text-white/85" : current ? "truncate italic text-white/80" : "truncate")}>{block.lead || (current ? `${current}…` : "")}</span>
+        <span className="mt-0.5 shrink-0 text-xs text-pink">{workTitle(block)}</span>
+        <ChevronDown className={cn("size-3.5 shrink-0 text-pink transition", !open && "-rotate-90")} />
       </button>
       {open && (
         <div className="max-h-[28rem] space-y-1 overflow-y-auto border-t border-white/[0.06] px-3 py-2">
@@ -46,7 +47,7 @@ function WorkCard({ block, live, clean }: { block: Extract<TimelineBlock, { type
             it.kind === "think" ? (
               <p key={it.id} className="py-1 text-[13px] leading-relaxed whitespace-pre-wrap text-slate-2 italic">{it.text}</p>
             ) : it.kind === "tool" ? (
-              <ToolRow key={it.id} item={it} />
+              <ToolRow key={it.id} item={it} clean={clean} />
             ) : (
               <p key={it.id} className="flex items-center gap-2 py-0.5 text-[12.5px] text-slate">
                 {it.ok === false ? <ShieldAlert className="size-3.5 shrink-0 text-warning" /> : <Check className="size-3.5 shrink-0 text-success" />}
@@ -82,10 +83,12 @@ const ICONS: Record<string, typeof Check> = {
   create_logo: ImageIcon,
 };
 
-function ToolRow({ item }: { item: Extract<TimelineItem, { kind: "tool" }> }) {
+function ToolRow({ item, clean }: { item: Extract<TimelineItem, { kind: "tool" }>; clean?: boolean }) {
   const [open, setOpen] = useState(false);
   const Icon = ICONS[item.tool] ?? SquareTerminal;
-  const can = Boolean(item.detail);
+  // Clean view (what a non-technical person sees): the plain step label only — never the raw
+  // command, terminal output, diff or code behind it.
+  const can = Boolean(item.detail) && !clean;
   return (
     <div>
       <button

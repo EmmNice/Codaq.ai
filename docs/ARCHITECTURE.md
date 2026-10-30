@@ -99,7 +99,7 @@ connects the Git repository.
 
 ## Visual editor, Figma import and visual self-healing
 
-Spec: `.kiro/specs/visual-sync-engine/`. Each part has its own capability flag in `infra/config/stages.ts`: `visualEditor`, `figmaImport`, `visualHeal` and `componentDocs`. All four are on for lab and off for dev and prod.
+Spec: `docs/specs/visual-sync-engine/`. Each part has its own capability flag in `infra/config/stages.ts`: `visualEditor`, `figmaImport`, `visualHeal` and `componentDocs`. All four are on for lab and off for dev and prod.
 
 - **Abstract Visual Tree** (`packages/core/src/visual/`). Every JSX element is found with Sucrase's own tokenizer and mapped to its source range (`file:offset` plus a content hash). Tailwind utilities act as design variables (`readVisualProps` / `setVisualProps`). `applyVisualPatches` rewrites only the target element's className string or its text. It refuses the edit in these cases:
   - the file changed since the preview was built (`STALE`);
@@ -119,3 +119,55 @@ Spec: `.kiro/specs/visual-sync-engine/`. Each part has its own capability flag i
 - **Component docs over MCP** (`agent/mcp-docs.ts`, tool `component_docs`). Only servers in the platform config's `docsServers` list (`PUT /v1/settings`, `settings:write`, audited) are queried. The client uses https and public IPs only, refuses redirects, sends no credentials, has a 10 s timeout and a 64 KB cap, allows 5 calls per task, redacts secrets and labels the output as untrusted. Example entry: `{ "id": "context7", "label": "Context7", "url": "https://mcp.context7.com/mcp", "tool": "query-docs", "args": { "libraryId": "$library", "query": "$query" } }`.
 - **shadcn/ui.** The kit module `ui-shadcn` (`packages/kits/modules/ui-shadcn`) provides the components and theme. Projects with `components.json` get the shadcn Tailwind theme in the preview and when published. With `visualEditor` on, the agent prompt recommends the module for new React apps only.
 - **Checks.** `apps/web/scripts/verify-visual.ts` and `verify-workspace-ui.ts` (Playwright), and `services/api/scripts/visual-live.ts` (live Bedrock, about 2¢ per run).
+
+## The building agent (tool loop)
+
+`services/api/src/worker/agent-run.ts` prepares a task, `services/api/src/agent/loop.ts` runs it,
+and `services/api/src/agent/tools.ts` holds the tools. One task is one Lambda run of up to 15
+minutes; files live in memory (`ToolContext.files`) and commands run in the task's Fargate
+workspace (`agent/sandbox.ts`).
+
+- **Start of a task:** the model gets the project rules, a project map (`agent/project-map.ts`:
+  stack, entry points, exports, routes, endpoints, local imports) and short library notes, so it
+  opens the right files instead of listing everything.
+- **Editing:** `edit_file` replaces exact snippets, several per call, and tolerates a snippet copied
+  with different indentation (`agent/edit.ts`). A file must be read before it is edited, and an edit
+  is refused if the file changed since that read (a command or the user changed it).
+- **Checking:** after the model finishes, the platform builds the app, opens it in a headless
+  browser at desktop and mobile sizes, and runs the security gate. Failures go back to the model as
+  at most two repair rounds. Problems the app already had are reported, not "fixed". If the last
+  repair round leaves more problems than an earlier state, that earlier state is kept.
+- **Web tools** (capability `webTools`, `agent/web.ts`): `package_info` (npm/PyPI registry facts
+  and known vulnerabilities from OSV), `fetch_url` (one public HTTPS page as text) and `web_search`
+  (Bedrock web grounding through Nova 2 Lite, billed per search). `fetch_url` is the SSRF boundary:
+  HTTPS only, every resolved address must be public (checked in the socket's own DNS lookup),
+  redirects re-checked, 10 s and 2 MB per page. Web content is treated as data, never as
+  instructions.
+- **Scope:** "don't change the app" makes a task read-only; naming a docs file to write (README,
+  `docs/`) limits writes to notes and docs (`agent/scope.ts`).
+
+## Spec mode
+
+`packages/core/src/specs.ts` (file layout, task parsing), `services/api/src/agent/spec.ts`
+(instructions). A spec is three Markdown files in the project under `.codaq/specs/<feature>/`:
+`requirements.md` (user stories with numbered WHEN/THEN acceptance criteria), `design.md` and
+`tasks.md` (a checklist citing the criteria). Writing a spec may only touch that folder and runs no
+app checks. "Run task N" builds one task and ticks it in `tasks.md`; a single task skips the design
+review and feature test, which judge a finished app.
+
+## Interrupted tasks
+
+Work is never thrown away when a task ends early:
+
+| How it ends | What is saved |
+|---|---|
+| Out of time, credit or steps | The files so far, as a new version |
+| The user presses Stop | The files so far, as a new version (Restore on the previous reply undoes it) |
+| The worker crashes | The files so far, only onto the version the task started from, plus a task record |
+
+Each unfinished task stores a resume note on its generation record (`resumeText` in
+`worker/handoff.ts`): the request, the plan, where it got to, the files it touched and the checks
+still failing. When the next message is "continue" (or "carry on", "finish it"…), the router sends
+it to the agent (`isContinueRequest` in `packages/core/src/router.ts`) and the agent gets that note
+and the current contents of those files. Long tasks (capability `longTasks`) continue in a fresh
+worker on their own with the same kind of hand-off.

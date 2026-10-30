@@ -16,7 +16,7 @@ packages/
 services/
   api/        All Lambda handlers (platform API, WebSocket generation, Admin API, jobs)
 infra/        AWS CDK app that deploys everything (one stack per environment)
-docs/         Architecture and operations guides
+docs/         Architecture and operations guides; feature specs in docs/specs/
 ```
 
 Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first, then [docs/OPERATIONS.md](docs/OPERATIONS.md).

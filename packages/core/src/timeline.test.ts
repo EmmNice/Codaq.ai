@@ -25,7 +25,7 @@ describe("applyStep", () => {
 });
 
 describe("groupTimeline", () => {
-  it("narration stands alone; everything between narrations is one Thought + Tools block", () => {
+  it("folds a narration that leads into work as the block's lead (Kiro-style)", () => {
     const items: TimelineItem[] = [
       { kind: "say", id: "s1", text: "I'll start." },
       { kind: "think", id: "k1", text: "Need a layout." },
@@ -35,11 +35,27 @@ describe("groupTimeline", () => {
       { kind: "tool", id: "t3", tool: "check_build", label: "Checked the build", status: "ok" },
     ];
     const b = groupTimeline(items);
-    expect(b.map((x) => x.type)).toEqual(["say", "work", "say", "work"]);
-    const w = b[1] as Extract<(typeof b)[number], { type: "work" }>;
-    expect(w).toMatchObject({ thoughts: 1, tools: 2, running: true, current: "Running npm test" });
+    // Both narrations lead straight into work, so each is a work block's lead — no floating prose.
+    expect(b.map((x) => x.type)).toEqual(["work", "work"]);
+    const w = b[0] as Extract<(typeof b)[number], { type: "work" }>;
+    expect(w).toMatchObject({ lead: "I'll start.", thoughts: 1, tools: 2, running: true, current: "Running npm test" });
     expect(workTitle(w)).toBe("Thought (1) + Tools (2)");
-    expect(workTitle(b[3] as never)).toBe("Tools (1)");
+    const w2 = b[1] as Extract<(typeof b)[number], { type: "work" }>;
+    expect(w2).toMatchObject({ lead: "Tests run.", tools: 1 });
+    expect(workTitle(w2)).toBe("Tools (1)");
+  });
+
+  it("a narration with no work after it stands alone; two in a row both stand alone", () => {
+    const items: TimelineItem[] = [
+      { kind: "tool", id: "t1", tool: "read_file", label: "Read App.jsx", status: "ok" },
+      { kind: "say", id: "s1", text: "First thought." },
+      { kind: "say", id: "s2", text: "All done — take a look." },
+    ];
+    const b = groupTimeline(items);
+    expect(b.map((x) => x.type)).toEqual(["work", "say", "say"]);
+    expect(b[0]).not.toHaveProperty("lead"); // work with no leading narration
+    expect(b[1]).toMatchObject({ type: "say", text: "First thought." });
+    expect(b[2]).toMatchObject({ type: "say", text: "All done — take a look." });
   });
 });
 

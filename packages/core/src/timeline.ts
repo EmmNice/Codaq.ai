@@ -1,6 +1,6 @@
 /**
  * The task timeline: what the customer sees while the agent works (and afterwards), shared by the
- * web app and the mobile app so both show the same thing. Like Kiro:
+ * web app and the mobile app so both show the same thing:
  *
  *   Short narration from the agent ("The build passes, so I'll check it in a browser.")
  *   ┌ Thought (2) + Tools (3) ─────────────┐   ← one block per stretch of work
@@ -14,6 +14,8 @@
  *
  * The server sends `step` messages; clients fold them with applyStep() and draw groupTimeline().
  */
+
+import type { BuildEvent } from "./build-board.js";
 
 export type ToolStatus = "running" | "ok" | "error";
 
@@ -41,7 +43,9 @@ export type TimelineItem =
   | { kind: "say"; id: string; text: string }
   | { kind: "think"; id: string; text: string }
   | { kind: "tool"; id: string; tool: string; label: string; status: ToolStatus; detail?: ToolDetail; hasDetail?: boolean }
-  | { kind: "check"; id: string; text: string; ok?: boolean };
+  | { kind: "check"; id: string; text: string; ok?: boolean }
+  /** A Build Board event (build-board.ts); a newer copy with the same id replaces it. */
+  | { kind: "event"; id: string; event: BuildEvent };
 
 /** One server message: a new item, or an update to an existing one (same id). */
 export type TimelineStep = TimelineItem | { kind: "update"; id: string; status?: ToolStatus; label?: string; detail?: ToolDetail; hasDetail?: boolean };
@@ -71,20 +75,31 @@ export function applyStep(items: readonly TimelineItem[], step: TimelineStep): T
 
 export type TimelineBlock =
   | { type: "say"; id: string; text: string }
-  | { type: "work"; id: string; items: Exclude<TimelineItem, { kind: "say" }>[]; thoughts: number; tools: number; running: boolean; current?: string };
+  | { type: "work"; id: string; items: Exclude<TimelineItem, { kind: "say" } | { kind: "event" }>[]; thoughts: number; tools: number; running: boolean; current?: string; lead?: string };
 
-/** Narration stands alone; everything between two narrations is one "Thought + Tools" block. */
+/**
+ * Groups the flat timeline the way Kiro shows it: a short narration that leads straight into work
+ * ("Let me read the files I'll change." → the reads it then does) is folded into that work block
+ * as its `lead`, so the thought and the actions it triggered read as one unit — not a floating
+ * sentence sitting above a separate "Tools (N)" box. A narration with no work after it (a closing
+ * remark, or two narrations in a row) stands alone as prose.
+ */
 export function groupTimeline(items: readonly TimelineItem[]): TimelineBlock[] {
   const out: TimelineBlock[] = [];
   let work: Extract<TimelineBlock, { type: "work" }> | null = null;
+  let lead: { id: string; text: string } | null = null;
   for (const it of items) {
+    if (it.kind === "event") continue; // drawn by the Build Board, not the classic timeline
     if (it.kind === "say") {
+      // A narration that didn't lead any work (two in a row) becomes its own block.
+      if (lead) out.push({ type: "say", id: lead.id, text: lead.text });
       work = null;
-      out.push({ type: "say", id: it.id, text: it.text });
+      lead = { id: it.id, text: it.text };
       continue;
     }
     if (!work) {
-      work = { type: "work", id: `w-${it.id}`, items: [], thoughts: 0, tools: 0, running: false };
+      work = { type: "work", id: `w-${it.id}`, items: [], thoughts: 0, tools: 0, running: false, ...(lead ? { lead: lead.text } : {}) };
+      lead = null;
       out.push(work);
     }
     work.items.push(it);
@@ -97,6 +112,8 @@ export function groupTimeline(items: readonly TimelineItem[]): TimelineBlock[] {
       }
     }
   }
+  // A trailing narration with no work after it stands alone.
+  if (lead) out.push({ type: "say", id: lead.id, text: lead.text });
   return out;
 }
 

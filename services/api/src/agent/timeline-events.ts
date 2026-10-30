@@ -26,6 +26,8 @@ export function toolLabel(tool: string, input: Record<string, unknown>, done: bo
       return verb("Looking at the project", "Looked at the project");
     case "read_file":
       return `${verb("Reading", "Read")} ${path ? base(path) : "a file"}`;
+    case "read_files":
+      return `${verb("Reading", "Read")} ${Array.isArray(input.paths) ? `${input.paths.length} files` : "files"}`;
     case "search_files":
       return `${verb("Searching", "Searched")} for "${String(input.pattern ?? input.query ?? "").slice(0, 40)}"`;
     case "write_file":
@@ -65,6 +67,19 @@ export function toolLabel(tool: string, input: Record<string, unknown>, done: bo
       return verb("Designing a logo", "Designed a logo");
     case "provision_database":
       return verb("Setting up the database", "Set up the database");
+    case "web_search":
+      return `${verb("Searching the web", "Searched the web")}${input.query ? `: ${String(input.query).slice(0, 50)}` : ""}`;
+    case "fetch_url": {
+      let host = "";
+      try {
+        host = new URL(String(input.url ?? "")).hostname;
+      } catch {
+        /* label without a host */
+      }
+      return `${verb("Reading", "Read")} ${host || "a web page"}`;
+    }
+    case "package_info":
+      return `${verb("Looking up", "Looked up")} ${String(input.name ?? "a package").slice(0, 50)}`;
     case "push_to_repo":
       return verb("Pushing to the repository", ok ? "Pushed to the repository" : "Push to the repository failed");
     case "prepare_deployment":
@@ -138,6 +153,23 @@ export function toolDetail(tool: string, input: Record<string, unknown>, result:
     case "search_files":
       d.text = take(Array.isArray(r.matches) ? (r.matches as unknown[]).slice(0, 30).map((m) => (typeof m === "string" ? m : JSON.stringify(m))).join("\n") : r.output, 2_500);
       break;
+    case "web_search": {
+      const sources = Array.isArray(r.sources) ? (r.sources as { url?: string }[]).map((s) => String(s.url ?? "")).filter(Boolean).slice(0, 8) : [];
+      d.text = take([typeof r.answer === "string" ? r.answer : "", sources.length ? `Sources:\n${sources.join("\n")}` : ""].filter(Boolean).join("\n\n"), 2_500);
+      break;
+    }
+    case "fetch_url":
+      d.command = take(input.url, 400);
+      d.text = take([typeof r.title === "string" && r.title ? `# ${r.title}` : "", typeof r.text === "string" ? r.text : ""].filter(Boolean).join("\n\n"), 2_000);
+      break;
+    case "package_info":
+      d.text = take(
+        r.found === false
+          ? String(r.note ?? "Not found.")
+          : [`${String(r.name ?? input.name)} ${String(r.latest ?? "")}`.trim(), typeof r.description === "string" ? r.description : typeof r.summary === "string" ? r.summary : "", r.peerDependencies ? `Peer dependencies: ${JSON.stringify(r.peerDependencies)}` : "", r.engines ? `Engines: ${JSON.stringify(r.engines)}` : "", r.requiresPython ? `Python: ${String(r.requiresPython)}` : ""].filter(Boolean).join("\n"),
+        1_500,
+      );
+      break;
     case "git_status":
       d.diff = take(Array.isArray(r.files) ? (r.files as { diff?: string; path: string }[]).map((f) => f.diff ?? `${f.path}`).join("\n\n") : undefined, 6_000);
       break;
@@ -180,15 +212,34 @@ export function compactTimeline<T extends { kind: string; detail?: ToolDetail; t
     if (c.code !== d.code || c.diff !== d.diff || c.output !== d.output || c.text !== d.text) c.truncated = true;
     return Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined)) as ToolDetail;
   };
-  const out = items.map((it) => (it.detail ? { ...it, detail: trim(it.detail) } : { ...it, ...(it.text && it.text.length > 2_000 ? { text: `${it.text.slice(0, 2_000)}…` } : {}) }));
+  // Build Board events keep their details on the event: trimmed the same way (their own fields stay).
+  const trimEvent = (it: T): T => {
+    const ev = (it as { event?: { details?: Record<string, unknown> } }).event;
+    if (!ev?.details) return it;
+    const { added, removed, created, deleted, steps, summary, approval, checkpointId, files, attempt, maxAttempts, httpStatus, request, viewport, screenshot, editedBy, exitCode, path, lang, ...rest } = ev.details;
+    const keep = { added, removed, created, deleted, steps, summary, approval, checkpointId, files, attempt, maxAttempts, httpStatus, request, viewport, screenshot, editedBy, exitCode, path, lang };
+    const t = trim(rest as ToolDetail);
+    const text = typeof rest.text === "string" && rest.text.length > 2_000 ? `${rest.text.slice(0, 2_000)}\n…` : (rest.text as string | undefined);
+    return { ...it, event: { ...ev, details: Object.fromEntries(Object.entries({ ...keep, ...t, text, ...(t.truncated || text !== rest.text ? { truncated: true } : {}) }).filter(([, v]) => v !== undefined)) } } as T;
+  };
+  const out = items.map((it) => ((it as { kind: string }).kind === "event" ? trimEvent(it) : it.detail ? { ...it, detail: trim(it.detail) } : { ...it, ...(it.text && it.text.length > 2_000 ? { text: `${it.text.slice(0, 2_000)}…` } : {}) }));
   let size = JSON.stringify(out).length;
   const order = [...out.keys()].sort((a, b) => {
-    const cheap = (i: number) => (out[i]!.tool === "read_file" || out[i]!.tool === "search_files" || out[i]!.tool === "list_files" ? 0 : 1);
+    const cheap = (i: number) => (out[i]!.tool === "read_file" || out[i]!.tool === "search_files" || out[i]!.tool === "list_files" || (out[i] as { event?: { type?: string } }).event?.type === "thinking" ? 0 : 1);
     return cheap(a) - cheap(b) || a - b;
   });
   for (const i of order) {
     if (size <= budget) break;
     const it = out[i]!;
+    const ev = (it as { event?: { type?: string; details?: Record<string, unknown> } }).event;
+    if (ev?.details && ev.type !== "plan" && ev.type !== "summary" && ev.type !== "approval_request") {
+      const { diff, code, output, text, problems, ...light } = ev.details;
+      const heavy = JSON.stringify({ diff, code, output, text, problems }).length;
+      if (heavy <= 2) continue;
+      size -= heavy;
+      out[i] = { ...it, event: { ...ev, details: { ...light, truncated: true } } } as T;
+      continue;
+    }
     if (!it.detail) continue;
     size -= JSON.stringify(it.detail).length;
     out[i] = { ...it, detail: undefined, hasDetail: false } as T;
