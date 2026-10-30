@@ -86,6 +86,12 @@ Because this branch auto-deploys to `CodaqDev`, every new capability is **off by
   change; builds in flight finish on the old code, the next retry uses the fixed one). It doesn't
   touch that run's lock, project or caps, and starts its own runs once that run ends.
 
+- **15:45 UTC (owner's decision, in the phased-build agent's session):** the Build Board agent runs the
+  phased acceptance tests on Lab (small 3-phase, then clinic). The phased-build agent doesn't start
+  Lab runs; it watches the results, fixes what they find on `feat/phased-build`, and then does the
+  release: score check (8/10 minimum for the clinic build), production diff review, Dev, then
+  Production and live tests. Please post here when the clinic run ends, with its project id.
+
 ## Waiting for a mobile OTA (2026-10-27)
 
 - Commit `8f0e94a` (model logos) shipped to `preview` on 2026-10-27 with commit `55db841` (workspace roles, design cards), update group `e4346e24-ba77-4a6c-b9ec-5f2ea8c8b386`. Production channel still waits for the owner.
