@@ -14,7 +14,7 @@ import {
 import { Construct } from "constructs";
 import { ADMIN_ROUTES } from "../../../services/api/src/admin/routes.js";
 import type { StageConfig } from "../../config/stages.js";
-import { resourceName, ServiceFunction, bedrockRegionOf } from "../shared.js";
+import { resourceName, ServiceFunction, bedrockRegionOf, bedrockProfileRegionOf } from "../shared.js";
 import { BEDROCK_MODELS } from "./platform-api.js";
 import type { CodeRunner } from "./code-runner.js";
 
@@ -131,14 +131,14 @@ export class AdminApi extends Construct {
     // Knowledge base: staff can test what the support assistant answers.
     allow(["bedrock:InvokeModel"], [
       ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:*::foundation-model/${m}`),
-      ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${bedrockRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/us.${m}`),
+      ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${bedrockProfileRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/us.${m}`),
       // Same models through the global profile (lib/bedrock.ts: used when a US daily quota runs out).
-      ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${bedrockRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/global.${m}`),
+      ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${bedrockProfileRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/global.${m}`),
     ]);
     // Support agent: the function starts investigations by invoking itself asynchronously (by name, no cycle).
     allow(["lambda:InvokeFunction"], [`arn:aws:lambda:${Aws.REGION}:${Aws.ACCOUNT_ID}:function:${resourceName(config, "adminapi")}`]);
     // Security: on-demand AI-assisted analysis of a case (lib/security-ai.ts).
-    allow(["bedrock:InvokeModel"], ["arn:aws:bedrock:*::foundation-model/amazon.nova-micro-v1:0", `arn:aws:bedrock:${bedrockRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/us.amazon.nova-micro-v1:0`]);
+    allow(["bedrock:InvokeModel"], ["arn:aws:bedrock:*::foundation-model/amazon.nova-micro-v1:0", `arn:aws:bedrock:${bedrockProfileRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/us.amazon.nova-micro-v1:0`]);
     if (props.wafPolicy) handler.addToRolePolicy(props.wafPolicy);
 
     const authorizer = new authorizers.HttpUserPoolAuthorizer("StaffJwt", props.staffPool, { userPoolClients: [props.staffClient] });
