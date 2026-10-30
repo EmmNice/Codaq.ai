@@ -132,10 +132,15 @@ export interface Capabilities {
    * keeps failing (4 attempts) is left and reported. Adds the repo_map tool.
    */
   strictWrites: boolean;
+  /**
+   * Before building a business's website, ask for its name, address, phone… (15-second countdown);
+   * whatever isn't given becomes a visible placeholder in src/config/business.json, never invented.
+   */
+  askBusinessDetails: boolean;
 }
 
-const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, webTools: false, safeDrafts: false, liveEdits: false, livePreview: false, buildBoard: false, phasedBuild: false, strictWrites: false };
-const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, webTools: true, safeDrafts: true, liveEdits: true, livePreview: true, buildBoard: true, phasedBuild: true, strictWrites: true };
+const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, webTools: false, safeDrafts: false, liveEdits: false, livePreview: false, buildBoard: false, phasedBuild: false, strictWrites: false, askBusinessDetails: false };
+const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, webTools: true, safeDrafts: true, liveEdits: true, livePreview: true, buildBoard: true, phasedBuild: true, strictWrites: true, askBusinessDetails: true };
 
 export const STAGES: Record<StageConfig["stage"], StageConfig> = {
   dev: {

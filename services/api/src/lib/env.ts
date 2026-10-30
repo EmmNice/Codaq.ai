@@ -160,7 +160,8 @@ export type Capability =
   | "webTools"
   | "buildBoard"
   | "phasedBuild"
-  | "strictWrites";
+  | "strictWrites"
+  | "askBusinessDetails";
 
 /** Capabilities the web app needs to know about (returned by GET /me). */
 export const CLIENT_CAPABILITIES = ["visualEditor", "figmaImport", "safeDrafts", "liveEdits", "livePreview", "buildBoard", "phasedBuild"] as const satisfies readonly Capability[];

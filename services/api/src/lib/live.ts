@@ -174,8 +174,8 @@ async function flush(generationId: string): Promise<void> {
     .catch(() => undefined);
 }
 
-const PENDING: Record<string, string> = { permission_request: "permission", question: "question", secret_request: "secret" };
-const RESOLVED: Record<string, string> = { permission_resolved: "permission", question_resolved: "question", secret_resolved: "secret" };
+const PENDING: Record<string, string> = { permission_request: "permission", question: "question", secret_request: "secret", details_request: "details" };
+const RESOLVED: Record<string, string> = { permission_resolved: "permission", question_resolved: "question", secret_resolved: "secret", details_resolved: "details" };
 
 /** Keeps what a returning editor needs, from each event the worker sends. */
 export async function record(msg: { type: string; generationId?: string; [k: string]: unknown }): Promise<void> {

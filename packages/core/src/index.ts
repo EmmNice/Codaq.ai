@@ -44,6 +44,7 @@ export * from "./service-keys.js";
 export * from "./media-prices.js";
 export * from "./outreach.js";
 export * from "./timeline.js";
+export * from "./business-details.js";
 export * from "./build-board.js";
 export * from "./specs.js";
 export * from "./phases.js";

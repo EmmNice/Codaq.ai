@@ -17,7 +17,8 @@ import { DAY, HOUR, hit, MINUTE, slidingHit } from "../lib/rate.js";
 import { getSecurityReport } from "../lib/security-reports.js";
 import { send, sendTo } from "../lib/ws.js";
 import { activeTask, attach, startLive } from "../lib/live.js";
-import { pendingSecretRequest, putDecision, putSteer, resolveSecretRequest, type SecretOutcome } from "../lib/interaction.js";
+import { holdDetails, pendingSecretRequest, putDecision, putDetails, putSteer, resolveSecretRequest, type SecretOutcome } from "../lib/interaction.js";
+import { cleanDetails } from "@codaq/core";
 import { MAX_VALUE, ProjectEnvError, setProjectVar } from "../lib/project-env.js";
 import { cancelKey, type GenerateJob } from "../worker/generate.js";
 import { isModelEnabled, platformConfig } from "../lib/platform-config.js";
@@ -132,6 +133,16 @@ const BoardOp = z.discriminatedUnion("op", [
 ]);
 export const Board = z.object({ action: z.literal("board"), generationId: z.string().min(1).max(64), clientId: z.string().regex(/^[\w-]{4,64}$/), control: BoardOp });
 /** The user's answer to request_secret: the value (stored encrypted here, never sent to the worker) or null to skip. */
+/** Answer to a business-details request (brand name, address, phone…), or skip. */
+export const Details = z.object({
+  action: z.literal("details"),
+  generationId: z.string().min(1).max(64),
+  requestId: z.string().regex(/^[\w-]{4,64}$/),
+  values: z.record(z.string().max(40), z.string().max(300)).optional(),
+  skip: z.boolean().optional(),
+  /** The user started typing: hold the countdown (once, server-limited). */
+  hold: z.boolean().optional(),
+});
 export const Secret = z.object({
   action: z.literal("secret"),
   generationId: z.string().min(1).max(64),
@@ -282,6 +293,16 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     }
     await setPhased(phaseMode.data.projectId, { mode: phaseMode.data.mode });
     await send(connectionId, { type: "notice", generationId: "", message: phaseMode.data.mode === "ask" ? "Codaq will stop after the phase it's on and ask before starting the next one." : "Codaq will carry on to the next phase on its own when each phase passes its tests." });
+    return ok;
+  }
+  const details = Details.safeParse(body);
+  if (details.success) {
+    if (details.data.hold) {
+      await holdDetails(sub, details.data.generationId, details.data.requestId);
+      return ok;
+    }
+    const values = cleanDetails(details.data.values ?? {});
+    await putDetails(sub, details.data.generationId, details.data.requestId, { values, skip: Boolean(details.data.skip) || Object.keys(values).length === 0 });
     return ok;
   }
   const secret = Secret.safeParse(body);

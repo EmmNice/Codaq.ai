@@ -85,6 +85,16 @@ export interface PendingQuestion {
   expiresAt: string;
 }
 
+/** Ask first: the site's business details, with a countdown before Codaq uses placeholders. */
+export interface PendingDetails {
+  requestId: string;
+  fields: { key: string; label: string; hint: string; value: string }[];
+  seconds: number;
+  expiresAt: string;
+  /** Sent, waiting for the agent to confirm. */
+  sending?: boolean;
+}
+
 /** The agent needs a secret (API key). The value is never kept in this state. */
 export interface PendingSecret {
   requestId: string;
@@ -121,6 +131,8 @@ export function AgentPanel({
   permission = null,
   question = null,
   secret = null,
+  details = null,
+  onBusinessDetails,
   onDecide,
   onSecret,
   starting,
@@ -172,6 +184,9 @@ export function AgentPanel({
     onPublish?: () => void;
   };
   secret?: PendingSecret | null;
+  details?: PendingDetails | null;
+  /** values null = keep building with placeholders; "hold" = the user started typing. */
+  onBusinessDetails?: (requestId: string, values: Record<string, string> | null | "hold") => void;
   /** value null = skip. */
   onSecret?: (requestId: string, value: string | null) => void;
   /** Plan mode: Codaq replies with a plan to approve; nothing changes until "Build this plan". */
@@ -435,6 +450,7 @@ export function AgentPanel({
               </div>
             )}
             {secret && <SecretBox key={secret.requestId} secret={secret} onSubmit={(v) => onSecret?.(secret.requestId, v)} />}
+            {details && <DetailsCard key={details.requestId} details={details} onSubmit={(v) => onBusinessDetails?.(details.requestId, v)} />}
             {question && (
               <div role="dialog" aria-label="Question from Codaq" className="rounded-xl border border-line bg-charcoal-2 p-3.5 text-sm">
                 <p className="flex items-center gap-1.5 font-medium text-white">
@@ -1194,6 +1210,74 @@ function SecretBox({ secret, onSubmit }: { secret: PendingSecret; onSubmit: (val
         <button type="button" disabled={secret.sending} onClick={() => onSubmit(null)} className="btn-outline px-3 py-1.5 text-xs">Skip</button>
       </div>
       <p className="mt-2 text-[11px] text-slate">Stored encrypted with this project&apos;s environment variables. Codaq&apos;s AI never sees the value.</p>
+    </form>
+  );
+}
+
+/**
+ * Ask first: the site's real business details. A countdown shows how long Codaq waits; typing in a
+ * field pauses it (the server gives up to 90 seconds more, once, so a build never stalls).
+ */
+function DetailsCard({ details, onSubmit }: { details: PendingDetails; onSubmit: (values: Record<string, string> | null | "hold") => void }) {
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(details.fields.map((f) => [f.key, f.value])));
+  const [left, setLeft] = useState(() => Math.max(0, Math.ceil((Date.parse(details.expiresAt) - Date.now()) / 1000)));
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    if (typing || details.sending) return;
+    const t = setInterval(() => setLeft(Math.max(0, Math.ceil((Date.parse(details.expiresAt) - Date.now()) / 1000))), 250);
+    return () => clearInterval(t);
+  }, [details.expiresAt, typing, details.sending]);
+  const filled = Object.values(values).some((v) => v.trim());
+  const pct = Math.max(0, Math.min(100, (left / Math.max(1, details.seconds)) * 100));
+  return (
+    <form
+      role="dialog"
+      aria-labelledby={`details-${details.requestId}`}
+      className="rounded-xl border border-pink/40 bg-charcoal-2 p-3.5 text-sm"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit(filled ? Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v)) : null);
+      }}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <p id={`details-${details.requestId}`} className="flex items-center gap-1.5 font-medium text-white">
+          <MessageCircleQuestion className="size-4 text-pink" /> Your business details
+        </p>
+        <span className="font-mono text-xs text-slate-2" aria-live="polite" aria-label={`${left} seconds left`}>
+          {typing ? "paused, take your time" : `${left}s`}
+        </span>
+      </div>
+      <div className="mt-2 h-1 overflow-hidden rounded-full bg-line" aria-hidden="true">
+        <div className="h-full bg-pink transition-[width] duration-200" style={{ width: `${typing ? 100 : pct}%` }} />
+      </div>
+      <p className="mt-2 text-xs text-slate-2">Codaq won&apos;t make these up. Add what you have; anything left empty uses a clearly marked placeholder you can replace later.</p>
+      <div className="mt-3 grid gap-2">
+        {details.fields.map((f) => (
+          <label key={f.key} className="block">
+            <span className="text-[11px] text-slate">{f.label}</span>
+            <input
+              value={values[f.key] ?? ""}
+              placeholder={f.hint}
+              maxLength={200}
+              disabled={details.sending}
+              onFocus={() => {
+                if (!typing) onSubmit("hold");
+                setTyping(true);
+              }}
+              onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+              className="mt-0.5 w-full rounded-lg border border-line bg-obsidian px-2.5 py-1.5 text-xs text-white outline-none placeholder:text-slate focus:border-pink/70"
+            />
+          </label>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="submit" disabled={!filled || details.sending} className="btn-primary px-3 py-1.5 text-xs">
+          Use these details
+        </button>
+        <button type="button" disabled={details.sending} onClick={() => onSubmit(null)} className="btn-outline px-3 py-1.5 text-xs">
+          Keep building / Skip
+        </button>
+      </div>
     </form>
   );
 }
