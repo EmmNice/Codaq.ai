@@ -30,7 +30,9 @@ const FAILURE: "cap" | "stop" = PROD ? "stop" : process.env.FAILURE === "stop" ?
 // The owner's Lab cap (CAP_USD, default 40; raised for the acceptance runs with the owner's approval).
 // This test lowers it for the failure step and puts it back, never above.
 const CAP_USD = Number(process.env.CAP_USD ?? 40);
-const PROMPT = "Build a complete inventory system for a small shop with products, suppliers, stock movements, low-stock alerts and reports.";
+// A real database (not only the in-browser demo): each feature adds tables, so later phases change
+// the schema Phase 1 created, which needs the user's approval (schema-change gate).
+const PROMPT = "Build a complete inventory system for a small shop with products, suppliers, stock movements, low-stock alerts and reports. Use a real PostgreSQL database on a Node/Express server: Phase 1 creates the schema (users and sessions), and each later phase adds its own tables (for example products, suppliers) with a SQL migration.";
 const KEEP = 3; // phases kept from the plan (Foundation + 2 features)
 const MAX_MS = Number(process.env.MAX_MINUTES ?? 150) * 60_000;
 const DIR = new URL("./results/artifacts/phased-small/", import.meta.url).pathname;
@@ -273,6 +275,11 @@ try {
     } else if (stage === "fail" && Date.now() - capLoweredAt > 100_000) {
       const p = await h.project(pid);
       check("failure: while Codaq couldn't build, the working app stayed as Phase 1 left it", Boolean(kept) && p.version === kept!.version && Object.keys(kept!.files).every((f) => f in p.files), { version: p.version, was: kept?.version });
+      // While the cap was down, no AI work may have run for this project (no tool steps, no model calls).
+      const during = (await workerLog(capLoweredAt, '"step"')).map(json).filter((e) => e && Date.now() > 0);
+      const mine = new Set((await gens(pid)).map((g) => g.generationId));
+      const worked = during.filter((e) => mine.has(e.generationId));
+      check("4. no AI work ran while the spending limit was reached", worked.length === 0, worked.slice(0, 5).map((e) => `${e.generationId?.slice(0, 6)} ${e.step}`));
       await setCap(CAP_USD);
       log(`- ${at()} Lab cap back to $${CAP_USD}; waiting for Codaq's own retry`);
       stage = "recover";
