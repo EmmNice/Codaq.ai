@@ -1,9 +1,9 @@
 /**
- * Staff & access management — SUPER_ADMIN only (the `staff:manage` permission).
+ * Staff & access management: SUPER_ADMIN only (the `staff:manage` permission).
  *
  * Invitations use Cognito's native admin-invite: AdminCreateUser emails a single-use, time-limited
  * temporary password to the verified address. The invitee must set a password AND enrol an
- * authenticator app (the staff pool mandates MFA) on first sign-in before any token is issued — so
+ * authenticator app (the staff pool mandates MFA) on first sign-in before any token is issued, so
  * "accept the invitation and complete MFA before accessing the panel" is enforced by the pool, not
  * by us. We additionally store an invitation record for audit, listing and expiry metadata.
  *

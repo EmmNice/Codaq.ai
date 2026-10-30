@@ -1,7 +1,7 @@
 import { gzipSync } from "node:zlib";
 
 /**
- * Minimal POSIX (ustar) tar writer for regular files — enough to ship project files into a
+ * Minimal POSIX (ustar) tar writer for regular files, enough to ship project files into a
  * container, where they are unpacked with the standard `tar` tool.
  */
 function header(name: string, size: number): Buffer {
