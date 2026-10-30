@@ -214,6 +214,19 @@ async function classify(
   }
 }
 
+/**
+ * Phased build: "continue" (or a retry after a pause) picks up the first unfinished phase in
+ * SPEC.md, never the start of the project. Returns the job unchanged when it isn't that.
+ */
+async function resumedPhaseJob(job: GenerateJob, plan: Parameters<typeof isPaidPlan>[0], files: Record<string, string>): Promise<GenerateJob> {
+  if (job.phase || job.continuation || !capability("phasedBuild") || !isPaidPlan(plan) || !isContinueRequest(job.prompt) || !files[PHASED_SPEC]) return job;
+  const st = await getPhased(job.projectId).catch(() => null);
+  const nx = nextPhase(parsePhases(files[PHASED_SPEC]));
+  if (!st || st.status === "done" || st.status === "planned" || !nx) return job;
+  console.log(JSON.stringify({ event: "PHASE_RESUMED", projectId: job.projectId, phase: nx.n, generationId: job.generationId }));
+  return { ...job, phase: { run: nx.n, mode: st.mode ?? "ask" }, ...(st.draftPhase === nx.n && st.draftId ? { draftId: st.draftId } : {}) };
+}
+
 function fail(job: GenerateJob, code: string, message: string, balanceMicro?: number) {
   return send(job.connectionId, { type: "error", generationId: job.generationId, code, message, balanceMicro });
 }
@@ -280,6 +293,9 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   let rate = rateForPlan(config, profile.plan);
   if ((day.rawCostMicro ?? 0) >= caps.globalMicro) {
     console.error("GLOBAL DAILY SPEND CAP HIT", day);
+    // "Continue" on a paused phased build is a phase job too (resolved below for normal runs):
+    // at the cap it waits and retries like any other phase instead of failing outright.
+    if (!job.phase) job = await resumedPhaseJob(job, profile.plan, await getFiles(job.ownerSub ?? job.sub, job.projectId).catch(() => ({}) as Record<string, string>));
     if (job.phase && (await retryPhaseLater({ ...job, requestedModel: job.model }, "Codaq is at capacity right now", (await getFiles(job.ownerSub ?? job.sub, job.projectId).catch(() => ({}) as Record<string, string>))[PHASED_SPEC]))) return;
     if (job.phase) await pausePhase(job.projectId, job.phase.run);
     return void (await fail(job, "CAPACITY", job.phase ? `Codaq is at capacity right now, so Phase ${job.phase.run} is paused. Your app keeps every phase that's done. Say "continue" later and Codaq picks up from Phase ${job.phase.run}.` : "Codaq is at capacity right now. Please try again later."));
@@ -328,14 +344,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   const priorMessages = historyMessages(history);
   // Phased build: "continue" (or a retry after a pause) picks up the first unfinished phase in
   // SPEC.md, never the start of the project.
-  if (!job.phase && !job.continuation && capability("phasedBuild") && isPaidPlan(profile.plan) && isContinueRequest(job.prompt) && files[PHASED_SPEC]) {
-    const st = await getPhased(job.projectId).catch(() => null);
-    const nx = nextPhase(parsePhases(files[PHASED_SPEC]));
-    if (st && st.status !== "done" && st.status !== "planned" && nx) {
-      job = { ...job, phase: { run: nx.n, mode: st.mode ?? "ask" }, ...(st.draftPhase === nx.n && st.draftId ? { draftId: st.draftId } : {}) };
-      console.log(JSON.stringify({ event: "PHASE_RESUMED", projectId: job.projectId, phase: nx.n, generationId: job.generationId }));
-    }
-  }
+  if (!job.phase) job = await resumedPhaseJob(job, profile.plan, files);
   if (job.phase) {
     const run = job.phase.run;
     const ph = parsePhases(files[PHASED_SPEC]).find((p) => p.n === run);
