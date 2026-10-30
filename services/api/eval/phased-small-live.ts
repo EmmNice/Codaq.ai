@@ -86,6 +86,7 @@ async function editor(projectId: string): Promise<Editor> {
   const token = (h as unknown as { token: string }).token;
   const ed: Editor = { send: () => undefined, got: [], approvals: st?.approvals ?? [], dones: st?.dones ?? [], reconnects: (st?.reconnects ?? 0) - 1, close: () => undefined };
   let closed = false;
+  const seen = new Set<string>();
   const open = () =>
     new Promise<void>((resolve) => {
       const ws = new WebSocket(`${h.out.WsUrl}?token=${token}`);
@@ -99,6 +100,12 @@ async function editor(projectId: string): Promise<Editor> {
       ws.onmessage = (e) => {
         const m = JSON.parse(String(e.data));
         if (m.type !== "delta" && m.type !== "step") ed.got.push({ ...m, _at: Date.now() });
+        // An editor that (re)opens gets what the task waits on in "resume": answer it like a fresh request.
+        if (m.type === "resume") for (const r of m.pending ?? []) if (!seen.has(r.requestId)) ws.onmessage!({ data: JSON.stringify(r) } as MessageEvent);
+        if ((m.type === "permission_request" || m.type === "question") && m.requestId) {
+          if (seen.has(m.requestId)) return;
+          seen.add(m.requestId);
+        }
         if (m.type === "permission_request") {
           ed.approvals.push({ kind: m.kind, title: m.title, at: Date.now() });
           log(`- ${at()} approval asked (${m.kind}): ${m.title} → Approve`);
