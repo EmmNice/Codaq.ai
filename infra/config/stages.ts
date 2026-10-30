@@ -126,10 +126,16 @@ export interface Capabilities {
   buildBoard: boolean;
   /** Large requests are planned in phases (SPEC.md) and built one tested phase at a time. */
   phasedBuild: boolean;
+  /**
+   * Every file the agent writes is checked by the platform: placeholder code ("// rest of the code")
+   * is refused, the build runs after each write with the exact errors returned, and a file that
+   * keeps failing (4 attempts) is left and reported. Adds the repo_map tool.
+   */
+  strictWrites: boolean;
 }
 
-const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, webTools: false, safeDrafts: false, liveEdits: false, livePreview: false, buildBoard: false, phasedBuild: false };
-const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, webTools: true, safeDrafts: true, liveEdits: true, livePreview: true, buildBoard: true, phasedBuild: true };
+const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, webTools: false, safeDrafts: false, liveEdits: false, livePreview: false, buildBoard: false, phasedBuild: false, strictWrites: false };
+const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, webTools: true, safeDrafts: true, liveEdits: true, livePreview: true, buildBoard: true, phasedBuild: true, strictWrites: true };
 
 export const STAGES: Record<StageConfig["stage"], StageConfig> = {
   dev: {

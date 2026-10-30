@@ -107,6 +107,7 @@ import { REVIEW_MODEL, reviewDesign, type DesignReview, REVIEW_PASS_SCORE } from
 import { detectVisualDefects, type VisualDefect } from "../agent/visual-defects.js";
 import { healFailures, judgeHeal, MAX_HEAL_DETECTIONS, type HealSnapshot } from "../agent/visual-heal.js";
 import { queryDocs } from "../agent/mcp-docs.js";
+import { unfinishedFiles } from "../agent/write-checks.js";
 import { Checkpointer, draftDecision, filesSignature, isWebApp, s3Drafts, type Draft } from "../lib/drafts.js";
 import { absorbUserEdits } from "../lib/merge.js";
 import { createLogoKit, LOGO_MODEL, type LogoBrief } from "../agent/logo-kit.js";
@@ -931,6 +932,8 @@ export async function runToolAgent(
         capability("livePreview") ? 8_000 : 20_000,
       )
     : null;
+  // Platform checks on every write (placeholders refused, build after each write, per-file ceiling).
+  if (capability("strictWrites")) ctx.strict = { attempts: new Map(), failingFiles: new Set() };
   // Component docs over MCP: only staff-allowlisted servers, only with the capability on.
   if (capability("componentDocs")) {
     const servers = (clipCfg?.docsServers ?? []).filter(Boolean);
@@ -1158,6 +1161,8 @@ export async function runToolAgent(
       report.skipped = readOnly ? "read-only request" : specMode ? "spec only" : docsOnly ? "docs only" : "no project changes";
       return { ok: true, failures: [], report };
     }
+    // A long file written in parts that was never finished: the rest of it is missing.
+    if (ctx.strict) for (const f of unfinishedFiles(ctx.files, ctx.changed)) failures.push(`${f} still ends with "// codaq:more": the rest of the file was never written. Finish it with edit_file and remove the marker.`);
     // Instant fixes first, so the platform never fails a build over a slip it can fix itself.
     const autoFixed = applyAutofix(ctx);
     if (autoFixed.length) {
@@ -1436,7 +1441,7 @@ export async function runToolAgent(
   try {
    try {
     result = await runAgentLoop(
-      { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish"), designSystem: capability("visualEditor"), webTools: Boolean(webTools), buildBoard: Boolean(board) }) + (specMode || listSpecs(files).length ? SPEC_TASK_RULES : ""), history: phase ? [] : history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
+      { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish"), designSystem: capability("visualEditor"), webTools: Boolean(webTools), buildBoard: Boolean(board), strictWrites: capability("strictWrites") }) + (specMode || listSpecs(files).length ? SPEC_TASK_RULES : ""), history: phase ? [] : history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
       {
         converse: async (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => {
           // Lab only (live tests of the quota fallback): the test account's chosen model answers
