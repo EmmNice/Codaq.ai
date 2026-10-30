@@ -17,6 +17,7 @@ import { CloudWatchLogsClient, FilterLogEventsCommand } from "@aws-sdk/client-cl
 import { buildApp } from "@codaq/core/preview";
 import { parsePhases, PHASED_ANNOUNCE } from "@codaq/core";
 import { Harness, type HarnessSnapshot } from "./harness.js";
+import { TestLock } from "./test-lock.js";
 
 const STACK = process.env.STACK ?? "CodaqLab";
 const STEP = process.env.STEP ?? "status";
@@ -89,7 +90,7 @@ const phaseMode = async (projectId: string, mode: "auto" | "ask") => {
  * failure (platform cap $1) → "continue" → retries with backoff → quota restored → resumes the
  * next phase → auto to the end → STEP=final.
  */
-type Run = State & { capBefore: number | null; stage: string; waitingSince?: number; retriedPhase?: number; notes?: string[]; kept?: { version: number; files: Record<string, string> }; recovery?: string[] };
+type Run = State & { capBefore: number | null; stage: string; waitingSince?: number; retriedPhase?: number; notes?: string[]; lockOwner?: string; stoppedOn?: string; kept?: { version: number; files: Record<string, string> }; recovery?: string[] };
 const digest = (f: Record<string, string>) => createHash("sha256").update(JSON.stringify(Object.keys(f).sort().map((k) => [k, f[k]]))).digest("hex").slice(0, 12);
 const RUN_STATE = `${DIR}phased-run.json`;
 const save = (r: Run) => writeFileSync(RUN_STATE, JSON.stringify(r));
@@ -131,7 +132,25 @@ if (STEP === "run") {
     log(`- test account ready ${new Date().toISOString()} (project ${pid})`);
   }
   const pid = r.projectId;
-  while (Date.now() < until && r.stage !== "done") {
+  // One live run on Lab at a time (docs/COORDINATION.md): the lock is held across rounds (a 45-minute
+  // lease, renewed every minute while a round runs) and released by STEP=final.
+  const lock = new TestLock(h.out.TableName!, "phased-clinic", r.lockOwner);
+  await lock.acquire(60_000);
+  if (r.lockOwner !== lock.owner) {
+    r.lockOwner = lock.owner;
+    save(r);
+  }
+  const roundStart = Date.now();
+  while (Date.now() < until && r.stage !== "done" && r.stage !== "stopped") {
+    // Stop at the first "Too many tokens per day" (docs/COORDINATION.md).
+    const daily = (await workerEvents(roundStart - 60_000, '"per day"')).find((l) => /too many tokens per day/i.test(l));
+    if (daily) {
+      r.stoppedOn = daily.slice(0, 300);
+      r.stage = "stopped";
+      log(`- ${new Date().toISOString()} STOPPED: Bedrock daily token limit reached: ${r.stoppedOn}`);
+      save(r);
+      break;
+    }
     if (r.stage === "plan") {
       const t0 = Date.now();
       const msgs = await socketTask(pid, { prompt: PROMPT }, (m) => m.type === "done" || m.type === "error", 600_000);
@@ -326,6 +345,7 @@ if (STEP === "status" || STEP === "final") {
     }
     log(`- PASS all phases done: ${allDone}; every phase shows test results: ${everyTested}; quota failure retried and resumed: ${retried}; final build clean: ${build.errors.length === 0}; last visitor test: ${lastFeature.filter((x: any) => x.works).length}/${lastFeature.length}`);
     writeFileSync(`${DIR}phased-SPEC-final.md`, files["SPEC.md"] ?? "");
+    await new TestLock(h.out.TableName!, "phased-clinic", s.lockOwner).release();
     if (process.env.CLEANUP === "1") await (h as unknown as { cleanupOwnAccount(): Promise<void> }).cleanupOwnAccount();
   }
 }
