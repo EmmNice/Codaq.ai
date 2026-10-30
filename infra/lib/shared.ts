@@ -8,6 +8,15 @@ import type { StageConfig } from "../config/stages.js";
 export const bedrockRegionOf = (config: StageConfig): string => config.bedrockRegion ?? Aws.REGION;
 
 /**
+ * Region part of the Bedrock inference-profile ARNs a stage's roles may call. A stage with its own
+ * Bedrock Region may call profiles in any Region of this account: during a deploy the functions'
+ * BEDROCK_REGION and their role's policy change at different moments, and a build running across
+ * that window got AccessDenied on every model call (lab clinic eval, Phase 2, 2026-10-30). Still
+ * scoped to this account and to the listed models. Production (no bedrockRegion) is unchanged.
+ */
+export const bedrockProfileRegionOf = (config: StageConfig): string => (config.bedrockRegion ? "*" : Aws.REGION);
+
+/**
  * Resolves an AWS-managed prefix list id (e.g. the S3 or DynamoDB gateway range) at deploy time,
  * so a security group can allow egress to it. CDK has no native lookup for managed lists.
  */
