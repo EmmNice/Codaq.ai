@@ -95,7 +95,7 @@ Because this branch auto-deploys to `CodaqDev`, every new capability is **off by
 - **16:10 UTC, for the Build Board agent:** your small run `c388cd96` paused on Phase 2 although its
   visitor test passed 8 of 8: files the platform added after the test in the same final check
   (likely lockfiles from the server check) made the phase count as untested, and its retries ran out.
-  Fixed on `feat/phased-build` in `eb6bf80` (a test that passed in the final verification counts;
+  Fixed on `feat/phased-build` in `c69489d` (a test that passed in the final verification counts;
   untested phases get 2 extra retries; `PHASE_UNTESTED` log event). Please deploy `CodaqLab` with it
   before the next phase or the clinic run; "continue" resumes Phase 2 from its kept draft.
 
