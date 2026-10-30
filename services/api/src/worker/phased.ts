@@ -134,6 +134,8 @@ ${done.length ? `Already built and tested: ${done.map((p) => `Phase ${p.n} ${p.t
 ${PHASED_SPEC} below is the project's memory (goal, schema, routes, decisions, what earlier phases built). Follow it instead of guessing; read the files you need before changing them.
 Rules:
 - Build ONLY Phase ${phase.n}. Don't start later phases, even small parts of them.
+- No placeholders for later phases: no "coming soon" or "available in Phase N" pages, cards or menu
+  items. Each later phase adds its own pages and menu items when it's built.
 - The preview has no server: every endpoint this phase adds or uses also gets an in-browser demo handler
   (demoRoute with demoTable data, using the same rules as the server), and sign-in works with the demo
   sign-in in Key decisions.${done.length ? "" : " This first phase sets that up: add_module mobile-web and auth-otp (registerAuthDemo), seed one demo user per role, and write their sign-in steps under Key decisions."} Codaq's visitor tester uses the app exactly like that, and a feature that only works against the real server counts as not working.
@@ -212,6 +214,11 @@ export const runningStatus = (phases: Phase[], n: number) => phaseStatus(phases,
  * 4 min, then 5 min) and run the same phase again under the same task, so the editor keeps
  * following it. False when the retries are used up (the phase pauses; "continue" resumes it).
  */
+/** Retries used up: the phase shows as paused (it was left "waiting" for a retry that never came). */
+export async function pausePhase(projectId: string, run: number): Promise<void> {
+  await setPhased(projectId, { status: "paused", current: run }).catch(() => undefined);
+}
+
 export async function retryPhaseLater(
   job: { sub: string; ownerSub?: string; connectionId: string; projectId: string; generationId: string; prompt: string; requestedModel?: string; autonomy?: "ask" | "auto"; draftId?: string; phase?: PhaseJob; board?: boolean },
   reason: string,

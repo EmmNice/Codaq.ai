@@ -31,6 +31,8 @@ export interface FeatureResult {
 
 export interface FeatureTestReport {
   results: FeatureResult[];
+  /** The actions of a sign-in try that worked: replayed for signed-in screenshots (design review). */
+  signIn?: BrowserRequest["actions"];
   tries: number;
   usage: { inputTokens: number; outputTokens: number; chargeMicro: number; rawMicro: number };
 }
@@ -116,7 +118,11 @@ export async function testFeatures(input: {
   browser: (req: BrowserRequest) => Promise<BrowserReport>;
   rate?: MarkupRate;
   deadline: number;
+  /** More turns for apps where every try starts with signing in (phased builds). */
+  maxTurns?: number;
 }): Promise<FeatureTestReport | null> {
+  const maxTurns = input.maxTurns ?? MAX_TURNS;
+  const tried = new Map<string, NonNullable<BrowserRequest["actions"]>>();
   const model = getModel(TESTER_MODEL);
   const usage = { inputTokens: 0, outputTokens: 0 };
   let tries = 0;
@@ -132,7 +138,10 @@ export async function testFeatures(input: {
       ],
     },
   ];
-  for (let turn = 0; turn < MAX_TURNS && Date.now() < input.deadline; turn++) {
+  for (let turn = 0; turn < maxTurns && Date.now() < input.deadline; turn++) {
+    // Near the end (time or turns), every try is refused so the tester reports what it found
+    // instead of running out with no verdict (live: phased builds lost the whole test that way).
+    const wrapUp = turn >= maxTurns - 2 || Date.now() > input.deadline - 30_000;
     const res = await bedrock.send(
       new ConverseCommand({ modelId: model.bedrockModelId, system: [{ text: SYSTEM }], messages, toolConfig: { tools: TOOLS }, inferenceConfig: { maxTokens: 1500, temperature: 0 } }),
     );
@@ -148,7 +157,9 @@ export async function testFeatures(input: {
       if (name === "report") {
         const raw = ((args as { results?: unknown[] })?.results ?? []) as Partial<FeatureResult>[];
         const charge = computeCharge(usage, model.pricing, input.rate);
+        const signedIn = raw.find((r) => r?.works && typeof r.feature === "string" && /sign.?in|log.?in|auth|otp|demo (owner|staff|admin|user)/i.test(r.feature) && tried.has(String(r.feature).slice(0, 80)));
         return {
+          ...(signedIn ? { signIn: tried.get(String(signedIn.feature).slice(0, 80)) } : {}),
           results: raw
             .filter((r) => r && typeof r.feature === "string")
             .slice(0, 8)
@@ -158,10 +169,11 @@ export async function testFeatures(input: {
         };
       }
       let out: unknown;
-      if (tries >= MAX_TRIES) out = { error: "No more tries left. Call report now with what you found." };
+      if (tries >= MAX_TRIES || wrapUp) out = { error: "No more tries left. Call report now with what you found." };
       else {
         tries++;
-        const a = args as { actions?: BrowserRequest["actions"]; viewport?: string };
+        const a = args as { actions?: BrowserRequest["actions"]; viewport?: string; feature?: string };
+        if (a.feature && a.actions?.length) tried.set(String(a.feature).slice(0, 80), a.actions.slice(0, 12));
         const r = await input
           .browser({ files: input.files, viewport: a.viewport === "mobile" ? { width: 390, height: 844 } : { width: 1280, height: 800 }, actions: (a.actions ?? []).slice(0, 12) })
           .catch((e) => ({ error: (e as Error).message }) as never);
