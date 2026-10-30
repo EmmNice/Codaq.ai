@@ -669,7 +669,7 @@ export async function settle(input: {
       };
     } catch (err) {
       if (!isConditionalFailure(err)) throw err;
-      // Either already settled (reservation gone) or balance moved concurrently — re-check.
+      // Either already settled (reservation gone) or balance moved concurrently; re-check.
       const resv = await ddb.send(
         new GetCommand({ TableName: env.tableName, Key: keys.reservation(sub, generationId), ConsistentRead: true }),
       );
@@ -764,7 +764,7 @@ export async function getDayStats(day = today()) {
 
 /**
  * Charges a usage fee that isn't tied to a task (e.g. one day of an app's database). Takes what
- * the balance allows — the balance never goes below zero — and records the rest as shortfall.
+ * the balance allows (the balance never goes below zero) and records the rest as shortfall.
  * Idempotent per `idempotencyKey`: a re-run of the same day charges nothing.
  *
  * The charge counts like task spend: toward the account's daily safety ceiling, its own monthly

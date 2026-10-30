@@ -3,7 +3,7 @@ import { ratePerMillion, type NanoUsd } from "./money.js";
 /**
  * Centralized model catalog + pricing.
  *
- * Rates are the official AWS Price List API on-demand prices for us-east-1, queried 2026-10-22.
+ * Rates are the official AWS Price List API on-demand prices for us-east-1.
  * Claude models are invoked via `us.` cross-region inference profiles, which AWS bills at the
  * "Regional" rate (+10% over Global). If the endpoint changes, the rate here MUST change with it.
  *

@@ -1,8 +1,8 @@
 /**
  * Server-side build and validation for publishing and bring-your-own-cloud deploys.
  *
- * The client used to send the final HTML, which the platform stored verbatim — so anyone could
- * publish arbitrary HTML on the apps domain (audit 2026-10-23). Now the server always builds the
+ * The client used to send the final HTML, which the platform stored verbatim, so anyone could
+ * publish arbitrary HTML on the apps domain. Now the server always builds the
  * single-file app itself from the project's saved files with the same builder the preview uses,
  * and refuses to publish anything that fails the build or has a HIGH security finding.
  */

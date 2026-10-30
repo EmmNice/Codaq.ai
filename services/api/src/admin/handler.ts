@@ -202,7 +202,7 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
     },
   ],
 
-  // Credit allocation — Four-Eyes dual approval. Requesting needs credit:request; approving,
+  // Credit allocation: Four-Eyes dual approval. Requesting needs credit:request; approving,
   // rejecting and revoking need credit:approve. The approver must differ from the requester
   // (enforced in approveCreditRequest).
   "GET /v1/credit-requests": [["credit:request", "credit:approve"], ({ q }) => listCreditRequests(q.status, q.cursor)],
@@ -260,7 +260,7 @@ const ROUTES: Record<RouteKey, [Permission | Permission[] | null, (c: Ctx) => Pr
   "POST /v1/cases/{caseId}/notes": ["cases:write", ({ staff, event, p }) => addCaseNote(staff, p.caseId!, parseBody(event, CaseNoteBody))],
   "POST /v1/cases/{caseId}/update": ["cases:write", ({ staff, event, p }) => updateCase(staff, p.caseId!, parseBody(event, CaseUpdateBody))],
 
-  // Staff & access management — SUPER_ADMIN only (staff:manage). Invite, assign/change roles,
+  // Staff & access management: SUPER_ADMIN only (staff:manage). Invite, assign/change roles,
   // enable/disable and revoke access. The privilege-escalation boundary.
   "GET /v1/staff": ["staff:manage", () => listStaffAndInvites()],
   "POST /v1/staff/invite": ["staff:manage", ({ staff, event }) => inviteAdmin(staff, parseBody(event, InviteBody))],

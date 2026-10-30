@@ -9,7 +9,7 @@ import type { ModelPricing, ModelSpec } from "./models.js";
  *
  * The multiplier is an exact integer (3) so no floating point is involved. It is a deploy-time
  * constant, not a runtime setting: a task reserves credit up front and settles later, so the rate
- * must be identical at reserve and settle time — hot-swapping it mid-flight could overcharge. To
+ * must be identical at reserve and settle time; hot-swapping it mid-flight could overcharge. To
  * change the platform margin, change this one value and redeploy; the admin console shows the
  * current rate.
  */
@@ -20,7 +20,7 @@ export const MARKUP_LABEL = `${PLATFORM_MULTIPLIER.numerator / PLATFORM_MULTIPLI
 
 /**
  * A markup rate as an exact integer fraction (numerator/denominator) so all charge math stays
- * in integers — no floating point ever touches a balance. The platform markup is configurable by
+ * in integers: no floating point ever touches a balance. The platform markup is configurable by
  * staff, but a task CAPTURES its rate once at reserve time and carries that exact rate through
  * metering and settlement; the live setting only affects tasks that start afterwards. This keeps
  * the hard invariant that a reservation is always settled at the rate it was priced with, so a
@@ -61,7 +61,7 @@ export function multiplierOf(rate: MarkupRate): number {
 /**
  * Validates a rate read back from a stored reservation. A rate that is missing or malformed (old
  * reservation written before this field existed, or corrupt data) falls back to the default 3×,
- * never to free — settlement must never charge zero markup because of a bad record.
+ * never to free. Settlement must never charge zero markup because of a bad record.
  */
 export function safeRate(rate: Partial<MarkupRate> | null | undefined): MarkupRate {
   const n = rate?.numerator;
@@ -84,7 +84,7 @@ export interface ChargeBreakdown {
   inputTokens: number;
   outputTokens: number;
   rawCostNano: NanoUsd;
-  /** Raw AWS cost in micro-USD (rounded up) — used for margin analytics. */
+  /** Raw AWS cost in micro-USD (rounded up), used for margin analytics. */
   rawCostMicro: MicroUsd;
   /** What the user pays, in micro-USD. */
   userChargeMicro: MicroUsd;

@@ -4,8 +4,8 @@
  *
  * The server issues a signed challenge `v1.<expSec>.<bits>.<salt>.<mac>` (HMAC made server-side,
  * see services/api/src/lib/challenge.ts). The client finds a nonce so that
- * SHA-256("<challenge>:<nonce>") starts with `bits` zero bits — ~65k hashes at 16 bits, well under
- * a second on a phone, but expensive for a bot making thousands of accounts. Difficulty rises with
+ * SHA-256("<challenge>:<nonce>") starts with `bits` zero bits (~65k hashes at 16 bits, well under
+ * a second on a phone, but expensive for a bot making thousands of accounts). Difficulty rises with
  * risk. The server verifies the MAC, expiry and the hash, and accepts each challenge once.
  */
 

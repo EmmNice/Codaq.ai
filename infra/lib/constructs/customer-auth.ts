@@ -11,7 +11,7 @@ export interface CustomerAuthProps {
 
 /**
  * Customer identity: Cognito user pool with FraudShield triggers and (optionally) AWS WAF.
- * Staff accounts are NOT here — see StaffAuth.
+ * Staff accounts are NOT here; see StaffAuth.
  */
 export class CustomerAuth extends Construct {
   readonly userPool: cognito.UserPool;

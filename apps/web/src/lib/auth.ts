@@ -9,7 +9,7 @@ import {
 import { getConfig } from "./config";
 
 /**
- * Cognito auth (SRP — the password never leaves the browser in plain form).
+ * Cognito auth (SRP: the password never leaves the browser in plain form).
  * Sign-up goes through POST /auth/signup so FraudShield can check it first.
  */
 

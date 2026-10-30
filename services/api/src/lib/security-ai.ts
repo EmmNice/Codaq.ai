@@ -121,7 +121,7 @@ async function breaker(policy: SecurityPolicy, failed: boolean) {
 
 // ───────────────────────── Analysis ─────────────────────────
 
-/** The evidence the model sees: no prompt text, no emails, no secrets — signal names and counts. */
+/** The evidence the model sees: no prompt text, no emails, no secrets; only signal names and counts. */
 export async function evidenceFor(subject: string) {
   const [risk, events] = await Promise.all([getRisk(subject), subjectEvents(subject, 25)]);
   const policy = await securityPolicy();
