@@ -9,34 +9,49 @@
  * Spending guard: stops at the Lab daily cap ($40 raw, never raised here) and at the first
  * "Too many tokens per day". Holds the Lab test lock for the whole run.
  *   STACK=CodaqLab npx tsx eval/phased-small-live.ts
+ * Resumable: the phases run on the server, and this script can be run again (RUN_MINUTES per run,
+ * default 26) to carry on with the same account, project, lock and log (state in state.json).
+ * Use TEST_LOCK_LEASE_MS=2700000 so the lock outlives the gap between runs.
  */
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { CloudWatchLogsClient, FilterLogEventsCommand } from "@aws-sdk/client-cloudwatch-logs";
 import { boardFromTimeline, parsePhases } from "@codaq/core";
 import { buildApp } from "@codaq/core/preview";
-import { Harness } from "./harness.js";
+import { Harness, type HarnessSnapshot } from "./harness.js";
 
 const STACK = process.env.STACK ?? "CodaqLab";
 if (STACK !== "CodaqLab") throw new Error("Lab only");
-const CAP_USD = 40; // the owner's Lab cap; this test lowers it for the failure step and puts it back, never above
+// The owner's Lab cap (CAP_USD, default 40; raised for the acceptance runs with the owner's approval).
+// This test lowers it for the failure step and puts it back, never above.
+const CAP_USD = Number(process.env.CAP_USD ?? 40);
 const PROMPT = "Build a complete inventory system for a small shop with products, suppliers, stock movements, low-stock alerts and reports.";
 const KEEP = 3; // phases kept from the plan (Foundation + 2 features)
 const MAX_MS = Number(process.env.MAX_MINUTES ?? 150) * 60_000;
 const DIR = new URL("./results/artifacts/phased-small/", import.meta.url).pathname;
 mkdirSync(DIR, { recursive: true });
-const LOG = `${DIR}log-${new Date().toISOString().replace(/[:.]/g, "-")}.md`;
+const STATE = `${DIR}state.json`;
+type St = {
+  snap: HarnessSnapshot; pid: string; t0: number; stage: "plan" | "p1" | "fail" | "recover" | "rest" | "done";
+  log: string; kept: { version: number; files: Record<string, string> } | null; capLoweredAt: number; startSpend: number;
+  approvals: { kind: string; title: string; at: number }[]; dones: { generationId: string; at: number; phase?: unknown }[]; reconnects: number; checks: { name: string; ok: boolean; detail?: unknown }[];
+};
+let st: St | null = existsSync(STATE) ? (JSON.parse(readFileSync(STATE, "utf8")) as St) : null;
+const saveSt = () => st && writeFileSync(STATE, JSON.stringify(st));
+const LOG = st?.log ?? `${DIR}log-${new Date().toISOString().replace(/[:.]/g, "-")}.md`;
+const RUN_UNTIL = Date.now() + Number(process.env.RUN_MINUTES ?? 26) * 60_000;
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const cw = new CloudWatchLogsClient({});
 const h = new Harness(STACK);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const t0 = Date.now();
+const t0 = st?.t0 ?? Date.now();
 const at = () => `${new Date().toISOString().slice(11, 19)} +${Math.round((Date.now() - t0) / 60000)}m`;
 const log = (s: string) => (console.log(s), appendFileSync(LOG, `${s}\n`));
-const results: { name: string; ok: boolean; detail?: unknown }[] = [];
+const results: { name: string; ok: boolean; detail?: unknown }[] = st?.checks ?? [];
 const check = (name: string, ok: boolean, detail?: unknown) => {
   results.push({ name, ok, detail });
+  saveSt();
   log(`${ok ? "PASS" : "FAIL"}  ${name}${detail === undefined ? "" : `: ${JSON.stringify(detail).slice(0, 600)}`}`);
 };
 const PLATFORM = { PK: "CONFIG", SK: "PLATFORM" };
@@ -69,12 +84,13 @@ const json = (l: string) => {
 type Editor = { send: (m: object) => void; got: any[]; approvals: { kind: string; title: string; at: number }[]; dones: { generationId: string; at: number; phase?: unknown }[]; reconnects: number; close: () => void };
 async function editor(projectId: string): Promise<Editor> {
   const token = (h as unknown as { token: string }).token;
-  const ed: Editor = { send: () => undefined, got: [], approvals: [], dones: [], reconnects: -1, close: () => undefined };
+  const ed: Editor = { send: () => undefined, got: [], approvals: st?.approvals ?? [], dones: st?.dones ?? [], reconnects: (st?.reconnects ?? 0) - 1, close: () => undefined };
   let closed = false;
   const open = () =>
     new Promise<void>((resolve) => {
       const ws = new WebSocket(`${h.out.WsUrl}?token=${token}`);
       ed.reconnects++;
+      if (st) (st.reconnects = ed.reconnects), saveSt();
       ws.onopen = () => {
         ws.send(JSON.stringify({ action: "subscribe", projectId }));
         ed.send = (m) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
@@ -87,6 +103,7 @@ async function editor(projectId: string): Promise<Editor> {
           ed.approvals.push({ kind: m.kind, title: m.title, at: Date.now() });
           log(`- ${at()} approval asked (${m.kind}): ${m.title} → Approve`);
           ed.send({ action: "permission", generationId: m.generationId, requestId: m.requestId, decision: "approved" });
+          saveSt();
         }
         if (m.type === "question") {
           const answer = (m.options ?? [])[0] ?? "Use the sensible default.";
@@ -98,6 +115,7 @@ async function editor(projectId: string): Promise<Editor> {
         if (m.type === "done") {
           ed.dones.push({ generationId: m.generationId, at: Date.now(), phase: m.phase });
           log(`- ${at()} done reached the editor: ${m.generationId}${m.phase ? ` (phase ${JSON.stringify({ n: m.phase.n, passed: m.phase.passed })})` : ""}`);
+          saveSt();
         }
       };
       // A real editor reconnects and re-subscribes (the server answers with resume or idle).
@@ -119,7 +137,13 @@ const sqlOf = (files: Record<string, string>) => Object.entries(files).filter(([
 
 let ed: Editor | null = null;
 let stopReason = "";
+let finished = false;
 try {
+  if (st) {
+    await h.resume(st.snap);
+    log(`\n- ${at()} resumed (stage ${st.stage})`);
+  }
+  if (!st) {
   // ── Before starting ──
   log(`# Phased build acceptance (small) — ${STACK} — ${new Date().toISOString()}\n`);
   // The shared Lab test lock (one live run at a time), held and renewed for the whole run, and a
@@ -136,6 +160,8 @@ try {
   const hh = h as unknown as { email: string; login(): Promise<string>; token: string; sub: string };
   await ddb.send(new UpdateCommand({ TableName: h.out.TableName, Key: { PK: `USER#${hh.sub}`, SK: "PROFILE" }, UpdateExpression: "SET balanceMicro = :b, #p = :p", ExpressionAttributeNames: { "#p": "plan" }, ExpressionAttributeValues: { ":b": 200_000_000, ":p": "SCALE" } }));
   const pid = await h.createProject("Shop inventory");
+  st = { snap: h.snapshot(), pid, t0, stage: "plan", log: LOG, kept: null, capLoweredAt: 0, startSpend: 0, approvals: [], dones: [], reconnects: 0, checks: results };
+  saveSt();
   ed = await editor(pid);
 
   // ── 1. Plan ──
@@ -159,13 +185,21 @@ try {
   log(`- kept ${phases.length}: ${phases.map((p) => `${p.n}.${p.title} (${p.detail})`).join(" | ")}`);
 
   // ── 2. Phase 1, then pause at the boundary ("ask" after each phase) ──
-  const startSpend = await spentToday();
+  st.startSpend = await spentToday();
   ed.send({ action: "generate", projectId: pid, model: "auto", prompt: "Build Phase 1", phase: { run: 1, mode: "ask" }, autonomy: "ask", board: true });
-  let kept: { version: number; files: Record<string, string> } | null = null;
-  let stage: "p1" | "fail" | "recover" | "rest" | "done" = "p1";
-  let capLoweredAt = 0;
+  st.stage = "p1";
+  saveSt();
+  }
+  const pid = st.pid;
+  ed ??= await editor(pid);
+  let files = (await h.project(pid)).files as Record<string, string>;
+  let kept = st.kept;
+  let stage = st.stage;
+  let capLoweredAt = st.capLoweredAt;
+  const startSpend = st.startSpend;
+  const save = () => (Object.assign(st!, { kept, stage, capLoweredAt }), saveSt());
   let last = "";
-  while (Date.now() - t0 < MAX_MS && (stage as string) !== "done") {
+  while (Date.now() - t0 < MAX_MS && Date.now() < RUN_UNTIL && (stage as string) !== "done") {
     await sleep(20_000);
     // Guards: the Lab cap (outside the deliberate failure) and Bedrock's daily token limit.
     const spent = await spentToday();
@@ -195,20 +229,32 @@ try {
       log(`\n## Deliberate failure ${at()}: Phase 1 done and paused (version ${p.version}, ${Object.keys(p.files).length} files). Lab cap → $1, then "continue"`);
       await setCap(1);
       capLoweredAt = Date.now();
+      save();
       ed.send({ action: "phase_mode", projectId: pid, mode: "auto" });
       ed.send({ action: "generate", projectId: pid, model: "auto", prompt: "continue", autonomy: "ask", board: true });
       stage = "fail";
+      save();
     } else if (stage === "fail" && Date.now() - capLoweredAt > 100_000) {
       const p = await h.project(pid);
       check("failure: while Codaq couldn't build, the working app stayed as Phase 1 left it", Boolean(kept) && p.version === kept!.version && Object.keys(kept!.files).every((f) => f in p.files), { version: p.version, was: kept?.version });
       await setCap(CAP_USD);
       log(`- ${at()} Lab cap back to $${CAP_USD}; waiting for Codaq's own retry`);
       stage = "recover";
+      save();
     } else if (stage === "recover" && doneN >= 2) {
       stage = "rest";
+      save();
     }
   }
+  save();
+  if (!stopReason && stage !== "done" && Date.now() - t0 < MAX_MS) {
+    // This run's time is up; the phases carry on on the server. Run the script again to continue.
+    log(`- ${at()} pausing the driver at stage ${stage} (run again to continue)`);
+    if (stage === "fail") log("- (the Lab cap is still lowered for the deliberate failure; the next run restores it)");
+    process.exit(0);
+  }
   if (stage === "fail") await setCap(CAP_USD); // never leave the cap lowered
+  finished = true;
   if (!stopReason && stage !== "done") stopReason = `time limit (${MAX_MS / 60000} min) reached at stage ${stage}`;
   if (stopReason) log(`\n**STOPPED: ${stopReason}**`);
   await sleep(15_000);
@@ -263,11 +309,15 @@ try {
   log(`- duration: ${Math.round((Date.now() - t0) / 60000)} min; editor reconnects: ${ed.reconnects}`);
 } catch (e) {
   stopReason ||= (e as Error).message;
+  finished = true;
   check("ran without an unexpected error", false, (e as Error).stack?.slice(0, 800));
 } finally {
-  await setCap(CAP_USD).catch(() => undefined);
   ed?.close();
-  await h.teardown().catch(() => undefined);
+  if (finished) {
+    await setCap(CAP_USD).catch(() => undefined);
+    await h.teardown().catch(() => undefined);
+    if (existsSync(STATE)) rmSync(STATE);
+  }
 }
 const failed = results.filter((r) => !r.ok);
 writeFileSync(`${DIR}results.json`, JSON.stringify({ stopReason, results }, null, 2));
