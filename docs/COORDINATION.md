@@ -64,6 +64,11 @@ Because this branch auto-deploys to `CodaqDev`, every new capability is **off by
   activity since about 09:45) was taken over. Don't start live runs on Lab, change Lab's
   `CONFIG/PLATFORM` caps, or deploy `CodaqLab` while that lock is held by someone else.
 - Lab's daily cap was raised to $150 for these runs with the owner's approval.
+- 2026-10-30 14:15 UTC: a second phased run (`phased-clinic`, project f816c8e9…) was started on Lab
+  at 13:57 while the owner's assigned acceptance run was being prepared. It was stopped (phase mode
+  set to ask, the running phase cancelled) and its lock released, so the acceptance runs use one
+  build of the code at a time. **Only the Build Board agent runs phased acceptance tests on Lab until
+  the owner says otherwise.** Lab deploys go through that agent while its runs are in progress.
 - **Update 2026-10-30 12:10 UTC (from the project owner, in the phased-build agent's session):** the
   owner gave the phased-build agent (branch `feat/phased-build`) end-to-end ownership: acceptance
   tests, fixes, merge, and the Production release. Commit `ceb8c52` fixes what the Lab runs since
