@@ -15,6 +15,7 @@ Two agents work on this repository and the same AWS account (040949441432) at th
 - **`CodaqDev`**: only the remediation agent deploys it. The capabilities agent never runs `cdk deploy CodaqDev`.
 - **`CodaqLab`**: isolated stage for capability work and live evals. Every resource is named `codaq-lab-*` and nothing is shared with dev or prod. Deploy it with `npx cdk deploy CodaqLab -c lab=true`. Without `-c lab=true` it isn't even synthesized, so a normal dev or prod deploy can't touch it.
 - **`CodaqProd`**: only with the user's approval (see the table).
+- **Production can only be deployed from `feat/platform-foundation`** (2026-10-30): `CodaqProd` exists only with `-c prod=true` (`npm run deploy:prod -w @codaq/infra`), and the app refuses it unless HEAD is on `origin/feat/platform-foundation` with no uncommitted changes. Merge a change into the release branch first; never deploy a feature branch to production.
 - Never change another stage's settings with `-c` overrides; that is how the dev spend cap got reset.
 
 ## Stack layout and the 500-resource limit (2026-10-27)
