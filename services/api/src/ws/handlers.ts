@@ -66,6 +66,9 @@ export async function connect(event: ConnectEvent): Promise<APIGatewayProxyResul
 }
 
 export async function disconnect(event: APIGatewayProxyWebsocketEventV2): Promise<APIGatewayProxyResultV2> {
+  // Why API Gateway closed it (client close, idle timeout, 2-hour limit…), to trace dropped editors.
+  const rc = event.requestContext as { connectionId: string; disconnectStatusCode?: number; disconnectReason?: string; connectedAt?: number };
+  console.log(JSON.stringify({ event: "WS_DISCONNECT", connectionId: rc.connectionId, code: rc.disconnectStatusCode ?? null, reason: rc.disconnectReason ?? null, connectedForSec: rc.connectedAt ? Math.round((Date.now() - rc.connectedAt) / 1000) : null }));
   await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: keys.connection(event.requestContext.connectionId) }));
   return ok;
 }

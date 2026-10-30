@@ -46,7 +46,7 @@ const STATE = `${DIR}state.json`;
 type St = {
   snap: HarnessSnapshot; pid: string; t0: number; stage: "plan" | "p1" | "fail" | "recover" | "rest" | "done";
   log: string; kept: { version: number; files: Record<string, string> } | null; capLoweredAt: number; startSpend: number;
-  stoppedGen?: string; approvals: { kind: string; title: string; at: number }[]; dones: { generationId: string; at: number; phase?: unknown }[]; reconnects: number; checks: { name: string; ok: boolean; detail?: unknown }[];
+  stoppedGen?: string; approvals: { kind: string; title: string; at: number }[]; dones: { generationId: string; at: number; phase?: unknown }[]; reconnects: number; checks: { name: string; ok: boolean; detail?: unknown }[]; closes?: { at: number; code: number; reason: string }[];
 };
 let st: St | null = existsSync(STATE) ? (JSON.parse(readFileSync(STATE, "utf8")) as St) : null;
 const saveSt = () => st && writeFileSync(STATE, JSON.stringify(st));
@@ -93,10 +93,10 @@ const json = (l: string) => {
 };
 
 // ── The editor: one socket, like the web app, answering approvals and questions ─────────────────
-type Editor = { send: (m: object) => void; got: any[]; approvals: { kind: string; title: string; at: number }[]; dones: { generationId: string; at: number; phase?: unknown }[]; reconnects: number; close: () => void };
+type Editor = { send: (m: object) => void; got: any[]; approvals: { kind: string; title: string; at: number }[]; dones: { generationId: string; at: number; phase?: unknown }[]; reconnects: number; closes: { at: number; code: number; reason: string }[]; close: () => void };
 async function editor(projectId: string): Promise<Editor> {
   const token = (h as unknown as { token: string }).token;
-  const ed: Editor = { send: () => undefined, got: [], approvals: st?.approvals ?? [], dones: st?.dones ?? [], reconnects: (st?.reconnects ?? 0) - 1, close: () => undefined };
+  const ed: Editor = { send: () => undefined, got: [], approvals: st?.approvals ?? [], dones: st?.dones ?? [], reconnects: (st?.reconnects ?? 0) - 1, closes: st?.closes ?? [], close: () => undefined };
   let closed = false;
   const seen = new Set<string>();
   const open = () =>
@@ -138,8 +138,12 @@ async function editor(projectId: string): Promise<Editor> {
         }
       };
       // A real editor reconnects and re-subscribes (the server answers with resume or idle).
-      ws.onclose = () => {
-        if (!closed) setTimeout(() => void open(), 1_000);
+      ws.onclose = (e) => {
+        if (closed) return;
+        ed.closes.push({ at: Date.now(), code: e.code, reason: String(e.reason ?? "") });
+        if (st) (st.closes = ed.closes), saveSt();
+        log(`- ${at()} editor connection closed (code ${e.code}${e.reason ? `, ${e.reason}` : ""}); reconnecting`);
+        setTimeout(() => void open(), 1_000);
       };
       ed.close = () => {
         closed = true;
@@ -349,7 +353,15 @@ try {
   const notReached = finishedRuns.filter((r) => !ed!.dones.some((d) => d.generationId === r.generationId)).map((r) => r.generationId);
   check("5. every phase's completion message reached the editor", finishedRuns.length > 0 && notReached.length === 0, { notReached, reconnects: ed.reconnects });
   check("5. the server logged each completion as delivered", finals.length > 0 && finals.every((e) => e.delivered >= 1), finals.map((e) => `${e.generationId.slice(0, 6)} ${e.delivered}/${e.targets}`));
-  check("5. no editor connection was dropped by API Gateway", gone.length === 0, gone);
+  // A "gone" for a connection the editor still had open is the server bug (one 410 used to cut the editor
+  // off). After a real close the old connection is gone and the editor reconnects: that's checked by the
+  // two checks above (every completion reached the editor), and reported here.
+  const goneAt = (l: string) => Date.parse(l.match(/^(\d{4}-\d\d-\d\dT[\d:.]+Z)/)?.[1] ?? "") || 0;
+  const goneRaw = (await workerLog(t0 - 60_000, '"WS_GONE"')).filter((l) => runs.some((r) => l.includes(r.generationId)));
+  const firstClose = ed.closes[0]?.at ?? Infinity;
+  const falseGone = goneRaw.filter((l) => goneAt(l) < firstClose - 5_000).map(json);
+  check("5. no open editor connection was treated as gone", falseGone.length === 0, falseGone);
+  if (ed.closes.length) log(`- editor connection closed ${ed.closes.length}x (${ed.closes.map((c) => `${new Date(c.at).toISOString().slice(11, 19)} code ${c.code}`).join(", ")}), reconnected; ${gone.length} sends to the closed connection logged as gone`);
 
   log(`\n## Cost and time`);
   log(`- Lab AI spend for this test (raw AWS cost): $${(spentEnd - startSpend).toFixed(2)} (today $${spentEnd.toFixed(2)} of $${CAP_USD})`);
