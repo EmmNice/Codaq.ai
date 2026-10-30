@@ -431,6 +431,19 @@ Design system (new React web apps only):
 - Write each element's classes as one string literal (className="…" or cn("…", condition && "…")): the
   visual editor can then change them in place. Don't build class strings from variables you don't need.`;
 
+/** Platform write checks (capability strictWrites). */
+const STRICT_WRITE_RULES = `
+
+Write checks (enforced by Codaq):
+- Work file by file in the order of your plan. After every write_file or edit_file to a web app, Codaq
+  builds the app and returns "buildCheck" in the result. If it failed, fix exactly those errors next,
+  with edit_file, before writing any other file. After 4 failed attempts on one file, leave it and
+  say so in your summary.
+- Never leave placeholders instead of code ("// rest of the code here", "// ...", "...existing code...",
+  "// TODO: implement"). Such writes are refused. Change part of a file with edit_file instead of
+  rewriting it with gaps.
+- Use repo_map to see where things are, then read_file with a line range for the part you need.`;
+
 /** The Build Board (capability buildBoard): the user watches the plan and every step live. */
 export const BUILD_BOARD_RULES = `
 
@@ -458,6 +471,6 @@ export const BUILD_BOARD_RULES = `
   couldn't test), then **Limitations** (what doesn't work yet or was skipped). The platform lists the
   checks that ran and their results itself, so don't repeat them.`;
 
-export function toolAgentSystemPrompt(opts: { verifiedFinish: boolean; designSystem?: boolean; webTools?: boolean; buildBoard?: boolean }): string {
-  return TOOL_AGENT_SYSTEM_PROMPT + (opts.verifiedFinish ? VERIFIED_FINISH_RULES : "") + (opts.designSystem ? DESIGN_SYSTEM_RULES : "") + (opts.webTools ? WEB_TOOLS_RULES : "") + (opts.buildBoard ? BUILD_BOARD_RULES : "");
+export function toolAgentSystemPrompt(opts: { verifiedFinish: boolean; designSystem?: boolean; webTools?: boolean; buildBoard?: boolean; strictWrites?: boolean }): string {
+  return TOOL_AGENT_SYSTEM_PROMPT + (opts.verifiedFinish ? VERIFIED_FINISH_RULES : "") + (opts.designSystem ? DESIGN_SYSTEM_RULES : "") + (opts.webTools ? WEB_TOOLS_RULES : "") + (opts.buildBoard ? BUILD_BOARD_RULES : "") + (opts.strictWrites ? STRICT_WRITE_RULES : "");
 }
