@@ -7,7 +7,7 @@ import { radius, useTheme } from "@/lib/theme";
 import { Button, Text } from "./ui";
 
 /**
- * Live preview: the same in-device build the web editor runs (@codaq/core/preview — Sucrase
+ * Live preview: the same in-device build the web editor runs (@codaq/core/preview: Sucrase
  * transpiles the project, npm imports load from esm.sh), rendered in a WebView. The page's
  * runtime reports errors with `parent.postMessage`; at the top level that is the WebView's own
  * window, so an injected listener forwards those events to React Native. The WebView never
