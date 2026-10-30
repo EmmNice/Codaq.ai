@@ -118,7 +118,7 @@ describe("web search parsing and cost", () => {
   });
 
   it("bills tokens plus $0.03 per grounding search, at the platform markup, in integer micro-USD", () => {
-    // Measured live (2026-10-28): 143 input + 110 output tokens, one search.
+    // Measured: 143 input + 110 output tokens, one search.
     expect(searchCharge({ inputTokens: 143, outputTokens: 110 }, 1, { numerator: 1, denominator: 1 })).toEqual({ rawMicro: 30_350, chargeMicro: 30_350 });
     expect(searchCharge({ inputTokens: 143, outputTokens: 110 }, 1, { numerator: 3, denominator: 1 })).toEqual({ rawMicro: 30_350, chargeMicro: 91_050 });
     // The reservation covers the worst case: 4 searches and a large context.

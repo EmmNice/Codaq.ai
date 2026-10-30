@@ -130,7 +130,7 @@ export async function createTicket(input: {
               author: "customer",
               authorName: input.name || input.email,
               body: input.body,
-              // Diagnostic context (page, browser, recent errors) — staff-only, never echoed back.
+              // Diagnostic context (page, browser, recent errors): staff-only, never echoed back.
               context: input.context ? input.context.slice(0, SUPPORT_LIMITS.contextMax) : undefined,
               createdAt: iso,
               ttl: ttlIn(TTL_DAYS * 86_400),

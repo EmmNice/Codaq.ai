@@ -84,7 +84,7 @@ export async function preSignUp(event: PreSignUpTriggerEvent): Promise<PreSignUp
  * Cognito Post Confirmation: create the profile and grant the one-time $5 credit.
  *
  * Last line of defence for one-account-per-email: if another account already owns this
- * (canonical) email — e.g. two variants were registered before either was verified — the new
+ * (canonical) email (e.g. two variants were registered before either was verified), the new
  * Cognito user is deleted again and confirmation fails with a clear message, so no second
  * account can exist.
  */

@@ -73,7 +73,7 @@ export interface BrowserReport {
   visibleText?: string;
   /** Text shown as images or icons: <img alt>, aria-label and SVG <title> (e.g. a logo carrying the brand name). */
   altText?: string;
-  /** Route after actions, e.g. "/#/collection" — confirms navigation happened. */
+  /** Route after actions, e.g. "/#/collection"; confirms navigation happened. */
   route?: string;
   actionErrors: string[];
   horizontalOverflowPx: number;
@@ -117,7 +117,7 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
 
   const browser = await puppeteer.launch({
     // Keep web security ON: this renders untrusted app code, so it must not be able to read
-    // cross-origin responses. @sparticuz/chromium ships flags that weaken the sandbox — drop them.
+    // cross-origin responses. @sparticuz/chromium ships flags that weaken the sandbox, so drop them.
     args: (process.env.CHROMIUM_PATH ? ["--no-sandbox"] : [...chromium.args, "--disable-dev-shm-usage"]).filter(
       (a) => !/disable-web-security|disable-site-isolation|IsolateOrigins|site-per-process/.test(a),
     ),
@@ -162,7 +162,7 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
       // The cap counts what app code fetches itself. The preview's own modules (data: URLs) and the
       // package CDN have a much higher allowance: a package built from many small files (e.g.
       // react-day-picker 10 pulls ~100 date-fns modules) otherwise failed the check with
-      // ERR_BLOCKED_BY_CLIENT while it worked in the real preview (live, 2026-10-28).
+      // ERR_BLOCKED_BY_CLIENT while it worked in the real preview.
       if (isBlockedDestination(url)) return void r.abort("blockedbyclient").catch(() => undefined);
       if (!/^(data|blob):/.test(url)) {
         const cdn = url.startsWith(`${PREVIEW_CDN}/`);
