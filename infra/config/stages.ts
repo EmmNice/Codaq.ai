@@ -196,7 +196,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     alertEmails: [], // experimental stage: no pager emails
     globalDailyRawCapUsd: 40,
     freeDailyRawCapUsd: 10,
-    globalDailyRawCapCeilingUsd: 200,
+    globalDailyRawCapCeilingUsd: 600, // owner-approved 2026-10-30 for the phased-build acceptance runs
     freeDailyRawCapCeilingUsd: 50,
     extraPlatformOrigins: ["http://localhost:3000"],
     consoleOrigins: ["http://localhost:3001"],
