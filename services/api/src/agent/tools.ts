@@ -144,6 +144,11 @@ export interface ToolContext {
   /** Decisions already made in this task, by request key (never ask twice for the same thing). */
   approvals?: Map<string, Decision>;
   /**
+   * Requests the user answered with "Modify" (not this way, but here's how): not remembered as a
+   * final no, so the user's own version of the step is asked about again instead of refused.
+   */
+  reask?: Set<string>;
+  /**
    * Component-library docs from staff-allowlisted MCP servers (capability componentDocs,
    * agent/mcp-docs.ts). Present only when enabled and at least one server is configured.
    */
@@ -1172,7 +1177,7 @@ export const TOOLS = [
       const key = `agent:${action.toLowerCase().slice(0, 120)}`;
       const approvals = (ctx.approvals ??= new Map());
       const decision = approvals.get(key) ?? (await ctx.approve({ key, kind: "agent", title: action, detail: reason }));
-      approvals.set(key, decision);
+      if (!ctx.reask?.delete(key)) approvals.set(key, decision);
       if (decision === "approved") return { ok: true, approved: true };
       return { ok: true, approved: false, note: decision === "denied" ? "The user said no. Don't do it; continue another way." : "No answer in time. Treat it as no; continue without it and mention it in your summary." };
     },
@@ -1609,7 +1614,16 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
     if (risk) {
       const approvals = (ctx.approvals ??= new Map());
       const decision = approvals.get(risk.key) ?? (await ctx.approve(risk));
-      approvals.set(risk.key, decision);
+      const modified = Boolean(ctx.reask?.delete(risk.key));
+      if (!modified) approvals.set(risk.key, decision);
+      if (decision !== "approved" && modified) {
+        ctx.log({ tool: name, summary: `${summary} (changed by the user)`, ok: false, durationMs: 0 });
+        return {
+          result: { ok: false, permission: "modified", error: `The user didn't approve this as written and said how to do it instead (their message follows). Do it their way; the changed step will be asked about again.` },
+          ok: false,
+          summary: `${summary} (changed by the user)`,
+        };
+      }
       if (decision !== "approved") {
         ctx.log({ tool: name, summary: `${summary} (not allowed)`, ok: false, durationMs: 0 });
         const why = decision === "denied" ? "The user said no to this step" : "The user didn't answer the permission request in time";

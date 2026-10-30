@@ -13,7 +13,7 @@ import { Harness } from "./harness.js";
 import { artifact } from "./artifacts.js";
 
 const STACK = process.env.STACK ?? "CodaqLab";
-const CASES = (process.env.CASES ?? "gates,reject,stuck").split(",");
+const CASES = (process.env.CASES ?? "gates,schema,reject,stuck").split(",");
 const fail: string[] = [];
 const results: { name: string; ok: boolean; detail?: unknown }[] = [];
 const check = (n: string, ok: boolean, d?: unknown) => {
@@ -95,17 +95,27 @@ try {
     check("paid service: Reject → card rejected, openai not added", paid?.details?.approval?.decision === "denied" && !/"openai"/.test(deps(b.files)), { decision: paid?.details?.approval?.decision, card: paid?.status });
     check("paid service: the summary says what was skipped", Boolean(b.board.summary?.details?.summary && JSON.stringify(b.board.summary.details.summary).match(/openai|paid|skip|instead|by hand|didn't/i)), b.board.summary?.details?.summary);
 
+  }
+
+  if (CASES.includes("schema")) {
+    console.log("\n== schema");
+    const pid = await h.createProject("Ada Prints schema", { ...APP, "server/schema.sql": "CREATE TABLE customers (\n  id SERIAL PRIMARY KEY,\n  email TEXT NOT NULL UNIQUE\n);\n" });
     // 3. Schema change → Modify
-    await h.api("PUT", `/projects/${pid}/files`, { files: { ...b.files, "server/schema.sql": "CREATE TABLE customers (\n  id SERIAL PRIMARY KEY,\n  email TEXT NOT NULL UNIQUE\n);\n" } });
+    let modified = false;
     const c = await run(pid, "Customers should be able to save a delivery address. Add an address column to the customers table in server/schema.sql.", (m, reply) => {
       if (m.type === "permission_request") {
-        if (m.kind === "schema-change") reply({ action: "permission", generationId: m.generationId, requestId: m.requestId, decision: "denied", note: "Don't change customers. Put addresses in a new addresses table with customer_id, line1, city and state." });
+        // The first schema change gets Modify; the user's own version (asked about again) is approved.
+        if (m.kind === "schema-change" && !modified) {
+          modified = true;
+          reply({ action: "permission", generationId: m.generationId, requestId: m.requestId, decision: "denied", note: "Don't change customers. Put addresses in a new addresses table with customer_id, line1, city and state." });
+        }
         else reply({ action: "permission", generationId: m.generationId, requestId: m.requestId, decision: "approved" });
       }
       if (m.type === "question") reply({ action: "steer", generationId: m.generationId, clientId: `q${Date.now()}`, text: m.options?.[0] ?? "Go ahead." });
     });
     const schema = approvals(c.board).filter((e) => e.details?.approval?.kind === "schema-change");
-    const sql = c.files["server/schema.sql"] ?? "";
+    // The new table may be in schema.sql or a new migration file; customers must stay as it was.
+    const sql = Object.entries(c.files).filter(([k]) => /\.sql$/.test(k)).map(([, v]) => v).join("\n");
     check("schema change: the board asked before changing the existing schema", schema.length > 0, approvals(c.board).map((e) => e.details?.approval?.kind));
     check("schema change: Modify → card shows 'Changed by you' with the note", schema.some((e) => e.details?.approval?.decision === "modified" && /addresses table/i.test(e.details?.text ?? "")), schema.map((e) => ({ d: e.details?.approval?.decision, t: e.details?.text })));
     check("schema change: Codaq did it the user's way (a new addresses table, customers unchanged)", /create\s+table\s+(if\s+not\s+exists\s+)?addresses/i.test(sql) && /customer_id/i.test(sql) && !/alter\s+table\s+customers/i.test(sql) && !/customers\s*\([^)]*address/i.test(sql), sql.slice(0, 400));
