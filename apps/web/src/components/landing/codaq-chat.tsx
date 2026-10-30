@@ -4,7 +4,7 @@ import { LogoMark } from "@codaq/ui";
 import { StoreMock } from "./store-mock";
 
 /**
- * The "Codaq Chat" demo — one compact composite (not a long chat log): a short exchange and the
+ * The "Codaq Chat" demo: one compact composite (not a long chat log): a short exchange and the
  * real rendered result in a browser frame. Every image sits on a branded gradient, so on a slow
  * or failed network the section still looks designed instead of showing blank gaps.
  */
@@ -50,7 +50,7 @@ export function CodaqChat() {
       data-reveal
       className="keep-dark relative isolate overflow-hidden rounded-[28px] bg-[linear-gradient(135deg,#1a0b22_0%,#2a0b2e_45%,#120a1e_100%)] text-white"
     >
-      {/* Photo is an enhancement over the gradient base — if it fails to load, the gradient shows. */}
+      {/* Photo is an enhancement over the gradient base. If it fails to load, the gradient shows. */}
       <DecorativeImage src="/images/chat-collaboration.webp" alt="" aria-hidden fill sizes="(min-width: 1152px) 1152px, 100vw" className="-z-10 object-cover opacity-45" />
       <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-br from-black/85 via-black/70 to-black/45" />
       <div aria-hidden className="absolute -top-16 -right-8 -z-10 h-56 w-56 rounded-full bg-[radial-gradient(circle,rgba(255,19,240,0.3),transparent_70%)] blur-xl" />
