@@ -300,7 +300,7 @@ function SidebarBody({ onClose, onNew, persistent }: { onClose: () => void; onNe
           <Text weight="500" style={{ color: t.onInvert, fontSize: 15 }}>New</Text>
         </Pressable>
 
-        {/* Like Replit: the few pages people use every day, the rest under More. The logo goes Home. */}
+        {/* The few pages people use every day, the rest under More. The logo goes Home. */}
         <View style={{ marginTop: 12, gap: 2 }}>
           <NavItem label="Import" icon={Download} active={pathname === "/import"} onPress={() => go("/import")} />
           <NavItem label="Library" icon={Library} active={pathname === "/projects"} onPress={() => go("/projects")} />

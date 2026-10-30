@@ -1,6 +1,7 @@
 /** Live browser check of the Community page, the Ambassador form and the paid live chat. STACK=CodaqDev npx tsx eval/ui-community.ts */
 import { chromium, devices } from "playwright";
 import { Harness } from "./harness.js";
+import { artifact } from "./artifacts.js";
 const h = new Harness(process.env.STACK ?? "CodaqDev");
 const creds = h as unknown as { email: string; password: string };
 const fail: string[] = [];
@@ -27,7 +28,7 @@ try {
     await p.locator("#apply").getByRole("button", { name: "Apply now" }).click();
     await p.waitForURL(/\/login\?members=1/, { timeout: 20_000 });
     check(`${label}: Apply sends you to sign in, with no sign-up link`, (await p.getByRole("link", { name: "Create an account" }).count()) === 0);
-    await p.screenshot({ path: `/projects/sandbox/home/ambassador-signin-${label}.png` });
+    await p.screenshot({ path: artifact(`ambassador-signin-${label}.png`) });
     await p.getByRole("button", { name: "Continue with Email" }).click();
     await p.getByLabel("Email").fill(creds.email);
     await p.getByLabel("Password", { exact: true }).fill(creds.password);
@@ -36,12 +37,12 @@ try {
     const email = p.locator("#apply input[readonly]").first();
     await email.waitFor({ timeout: 20_000 });
     await p.waitForFunction(() => (document.querySelector("#apply input[readonly]") as HTMLInputElement | null)?.value.includes("@"), undefined, { timeout: 20_000 }).catch(() => undefined);
-    await p.screenshot({ path: `/projects/sandbox/home/community-form-${label}.png`, fullPage: false });
+    await p.screenshot({ path: artifact(`community-form-${label}.png`), fullPage: false });
     check(`${label}: after login, back on the apply page with the form open and the email filled in`, (await email.inputValue()) === creds.email, await email.inputValue());
     await p.goto(`${site}/support`);
     await p.getByText("Live chat", { exact: true }).waitFor({ timeout: 20_000 });
     check(`${label}: paid plan sees the live chat on Support`, (await p.getByPlaceholder("Message the Codaq team…").count()) === 1);
-    await p.screenshot({ path: `/projects/sandbox/home/support-live-${label}.png` });
+    await p.screenshot({ path: artifact(`support-live-${label}.png`) });
     check(`${label}: no page errors`, errors.length === 0, errors.slice(0, 2));
     await p.context().close();
   }

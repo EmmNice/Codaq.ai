@@ -29,7 +29,7 @@ export interface ByokProviderInfo {
 
 export const BYOK_INFO: Record<ByokProvider, ByokProviderInfo> = {
   openai: { id: "openai", label: "OpenAI", keyUrl: "https://platform.openai.com/api-keys", keyHelp: "Create a secret key in the OpenAI dashboard → API keys.", usualPrefixes: ["sk-"], defaultModel: "gpt-4.1", preferred: ["gpt-5", "gpt-4.1", "gpt-4o", "gpt-4.1-mini"] },
-  anthropic: { id: "anthropic", label: "Anthropic", keyUrl: "https://console.anthropic.com/settings/keys", keyHelp: "Create a key in the Anthropic Console → API keys.", usualPrefixes: ["sk-ant-"], defaultModel: "claude-sonnet-4-5", preferred: ["claude-sonnet-4-6", "claude-sonnet-4-5", "claude-sonnet-4-0", "claude-haiku-4-5"] },
+  anthropic: { id: "anthropic", label: "Anthropic", keyUrl: "https://console.anthropic.com/settings/keys", keyHelp: "Create a key in the Anthropic Console → API keys.", usualPrefixes: ["sk-ant-"], defaultModel: "claude-sonnet-4-6", preferred: ["claude-sonnet-4-6", "claude-sonnet-4-5", "claude-sonnet-4-0", "claude-haiku-4-5"] },
   gemini: { id: "gemini", label: "Google Gemini", keyUrl: "https://aistudio.google.com/app/apikey", keyHelp: "Create an API key in Google AI Studio.", usualPrefixes: ["AIza", "AQ."], defaultModel: "gemini-flash-latest", preferred: ["gemini-3-flash-preview", "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-pro-latest"] },
   openrouter: { id: "openrouter", label: "OpenRouter", keyUrl: "https://openrouter.ai/settings/keys", keyHelp: "Create a key in OpenRouter → Settings → Keys.", usualPrefixes: ["sk-or-"], defaultModel: "anthropic/claude-sonnet-4.5", preferred: ["anthropic/claude-sonnet-4.5", "openai/gpt-4.1", "google/gemini-2.5-flash", "deepseek/deepseek-chat-v3.1:free", "meta-llama/llama-3.3-70b-instruct:free"] },
 };

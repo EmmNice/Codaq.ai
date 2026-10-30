@@ -150,8 +150,8 @@ export function adaptSource(code: string, target: BuildTarget): string {
  * instructed to write for, so "latest" on the CDN can't silently switch to a breaking release.
  */
 const DEFAULT_VERSIONS: Record<string, string> = {
-  "react-router-dom": "6.30.1",
-  "react-router": "6.30.1",
+  "react-router-dom": "6.30.6",
+  "react-router": "6.30.6",
   "lucide-react": "0.460.0",
   recharts: "2.15.0",
   "framer-motion": "11.15.0",
@@ -434,4 +434,5 @@ export function staticDocument(indexHtml: string, files: FileMap): string | unde
 }
 
 export { previewDocument } from "./html.js";
+export { MAX_RESTORED_STORAGE, liveRuntime, parseLiveMessage, planPreview, previewSignature, type LiveEvent, type PreviewPlan, type PreviewState } from "./live.js";
 export { BADGE_HTML, withBadge } from "./badge.js";

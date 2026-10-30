@@ -93,7 +93,7 @@ export function VoiceButton({ onText, disabled, className }: { onText: (text: st
         {state === "recording" && <span className="font-mono text-xs">{`0:${String(seconds).padStart(2, "0")}`}</span>}
       </button>
       {error && (
-        <span role="alert" className="absolute bottom-full left-0 z-10 mb-2 w-64 rounded-lg border border-line bg-charcoal px-3 py-2 text-xs text-slate-2 shadow-lg" onClick={() => setError(null)}>
+        <span role="alert" className="absolute bottom-full right-0 z-10 mb-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-lg border border-line bg-charcoal px-3 py-2 text-xs text-slate-2 shadow-lg" onClick={() => setError(null)}>
           {error}
         </span>
       )}

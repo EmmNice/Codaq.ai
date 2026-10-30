@@ -38,3 +38,48 @@ export function mergeTaskChanges(base: FileMap, ours: FileMap, theirs: FileMap):
   }
   return { files, conflicts: conflicts.sort(), applied: applied.sort() };
 }
+
+export interface AbsorbResult {
+  /** The new merge base: the user's latest files where they changed something. */
+  base: FileMap;
+  /** The task's working files with the user's edits taken in. */
+  ours: FileMap;
+  /** Files the user changed that the task hadn't touched: taken as they are. */
+  taken: string[];
+  /** Files both changed differently: the user's version wins; the task's version is set aside. */
+  conflicts: string[];
+  setAside: Record<string, string | null>;
+}
+
+/**
+ * Live edits while an agent works (applied at a safe checkpoint: between model turns, never in
+ * the middle of a tool call). `base` is what the task started from, `ours` its working files,
+ * `theirs` the project as the user saved it since. Nothing the user wrote is lost: their version
+ * of every file they changed goes into the task's files. The task's own version of a file both
+ * changed is returned in `setAside` so the agent can re-apply what's still needed on top.
+ */
+export function absorbUserEdits(base: FileMap, ours: FileMap, theirs: FileMap): AbsorbResult {
+  const nextBase: FileMap = { ...base };
+  const nextOurs: FileMap = { ...ours };
+  const taken: string[] = [];
+  const conflicts: string[] = [];
+  const setAside: Record<string, string | null> = {};
+  for (const p of new Set([...Object.keys(base), ...Object.keys(theirs)])) {
+    const b = base[p];
+    const t = theirs[p];
+    if (t === b) continue; // the user didn't change it
+    const o = ours[p];
+    if (o !== b && o !== t) {
+      conflicts.push(p);
+      setAside[p] = o ?? null;
+    } else if (o === b) taken.push(p);
+    if (t === undefined) {
+      delete nextOurs[p];
+      delete nextBase[p];
+    } else {
+      nextOurs[p] = t;
+      nextBase[p] = t;
+    }
+  }
+  return { base: nextBase, ours: nextOurs, taken: taken.sort(), conflicts: conflicts.sort(), setAside };
+}

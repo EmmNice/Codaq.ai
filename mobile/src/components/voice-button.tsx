@@ -2,7 +2,7 @@ import { File } from "expo-file-system";
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from "expo-audio";
 import { Mic, Square } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable } from "react-native";
+import { ActivityIndicator, Linking, Pressable } from "react-native";
 import { Text } from "@/components/ui";
 import { api } from "@/lib/api";
 import { userMessage } from "@/lib/errors";
@@ -59,7 +59,14 @@ export function VoiceButton({ onText, disabled }: { onText: (text: string) => vo
   const start = async () => {
     const perm = await AudioModule.requestRecordingPermissionsAsync();
     if (!perm.granted) {
-      showDialog("Microphone", "Allow microphone access in Settings to speak your messages.");
+      // Can still ask: the OS prompt was shown and declined — just stop quietly. Permanently
+      // denied (can't ask again): one tap to the right place to turn it on.
+      if (perm.canAskAgain === false) {
+        showDialog("Microphone", "To speak your messages, turn on microphone access for Codaq in your phone's settings.", [
+          { text: "Open settings", onPress: () => void Linking.openSettings() },
+          { text: "Not now", style: "cancel" },
+        ]);
+      }
       return;
     }
     await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });

@@ -10,12 +10,15 @@
  *   - writing migrations/SQL that destroy data (DROP TABLE, DROP COLUMN, TRUNCATE…),
  *   - commands that destroy data or rewrite history wherever they point (prisma migrate reset,
  *     DROP DATABASE, git push --force…).
+ *   - adding payments (Stripe, PayPal…) or a paid third-party service (OpenAI, Twilio, SendGrid…),
+ *   - changing a database schema the user already had (their data lives in it).
  * The model can also ask on its own (request_permission) for judgement calls such as removing a
  * feature or a full redesign. In autonomous mode every request is approved without asking.
  */
 import { POPULAR_NPM, POPULAR_PYPI } from "./packages.js";
+import { applyEdit } from "./edit.js";
 
-export type PermissionKind = "delete" | "rewrite" | "dependency" | "destructive-data" | "destructive-command" | "agent" | "git-push" | "paid-media";
+export type PermissionKind = "delete" | "rewrite" | "dependency" | "destructive-data" | "destructive-command" | "agent" | "git-push" | "paid-media" | "payments" | "paid-service" | "schema-change";
 
 export interface PermissionRequest {
   /** Stable for the same action, so an approval isn't asked for twice in one task. */
@@ -72,6 +75,33 @@ const manifestDeps = (path: string, content: string | undefined): Set<string> =>
 const known = (name: string, python: boolean) =>
   python ? POPULAR_PYPI.includes(name.toLowerCase()) : POPULAR_NPM.includes(name) || name.startsWith("@types/") || name.startsWith("@radix-ui/") || name.startsWith("@tanstack/");
 
+/** Packages that take money from the app's customers. */
+const PAYMENT_PACKAGES = /^(stripe|@stripe\/.+|paypal-rest-sdk|@paypal\/.+|braintree|square|@square\/.+|@lemonsqueezy\/.+|@paddle\/.+|razorpay|mollie-api-node|@mollie\/.+|paystack|flutterwave-node-v3)$/i;
+/** Packages for services that bill the app owner per use. */
+const PAID_SERVICE_PACKAGES = /^(openai|@anthropic-ai\/sdk|@google\/generative-ai|@google\/genai|cohere-ai|@mistralai\/.+|replicate|twilio|@sendgrid\/.+|resend|mailgun\.js|mailgun-js|postmark|@vonage\/.+|algoliasearch|@algolia\/.+|pusher|@pusher\/.+|@elevenlabs\/.+|elevenlabs|groq-sdk|together-ai|@aws-sdk\/client-(ses|sns|bedrock-runtime))$/i;
+const PAID_SERVICE_NAMES: Record<string, string> = { openai: "OpenAI", "@anthropic-ai/sdk": "Anthropic", twilio: "Twilio", resend: "Resend", replicate: "Replicate", postmark: "Postmark" };
+const SCHEMA_FILE = /(^|\/)(schema\.prisma|schema\.sql|.*\.sql|drizzle\/.*\.ts|.*schema\.(ts|js)|models\.py|migrations\/.+)$/i;
+const SCHEMA_CHANGE = /\b(create\s+table|alter\s+table|add\s+column|drop\s+column|rename\s+column|create\s+index)\b|^\s*model\s+\w+\s*\{|pgTable\(|sqliteTable\(|mysqlTable\(|models\.Model\b/im;
+
+/** Every dependency the edit adds (popular or not). */
+function addedDependencies(path: string, before: string | undefined, after: string): string[] {
+  const old = manifestDeps(path, before);
+  return [...manifestDeps(path, after)].filter((d) => !old.has(d));
+}
+
+function moneyGate(names: string[], where: string): PermissionRequest | null {
+  const pay = names.filter((n) => PAYMENT_PACKAGES.test(n));
+  if (pay.length) {
+    return { key: `payments:${pay.sort().join(",")}`, kind: "payments", title: `Add payments (${pay.join(", ")})`, detail: `${where}. The app would take real money from its users. You'll need an account with the payment provider and its keys; test mode is used until you switch it.` };
+  }
+  const paid = names.filter((n) => PAID_SERVICE_PACKAGES.test(n));
+  if (paid.length) {
+    const label = paid.map((n) => PAID_SERVICE_NAMES[n] ?? n).join(", ");
+    return { key: `paid-service:${paid.sort().join(",")}`, kind: "paid-service", title: `Use a paid service: ${label}`, detail: `${where}. ${label} bills you per use once the app runs with your key.` };
+  }
+  return null;
+}
+
 function newDependencies(path: string, before: string | undefined, after: string): { names: string[]; python: boolean } {
   const python = /requirements/.test(path);
   const old = manifestDeps(path, before);
@@ -94,6 +124,15 @@ function dependencyRequest(risky: { name: string; downloads: number }[], where: 
     title: `Add ${names.length === 1 ? "an uncommon package" : `${names.length} uncommon packages`}: ${names.join(", ")}`,
     detail: `${where}: ${describe}. Rarely used or missing packages are a common way malicious code gets into projects, so check before allowing.`,
   };
+}
+
+/** The schema-defining lines of a file (comments and blank lines don't count as a change). */
+function schemaLines(text: string): string {
+  return text
+    .split("\n")
+    .map((l) => l.replace(/(\/\/|--|#).*$/, "").trim())
+    .filter(Boolean)
+    .join("\n");
 }
 
 function changedLineFraction(before: string, after: string): number {
@@ -127,8 +166,18 @@ export async function assessRisk(tool: string, input: Record<string, unknown>, c
   if (tool === "write_file" || tool === "edit_file") {
     const path = String(input.path ?? "");
     const before = ctx.files[path];
-    const after = tool === "write_file" ? String(input.content ?? "") : before === undefined ? "" : before.replace(String(input.oldText ?? ""), () => String(input.newText ?? ""));
+    // The file as the tool would leave it (every edit of a multi-edit, with the same matching rules).
+    let after = tool === "write_file" ? String(input.content ?? "") : before ?? "";
+    if (tool === "edit_file" && before !== undefined) {
+      const list = Array.isArray(input.edits) && input.edits.length ? (input.edits as { oldText?: unknown; newText?: unknown }[]) : [{ oldText: input.oldText, newText: input.newText }];
+      for (const e of list) {
+        const r = applyEdit(after, String(e.oldText ?? ""), String(e.newText ?? ""));
+        if (r.ok) after = r.after;
+      }
+    }
 
+    const money = moneyGate(addedDependencies(path, before, after), `Codaq wants to add to ${path}`);
+    if (money) return money;
     const deps = newDependencies(path, before, after);
     const risky = await riskyPackages(deps.names, deps.python, ctx);
     if (risky.length) return dependencyRequest(risky, `Codaq wants to add to ${path}`);
@@ -136,6 +185,14 @@ export async function assessRisk(tool: string, input: Record<string, unknown>, c
       return { key: `sql:${path}`, kind: "destructive-data", title: `Write a data-destroying migration in ${path}`, detail: `${path} would contain a statement that deletes data (DROP / TRUNCATE / DELETE FROM). If it runs against a real database, that data is gone.` };
     }
     const original = ctx.startFiles[path];
+    // A schema the user already had: changing it changes where their data lives.
+    if (original !== undefined && SCHEMA_FILE.test(path) && SCHEMA_CHANGE.test(original) && after !== (before ?? "") && schemaLines(after) !== schemaLines(before ?? "")) {
+      return { key: `schema:${path}`, kind: "schema-change", title: `Change the database schema in ${path}`, detail: `${path} defines how your data is stored. Changing it may need a migration, and existing data may have to be moved. Code can be reverted from history; data changed by a migration can't.` };
+    }
+    // A new migration for an app that already had a database schema.
+    if (original === undefined && before === undefined && SCHEMA_FILE.test(path) && SCHEMA_CHANGE.test(after) && Object.entries(ctx.startFiles).some(([f, c]) => SCHEMA_FILE.test(f) && SCHEMA_CHANGE.test(c))) {
+      return { key: `schema:${path}`, kind: "schema-change", title: `Change the database schema in ${path}`, detail: `${path} defines how your data is stored. Changing it may need a migration, and existing data may have to be moved. Code can be reverted from history; data changed by a migration can't.` };
+    }
     if (tool === "write_file" && original !== undefined && before === original) {
       const lines = original.split("\n").length;
       if (lines >= REWRITE_MIN_LINES && changedLineFraction(original, after) >= REWRITE_CHANGED_FRACTION) {
@@ -151,6 +208,8 @@ export async function assessRisk(tool: string, input: Record<string, unknown>, c
       if (re.test(command)) return { key: `command:${command.slice(0, 120)}`, kind: "destructive-command", title: `Run a command that may ${what}`, detail: `$ ${command.slice(0, 300)}` };
     }
     const { names, python } = installedPackages(command);
+    const money = moneyGate(python ? [] : names, `$ ${command.slice(0, 200)}`);
+    if (money) return money;
     const risky = await riskyPackages(names.filter((n) => !known(n, python)), python, ctx);
     if (risky.length) return dependencyRequest(risky, `$ ${command.slice(0, 200)}`);
   }

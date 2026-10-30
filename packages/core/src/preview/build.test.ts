@@ -48,7 +48,7 @@ describe("preview builder", () => {
     expect(code).toContain("MemoryRouter as Router");
     expect(code).not.toContain("HashRouter");
     // No package.json: router is pinned to v6 rather than whatever is newest.
-    expect(code).toContain("https://esm.sh/react-router-dom@6.30.1?");
+    expect(code).toContain("https://esm.sh/react-router-dom@6.30.6?");
   });
 
   it("reports <Route> used outside <Routes> instead of failing with a bare 'Error' in the browser", () => {

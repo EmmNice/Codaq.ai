@@ -49,6 +49,13 @@ export interface StageConfig {
    * (docs/COORDINATION.md). Read by the services from the CODAQ_CAPABILITIES variable.
    */
   capabilities: Capabilities;
+  /**
+   * Region the services call Amazon Bedrock from. Bedrock's daily token limit ("Cross-Model Max
+   * Tokens Per Day") and per-minute limits are per account AND per Region, so a stage that calls
+   * from another Region has its own limits: lab and dev testing can't use up production's.
+   * Unset = the stack's Region (us-east-1).
+   */
+  bedrockRegion?: string;
   /** CloudWatch alarms (each one past AWS's free 10 costs $0.10 a month). Off for the lab test stack. */
   alarms?: boolean;
   /**
@@ -100,6 +107,23 @@ export interface Capabilities {
   visualHeal: boolean;
   /** component_docs tool: component-library docs from staff-allowlisted MCP servers (platform settings). */
   componentDocs: boolean;
+  /** web_search (Bedrock web grounding, billed), fetch_url and package_info tools for the building agent. */
+  webTools: boolean;
+  /**
+   * A result that fails required checks (build, runtime) while the project's last version worked is
+   * kept as a recoverable draft instead of replacing it; tasks save checkpoints as they run, so an
+   * interrupted task leaves its work behind.
+   */
+  safeDrafts: boolean;
+  /** The editor stays editable while the agent works; the agent takes the edits in at its next step. */
+  liveEdits: boolean;
+  /** The preview updates while the agent works, whenever its latest checkpoint builds. */
+  livePreview: boolean;
+  /**
+   * The Build Board: structured, saved build events (plan, steps, file edits, commands, tests,
+   * checkpoints, approvals, summary) and steering (pause, plan edits, revert, reject a change).
+   */
+  buildBoard: boolean;
   /**
    * Every file the agent writes is checked by the platform: placeholder code ("// rest of the code")
    * is refused, the build runs after each write with the exact errors returned, and a file that
@@ -108,12 +132,14 @@ export interface Capabilities {
   strictWrites: boolean;
 }
 
-const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, strictWrites: false };
-const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, strictWrites: true };
+const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, webTools: false, safeDrafts: false, liveEdits: false, livePreview: false, buildBoard: false, strictWrites: false };
+const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, webTools: true, safeDrafts: true, liveEdits: true, livePreview: true, buildBoard: true, strictWrites: true };
 
 export const STAGES: Record<StageConfig["stage"], StageConfig> = {
   dev: {
     stage: "dev",
+    // Own Bedrock limits, separate from production (see StageConfig.bedrockRegion).
+    bedrockRegion: "us-east-2",
     publicSiteUrl: "https://getcodaq.com",
     supportEmail: "support@getcodaq.com",
     // Interim on-call: the AWS identity that operates this account. Replace with the on-call list.
@@ -132,7 +158,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     // prod must not both own getcodaq.com). Dev sends from a subdomain.
     emailDomain: "dev.getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
-    capabilities: { ...OFF, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true }, // enabled one at a time after live checks (supportAgent + verifiedFinish verified on lab 2026-10-27)
+    capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true, buildBoard: true }, // enabled one at a time after live checks (supportAgent + verifiedFinish verified on lab 2026-10-27; webTools on lab 2026-10-28; buildBoard on lab 2026-10-29; extendedThinking paid+Claude only)
     egressLockdown: true, // C1: untrusted code runs with no direct internet (verified on dev)
     cognitoThreatProtection: "audit", // logs sign-in risk without acting on it; covered by AWS Activate credits
     securityDefaultMode: "enforce",
@@ -157,7 +183,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     logRetentionDays: 30,
     emailDomain: "getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
-    capabilities: { ...OFF, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true }, // enabled one at a time after live checks (supportAgent + verifiedFinish verified on lab 2026-10-27)
+    capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true, buildBoard: true }, // enabled one at a time after live checks (supportAgent + verifiedFinish verified on lab 2026-10-27; webTools on lab 2026-10-28; buildBoard on lab 2026-10-29; extendedThinking paid+Claude only)
     egressLockdown: true, // C1, verified on dev (eval/egress.ts)
     cognitoThreatProtection: "enforce", // adaptive sign-in risk + leaked-password checks (PLUS tier, covered by AWS Activate credits)
     securityDefaultMode: "monitor",
@@ -167,6 +193,8 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
   // dev/prod. Only synthesized with -c lab=true (see infra/bin/app.ts).
   lab: {
     stage: "lab",
+    // Own Bedrock limits, separate from production (see StageConfig.bedrockRegion).
+    bedrockRegion: "us-east-2",
     publicSiteUrl: "https://getcodaq.com",
     supportEmail: "support@getcodaq.com",
     alertEmails: [], // experimental stage: no pager emails

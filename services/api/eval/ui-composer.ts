@@ -1,5 +1,6 @@
 import { chromium } from "playwright";
 import { Harness } from "./harness.js";
+import { artifact } from "./artifacts.js";
 const h = new Harness(process.env.STACK ?? "CodaqProd");
 const creds = h as unknown as { email: string; password: string };
 const out: string[] = [];
@@ -26,7 +27,7 @@ try {
   check("Plan mode is on by default (paid)", (await p.getByRole("button", { name: /Plan ×/ }).count()) === 1);
   await p.getByRole("button", { name: /^Auto/ }).first().click();
   check("picker lists models on the plan", (await p.getByText("Or pick a model on your plan").count()) === 1);
-  await p.screenshot({ path: "/projects/sandbox/home/web-picker.png" });
+  await p.screenshot({ path: artifact("web-picker.png") });
   await p.getByRole("option", { name: /Codaq Max/ }).click();
   check("locked Max opens Unlock with the models it adds", (await p.getByRole("dialog", { name: /Unlock/ }).locator("li").count()) >= 1);
   await p.keyboard.press("Escape");

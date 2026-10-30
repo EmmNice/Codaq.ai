@@ -1,0 +1,222 @@
+{
+  "stack": "CodaqLab",
+  "brief": "Build a complete clinic management web app for \"Harbour Health Clinic\" in Lekki, Lagos.\n\nWho uses it and what they need:\n- Patients: book an appointment online (choose a service, a doctor, a date and a free 30-minute slot between 9am and 5pm, Monday to Saturday), get a booking reference, and look up or cancel their booking with that reference and their phone number.\n- Reception: a dashboard of today's appointments as a queue, check patients in, mark them as seen or no-show, and add walk-in patients.\n- Doctors: their schedule for today and the week, and short visit notes saved on each appointment.\n- Admin: manage doctors (name, specialty, working days), services (name, duration, price in naira) and see simple stats (appointments per day this week, no-show rate).\n\nTechnical requirements:\n- React front end with a sign-in for staff (reception, doctor, admin roles; each sees only their screens) and public pages for patients.\n- Node/Express API with a real database (use the managed Postgres database), input validation and correct status codes, double-booking prevented on the server.\n- Seed realistic demo data: 4 doctors, 6 services, a week of appointments.\n- Responsive and accessible; Nigerian phone numbers (+234) and naira prices.\n- A README with how to run it and the demo staff logins.",
+  "projectId": "63a38738c4244a31aa85",
+  "turns": [
+    {
+      "after": "brief",
+      "tasks": 3,
+      "stopped": "model_error",
+      "unfinished": false,
+      "chargedMicro": 48066289,
+      "minutes": 45,
+      "build": "passed",
+      "message": "Done."
+    }
+  ],
+  "totalMinutes": 45,
+  "totalChargedUsd": 48.066289,
+  "static": {
+    "files": 65,
+    "sourceFiles": 51,
+    "sourceLines": 5298,
+    "placeholders": [],
+    "debugLogs": [],
+    "giant": [
+      "server/booking/service.js (575 lines)"
+    ],
+    "routes": [
+      "/payment/return",
+      "/demo-checkout/:reference",
+      "/",
+      "/book/:serviceId?",
+      "/my-booking",
+      "/staff",
+      "/reception",
+      "/doctor",
+      "/admin"
+    ],
+    "deadLinks": [
+      "/book"
+    ],
+    "endpoints": [
+      "POST /api/payments/checkout",
+      "GET /api/payments/:reference",
+      "POST /api/payments/webhooks/:provider",
+      "GET /api/admin/payments",
+      "POST /api/admin/payments/:reference/refunds",
+      "GET /api/payments/test-checkout/:reference",
+      "POST /api/payments/test-checkout/:reference",
+      "GET outcome",
+      "POST /api/auth/code",
+      "POST /api/auth/verify",
+      "GET /api/auth/me",
+      "PATCH /api/auth/me",
+      "POST /api/auth/logout",
+      "GET /api/admin/staff",
+      "PUT /api/admin/staff",
+      "GET /api/booking/catalog",
+      "GET /api/booking/availability",
+      "POST /api/bookings",
+      "GET /api/bookings/lookup",
+      "POST /api/bookings/cancel",
+      "GET /api/staff/schedule",
+      "PATCH /api/staff/bookings/:id",
+      "GET /api/reception/queue",
+      "PATCH /api/reception/bookings/:id",
+      "POST /api/reception/walk-in",
+      "GET /api/doctor/schedule",
+      "PATCH /api/doctor/bookings/:id/note",
+      "GET /api/admin/stats",
+      "GET /api/admin/doctors",
+      "PUT /api/admin/doctors/:id",
+      "GET /api/admin/services",
+      "PUT /api/admin/services/:id",
+      "GET /api/health"
+    ],
+    "unservedCalls": [
+      "/api/products/:id",
+      "/api/payments/demo/:p",
+      "/api/payments/demo/:reference"
+    ],
+    "missingDeps": [],
+    "hasReadme": true,
+    "hasSeed": true,
+    "hasMigrations": true
+  },
+  "routes": [
+    {
+      "route": "/",
+      "rendered": true,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "brokenImages": [],
+      "overflow": 0,
+      "deadButtons": [],
+      "text": "🏥\nHarbour Health Clinic\nBook\nMy Booking\nStaff\n\nLEKKI PHASE 1, LAGOS\n\nQuality healthcare,\nclose to home.\n\nHarbour Health Clinic offers expert consultations, diagnostics and specialist care — Monday to Saturday, 9 am to 5 pm.\n\nBook an appointment\nLook up my booking\nHow to book\n1\n\n🩺\n\nChoose a service\n\nPick from consultations, lab work, physiotherapy and more.\n\n2\n\n📅\n\nPick a doctor & time\n\nSelect your preferred doctor and a free 30-minute slot.\n\n3\n\n✅\n\nGet your reference\n\nReceive a booking code by SMS. Show it at reception.\n\nOur services\n\nAll consultations are 30–60 minutes. Prices include consul"
+    },
+    {
+      "route": "/payment/return",
+      "rendered": true,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "brokenImages": [],
+      "overflow": 0,
+      "deadButtons": [],
+      "text": "🏥\nHarbour Health Clinic\nBook\nMy Booking\nStaff\n\nWe couldn't find your payment reference.\n\nBack home\n\nHarbour Health Clinic\n\n14 Admiralty Way, Lekki Phase 1, Lagos\n\nMon – Sat · 9:00 am – 5:00 pm\n\n+234 800 123 4567\n\ninfo@harbourhealth.ng\n\nStaff sign-in"
+    },
+    {
+      "route": "/my-booking",
+      "rendered": true,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "brokenImages": [],
+      "overflow": 0,
+      "deadButtons": [],
+      "text": "🏥\nHarbour Health Clinic\nBook\nMy Booking\nStaff\nYour booking\nBooking code\nPhone number\nFind booking\n\nHarbour Health Clinic\n\n14 Admiralty Way, Lekki Phase 1, Lagos\n\nMon – Sat · 9:00 am – 5:00 pm\n\n+234 800 123 4567\n\ninfo@harbourhealth.ng\n\nStaff sign-in"
+    },
+    {
+      "route": "/staff",
+      "rendered": true,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "brokenImages": [],
+      "overflow": 0,
+      "deadButtons": [],
+      "text": "🏥\nHarbour Health Clinic\nBook\nMy Booking\nStaff\nStaff sign-in\n\nEnter your registered phone number. Demo OTP: 123456\n\nPhone number\nSend code\nNo SMS? Use your email instead\n\nDemo accounts (code: 123456)\n\n📋 Reception: 0800 000 0001\n🩺 Dr. Adaeze: 0800 000 0002\n🩺 Dr. Emeka: 0800 000 0003\n⚙️ Admin: 0800 000 0000\n\nHarbour Health Clinic\n\n14 Admiralty Way, Lekki Phase 1, Lagos\n\nMon – Sat · 9:00 am – 5:00 pm\n\n+234 800 123 4567\n\ninfo@harbourhealth.ng\n\nStaff sign-in"
+    },
+    {
+      "route": "/reception",
+      "rendered": true,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "brokenImages": [],
+      "overflow": 0,
+      "deadButtons": [],
+      "text": "🏥\nHarbour Health Clinic\nBook\nMy Booking\nStaff\nStaff sign-in\n\nEnter your registered phone number. Demo OTP: 123456\n\nPhone number\nSend code\nNo SMS? Use your email instead\n\nDemo accounts (code: 123456)\n\n📋 Reception: 0800 000 0001\n🩺 Dr. Adaeze: 0800 000 0002\n🩺 Dr. Emeka: 0800 000 0003\n⚙️ Admin: 0800 000 0000\n\nHarbour Health Clinic\n\n14 Admiralty Way, Lekki Phase 1, Lagos\n\nMon – Sat · 9:00 am – 5:00 pm\n\n+234 800 123 4567\n\ninfo@harbourhealth.ng\n\nStaff sign-in"
+    },
+    {
+      "route": "/doctor",
+      "rendered": true,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "brokenImages": [],
+      "overflow": 0,
+      "deadButtons": [],
+      "text": "🏥\nHarbour Health Clinic\nBook\nMy Booking\nStaff\nStaff sign-in\n\nEnter your registered phone number. Demo OTP: 123456\n\nPhone number\nSend code\nNo SMS? Use your email instead\n\nDemo accounts (code: 123456)\n\n📋 Reception: 0800 000 0001\n🩺 Dr. Adaeze: 0800 000 0002\n🩺 Dr. Emeka: 0800 000 0003\n⚙️ Admin: 0800 000 0000\n\nHarbour Health Clinic\n\n14 Admiralty Way, Lekki Phase 1, Lagos\n\nMon – Sat · 9:00 am – 5:00 pm\n\n+234 800 123 4567\n\ninfo@harbourhealth.ng\n\nStaff sign-in"
+    },
+    {
+      "route": "/admin",
+      "rendered": true,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "brokenImages": [],
+      "overflow": 0,
+      "deadButtons": [],
+      "text": "🏥\nHarbour Health Clinic\nBook\nMy Booking\nStaff\nStaff sign-in\n\nEnter your registered phone number. Demo OTP: 123456\n\nPhone number\nSend code\nNo SMS? Use your email instead\n\nDemo accounts (code: 123456)\n\n📋 Reception: 0800 000 0001\n🩺 Dr. Adaeze: 0800 000 0002\n🩺 Dr. Emeka: 0800 000 0003\n⚙️ Admin: 0800 000 0000\n\nHarbour Health Clinic\n\n14 Admiralty Way, Lekki Phase 1, Lagos\n\nMon – Sat · 9:00 am – 5:00 pm\n\n+234 800 123 4567\n\ninfo@harbourhealth.ng\n\nStaff sign-in"
+    },
+    {
+      "route": "/ (mobile)",
+      "rendered": true,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "brokenImages": [],
+      "overflow": 0,
+      "deadButtons": [],
+      "text": "🏥\nHarbour Health Clinic\nBook\nMy Booking\nStaff\n\nLEKKI PHASE 1, LAGOS\n\nQuality healthcare,\nclose to home.\n\nHarbour Health Clinic offers expert consultations, diagnostics and specialist care — Monday to Saturday, 9 am to 5 pm.\n\nBook an appointment\nLook up my booking\nHow to book\n1\n\n🩺\n\nChoose a service\n\nPick from consultations, lab work, physiotherapy and more.\n\n2\n\n📅\n\nPick a doctor & time\n\nSelect your preferred doctor and a free 30-minute slot.\n\n3\n\n✅\n\nGet your reference\n\nReceive a booking code by SMS. Show it at reception.\n\nOur services\n\nAll consultations are 30–60 minutes. Prices include consul"
+    }
+  ],
+  "backend": {
+    "health": {
+      "ok": true,
+      "body": "{\"ok\":true}",
+      "logs": [
+        "▶ Downloading project",
+        "▶ Installing dependencies: npm install --no-audit --no-fund --silent",
+        "▶ Starting: npm start",
+        "> start",
+        "> node index.js"
+      ]
+    },
+    "list": null
+  },
+  "review": {
+    "completeness": 7,
+    "correctness": 6,
+    "structure": 7,
+    "ui": 7,
+    "production": 6,
+    "blockers": [
+      "/reception, /doctor, /admin all show the Staff sign-in page in the screenshots instead of their actual dashboards — role-based routing after auth is either broken or the redirect after sign-in does not work, meaning the core staff workflows are unverifiable from the running app",
+      "Dead link /book reported by static checker — the nav 'Book' button likely 404s before the service-selection step, breaking the primary patient journey",
+      "unservedCalls includes /api/payments/demo/:reference which is called by DemoCheckout (src/components/PaymentPages.jsx finish()) but has no matching server route — demo checkout 'Pay now' button will always 404",
+      "shared/validation.js references cleanText which is not exported from that file and is imported in server/auth/routes.js — server will crash on staff management endpoints",
+      "Only 2 demo doctor phone numbers shown on sign-in screen (Dr. Adaeze, Dr. Emeka); brief requires 4 doctors — seed data appears incomplete for the doctor role demo"
+    ],
+    "sloppy": [
+      "src/components/PaymentPages.jsx DemoCheckout calls /api/payments/demo/:reference but server/payments/routes.js only registers /api/payments/test-checkout/:reference — mismatched path, silent 404",
+      "server/auth/routes.js imports cleanText from '../../shared/validation.js' but shared/validation.js does not export cleanText — runtime ReferenceError on PATCH /api/auth/me and PUT /api/admin/staff",
+      "Static checker flags GET outcome endpoint with no path — likely a misconfigured route registration in server/booking/routes.js or server/payments/routes.js leaking a bare handler",
+      "server/booking/service.js is 575 lines with no sub-module split — availability, double-booking lock, reminders and charge logic all in one file makes it hard to audit the concurrency-critical path",
+      "src/lib/payments-demo.js registers /api/payments/demo/:p and /api/payments/demo/:reference as separate routes (seen in unservedCalls) suggesting a copy-paste duplication",
+      "src/pages/Staff.jsx appears to be a generic sign-in dispatcher rather than a dedicated page — /reception, /doctor and /admin all render the same sign-in screenshot, indicating missing post-auth role redirect logic",
+      "server/db/migrations/0300_auth.sql and 1000_booking.sql and 1001_clinic.sql are referenced but their content is not shown — cannot confirm otp_challenges, bookings, doctors, services tables are correctly defined",
+      "shared/money.js allocate() function body is truncated in the provided source (ends mid-sentence) — unclear if the export is complete",
+      "server/lib/http.js handle() function is truncated — the 405/404 branch and error serialisation are not visible, making it impossible to confirm correct status codes are returned"
+    ],
+    "verdict": "Solid architectural foundation with real double-booking logic, proper money handling and good UI polish, but role-based routing is broken in the running app (all staff screens show sign-in), the demo checkout POST hits a non-existent endpoint, and a missing cleanText export will crash staff-management routes — not shippable without fixing these three blockers."
+  },
+  "failed": [
+    "no links to missing routes",
+    "front end only calls endpoints the server has",
+    "independent review: every score ≥ 7"
+  ]
+}
