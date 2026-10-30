@@ -111,6 +111,11 @@ const summarize = (r: BrowserReport) => ({
   failedRequests: r.failedRequests.slice(0, 4),
 });
 
+/** A sign-in or one-time-code screen (the first screen of a staff app, or a step that didn't get past it). */
+export const looksLikeSignIn = (text: string) => /\b(sign in|log in|login|verification code|one-time code|enter (the |your )?(\d-digit )?code|send (me a |the )?code|otp)\b/i.test(text) && text.length < 1500;
+/** Only apps that open on a sign-in screen need signed-in screenshots. */
+const SIGNED_IN_FIRST = { test: (t: string) => looksLikeSignIn(t) };
+
 export async function testFeatures(input: {
   request: string;
   plan: string[];
@@ -122,12 +127,16 @@ export async function testFeatures(input: {
   maxTurns?: number;
 }): Promise<FeatureTestReport | null> {
   const maxTurns = input.maxTurns ?? MAX_TURNS;
-  const tried = new Map<string, NonNullable<BrowserRequest["actions"]>>();
+  // Tries that ended inside the app (past any sign-in page): the shortest one is replayed for
+  // signed-in screenshots (live: replaying the try named "sign-in" stopped on the code screen).
+  const inside: NonNullable<BrowserRequest["actions"]>[] = [];
+  const signInSteps = () => (inside.length ? [...inside].sort((a, b) => a.length - b.length)[0] : undefined);
   const model = getModel(TESTER_MODEL);
   const usage = { inputTokens: 0, outputTokens: 0 };
   let tries = 0;
   // The first look: what's on the home screen and what can be clicked.
   const first = await input.browser({ files: input.files, viewport: { width: 1280, height: 800 } });
+  const firstScreen = first.visibleText ?? first.text ?? "";
   const messages: Message[] = [
     {
       role: "user",
@@ -157,9 +166,9 @@ export async function testFeatures(input: {
       if (name === "report") {
         const raw = ((args as { results?: unknown[] })?.results ?? []) as Partial<FeatureResult>[];
         const charge = computeCharge(usage, model.pricing, input.rate);
-        const signedIn = raw.find((r) => r?.works && typeof r.feature === "string" && /sign.?in|log.?in|auth|otp|demo (owner|staff|admin|user)/i.test(r.feature) && tried.has(String(r.feature).slice(0, 80)));
+        const steps = raw.some((r) => r?.works) ? signInSteps() : undefined;
         return {
-          ...(signedIn ? { signIn: tried.get(String(signedIn.feature).slice(0, 80)) } : {}),
+          ...(steps ? { signIn: steps } : {}),
           results: raw
             .filter((r) => r && typeof r.feature === "string")
             .slice(0, 8)
@@ -173,10 +182,12 @@ export async function testFeatures(input: {
       else {
         tries++;
         const a = args as { actions?: BrowserRequest["actions"]; viewport?: string; feature?: string };
-        if (a.feature && a.actions?.length) tried.set(String(a.feature).slice(0, 80), a.actions.slice(0, 12));
         const r = await input
           .browser({ files: input.files, viewport: a.viewport === "mobile" ? { width: 390, height: 844 } : { width: 1280, height: 800 }, actions: (a.actions ?? []).slice(0, 12) })
           .catch((e) => ({ error: (e as Error).message }) as never);
+        const rep = r as BrowserReport;
+        if (!("error" in (r as object)) && (a.actions?.length ?? 0) >= 2 && a.viewport !== "mobile" && rep.rendered && !rep.actionErrors?.length && SIGNED_IN_FIRST.test(firstScreen) && !looksLikeSignIn(rep.visibleText ?? rep.text ?? ""))
+          inside.push(a.actions!.slice(0, 12));
         out = "error" in (r as object) ? r : summarize(r as BrowserReport);
       }
       results.push({ toolResult: { toolUseId, content: [{ text: JSON.stringify(out).slice(0, 7000) }] } });
@@ -205,8 +216,8 @@ export async function testFeatures(input: {
           .filter((r) => r && typeof r.feature === "string")
           .slice(0, 8)
           .map((r) => ({ feature: String(r.feature).slice(0, 80), works: Boolean(r.works), evidence: String(r.evidence ?? "").slice(0, 240), ...(r.works ? {} : { problem: String(r.problem ?? r.evidence ?? "").slice(0, 240) }) }));
-        const signedIn = results.find((r) => r.works && /sign.?in|log.?in|auth|otp|demo (owner|staff|admin|user)/i.test(r.feature) && tried.has(r.feature));
-        if (results.length) return { results, tries, ...(signedIn ? { signIn: tried.get(signedIn.feature) } : {}), usage: { ...usage, chargeMicro: charge.userChargeMicro, rawMicro: charge.rawCostMicro } } as FeatureTestReport;
+        const steps = results.some((r) => r.works) ? signInSteps() : undefined;
+        if (results.length) return { results, tries, ...(steps ? { signIn: steps } : {}), usage: { ...usage, chargeMicro: charge.userChargeMicro, rawMicro: charge.rawCostMicro } } as FeatureTestReport;
       }
     }
   }

@@ -77,7 +77,7 @@ import { send } from "../lib/ws.js";
 import { vetDependencies, weeklyDownloads } from "../agent/packages.js";
 import type { BrowserReport, BrowserRequest } from "../agent/browser-check.js";
 import { plainToolNames, runAgentLoop, securityFixText, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
-import { featureFailures, testFeatures, TESTER_MODEL, type FeatureTestReport } from "../agent/feature-test.js";
+import { featureFailures, looksLikeSignIn, testFeatures, TESTER_MODEL, type FeatureTestReport } from "../agent/feature-test.js";
 import { formatUsd, launchHeadline, libraryNotes, rateForPlan, taskChanges, withoutLaunchClaims, type LaunchChecks } from "@codaq/core";
 import { toolAgentSystemPrompt } from "../agent/tool-prompt.js";
 import { gitCredential } from "../lib/git-auth.js";
@@ -1295,12 +1295,15 @@ export async function runToolAgent(
             // A staff app opens on its sign-in page: for a phase, the reviewer also sees the app after
             // the demo sign-in the visitor test used (live: Phase 1 failed review for "only the sign-in
             // page is visible" while 8 of 8 features worked).
-            const inside = phase && qa.last?.signIn?.length
+            const insideRaw = phase && qa.last?.signIn?.length
               ? await Promise.all([
                   browserCheck({ files: ctx.files, screenshot: true, actions: qa.last.signIn, waitMs: 800 }).catch(() => null),
                   browserCheck({ files: ctx.files, viewport: { width: 390, height: 844 }, screenshot: true, actions: qa.last.signIn, waitMs: 800 }).catch(() => null),
                 ])
               : [null, null];
+            // Only if the replay really got past the sign-in screen.
+            const inside = insideRaw[0] && !looksLikeSignIn(insideRaw[0].visibleText ?? insideRaw[0].text ?? "") ? insideRaw : [null, null];
+            if (phase && qa.last?.signIn?.length) console.log(JSON.stringify({ event: "SIGNED_IN_SCREENSHOT", generationId: job.generationId, ok: Boolean(inside[0]?.screenshot) }));
             const [mid, end] = inside[0]?.screenshot
               ? [{ screenshot: b.screenshot }, null]
               : long
