@@ -75,6 +75,20 @@ function deps(over: Partial<LoopDeps> & Pick<LoopDeps, "converse" | "ctx">): Loo
 }
 
 describe("agent loop", () => {
+  it("stops before the next model call once the platform spending limit is reached", async () => {
+    const { ws } = fakeWorkspace(() => ({ exitCode: 0 }));
+    const ctx = context({ "a.js": "x" }, ws);
+    const { converse, seen } = scripted([
+      { text: "<plan>\n- One\n</plan>", tools: [{ name: "read_file", input: { path: "a.js" } }] },
+      { tools: [{ name: "read_file", input: { path: "a.js" } }] },
+      { text: "<summary>done</summary>" },
+    ]);
+    let checks = 0;
+    const r = await runAgentLoop({ system: "s", history: [], userText: "go" }, deps({ converse, ctx, spendLimitReached: async () => ++checks > 1 }));
+    expect(r.stopped).toBe("capacity");
+    expect(seen).toHaveLength(1); // the second model call never happened
+  });
+
   it("executes tool calls for real and feeds the results back", async () => {
     const { written, ws } = fakeWorkspace((cmd) => (cmd === "node test.js" ? { exitCode: 1, stderr: "AssertionError: 2 !== 3" } : { exitCode: 0 }));
     const ctx = context({ "add.js": "module.exports = (a, b) => a - b;\n" }, ws);
