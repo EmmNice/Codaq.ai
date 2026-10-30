@@ -20,7 +20,7 @@ import { WORKER_TIMEOUT_SECONDS } from "@codaq/core";
 import { Construct } from "constructs";
 import type { StageConfig } from "../../config/stages.js";
 import * as path from "node:path";
-import { resourceName, ServiceFunction, bedrockRegionOf } from "../shared.js";
+import { resourceName, ServiceFunction, bedrockRegionOf, bedrockProfileRegionOf } from "../shared.js";
 import { GeneratedAssets } from "./generated-assets.js";
 import { ApiRoutes } from "./api-routes.js";
 
@@ -194,7 +194,7 @@ export class PlatformApi extends Construct {
     recap.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ["bedrock:InvokeModel"],
-        resources: [`arn:aws:bedrock:*::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0`, `arn:aws:bedrock:${bedrockRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0`],
+        resources: [`arn:aws:bedrock:*::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0`, `arn:aws:bedrock:${bedrockProfileRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0`],
       }),
     );
     // Continues itself when a week has more people than one run can handle.
@@ -298,9 +298,9 @@ export class PlatformApi extends Construct {
         actions: ["bedrock:InvokeModel"],
         resources: [
           ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:*::foundation-model/${m}`),
-          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${bedrockRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/us.${m}`),
+          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${bedrockProfileRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/us.${m}`),
           // Same models through the global profile (lib/bedrock.ts: used when a US daily quota runs out).
-          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${bedrockRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/global.${m}`),
+          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${bedrockProfileRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/global.${m}`),
         ],
       }),
     );
@@ -331,12 +331,12 @@ export class PlatformApi extends Construct {
         actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
         resources: [
           ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:*::foundation-model/${m}`),
-          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${bedrockRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/us.${m}`),
+          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${bedrockProfileRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/us.${m}`),
           // Same models through the global profile (lib/bedrock.ts: used when a US daily quota runs out).
-          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${bedrockRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/global.${m}`),
+          ...BEDROCK_MODELS.map((m) => `arn:aws:bedrock:${bedrockProfileRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/global.${m}`),
           // Attached videos (and images for models without vision): Amazon Nova 2 Lite, lib/attachments.ts.
           "arn:aws:bedrock:*::foundation-model/amazon.nova-2-lite-v1:0",
-          `arn:aws:bedrock:${bedrockRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/us.amazon.nova-2-lite-v1:0`,
+          `arn:aws:bedrock:${bedrockProfileRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/us.amazon.nova-2-lite-v1:0`,
         ],
       }),
     );
@@ -519,7 +519,7 @@ export class PlatformApi extends Construct {
     sweeper.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ["bedrock:InvokeModel"],
-        resources: ["arn:aws:bedrock:*::foundation-model/amazon.nova-micro-v1:0", `arn:aws:bedrock:${bedrockRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/us.amazon.nova-micro-v1:0`],
+        resources: ["arn:aws:bedrock:*::foundation-model/amazon.nova-micro-v1:0", `arn:aws:bedrock:${bedrockProfileRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/us.amazon.nova-micro-v1:0`],
       }),
     );
     this.http = http;
