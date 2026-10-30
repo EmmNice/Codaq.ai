@@ -108,6 +108,9 @@ import { detectVisualDefects, type VisualDefect } from "../agent/visual-defects.
 import { healFailures, judgeHeal, MAX_HEAL_DETECTIONS, type HealSnapshot } from "../agent/visual-heal.js";
 import { queryDocs } from "../agent/mcp-docs.js";
 import { unfinishedFiles } from "../agent/write-checks.js";
+import { BUSINESS_FIELDS, BUSINESS_FILE, businessDetailsBrief, businessFileContent, looksLikeBusinessSite, readBusinessFile } from "@codaq/core";
+import { askBusinessDetails, type DetailsOutcome } from "../agent/business-ask.js";
+import { detailsHeld, getDetails } from "../lib/interaction.js";
 import { Checkpointer, draftDecision, filesSignature, isWebApp, s3Drafts, type Draft } from "../lib/drafts.js";
 import { absorbUserEdits } from "../lib/merge.js";
 import { createLogoKit, LOGO_MODEL, type LogoBrief } from "../agent/logo-kit.js";
@@ -1410,7 +1413,29 @@ export async function runToolAgent(
     if (pre.text) userText = `${userText}\n\n${pre.text}`;
     for (const p of pre.paths) markRead(ctx, p);
   }
-  if (specMode) userText = `${userText}\n\n${phasePlanning ? phasePlanBrief(job.phasePlan ?? null, files[PHASED_SPEC]) : specWriteBrief(files)}`;
+  // Ask first: a business's website needs ITS name, address and phone. Ask the user (short
+  // countdown), and fill only what they don't give with visible placeholders, never invented values.
+  let businessDetails: { outcome: DetailsOutcome; placeholders: string[] } | null = null;
+  if (capability("askBusinessDetails") && route.intent === "build" && !phase && !specMode && !job.continuation && !freeTask && !readOnly && !job.fix && looksLikeBusinessSite(job.prompt) && !readBusinessFile(files)) {
+    const { outcome, business: biz } = await askBusinessDetails(job.prompt, {
+      autonomous,
+      send: (msg) => send(job.connectionId, { ...msg, generationId: job.generationId } as never),
+      stream,
+      getAnswer: (requestId) => getDetails(job.sub, job.generationId, requestId),
+      isHeld: (requestId) => detailsHeld(job.sub, job.generationId, requestId),
+      stopRequested,
+      newId,
+      // The user may take a while if they started typing, but never into the finishing reserve.
+      latest: hard - 120_000,
+    });
+    ctx.files[BUSINESS_FILE] = businessFileContent(biz);
+    ctx.changed.add(BUSINESS_FILE);
+    userText = `${userText}\n\n${businessDetailsBrief(biz)}`;
+    businessDetails = { outcome, placeholders: biz.placeholders };
+    const missing = biz.placeholders.map((p) => BUSINESS_FIELDS.find((f) => f.key === p)!.label.toLowerCase());
+    await stream(missing.length ? `+ Building with placeholders for: ${missing.join(", ")} (in ${BUSINESS_FILE}). Replace them any time from the banner above the preview.\n` : "+ Using your business details\n");
+  }
+    if (specMode) userText = `${userText}\n\n${phasePlanning ? phasePlanBrief(job.phasePlan ?? null, files[PHASED_SPEC]) : specWriteBrief(files)}`;
   if (phase) userText = `${userText}\n\n${phaseRunBrief(phase, phases, files[PHASED_SPEC] ?? "", files)}`;
   if (fromDraft) userText = `${userText}\n\n(Codaq: this continues from a draft of earlier work that isn't applied yet because its checks failed. Its files are loaded. Fix these first, with the smallest changes:\n${fromDraft.failures.slice(0, 8).map((f) => `- ${f}`).join("\n") || "- (run check_build and fix what it reports)"})`;
   if (readOnly) userText = `${userText}\n\n(Codaq: the user asked for no changes to the project, so its files are read-only in this task. Deliver what they asked without editing files.)`;
@@ -1822,6 +1847,7 @@ export async function runToolAgent(
         : "You stopped this task before it changed anything. Your project is unchanged."
       : "",
     security.blocked ? `Security: ${security.text}${autoFix ? ` Codaq tried to fix them automatically (${autoFix.rounds} round${autoFix.rounds === 1 ? "" : "s"}, free).` : ""}` : autoFix ? `Security: Codaq found and fixed ${autoFix.fixed} security problem${autoFix.fixed === 1 ? "" : "s"} automatically (free).` : "",
+    businessDetails?.placeholders.length && ctx.files[BUSINESS_FILE] ? `Placeholder business details are in use (${businessDetails.placeholders.join(", ")}). Replace them from the banner above the preview, or tell Codaq the real ones.` : "",
     heal.outcome?.verdict === "revert" ? `Visual check: Codaq found ${heal.outcome.items.length} rendering problem${heal.outcome.items.length === 1 ? "" : "s"} and tried to fix ${heal.outcome.items.length === 1 ? "it" : "them"}, but didn't keep the fix because ${heal.outcome.reason}. Still to fix: ${heal.outcome.items.map((i) => i.replace(/^visual check \([^)]*\): /, "")).slice(0, 3).join("; ")}` : "",
     heldDraft
       ? `Your app still runs its last working version (version ${baseVersion}). These changes didn't pass the required checks, so Codaq kept them as a draft instead of replacing it: ${heldDraft.failures.slice(0, 3).join("; ")}. Keep fixing, apply anyway or discard it from the banner above the preview.`
@@ -2019,6 +2045,8 @@ ${launch.ready ? `Check yourself before real users rely on it:\n${owner.join("\n
     stopped: result.stopped,
     stopDetail: result.stopDetail,
     designReview: review.last ? { overall: review.last.overall, passed: review.last.passed, summary: review.last.summary } : undefined,
+    visualHeal: heal.detections ? { detections: heal.detections, outcome: heal.outcome?.verdict ?? (heal.done ? "clean" : "not-run"), reason: heal.outcome?.reason } : undefined,
+    businessDetails: businessDetails ?? undefined,
     featureTest: qa.last ? { results: qa.last.results.map((r) => ({ feature: r.feature, works: r.works })) } : undefined,
   };
 
@@ -2070,6 +2098,7 @@ ${launch.ready ? `Check yourself before real users rely on it:\n${owner.join("\n
         complexity: route.complexity,
         costBreakdown,
         designReview: review.last ? { overall: review.last.overall, scores: review.last.scores, passed: review.last.passed, summary: review.last.summary, runs: review.runs } : undefined,
+        visualHeal: heal.detections ? { detections: heal.detections, outcome: heal.outcome?.verdict ?? (heal.done ? "clean" : "not-run"), reason: heal.outcome?.reason, items: heal.outcome?.items } : undefined,
         featureTest: qa.last ? { runs: qa.runs, tries: qa.last.tries, results: qa.last.results } : undefined,
         workspaceChargeMicro: wsCharge.chargeMicro,
         ...(media.images || media.edits || media.designs.length ? { generatedImages: media.images, imageEdits: media.edits, designs: media.designs.length, mediaChargeMicro: media.chargeMicro } : {}),
