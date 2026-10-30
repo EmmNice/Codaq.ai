@@ -32,10 +32,15 @@ const FAILURE: "cap" | "stop" = PROD ? "stop" : process.env.FAILURE === "stop" ?
 const CAP_USD = Number(process.env.CAP_USD ?? 40);
 // A real database (not only the in-browser demo): each feature adds tables, so later phases change
 // the schema Phase 1 created, which needs the user's approval (schema-change gate).
-const PROMPT = "Build a complete inventory system for a small shop with products, suppliers, stock movements, low-stock alerts and reports. Use a real PostgreSQL database on a Node/Express server: Phase 1 creates the schema (users and sessions), and each later phase adds its own tables (for example products, suppliers) with a SQL migration.";
-const KEEP = 3; // phases kept from the plan (Foundation + 2 features)
+// CASE=clinic: the full clinic build (the customer's exact request, every planned phase kept),
+// with the same checks, failure and recovery as the small inventory case.
+const CLINIC = process.env.CASE === "clinic";
+const PROMPT = CLINIC
+  ? "Build a complete clinic management system with patients, appointments, billing, staff roles, and reports."
+  : "Build a complete inventory system for a small shop with products, suppliers, stock movements, low-stock alerts and reports. Use a real PostgreSQL database on a Node/Express server: Phase 1 creates the schema (users and sessions), and each later phase adds its own tables (for example products, suppliers) with a SQL migration.";
+const KEEP = CLINIC ? Infinity : 3; // phases kept from the plan (small: Foundation + 2 features)
 const MAX_MS = Number(process.env.MAX_MINUTES ?? 150) * 60_000;
-const DIR = new URL("./results/artifacts/phased-small/", import.meta.url).pathname;
+const DIR = new URL(`./results/artifacts/phased-${CLINIC ? "clinic" : "small"}/`, import.meta.url).pathname;
 mkdirSync(DIR, { recursive: true });
 const STATE = `${DIR}state.json`;
 type St = {
@@ -173,7 +178,7 @@ try {
   // A fresh paid account (balance for the phases).
   const hh = h as unknown as { email: string; login(): Promise<string>; token: string; sub: string };
   await ddb.send(new UpdateCommand({ TableName: h.out.TableName, Key: { PK: `USER#${hh.sub}`, SK: "PROFILE" }, UpdateExpression: "SET balanceMicro = :b, #p = :p", ExpressionAttributeNames: { "#p": "plan" }, ExpressionAttributeValues: { ":b": 200_000_000, ":p": "SCALE" } }));
-  const pid = await h.createProject("Shop inventory");
+  const pid = await h.createProject(CLINIC ? "Clinic management" : "Shop inventory");
   st = { snap: h.snapshot(), pid, t0, stage: "plan", log: LOG, kept: null, capLoweredAt: 0, startSpend: 0, approvals: [], dones: [], reconnects: 0, checks: results };
   saveSt();
   ed = await editor(pid);
@@ -311,7 +316,7 @@ try {
   const spentEnd = await spentToday();
   log(`\n## Results (${Math.round((Date.now() - t0) / 60000)} min)`);
   for (const r of runs) log(`- ${r.createdAt.slice(11, 19)} ${r.prompt}: passed=${r.phase?.passed} stopped=${r.stopped ?? "-"} cost=$${((r.phase?.costMicro ?? r.chargedMicro ?? 0) / 1e6).toFixed(2)} | ${(r.phase?.tests ?? []).join(" · ").slice(0, 300)}`);
-  check("1. all phases completed", ph.length === KEEP && ph.every((p) => p.done), ph.map((p) => `${p.done ? "[x]" : "[ ]"} ${p.n}.${p.title}`));
+  check("1. all phases completed", ph.length > 0 && (CLINIC || ph.length === KEEP) && ph.every((p) => p.done), ph.map((p) => `${p.done ? "[x]" : "[ ]"} ${p.n}.${p.title}`));
   const passed = runs.filter((r) => r.phase?.passed);
   const visitor = (r: any) => ((r.phase?.tests ?? []).find((t: string) => /Tested like a visitor/.test(t)) ?? "").match(/(\d+) of (\d+) features work/);
   check("1. each completed phase was tested in the app, all features working", passed.length >= ph.filter((p) => p.done).length && passed.every((r) => { const m = visitor(r); return Boolean(m && m[1] === m[2]); }), passed.map((r) => (r.phase?.tests ?? []).find((t: string) => /visitor/.test(t))));
