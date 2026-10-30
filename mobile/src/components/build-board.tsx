@@ -197,6 +197,7 @@ export function PlanEditor({ initial, onSave, onCancel, saveLabel, hint }: { ini
 export function NowDoingBar({ board, stopping, onPause, onResume, onStop }: { board: BuildBoard; stopping?: boolean; onPause: () => void; onResume: () => void; onStop: () => void }) {
   const t = useTheme();
   const [now, setNow] = useState(() => Date.now());
+  const [shownAt] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
@@ -205,8 +206,9 @@ export function NowDoingBar({ board, stopping, onPause, onResume, onStop }: { bo
   const current = board.now;
   const step = board.currentStep;
   const title = stopping ? "Stopping" : paused ? "Paused. Codaq waits until you resume." : plainNow(current, step);
-  const startedAt = board.startedAt ? Date.parse(board.startedAt) : now;
-  const since = current ? Date.parse(current.timestamp) : startedAt;
+  // One timer: how long this build has been running (from its first event, never in the future).
+  const first = board.startedAt ? Date.parse(board.startedAt) : shownAt;
+  const startedAt = Number.isFinite(first) && first <= now ? first : shownAt;
   return (
     <View style={{ marginHorizontal: 12, marginBottom: 4, borderRadius: radius.xl, borderWidth: 1, borderColor: t.line, backgroundColor: t.charcoal2, paddingHorizontal: 12, paddingVertical: 8, gap: 6 }} accessibilityLiveRegion="polite" testID="now-doing">
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
@@ -219,8 +221,7 @@ export function NowDoingBar({ board, stopping, onPause, onResume, onStop }: { bo
             </Text>
           ) : null}
         </View>
-        <Text tone="slate" style={{ fontSize: 11, fontVariant: ["tabular-nums"] }}>
-          {current && !paused ? `${formatDuration(now - since)} · ` : ""}
+        <Text tone="slate" accessibilityLabel="Time building" style={{ fontSize: 11, fontVariant: ["tabular-nums"] }}>
           {formatDuration(now - startedAt)}
         </Text>
       </View>

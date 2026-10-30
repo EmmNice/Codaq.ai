@@ -238,45 +238,47 @@ function IconButton({ label, onClick, disabled, children }: { label: string; onC
 /** Pinned above the message box while a build runs: what's happening, for how long, and the controls. */
 export function NowDoingBar({ board, stopping, onPause, onResume, onStop }: { board: BuildBoard | null; stopping?: boolean; onPause?: () => void; onResume?: () => void; onStop: () => void }) {
   const [now, setNow] = useState(() => Date.now());
+  const [shownAt] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
   const paused = board ? isPaused(board) : false;
-  const current = board?.now;
-  const startedAt = board?.startedAt ? Date.parse(board.startedAt) : now;
-  const since = current ? Date.parse(current.timestamp) : startedAt;
   const step = board?.currentStep;
-  const title = stopping ? "Stopping" : paused ? "Paused. Codaq waits until you resume." : plainNow(current, step);
+  const title = stopping ? "Stopping" : paused ? "Paused. Codaq waits until you resume." : plainNow(board?.now, step);
+  // One timer: how long this build has been running (from its first event, never in the future).
+  const first = board?.startedAt ? Date.parse(board.startedAt) : shownAt;
+  const startedAt = Number.isFinite(first) && first <= now ? first : shownAt;
   return (
-    <div className="mx-3 -mb-1 rounded-t-xl border border-b-0 border-white/10 bg-charcoal-2/95 px-3 py-2 backdrop-blur" aria-live="polite" data-testid="now-doing">
-      <div className="flex items-center gap-2 text-xs">
-        {paused ? <Pause className="size-3.5 shrink-0 text-warning" /> : <Loader2 className="size-3.5 shrink-0 animate-spin text-pink" />}
-        <div className="min-w-0 flex-1">
-          <p className="break-words text-white">{title}</p>
-          {step && !paused && (
-            <p className="text-[11px] text-slate">
-              Step {board!.plan.findIndex((s) => s.id === step.id) + 1} of {board!.plan.length} · {step.title}
-            </p>
-          )}
-        </div>
-        <span className="shrink-0 text-right text-[11px] tabular-nums text-slate">
-          {current && !paused ? `${formatDuration(now - since)} · ` : ""}
+    <div className="mx-3 -mb-1 space-y-1.5 rounded-t-xl border border-b-0 border-white/10 bg-charcoal-2/95 px-3 py-2 backdrop-blur" aria-live="polite" data-testid="now-doing">
+      <div className="flex items-start gap-2 text-xs">
+        {paused ? <Pause className="mt-px size-3.5 shrink-0 text-warning" /> : <Loader2 className="mt-px size-3.5 shrink-0 animate-spin text-pink" />}
+        <p className="min-w-0 flex-1 break-words text-white">{title}</p>
+        <span className="shrink-0 text-[11px] tabular-nums text-slate" aria-label="Time building">
           {formatDuration(now - startedAt)}
         </span>
-        {(onPause || onResume) && (
-          <button
-            type="button"
-            onClick={paused ? onResume : onPause}
-            disabled={stopping}
-            className="flex shrink-0 items-center gap-1 rounded-md border border-white/10 px-2 py-1 text-[11px] text-white hover:bg-white/10 disabled:opacity-60"
-          >
-            {paused ? <Play className="size-3" /> : <Pause className="size-3" />} {paused ? "Resume" : "Pause"}
-          </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 pl-[22px]">
+        {step && !paused && (
+          <p className="min-w-0 flex-1 basis-40 break-words text-[11px] text-slate">
+            Step {board!.plan.findIndex((s) => s.id === step.id) + 1} of {board!.plan.length} · {step.title}
+          </p>
         )}
-        <button type="button" onClick={onStop} disabled={stopping} className="flex shrink-0 items-center gap-1 rounded-md border border-danger/40 px-2 py-1 text-[11px] text-white hover:bg-danger/15 disabled:opacity-60" data-testid="board-stop">
-          <Square className="size-3 fill-current" /> {stopping ? "Stopping…" : "Stop"}
-        </button>
+        <div className="ml-auto flex shrink-0 gap-1.5">
+          {(onPause || onResume) && (
+            <button
+              type="button"
+              onClick={paused ? onResume : onPause}
+              disabled={stopping}
+              className="flex items-center gap-1 rounded-md border border-white/10 px-2.5 py-1 text-[11px] text-white hover:bg-white/10 disabled:opacity-60"
+            >
+              {paused ? <Play className="size-3" /> : <Pause className="size-3" />} {paused ? "Resume" : "Pause"}
+            </button>
+          )}
+          <button type="button" onClick={onStop} disabled={stopping} className="flex items-center gap-1 rounded-md border border-danger/40 px-2.5 py-1 text-[11px] text-white hover:bg-danger/15 disabled:opacity-60" data-testid="board-stop">
+            <Square className="size-3 fill-current" /> {stopping ? "Stopping…" : "Stop"}
+          </button>
+        </div>
       </div>
     </div>
   );
