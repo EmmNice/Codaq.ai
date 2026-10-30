@@ -3,14 +3,18 @@ import { BedrockRuntimeClient } from "@aws-sdk/client-bedrock-runtime";
 /**
  * Shared Bedrock client. maxAttempts handles transient throttling; billing uses reported usage.
  *
- * Daily token quota: each inference profile (`us.…`, `global.…`) has its own daily token quota on
- * the account. When the US profile's quota for a model runs out ("Too many tokens per day"), every
+ * Region: BEDROCK_REGION (infra StageConfig.bedrockRegion). Bedrock's limits are per account and
+ * per Region, so lab and dev call from another Region than production and never use up its quota.
+ *
+ * Daily token quota: the account's daily limit is per source Region ("Cross-Model Max Tokens Per
+ * Day"), shared by every model and profile called from it, so the global profile below mainly helps
+ * with per-minute limits. When the US profile's quota for a model runs out ("Too many tokens per day"), every
  * call to that model fails until the next day; on 2026-10-28 that stopped every Sonnet 4.6 build
  * mid-task. The same model is then called through its global cross-Region profile, which has its
  * own quota, and stays on it for an hour. Same model, so the work and its quality don't change.
  * The global profile can process the request in any AWS commercial Region.
  */
-export const bedrock = new BedrockRuntimeClient({ maxAttempts: 2 });
+export const bedrock = new BedrockRuntimeClient({ maxAttempts: 2, ...(process.env.BEDROCK_REGION ? { region: process.env.BEDROCK_REGION } : {}) });
 
 const GLOBAL_FOR_MS = 60 * 60_000;
 /** US profile id → until when calls go to the global profile instead. */
