@@ -40,6 +40,21 @@ Because this branch auto-deploys to `CodaqDev`, every new capability is **off by
 - Run capability evals against `CodaqLab` (`STACK=CodaqLab`). Remediation acceptance tests run against `CodaqDev`.
 - Test resources you create by hand (clusters, guardrails, sandboxes) are tagged `purpose=capability-test` and deleted in the same session.
 
+## Lab rules (2026-10-30, from the project owner)
+
+- **Before any `CodaqLab` deploy, merge `feat/platform-foundation` into your branch.** Lab must have
+  PR #92: Lab and Dev call Bedrock from `us-east-2` (`bedrockRegion` in `infra/config/stages.ts`).
+  Bedrock's daily token limit is per account and per Region, so a Lab deploy without it puts Lab
+  back on Production's `us-east-1` quota. That happened on 2026-10-30 at 07:37 UTC (a Lab deploy from
+  `feat/phased-build` before the merge); the branch was merged and Lab redeployed at about 07:55.
+  After every Lab deploy, `codaq-lab-worker`'s `BEDROCK_REGION` must be `us-east-2`.
+- **One live test run on Lab at a time.** Hold the test lock for the whole run, including phased
+  builds that keep running on the server after the test script ends. Stop at the first
+  "Too many tokens per day" error.
+- **Phased build stays off in Production** (`phasedBuild` off for dev and prod) until its Lab
+  acceptance tests pass and the owner approves.
+- **Don't contact AWS Support or request quota increases.** The owner handles AWS.
+
 ## Waiting for a mobile OTA (2026-10-27)
 
 - Commit `8f0e94a` (model logos) shipped to `preview` on 2026-10-27 with commit `55db841` (workspace roles, design cards), update group `e4346e24-ba77-4a6c-b9ec-5f2ea8c8b386`. Production channel still waits for the owner.
