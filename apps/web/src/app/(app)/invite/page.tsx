@@ -8,7 +8,7 @@ import { Alert, Spinner } from "@codaq/ui";
 import { useSession } from "@/components/app/session";
 import { workspacesApi } from "@/lib/api";
 
-/** /invite?token=… — join a workspace. Only the account with the invited email can accept. */
+/** /invite?token=…: join a workspace. Only the account with the invited email can accept. */
 export default function InvitePage() {
   const token = useSearchParams().get("token") ?? "";
   const router = useRouter();

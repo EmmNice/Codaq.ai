@@ -27,7 +27,7 @@ import { isBlockedDestination, isPrivateAddress } from "./net-guard.js";
 /** Nova 2 Lite through its US cross-Region profile (the only way web grounding is served). */
 export const SEARCH_MODEL = "us.amazon.nova-2-lite-v1:0";
 /**
- * AWS Price List, us-east-1, queried 2026-10-28: Nova 2.0 Lite $0.33 / $2.75 per 1M input/output
+ * AWS Price List, us-east-1: Nova 2.0 Lite $0.33 / $2.75 per 1M input/output
  * tokens (geo profile rate), web grounding $0.03 per "Request". Whether AWS counts a request per
  * grounded call or per search inside it isn't documented, so each search is billed (never under-
  * charges Codaq; re-check against Cost Explorer usage type USE1-Nova2.0Lite-nova-grounding). Nano-USD.

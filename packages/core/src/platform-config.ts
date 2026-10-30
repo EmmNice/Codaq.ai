@@ -8,7 +8,7 @@ import { BILLING_CURRENCIES, type BillingCurrency } from "./subscriptions.js";
  * Stored as one DynamoDB item (PK "CONFIG", SK "PLATFORM"); every Lambda reads it with a short
  * cache. Missing values fall back to DEFAULT_PLATFORM_CONFIG, so a fresh stage works untouched.
  *
- * Spend caps here can only LOWER the per-stage hard caps set in infra/config/stages.ts — the
+ * Spend caps here can only LOWER the per-stage hard caps set in infra/config/stages.ts; the
  * console can never raise spending above what was deployed.
  */
 export const FEATURES = {
@@ -79,13 +79,13 @@ export interface PlatformConfig {
   /**
    * Platform markup multiplier applied to raw AWS cost (AI tokens, sandbox and workspace time).
    * Clamped to [MIN_MARKUP_X, MAX_MARKUP_X]. A change only affects tasks that START after it is
-   * saved — in-flight tasks keep the rate they reserved at, so billing can never shift mid-task.
+   * saved; in-flight tasks keep the rate they reserved at, so billing can never shift mid-task.
    */
   markupX: number;
   /**
    * Minimum margin floor: the smallest multiplier the platform will ever charge at, configurable
    * by finance/super admins. `markupX` is clamped up to this floor, and the EFFECTIVE rate is
-   * always `max(markupX, minMarkupX)` — so a customer charge can never silently fall below the
+   * always `max(markupX, minMarkupX)`, so a customer charge can never silently fall below the
    * required margin, even if a bad markupX were stored. The floor itself is clamped to never drop
    * below MIN_MARKUP_X (1× = raw AWS cost), so the platform never sells below cost.
    */

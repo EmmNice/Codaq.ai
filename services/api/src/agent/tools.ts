@@ -405,7 +405,7 @@ export const TOOLS = [
       const content = ctx.files[path];
       if (content === undefined) return { ok: false, error: `No such file: ${path}`, hint: "Use list_files to see what exists." };
       // Re-reading an unchanged file costs a whole copy of it in every later model call. Big builds
-      // spent most of their budget this way (eval big-build, 2026-10-28: 188 reads, many repeats).
+      // can spend most of their budget this way.
       const whole = startLine === undefined && endLine === undefined;
       if (whole && !again && ctx.read.has(path) && !staleSinceRead(ctx, path) && recentlyRead(ctx, path)) {
         return { ok: true, path, unchanged: true, totalLines: content.split("\n").length, note: "Unchanged since you read it earlier in this task: use that copy. Pass again: true only if you no longer have it." };
@@ -1684,7 +1684,7 @@ export function lastSynced(ctx: ToolContext): Record<string, string> | null {
 /**
  * Files that commands created or changed inside the workspace (lockfiles, migrations, codegen,
  * formatter output) are copied back into the project (E4). A file counts only if the workspace
- * differs from what was last pushed AND the model hasn't edited it since — so a stale workspace
+ * differs from what was last pushed AND the model hasn't edited it since, so a stale workspace
  * copy never overwrites newer work. Deletions inside the workspace are not applied (snapshots skip
  * build/dependency folders, so a missing file there isn't proof it was deleted). Files that would
  * break project limits (size, count, path rules, real .env) are skipped and reported.

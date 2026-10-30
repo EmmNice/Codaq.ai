@@ -12,5 +12,5 @@ cdk.out/
 npm-debug.log*
 .amplify/
 amplify_outputs.json
-services/api/eval/results/*.json
-services/api/eval/results/artifacts/
+# Live test output (reports, screenshots, run state). Kept out of the repo.
+services/api/eval/results/

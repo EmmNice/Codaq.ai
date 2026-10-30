@@ -9,8 +9,7 @@ import { BedrockRuntimeClient } from "@aws-sdk/client-bedrock-runtime";
  * Daily token quota: the account's daily limit is per source Region ("Cross-Model Max Tokens Per
  * Day"), shared by every model and profile called from it, so the global profile below mainly helps
  * with per-minute limits. When the US profile's quota for a model runs out ("Too many tokens per day"), every
- * call to that model fails until the next day; on 2026-10-28 that stopped every Sonnet 4.6 build
- * mid-task. The same model is then called through its global cross-Region profile, which has its
+ * call to that model fails until the next day, which can stop builds mid-task. The same model is then called through its global cross-Region profile, which has its
  * own quota, and stays on it for an hour. Same model, so the work and its quality don't change.
  * The global profile can process the request in any AWS commercial Region.
  */

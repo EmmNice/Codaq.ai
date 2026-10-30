@@ -15,7 +15,7 @@ export function savePendingPrompt(p: Omit<PendingPrompt, "createdAt">) {
   try {
     sessionStorage.setItem(KEY, JSON.stringify({ ...p, createdAt: Date.now() }));
   } catch {
-    /* storage unavailable (private mode) — the user can retype */
+    /* storage unavailable (private mode); the user can retype */
   }
 }
 

@@ -60,7 +60,7 @@ export function withBeacon(html: string, projectId: string): string {
   return /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `${script}</head>`) : `${script}${html}`;
 }
 
-/** POST /projects/{projectId}/publish — server-builds the project and uploads it to the apps CDN. */
+/** POST /projects/{projectId}/publish: server-builds the project and uploads it to the apps CDN. */
 export const main = handler(async (event: AuthedEvent) => {
   const me = await liveCaller(event);
   // The paid "Check project" scan runs here too: same browser check, scanners and Inspector access.
@@ -91,7 +91,7 @@ export const main = handler(async (event: AuthedEvent) => {
     }
   }
 
-  // Build the single-file app on the server from the saved project — never trust client HTML.
+  // Build the single-file app on the server from the saved project; never trust client HTML.
   const files = await getFiles(owner, projectId);
   await assertNoMaliciousCode(me.sub, projectId, files, "publish");
   const { html } = (() => {
