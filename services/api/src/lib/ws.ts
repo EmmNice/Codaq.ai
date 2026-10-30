@@ -107,12 +107,31 @@ export interface PhaseInfo {
   estimate?: { lowMicro: number; highMicro: number; text: string };
 }
 
+/** Pause before re-sending after a GoneException (a live connection can get one briefly). */
+export const GONE_RETRY_MS = 1_000;
+
 export async function sendTo(connectionId: string, msg: ServerMessage): Promise<boolean> {
+  const post = () => api().send(new PostToConnectionCommand({ ConnectionId: connectionId, Data: Buffer.from(JSON.stringify(msg)) }));
+  const gone = (e: unknown) => (e as { name?: string }).name === "GoneException";
   try {
-    await api().send(new PostToConnectionCommand({ ConnectionId: connectionId, Data: Buffer.from(JSON.stringify(msg)) }));
+    await post();
     return true;
   } catch (e) {
-    if ((e as { name?: string }).name === "GoneException") return false;
+    if (!gone(e)) {
+      console.warn("ws send failed", e);
+      return true;
+    }
+  }
+  // API Gateway answered "gone" for a connection that was still open (live, small acceptance
+  // 2026-10-30: one 410 on a step, the same editor got the next part's "done" 9 minutes later),
+  // and a gone connection gets nothing more from the task. One retry tells a blip from a real close.
+  await new Promise((r) => setTimeout(r, GONE_RETRY_MS));
+  try {
+    await post();
+    console.log(JSON.stringify({ event: "WS_GONE_RECOVERED", connectionId, type: msg.type }));
+    return true;
+  } catch (e) {
+    if (gone(e)) return false;
     console.warn("ws send failed", e);
     return true;
   }
