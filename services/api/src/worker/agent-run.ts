@@ -1061,7 +1061,12 @@ export async function runToolAgent(
   // One task of a spec is a step towards the feature, not the finished app: judging its looks or
   // its features pushed a "set up the data" task into building every page (eval spec-live, 2026-10-28).
   const partialSpecTask = Boolean(job.specTask) && !/^Run all remaining tasks/i.test(job.prompt);
-  const wantsDesignReview = !freeTask && !specMode && !partialSpecTask && !byok && !fixTask && !job.fix && (modeSpec ? modeSpec.designReview : true) && planOk(REVIEW_MODEL) && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
+  // Phased build: the design review runs on the first phase (the look is set there) and the last
+  // (polish). Middle phases are gated by the visitor feature test, which signs in and uses the new
+  // screens; the design reviewer only sees the public sign-in page of a staff app, and kept failing
+  // Patients for "only the sign-in page is visible" although 6 of 6 features worked (clinic, 2026-10-30).
+  const phaseDesignReview = !phase || phase.n === 1 || phase.n === Math.max(...phases.map((p) => p.n));
+  const wantsDesignReview = phaseDesignReview && !freeTask && !specMode && !partialSpecTask && !byok && !fixTask && !job.fix && (modeSpec ? modeSpec.designReview : true) && planOk(REVIEW_MODEL) && (Boolean(phase) || route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
   const wantsHeal = capability("visualHeal") && !freeTask && !specMode && !partialSpecTask && !byok && !job.fix && planOk(REVIEW_MODEL) && (route.intent === "build" || route.intent === "change");
   const restoreHeal = (snap: { files: FileMap; changed: Set<string>; deleted: Set<string> }) => {
     ctx.files = { ...snap.files };
