@@ -22,7 +22,11 @@ import { buildApp } from "@codaq/core/preview";
 import { Harness, type HarnessSnapshot } from "./harness.js";
 
 const STACK = process.env.STACK ?? "CodaqLab";
-if (STACK !== "CodaqLab") throw new Error("Lab only");
+// Production runs use FAILURE=stop: the user stops Phase 2 mid-build and says "continue". Production's
+// platform caps are never touched (they'd affect real customers).
+const PROD = STACK === "CodaqProd";
+if (STACK !== "CodaqLab" && !PROD) throw new Error("Lab or Production only");
+const FAILURE: "cap" | "stop" = PROD ? "stop" : process.env.FAILURE === "stop" ? "stop" : "cap";
 // The owner's Lab cap (CAP_USD, default 40; raised for the acceptance runs with the owner's approval).
 // This test lowers it for the failure step and puts it back, never above.
 const CAP_USD = Number(process.env.CAP_USD ?? 40);
@@ -35,7 +39,7 @@ const STATE = `${DIR}state.json`;
 type St = {
   snap: HarnessSnapshot; pid: string; t0: number; stage: "plan" | "p1" | "fail" | "recover" | "rest" | "done";
   log: string; kept: { version: number; files: Record<string, string> } | null; capLoweredAt: number; startSpend: number;
-  approvals: { kind: string; title: string; at: number }[]; dones: { generationId: string; at: number; phase?: unknown }[]; reconnects: number; checks: { name: string; ok: boolean; detail?: unknown }[];
+  stoppedGen?: string; approvals: { kind: string; title: string; at: number }[]; dones: { generationId: string; at: number; phase?: unknown }[]; reconnects: number; checks: { name: string; ok: boolean; detail?: unknown }[];
 };
 let st: St | null = existsSync(STATE) ? (JSON.parse(readFileSync(STATE, "utf8")) as St) : null;
 const saveSt = () => st && writeFileSync(STATE, JSON.stringify(st));
@@ -56,6 +60,7 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 };
 const PLATFORM = { PK: "CONFIG", SK: "PLATFORM" };
 const setCap = (usd: number) => {
+  if (PROD) return Promise.resolve(); // never on Production
   if (usd > CAP_USD) throw new Error(`refusing to raise the Lab cap above $${CAP_USD}`);
   return ddb.send(new UpdateCommand({ TableName: h.out.TableName, Key: PLATFORM, UpdateExpression: "SET globalDailyRawCapUsd = :v", ExpressionAttributeValues: { ":v": usd } }));
 };
@@ -159,8 +164,8 @@ try {
   const cap = (await ddb.send(new GetCommand({ TableName: h.out.TableName, Key: PLATFORM }))).Item?.globalDailyRawCapUsd;
   const spent0 = await spentToday();
   log(`- ${at()} Lab cap $${cap}, spent today $${spent0.toFixed(2)}, lock held`);
-  if (Number(cap) !== CAP_USD) throw new Error(`Lab cap is $${cap}, expected $${CAP_USD}: not starting`);
-  if (spent0 > CAP_USD - 25) throw new Error(`only $${(CAP_USD - spent0).toFixed(2)} of today's $${CAP_USD} left: not enough for 3 phases, not starting`);
+  if (!PROD && Number(cap) !== CAP_USD) throw new Error(`Lab cap is $${cap}, expected $${CAP_USD}: not starting`);
+  if (!PROD && spent0 > CAP_USD - 25) throw new Error(`only $${(CAP_USD - spent0).toFixed(2)} of today's $${CAP_USD} left: not enough for 3 phases, not starting`);
   if ((await workerLog(Date.now() - 3600_000, '"Too many tokens per day"')).length) throw new Error("daily token limit hit in the last hour: not starting");
 
   // A fresh paid account (balance for the phases).
@@ -210,7 +215,7 @@ try {
     await sleep(20_000);
     // Guards: the Lab cap (outside the deliberate failure) and Bedrock's daily token limit.
     const spent = await spentToday();
-    if (stage !== "fail" && spent >= CAP_USD) {
+    if (!PROD && stage !== "fail" && spent >= CAP_USD) {
       stopReason = `Lab daily cap reached ($${spent.toFixed(2)} of $${CAP_USD})`;
       break;
     }
@@ -230,7 +235,31 @@ try {
       stage = "done";
       break;
     }
-    if (stage === "p1" && doneN >= 1 && item?.status === "paused") {
+    if (FAILURE === "stop" && stage === "p1" && doneN >= 1 && item?.status === "paused") {
+      const p = await h.project(pid);
+      kept = { version: p.version, files: p.files };
+      log(`\n## Deliberate failure ${at()}: Phase 1 done and paused (version ${p.version}, ${Object.keys(p.files).length} files). "continue", then Stop Phase 2 after 2 minutes`);
+      ed.send({ action: "phase_mode", projectId: pid, mode: "auto" });
+      ed.got.length = 0;
+      ed.send({ action: "generate", projectId: pid, model: "auto", prompt: "continue", autonomy: "ask", board: true });
+      capLoweredAt = Date.now();
+      stage = "fail";
+      save();
+    } else if (FAILURE === "stop" && stage === "fail" && capLoweredAt > 0 && Date.now() - capLoweredAt > 120_000 && !st!.stoppedGen) {
+      const gen = [...ed.got].reverse().find((m) => m.generationId && m.type !== "done" && m.type !== "error")?.generationId;
+      log(`- ${at()} user taps Stop on Phase 2 (${gen ?? "no running task seen"})`);
+      if (gen) ed.send({ action: "stop", generationId: gen });
+      st!.stoppedGen = gen ?? "none";
+      save();
+    } else if (FAILURE === "stop" && stage === "fail" && st!.stoppedGen && item?.status === "paused") {
+      const p = await h.project(pid);
+      check("failure: after Stop, the working app stayed as Phase 1 left it", Boolean(kept) && p.version === kept!.version && Object.keys(kept!.files).every((f) => p.files[f] === kept!.files[f]), { version: p.version, was: kept?.version });
+      check("failure: the stopped phase's work was kept as a draft", Boolean(item?.draftId), { draftId: item?.draftId ?? null });
+      log(`- ${at()} user says "continue"`);
+      ed.send({ action: "generate", projectId: pid, model: "auto", prompt: "continue", autonomy: "ask", board: true });
+      stage = "recover";
+      save();
+    } else if (stage === "p1" && doneN >= 1 && item?.status === "paused") {
       const p = await h.project(pid);
       kept = { version: p.version, files: p.files };
       log(`\n## Deliberate failure ${at()}: Phase 1 done and paused (version ${p.version}, ${Object.keys(p.files).length} files). Lab cap → $1, then "continue"`);
@@ -299,8 +328,8 @@ try {
 
   const ev = (await workerLog(t0 - 60_000, '?PHASE_RETRY_SCHEDULED ?PHASE_RESULT')).map(json).filter((e) => e?.projectId === pid);
   const retries = ev.filter((e) => e.event === "PHASE_RETRY_SCHEDULED");
-  check("4. the deliberate failure was retried automatically", retries.length > 0, retries.map((e) => `${e.phase}/${e.attempt} ${e.reason}`));
-  check("4. after the cap was restored, the failed phase ran and passed", passed.some((r) => r.phase?.n === 2), passed.map((r) => r.phase?.n));
+  if (FAILURE === "cap") check("4. the deliberate failure was retried automatically", retries.length > 0, retries.map((e) => `${e.phase}/${e.attempt} ${e.reason}`));
+  check(FAILURE === "cap" ? "4. after the cap was restored, the failed phase ran and passed" : "4. after Stop and \"continue\", Phase 2 ran and passed", passed.some((r) => r.phase?.n === 2), passed.map((r) => r.phase?.n));
 
   const finals = (await workerLog(t0 - 60_000, '"WS_FINAL"')).map(json).filter((e) => e && runs.some((r) => r.generationId === e.generationId));
   const gone = (await workerLog(t0 - 60_000, '"WS_GONE"')).map(json).filter((e) => e && runs.some((r) => r.generationId === e.generationId));
