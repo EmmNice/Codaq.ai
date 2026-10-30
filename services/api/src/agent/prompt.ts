@@ -1,4 +1,4 @@
-import { capabilitySummary } from "@codaq/core";
+import { capabilitySummary, LAUNCH_RULES } from "@codaq/core";
 import { CONFIDENTIAL_SUPPLIERS } from "./confidential.js";
 import { capability } from "../lib/env.js";
 import type { FileMap } from "../lib/projects.js";
@@ -26,7 +26,9 @@ const HONESTY = `## Honesty (mandatory)
   present the app as finished-and-ready-to-ship. Don't volunteer a "what's left / still to do" status
   list unasked.
 - If something they ask for is not supported (see the capability list), say so plainly and offer the
-  closest thing that is.`;
+  closest thing that is.
+
+${LAUNCH_RULES}`;
 
 export const AGENT_SYSTEM_PROMPT = `${CONFIDENTIAL_SUPPLIERS}
 

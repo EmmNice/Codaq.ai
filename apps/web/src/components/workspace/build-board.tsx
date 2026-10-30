@@ -6,7 +6,7 @@
  * steps, reject a file change, revert to a checkpoint. Finished, it is the saved record of the build.
  */
 import { useEffect, useMemo, useState } from "react";
-import { formatDuration, plainNow, retryLabel, stepDigest, type BuildBoard, type BuildEvent, type BuildEventStatus, type PlanStep } from "@codaq/core";
+import { formatDuration, plainNow, retryLabel, stepDigest, type BuildBoard, type BuildEvent, type BuildEventStatus, type PlanStep, type SummaryDetails } from "@codaq/core";
 import { cn } from "@codaq/ui";
 import {
   ArrowDown,
@@ -616,6 +616,9 @@ function SummaryCard({ event: e, handlers }: { event: BuildEvent; handlers: Boar
   const failing = useMemo(() => s?.tested.filter((t) => !t.ok).length ?? 0, [s]);
   const [showTests, setShowTests] = useState(false);
   if (!s) return null;
+  // Publish is offered only when the go-live checklist has nothing open: a change that builds isn't
+  // a product that's ready for real users.
+  const launchReady = s.launch?.ready === true;
   return (
     <section className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.03]" aria-label="Build summary" data-testid="build-summary">
       <header className="flex items-center gap-2 border-b border-white/[0.06] px-3.5 py-2.5">
@@ -651,15 +654,16 @@ function SummaryCard({ event: e, handlers }: { event: BuildEvent; handlers: Boar
         </SummarySection>
         {s.manual.length > 0 && <SummaryList title="Check manually" items={s.manual} />}
         {s.limitations.length > 0 && <SummaryList title="Known limitations" items={s.limitations} />}
+        {s.launch && <LaunchSection launch={s.launch} />}
       </div>
-      {(handlers.onPreview || handlers.onPublish || handlers.onContinue) && (
+      {(handlers.onPreview || (handlers.onPublish && launchReady) || handlers.onContinue) && (
         <div className="flex flex-wrap gap-2 border-t border-white/[0.06] px-3.5 py-3">
           {handlers.onPreview && (
             <button type="button" onClick={handlers.onPreview} className="btn-outline flex items-center gap-1.5 px-3 py-1.5 text-xs">
               <Eye className="size-3.5" /> Preview
             </button>
           )}
-          {handlers.onPublish && (
+          {handlers.onPublish && launchReady && (
             <button type="button" onClick={handlers.onPublish} className="btn-primary flex items-center gap-1.5 px-3 py-1.5 text-xs">
               <Rocket className="size-3.5" /> Publish
             </button>
@@ -672,6 +676,25 @@ function SummaryCard({ event: e, handlers }: { event: BuildEvent; handlers: Boar
         </div>
       )}
     </section>
+  );
+}
+
+function LaunchSection({ launch }: { launch: NonNullable<SummaryDetails["launch"]> }) {
+  return (
+    <SummarySection title="Ready to go live?">
+      <p className="flex items-start gap-1.5 text-white/85" data-testid="launch-headline">
+        {launch.ready ? <Check className="mt-[3px] size-3.5 shrink-0 text-success" /> : <X className="mt-[3px] size-3.5 shrink-0 text-danger" />}
+        {launch.headline}
+      </p>
+      {(launch.ready ? launch.owner : launch.open).length > 0 && (
+        <ul className="mt-1 list-disc space-y-1 pl-4 text-white/85 marker:text-slate">
+          {(launch.ready ? launch.owner : launch.open).map((x, i) => (
+            <li key={i}>{x}</li>
+          ))}
+        </ul>
+      )}
+      {!launch.ready && <p className="mt-1 text-[12px] text-slate">Ask Codaq &ldquo;is it ready to go live?&rdquo; to run the full checks, or to fix what&apos;s open.</p>}
+    </SummarySection>
   );
 }
 

@@ -175,6 +175,7 @@ export class PlatformApi extends Construct {
     route("/projects/{projectId}/drafts/{draftId}", apigw.HttpMethod.DELETE, appInt);
     route("/projects/{projectId}/drafts/{draftId}/apply", apigw.HttpMethod.POST, appInt);
     route("/projects/{projectId}/security", apigw.HttpMethod.GET, appInt);
+    route("/projects/{projectId}/launch", apigw.HttpMethod.GET, appInt);
     route("/projects/{projectId}/database", apigw.HttpMethod.GET, appInt);
     route("/projects/{projectId}/changes/{generationId}", apigw.HttpMethod.GET, appInt);
     route("/projects/{projectId}/security/{version}", apigw.HttpMethod.GET, appInt);

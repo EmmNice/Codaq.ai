@@ -106,7 +106,7 @@ export async function buildRecap(sub: string, now = Date.now()): Promise<{ highl
   // Plain fallback, built from the facts only.
   return {
     highlights: week.projects.slice(0, 3).map((p) => `You worked on ${p}.`),
-    nextSteps: [`Ask Codaq to add the next feature to ${week.projects[0] ?? "your app"}.`, "Publish your app and share the link."],
+    nextSteps: [`Ask Codaq to add the next feature to ${week.projects[0] ?? "your app"}.`, "Ask Codaq \"is it ready to go live?\" to run the go-live checklist before you share it."],
     stats: week.stats,
     rawMicro: 0,
     usedModel: false,
