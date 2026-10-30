@@ -99,7 +99,7 @@ function ToolRow({ item, clean }: { item: Extract<TimelineItem, { kind: "tool" }
   const t = useTheme();
   const [open, setOpen] = useState(false);
   const Icon = ICONS[item.tool] ?? SquareTerminal;
-  // Clean view (what a non-technical person sees): the plain step label only — never the raw
+  // Clean view (what a non-technical person sees): the plain step label only, never the raw
   // command, terminal output, diff or code behind it.
   const can = Boolean(item.detail) && !clean;
   return (

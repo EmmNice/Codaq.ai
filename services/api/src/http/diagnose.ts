@@ -154,7 +154,7 @@ function forCustomer<T extends { price?: { chargedMicro?: number } }>(r: T): Omi
   return { ...r, price: { chargedMicro: Number(r.price?.chargedMicro ?? 0) } };
 }
 
-/** GET /projects/{projectId}/diagnostics — the latest checks, newest first. */
+/** GET /projects/{projectId}/diagnostics: the latest checks, newest first. */
 export async function listDiagnostics(me: { sub: string }, projectId: string) {
   await projectAccess(me.sub, projectId);
   const r = await ddb.send(new QueryCommand({ TableName: env.tableName, KeyConditionExpression: "PK = :p AND begins_with(SK, :d)", ExpressionAttributeValues: { ":p": `PROJECT#${projectId}`, ":d": "DIAG#" }, ScanIndexForward: false, Limit: 10 }));

@@ -333,7 +333,7 @@ export function ReasonDialog({
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!open) return;
-    // Reset the form each time the dialog opens — intentional state sync to the `open` prop.
+    // Reset the form each time the dialog opens (intentional state sync to the `open` prop).
     /* eslint-disable react-hooks/set-state-in-effect */
     setReason("");
     setError(null);

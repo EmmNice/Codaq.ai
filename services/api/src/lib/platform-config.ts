@@ -12,7 +12,7 @@ let cached: { at: number; value: PlatformConfig } | null = null;
 
 /**
  * Current platform settings. If DynamoDB can't be read, the last known value (or the safe
- * defaults) is used — a config read error must never take the platform down.
+ * defaults) is used: a config read error must never take the platform down.
  */
 export async function platformConfig(): Promise<PlatformConfig> {
   if (cached && Date.now() - cached.at < CACHE_MS) return cached.value;
@@ -46,8 +46,7 @@ export async function isModelEnabled(id: ModelId): Promise<boolean> {
 /**
  * Daily raw-spend caps actually in force: the deployed defaults, or the console setting (up to the
  * ceiling). Read fresh (consistent read, no cache): a lowered cap must apply to the very next task
- * and model call, not up to 15 s later (a phase continued 2 s after the cap was lowered to $1 still
- * started, phased acceptance 2026-10-30). If the read fails, the cached value is used.
+ * and model call, not up to 15 s later. If the read fails, the cached value is used.
  */
 export async function spendCaps(): Promise<{ globalMicro: number; freeMicro: number }> {
   try {

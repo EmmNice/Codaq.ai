@@ -7,7 +7,7 @@
  * (enforcement), the console (per-role navigation) and infra (Cognito groups) so they can't drift.
  *
  * Least privilege: each role grants only the permissions its function needs. Only SUPER_ADMIN holds
- * `staff:manage` (invite, assign/revoke roles) — the privilege-escalation boundary. Super admins are
+ * `staff:manage` (invite, assign/revoke roles), the privilege-escalation boundary. Super admins are
  * not created or changed from the console (see infra/scripts/grant-super-admin.ts).
  */
 

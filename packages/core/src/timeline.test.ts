@@ -35,7 +35,7 @@ describe("groupTimeline", () => {
       { kind: "tool", id: "t3", tool: "check_build", label: "Checked the build", status: "ok" },
     ];
     const b = groupTimeline(items);
-    // Both narrations lead straight into work, so each is a work block's lead — no floating prose.
+    // Both narrations lead straight into work, so each is a work block's lead, with no floating prose.
     expect(b.map((x) => x.type)).toEqual(["work", "work"]);
     const w = b[0] as Extract<(typeof b)[number], { type: "work" }>;
     expect(w).toMatchObject({ lead: "I'll start.", thoughts: 1, tools: 2, running: true, current: "Running npm test" });

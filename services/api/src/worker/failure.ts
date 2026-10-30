@@ -2,7 +2,7 @@
  * On-failure destination of the generation worker (asynchronous invocations, no retries).
  *
  * Lambda calls this right after the worker is stopped by its timeout or crashes outside its own
- * error handling — the cases where the worker itself can't report anything. It:
+ * error handling, when the worker itself can't report anything. It:
  *   1. stops the task's workspace container, if one was started,
  *   2. settles the reservation at the metered amount (charge so far; the rest is refunded) so
  *      the cost reaches the day stats and the spend caps,

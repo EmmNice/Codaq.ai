@@ -326,7 +326,7 @@ function fixImportPaths(path: string, code: string, files: FileMap, lowerIndex: 
 /**
  * Current versions for packages the web app commonly imports without listing them. Each one must be
  * free of known High/Critical advisories (OSV), or every app that relies on it is blocked from
- * publishing by the security gate: checked 2026-10-28 (axios 1.7, zod 3, nanoid 5 were not).
+ * publishing by the security gate (older axios 1.7, zod 3 and nanoid 5 are not).
  */
 const KNOWN_VERSIONS: Record<string, string> = {
   react: "^18.3.1",

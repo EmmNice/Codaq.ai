@@ -6,7 +6,7 @@ import { AUTO_CAP, isModeChoice, minPlanForMode, MODES, modeOf, modesForPlan, ty
 /**
  * Request routing: two independent decisions for every message.
  *
- *  1. INTENT — what the user wants. Decides the MODE:
+ *  1. INTENT: what the user wants. Decides the MODE:
  *       conversation  greetings, thanks, small talk             → chat mode (no files)
  *       question      explain / how / why / advice / "can you…" → chat mode (no files)
  *       clarify       a request too vague to act on              → chat mode: ask 1–3 short questions
@@ -21,7 +21,7 @@ import { AUTO_CAP, isModeChoice, minPlanForMode, MODES, modeOf, modesForPlan, ty
  *     It runs even when the user picked a model, because the model choice says nothing
  *     about whether they want code written.
  *
- *  2. MODEL — which model handles it: the user's pick, or the cheapest suitable one.
+ *  2. MODEL: which model handles it: the user's pick, or the cheapest suitable one.
  */
 export type Intent = "conversation" | "question" | "clarify" | "build" | "change" | "debug" | "test" | "deploy";
 export type Mode = "chat" | "agent";
@@ -332,8 +332,8 @@ export function decideRoute(input: {
   // the lookup is a step of a change (agent web tools), not a question to answer in chat.
   if ((finalIntent === "question" || finalIntent === "conversation") && isLookupThenChange(input.prompt)) finalIntent = input.fileCount > 0 ? "change" : "build";
   // "Turn this into a pitch deck", "now make launch graphics": a new piece of work made from the
-  // project. The classifier sometimes reads it as a plan to discuss (live: it answered that decks
-  // can't be built); it's work for the agent, unless it's phrased as a question.
+  // project. The classifier sometimes reads it as a plan to discuss and
+  // replies that decks can't be built; it's work for the agent, unless it's phrased as a question.
   if (["question", "conversation", "clarify", "plan"].includes(finalIntent) && NEW_DELIVERABLE.test(input.prompt) && !QUESTION_START.test(input.prompt.trim()) && !/\?\s*$/.test(input.prompt)) finalIntent = input.fileCount > 0 ? "change" : "build";
   // …and it's a change to this project (keep the site), not a fresh build, when the project has files.
   if (finalIntent === "build" && input.fileCount > 0 && NEW_DELIVERABLE.test(input.prompt) && !/\bnew (project|app|site|website)\b/i.test(input.prompt)) finalIntent = "change";
@@ -341,12 +341,12 @@ export function decideRoute(input: {
   if ((finalIntent === "change" || finalIntent === "debug" || finalIntent === "test") && input.fileCount === 0) finalIntent = "build";
   if (finalIntent === "deploy" && input.fileCount === 0) finalIntent = "clarify";
   // Safety guard (overrides the classifier): never route an injection/exfiltration attempt to the
-  // tool agent — handle it as a conversational refusal instead.
+  // tool agent; handle it as a conversational refusal instead.
   if (PROMPT_INJECTION.test(input.prompt)) finalIntent = "conversation";
   const mode = INTENT_MODE[finalIntent];
 
   // Right-size agent builds. The task's complexity is the PROJECT's complexity, not the length of
-  // the latest message — a build triggered by "yes go ahead" must be sized from what Codaq offered
+  // the latest message. A build triggered by "yes go ahead" must be sized from what Codaq offered
   // (the previous turn), and a build is never "light" (that would pick the cheapest model).
   let effComplexity = complexity;
   if (mode === "agent") {

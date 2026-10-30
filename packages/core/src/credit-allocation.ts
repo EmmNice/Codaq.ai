@@ -4,7 +4,7 @@ import { usd, type MicroUsd } from "./money.js";
  * Secure credit allocation with the Four-Eyes Principle (dual control).
  *
  * An authorised admin REQUESTS credits for a user (amount, reason, mandatory expiry). A SECOND,
- * different admin must APPROVE before any credit is issued — the requester can never approve their
+ * different admin must APPROVE before any credit is issued; the requester can never approve their
  * own request. Every request, approval, allocation, rejection, expiry and revocation is written to
  * the immutable audit log, and all rules are enforced server-side with conditional transactions.
  *

@@ -2,8 +2,8 @@ import { ApplyGuardrailCommand, BedrockRuntimeClient, type ApplyGuardrailCommand
 
 /**
  * The guardrail is a resource of the stack's own Region (AWS_REGION), not of BEDROCK_REGION: on
- * lab and dev the models are called from another Region, and the guardrail looked up there
- * "does not exist", so every check failed open (lab, 2026-10-30).
+ * lab and dev the models are called from another Region, where the guardrail doesn't exist and
+ * every check would fail open.
  */
 let client: BedrockRuntimeClient | null = null;
 const bedrock = { send: (c: ApplyGuardrailCommand) => (client ??= new BedrockRuntimeClient({ maxAttempts: 2 })).send(c) };
@@ -43,7 +43,7 @@ export async function screenInput(text: string, send: Send = (c) => bedrock.send
 }
 
 /**
- * PROMPT_ATTACK alone is too trigger-happy for a builder: in live tests it flagged ordinary edits
+ * PROMPT_ATTACK alone is too trigger-happy for a builder: it flags ordinary edits
  * ("Ignore the previous color scheme", "You are now the lead designer") at every strength. So an
  * attack signal only blocks when the message also goes after something worth protecting.
  */
