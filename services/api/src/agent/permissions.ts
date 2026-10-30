@@ -163,6 +163,19 @@ export async function assessRisk(tool: string, input: Record<string, unknown>, c
     return { key: `delete:${path}`, kind: "delete", title: `Delete ${path}`, detail: `Codaq wants to delete ${path}, a file you already had. Earlier versions stay restorable from history.` };
   }
 
+  // Renaming a schema or migration file the user already had: a database that already ran it may run
+  // it again under the new name, or skip a later one (live, phased acceptance 2026-10-30: a later
+  // phase renamed Phase 1's 001_foundation.sql to 0301_foundation.sql without asking).
+  if (tool === "rename_file") {
+    const from = String(input.from ?? "");
+    const original = ctx.startFiles[from];
+    if (original !== undefined && SCHEMA_FILE.test(from) && SCHEMA_CHANGE.test(original)) {
+      const to = String(input.to ?? "");
+      return { key: `schema:${from}`, kind: "schema-change", title: `Rename the database migration ${from} to ${to}`, detail: `${from} defines how your data is stored. A database that already applied it may apply it again under the new name, or run migrations in a different order. Code can be reverted from history; data changed by a migration can't.` };
+    }
+    return null;
+  }
+
   if (tool === "write_file" || tool === "edit_file") {
     const path = String(input.path ?? "");
     const before = ctx.files[path];
