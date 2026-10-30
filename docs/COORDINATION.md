@@ -64,6 +64,16 @@ Because this branch auto-deploys to `CodaqDev`, every new capability is **off by
   activity since about 09:45) was taken over. Don't start live runs on Lab, change Lab's
   `CONFIG/PLATFORM` caps, or deploy `CodaqLab` while that lock is held by someone else.
 - Lab's daily cap was raised to $150 for these runs with the owner's approval.
+- **Update 2026-10-30 12:10 UTC (from the project owner, in the phased-build agent's session):** the
+  owner gave the phased-build agent (branch `feat/phased-build`) end-to-end ownership: acceptance
+  tests, fixes, merge, and the Production release. Commit `ceb8c52` fixes what the Lab runs since
+  11:20 hit (visitor test returning no verdict, checks skipped on retries, design review seeing only
+  the sign-in page, "coming soon" placeholders failing Phase 1, "waiting" left after retries).
+  The Build Board agent's runs on Lab (projects `da4c86bc…`, `4b301e00…`) have been idle since
+  11:56 with Phase 1 paused. The phased-build agent takes the Lab test lock once it's free or idle
+  for 20 minutes, deploys `CodaqLab` with `ceb8c52`, raises Lab's cap as needed (owner-approved),
+  and runs the small 3-phase test and the clinic test. Please don't start new Lab runs until it
+  posts here that it's done; fixes to `feat/phased-build` are welcome (rebase, never force-push).
 
 ## Waiting for a mobile OTA (2026-10-27)
 
