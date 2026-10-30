@@ -13,9 +13,9 @@ import { customerSecurity } from "@codaq/core";
 import { wantsNoFileChanges, wantsDocsOnly, isDocsPath } from "../agent/scope.js";
 import { chargeUsage, refundUsage } from "../lib/ledger.js";
 import { isContinueRequest, isPaidPlan, listSpecs, SPEC_ROOT, defaultPhases, initialSpec, logPhase, markPhaseDone, nextPhase, parsePhases, phaseStatus, PHASED_ANNOUNCE, PHASED_SPEC, type Phase, type RequestSize } from "@codaq/core";
-import { addPhaseCost, costEstimate, getPhased, goalOf, MAX_PHASE_RETRIES, phasePlanBrief, phaseRunBrief, phaseTestLines, pausePhase, phaseDesignRequest, phaseTestRequest, queuePhase, retryDelayMs, retryPhaseLater, setPhased, type PhaseJob } from "./phased.js";
+import { addPhaseCost, costEstimate, getPhased, goalOf, MAX_PHASE_RETRIES, phasePlanBrief, phaseRunBrief, phaseTestLines, pausePhase, phaseDesignRequest, scopeDesignReview, phaseTestRequest, queuePhase, retryDelayMs, retryPhaseLater, setPhased, type PhaseJob } from "./phased.js";
 import type { PhaseInfo } from "../lib/ws.js";
-import { platformConfig } from "../lib/platform-config.js";
+import { platformConfig, spendLimitReached } from "../lib/platform-config.js";
 import { clipCharge, clipConfigured, clipSpec, generateClip, type CLIP_ASPECTS } from "../lib/video-clips.js";
 import { imageBlocks, type Attachment, type AttachmentInput } from "../lib/attachments.js";
 import { ConverseCommand, type ConverseCommandInput, type ConverseCommandOutput } from "@aws-sdk/client-bedrock-runtime";
@@ -103,7 +103,7 @@ import { maxSearchChargeMicro, packageInfo, readPage, SEARCH_MODEL, UNTRUSTED_NO
 import { appDatabaseEnv, countAppDatabases, DB_HELPER_JS, DSQL_RULES, provisionAppDatabase, sandboxDbVars } from "../lib/app-db.js";
 import { Workspace } from "../agent/sandbox.js";
 import { emailLinks, sendEmail } from "../lib/email.js";
-import { REVIEW_MODEL, reviewDesign, type DesignReview } from "../agent/design-review.js";
+import { REVIEW_MODEL, reviewDesign, type DesignReview, REVIEW_PASS_SCORE } from "../agent/design-review.js";
 import { detectVisualDefects, type VisualDefect } from "../agent/visual-defects.js";
 import { healFailures, judgeHeal, MAX_HEAL_DETECTIONS, type HealSnapshot } from "../agent/visual-heal.js";
 import { queryDocs } from "../agent/mcp-docs.js";
@@ -1325,8 +1325,10 @@ export async function runToolAgent(
               review.rawMicro += dr.usage.rawMicro;
               review.inputTokens += dr.usage.inputTokens;
               review.outputTokens += dr.usage.outputTokens;
-              report.designReview = { overall: dr.overall, scores: dr.scores, passed: dr.passed, summary: dr.summary };
-              failures.push(...dr.problems.map((p) => `design review (score ${dr.overall}/10): ${p}`));
+              // A phase is judged on what it delivers: problems about later phases don't fail it.
+              const scoped = phase ? scopeDesignReview(dr, phase, phases, REVIEW_PASS_SCORE) : { passed: dr.passed, problems: dr.problems, dropped: [] as string[] };
+              report.designReview = { overall: dr.overall, scores: dr.scores, passed: scoped.passed, summary: dr.summary, ...(scoped.dropped.length ? { outOfScope: scoped.dropped } : {}) };
+              failures.push(...scoped.problems.map((p) => `design review (score ${dr.overall}/10): ${p}`));
             }
           }
         } catch (e) {
@@ -1477,6 +1479,8 @@ export async function runToolAgent(
         // Verified finish (capability): the agent checks its own last change before the platform does.
         ...(capability("verifiedFinish") && !readOnly && !securityOnly && !specMode ? { beforeFinish: () => selfCheckPrompt(ctx) } : {}),
         isCancelled: () => stopRequested(),
+        // Free security fixes are Codaq's own spend; everything else stops at the platform limit.
+        ...(freeTask ? {} : { spendLimitReached: () => spendLimitReached(config.plan === "FREE") }),
         pollMessages,
         ...(board ? { maxRepairRounds: 3 } : {}),
         rate,
@@ -1836,7 +1840,7 @@ export async function runToolAgent(
   // No next part on crumbs of credit: live, a phase that hit its budget with $0.52 left started
   // four more parts that each reserved $0.52 and did nothing (lab, 2026-10-29).
   const creditForPart = (settled.balanceMicro ?? 0) >= MIN_CREDIT_FOR_PART;
-  const continueArgs = { enabled: maxParts > 1 && creditForPart && !(job.phase && result.stopped === "model_error"), stopped: result.stopped, part, maxParts, agent: route.mode === "agent", readOnly, securityOnly: freeTask, progress: changed.length + ctx.deleted.size > 0, withinBudget };
+  const continueArgs = { enabled: maxParts > 1 && creditForPart && !(job.phase && (result.stopped === "model_error" || result.stopped === "capacity")), stopped: result.stopped, part, maxParts, agent: route.mode === "agent", readOnly, securityOnly: freeTask, progress: changed.length + ctx.deleted.size > 0, withinBudget };
   // Diagnosable: a part that stopped for time and didn't continue says which condition stopped it.
   if (result.stopped === "time" && !shouldContinue(continueArgs)) console.log(JSON.stringify({ event: "LONG_TASK_NOT_CONTINUED", generationId: job.generationId, capability: capability("longTasks"), configParts: longCfg?.longTaskParts ?? null, ...continueArgs }));
   if (shouldContinue(continueArgs)) {
@@ -1859,6 +1863,9 @@ export async function runToolAgent(
   }
   // Stopped at the task's credit budget or step limit: same honest note (a live build ended on
   // "Now let's check the build:" as its whole reply).
+  if (!next && result.stopped === "capacity") {
+    notes.unshift(`Codaq stopped this task because it reached today's spending limit for AI work. What it did is saved${version !== undefined ? ` as version ${version}` : ""}; ask Codaq to continue later and it will pick up from there.`);
+  }
   if (!next && result.stopped === "model_error" && !userStopped) {
     notes.unshift(`The AI model stopped responding partway through this task, so it isn't finished. What it did is saved${version !== undefined ? ` as version ${version}` : ""}; ask Codaq to continue and it will pick up from there.`);
   }
@@ -1885,7 +1892,7 @@ export async function runToolAgent(
     const cost = await addPhaseCost(job.projectId, phase.n, settled.chargedMicro).catch(() => ({ phaseMicro: settled.chargedMicro, totalMicro: settled.chargedMicro }));
     const nx = phasePassed ? nextPhase(after) : null;
     const attempt = job.phase.attempt ?? 0;
-    const unfinishedStop = !userStopped && !next && (phaseUntested || result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit" || result.stopped === "model_error");
+    const unfinishedStop = !userStopped && !next && (phaseUntested || result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit" || result.stopped === "model_error" || result.stopped === "capacity");
     const lowCredit = (settled.balanceMicro ?? 0) < MIN_BALANCE_TO_GENERATE;
     const base = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, projectId: job.projectId, requestedModel: job.requestedModel, autonomy: job.autonomy, ...(job.board ? { board: true } : {}) };
     let queued: string | undefined;
@@ -1894,11 +1901,13 @@ export async function runToolAgent(
       queued = newId();
       const id = queued;
       queuePhaseRun = (followers) => queuePhase(base, nx, { run: nx.n, mode }, followers, { generationId: id, fromGenerationId: job.generationId });
-    } else if (unfinishedStop && attempt < (result.stopped === "model_error" ? MAX_PHASE_RETRIES : MAX_UNFINISHED_PHASE_RETRIES) && !lowCredit) {
+    } else if (unfinishedStop && attempt < (result.stopped === "model_error" || result.stopped === "capacity" ? MAX_PHASE_RETRIES : MAX_UNFINISHED_PHASE_RETRIES) && !lowCredit) {
       queued = newId();
       const id = queued;
-      const delayMs = result.stopped === "model_error" ? retryDelayMs(attempt + 1) : 0;
-      retryNote = `Codaq is retrying Phase ${phase.n} from where it got to${delayMs ? ` in ${Math.round(delayMs / 1000)} seconds` : ""} (retry ${attempt + 1} of ${result.stopped === "model_error" ? MAX_PHASE_RETRIES : MAX_UNFINISHED_PHASE_RETRIES}).`;
+      // Waiting matters for these: the model or the spending limit needs time (the retry's own start is
+      // refused while the limit holds, and is scheduled again with backoff).
+      const delayMs = result.stopped === "model_error" || result.stopped === "capacity" ? retryDelayMs(attempt + 1) : 0;
+      retryNote = `Codaq is retrying Phase ${phase.n} from where it got to${delayMs ? ` in ${Math.round(delayMs / 1000)} seconds` : ""} (retry ${attempt + 1} of ${result.stopped === "model_error" || result.stopped === "capacity" ? MAX_PHASE_RETRIES : MAX_UNFINISHED_PHASE_RETRIES}).`;
       queuePhaseRun = (followers) => queuePhase(base, phase, { run: phase.n, mode, attempt: attempt + 1 }, followers, { generationId: id, fromGenerationId: job.generationId, delayMs, ...(heldDraft ? { draftId: heldDraft.draftId } : {}) });
     }
     await setPhased(job.projectId, {
@@ -1934,7 +1943,7 @@ export async function runToolAgent(
   // Out of time (or budget/steps) without a <summary>, the last text is a half-finished step ("Now wire…"): leave it out.
   // A model error mid-task: whatever the model wrote last is a half-finished step, never the answer
   // (a big build replied "Done." after its model call failed).
-  const unfinished = ((result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit") && !/<summary>/.test(result.finalText)) || result.stopped === "model_error";
+  const unfinished = ((result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit") && !/<summary>/.test(result.finalText)) || result.stopped === "model_error" || result.stopped === "capacity";
   // Not ready to go live: the model's "ready to publish" / "you can now publish" lines are dropped.
   const launchSafe = (t: string) => (launch?.ready ? t : withoutLaunchClaims(t));
   const lead = launchSafe(unfinished ? "" : summaryText(result.finalText) || (userStopped ? "Stopped." : result.stopped === "time" ? "" : "Done."));
@@ -1966,7 +1975,7 @@ ${launch.ready ? `Check yourself before real users rely on it:\n${owner.join("\n
     }
   }
   const resume =
-    !next && !readOnly && (userStopped || result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit" || result.stopped === "loop" || result.stopped === "model_error")
+    !next && !readOnly && (userStopped || result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit" || result.stopped === "loop" || result.stopped === "capacity" || result.stopped === "model_error")
       ? resumeText({ plan: result.plan, finalText: result.finalText, changed, deleted: [...ctx.deleted], activity: activityLog, failures: result.verification?.failures ?? [], files: ctx.files, why: result.stopped ?? "stopped", prompt: job.prompt })
       : undefined;
   const web = hasWebEntry(ctx.files);

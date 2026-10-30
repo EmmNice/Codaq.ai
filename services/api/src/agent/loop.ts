@@ -41,7 +41,8 @@ const COMPACT_TO_CHARS = 110_000;
 const SAME_FAILURE_WARN = 3;
 const SAME_FAILURE_STOP = 5;
 
-export type StopReason = "budget" | "time" | "limit" | "user" | "loop" | "model_error";
+/** capacity: the platform's daily spending limit was reached while the task ran. */
+export type StopReason = "budget" | "time" | "limit" | "user" | "loop" | "model_error" | "capacity";
 
 export interface ModelCall {
   model: string;
@@ -104,6 +105,11 @@ export interface LoopDeps {
   isCancelled: () => Promise<boolean>;
   /** Credit still available for model calls, in micro-USD (reservation minus other costs so far). */
   budgetMicro: () => number;
+  /**
+   * The platform's daily spending limit is reached: checked before every model call, and the task
+   * stops (no more AI work) instead of running on to the end of its reservation.
+   */
+  spendLimitReached?: () => Promise<boolean>;
   /** Markup rate this task reserved at; all model charges in the loop use it. Defaults to 3×. */
   rate?: MarkupRate;
   /** No new model turn starts after this (soft deadline). */
@@ -357,6 +363,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
   for (let turn = 0; turn < maxModelCalls; turn++) {
     if (await deps.isCancelled()) return done("user");
     if (Date.now() > Math.min(deps.deadline, hard)) return done("time", "The task ran out of time.");
+    if (await deps.spendLimitReached?.().catch(() => false)) return done("capacity", "Codaq's daily spending limit was reached.");
     const incoming = (await deps.pollMessages?.().catch(() => [])) ?? [];
     if (incoming.length) {
       const last = messages.at(-1);

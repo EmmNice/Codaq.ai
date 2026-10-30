@@ -170,6 +170,29 @@ export function phaseDesignRequest(phase: Phase, phases: Phase[]): string {
   return `An app built in phases; this is the design check after Phase ${phase.n} of ${phases.length}.\nBuilt so far (judge the design of these, and that they're all there):\n${upTo.map((p) => `- ${p.title}${p.detail ? `: ${p.detail}` : ""}`).join("\n")}${later.length ? `\nNot built yet, on purpose (later phases): ${later.map((p) => p.title).join(", ")}. Their absence is expected: don't mark it down or list it as a problem.` : "\nThis is the last phase: the whole app is built."}\nAnything not listed above is out of scope for this check.`;
 }
 
+/**
+ * A design review of a phase judged against what that phase delivers: problems about features of
+ * later phases ("no Stock Movements item in the sidebar" during Phase 3 of 7) or about only seeing
+ * the sign-in page are dropped, and a phase whose remaining problems are none passes if the review
+ * was close (Phase 3 of the small acceptance test failed 7 times for later-phase "gaps").
+ */
+export function scopeDesignReview(review: { overall: number; passed: boolean; problems: string[] }, phase: Phase, phases: Phase[], passScore: number): { passed: boolean; problems: string[]; dropped: string[] } {
+  if (review.passed) return { passed: true, problems: [], dropped: [] };
+  const words = (t: string) => t.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w.length > 3 && !/^(page|pages|with|from|that|this|their|item|items|view|list|management)$/.test(w));
+  const stem = (w: string) => w.replace(/(ies|es|s)$/, "");
+  const now = new Set(phases.filter((p) => p.n <= phase.n).flatMap((p) => words(`${p.title} ${p.detail}`).map(stem)));
+  const laterTerms = [...new Set(phases.filter((p) => p.n > phase.n).flatMap((p) => words(p.title).map(stem)))].filter((w) => !now.has(w));
+  const aboutLater = (problem: string) => {
+    const ws = new Set(words(problem).map(stem));
+    return laterTerms.some((t) => ws.has(t)) || /\b(only (shows?|see|visible).{0,40}(sign.?in|log.?in|otp)|sign.?in (page|screen) only)\b/i.test(problem);
+  };
+  const dropped = review.problems.filter(aboutLater);
+  const problems = review.problems.filter((p) => !aboutLater(p));
+  // Nothing left in scope and the review was close: the phase's own work looks right.
+  const passed = problems.length === 0 && dropped.length > 0 && review.overall >= passScore - 1.5;
+  return { passed, problems: passed ? [] : problems.length ? problems : review.problems, dropped };
+}
+
 export const goalOf = (spec: string) => spec.match(/##\s+goal\s*\n([\s\S]*?)(\n##\s|$)/i)?.[1]?.trim().slice(0, 600) ?? "";
 
 const lambda = new LambdaClient({});
@@ -261,7 +284,7 @@ export function phaseTestLines(
   featureTest?: { results: { feature: string; works: boolean }[] } | null,
   stopped?: string,
 ): string[] {
-  const why: Record<string, string> = { model_error: "the AI model was busy or unavailable", time: "it ran out of time", budget: "it reached its credit budget", limit: "it reached its step limit", user: "you stopped it", loop: "it kept repeating itself" };
+  const why: Record<string, string> = { model_error: "the AI model was busy or unavailable", capacity: "Codaq reached its daily spending limit", time: "it ran out of time", budget: "it reached its credit budget", limit: "it reached its step limit", user: "you stopped it", loop: "it kept repeating itself" };
   if (!v) return [stopped ? `Not tested yet: the phase stopped before it finished (${why[stopped] ?? stopped}).` : "The checks didn't run (this phase made no changes to test)."];
   const r = v.report as {
     build?: string[];

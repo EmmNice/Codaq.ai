@@ -5,7 +5,7 @@ vi.mock("../lib/live.js", () => ({ startLive: vi.fn() }));
 vi.mock("../lib/ws.js", () => ({ sendTo: vi.fn() }));
 vi.mock("../lib/env.js", () => ({ env: { tableName: "t", required: () => "fn" } }));
 
-const { costEstimate, goalOf, phaseDesignRequest, phaseRunBrief, phaseTestLines, phaseTestRequest, retryDelayMs } = await import("./phased.js");
+const { costEstimate, goalOf, phaseDesignRequest, phaseRunBrief, phaseTestLines, phaseTestRequest, retryDelayMs, scopeDesignReview } = await import("./phased.js");
 const { defaultPhases, estimateSize, initialSpec, markPhaseDone, parsePhases } = await import("@codaq/core");
 
 const spec = markPhaseDone(initialSpec("A clinic system for a small private clinic.", defaultPhases(estimateSize("Build a complete clinic management system with patients, appointments, billing, staff roles, and reports."))), 1);
@@ -63,5 +63,27 @@ describe("phase results and limits", () => {
     expect([1, 2, 3, 4, 5, 6].map(retryDelayMs)).toEqual([30_000, 60_000, 120_000, 240_000, 300_000, 300_000]);
     expect(costEstimate(6, 300_000_000).text).toMatch(/\$48\.00-\$120\.00 .*about 40% of your balance/);
     expect(costEstimate(6, 50_000_000).text).toMatch(/more than your balance/);
+  });
+});
+
+describe("design review scoped to the phase", () => {
+  const phases = [
+    { n: 1, title: "Foundation", detail: "sign-in, roles, app shell", done: true },
+    { n: 2, title: "Products", detail: "product catalogue", done: true },
+    { n: 3, title: "Suppliers", detail: "supplier directory", done: false },
+    { n: 4, title: "Stock movements", detail: "record stock in and out", done: false },
+    { n: 5, title: "Reports", detail: "sales and stock reports", done: false },
+  ];
+  it("drops problems about later phases and passes a close review", () => {
+    const r = scopeDesignReview({ overall: 7.0, passed: false, problems: ["The sidebar has no Stock Movements item.", "There is no Reports page yet."] }, phases[2]!, phases, 7.5);
+    expect(r).toMatchObject({ passed: true, problems: [], dropped: ["The sidebar has no Stock Movements item.", "There is no Reports page yet."] });
+  });
+  it("keeps problems about this phase's own work", () => {
+    const r = scopeDesignReview({ overall: 6.5, passed: false, problems: ["The supplier form overflows on mobile.", "No Reports page."] }, phases[2]!, phases, 7.5);
+    expect(r.passed).toBe(false);
+    expect(r.problems).toEqual(["The supplier form overflows on mobile."]);
+  });
+  it("doesn't pass a weak review just because problems were about later phases", () => {
+    expect(scopeDesignReview({ overall: 5.0, passed: false, problems: ["No Reports page."] }, phases[2]!, phases, 7.5).passed).toBe(false);
   });
 });
