@@ -163,4 +163,5 @@ export function initialSpec(goal: string, phases: { title: string; detail: strin
 }
 
 /** Typical cost of one phase (customer credit, µ$): used for the warning before a large build. */
-export const PHASE_COST_MICRO = { low: 2_000_000, high: 5_000_000 } as const;
+// Measured: a 6-phase clinic system cost $5.53-$30.29 per phase, $96 in total (lab, 2026-10-30).
+export const PHASE_COST_MICRO = { low: 8_000_000, high: 20_000_000 } as const;
