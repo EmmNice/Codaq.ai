@@ -12,7 +12,7 @@ import { customerSecurity } from "@codaq/core";
 import { wantsNoFileChanges, wantsDocsOnly, isDocsPath } from "../agent/scope.js";
 import { chargeUsage, refundUsage } from "../lib/ledger.js";
 import { isContinueRequest, isPaidPlan, listSpecs, SPEC_ROOT } from "@codaq/core";
-import { platformConfig } from "../lib/platform-config.js";
+import { platformConfig, spendLimitReached } from "../lib/platform-config.js";
 import { clipCharge, clipConfigured, clipSpec, generateClip, type CLIP_ASPECTS } from "../lib/video-clips.js";
 import { imageBlocks, type Attachment, type AttachmentInput } from "../lib/attachments.js";
 import { ConverseCommand, type ConverseCommandInput, type ConverseCommandOutput } from "@aws-sdk/client-bedrock-runtime";
@@ -1387,6 +1387,8 @@ export async function runToolAgent(
         // Verified finish (capability): the agent checks its own last change before the platform does.
         ...(capability("verifiedFinish") && !readOnly && !securityOnly && !specMode ? { beforeFinish: () => selfCheckPrompt(ctx) } : {}),
         isCancelled: () => stopRequested(),
+        // Free security fixes are Codaq's own spend; everything else stops at the platform limit.
+        ...(freeTask ? {} : { spendLimitReached: () => spendLimitReached(config.plan === "FREE") }),
         pollMessages,
         ...(board ? { maxRepairRounds: 3 } : {}),
         rate,
@@ -1705,6 +1707,9 @@ export async function runToolAgent(
   }
   // Stopped at the task's credit budget or step limit: same honest note (a live build ended on
   // "Now let's check the build:" as its whole reply).
+  if (!next && result.stopped === "capacity") {
+    notes.unshift(`Codaq stopped this task because it reached today's spending limit for AI work. What it did is saved${version !== undefined ? ` as version ${version}` : ""}; ask Codaq to continue later and it will pick up from there.`);
+  }
   if (!next && result.stopped === "model_error" && !userStopped) {
     notes.unshift(`The AI model stopped responding partway through this task, so it isn't finished. What it did is saved${version !== undefined ? ` as version ${version}` : ""}; ask Codaq to continue and it will pick up from there.`);
   }
@@ -1714,7 +1719,7 @@ export async function runToolAgent(
   // Out of time (or budget/steps) without a <summary>, the last text is a half-finished step ("Now wire…"): leave it out.
   // A model error mid-task: whatever the model wrote last is a half-finished step, never the answer
   // (a big build replied "Done." after its model call failed).
-  const unfinished = ((result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit") && !/<summary>/.test(result.finalText)) || result.stopped === "model_error";
+  const unfinished = ((result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit") && !/<summary>/.test(result.finalText)) || result.stopped === "model_error" || result.stopped === "capacity";
   const lead = unfinished ? "" : summaryText(result.finalText) || (userStopped ? "Stopped." : result.stopped === "time" ? "" : "Done.");
   // Verified finish: problems the final check still found are told plainly, not only in the checks panel.
   const stillFailing = capability("verifiedFinish") && !userStopped && !next ? stillFailingNote(result.verification?.ok === false ? result.verification.failures : [], lead) : null;
@@ -1738,7 +1743,7 @@ export async function runToolAgent(
     }
   }
   const resume =
-    !next && !readOnly && (userStopped || result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit" || result.stopped === "loop" || result.stopped === "model_error")
+    !next && !readOnly && (userStopped || result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit" || result.stopped === "loop" || result.stopped === "capacity" || result.stopped === "model_error")
       ? resumeText({ plan: result.plan, finalText: result.finalText, changed, deleted: [...ctx.deleted], activity: activityLog, failures: result.verification?.failures ?? [], files: ctx.files, why: result.stopped ?? "stopped", prompt: job.prompt })
       : undefined;
   const web = hasWebEntry(ctx.files);
