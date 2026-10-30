@@ -56,6 +56,15 @@ Because this branch auto-deploys to `CodaqDev`, every new capability is **off by
   acceptance tests pass and the owner approves.
 - **Don't contact AWS Support or request quota increases.** The owner handles AWS.
 
+## Phased-build acceptance owner (2026-10-30, from the project owner)
+
+- The owner assigned the phased-build acceptance tests (the small 3-phase test and the full clinic
+  build) to the Build Board agent, so one agent is responsible for verifying the whole process.
+  From 2026-10-30 11:20 UTC it holds the Lab test lock; the idle `phased-clinic` lock (no Lab
+  activity since about 09:45) was taken over. Don't start live runs on Lab, change Lab's
+  `CONFIG/PLATFORM` caps, or deploy `CodaqLab` while that lock is held by someone else.
+- Lab's daily cap was raised to $150 for these runs with the owner's approval.
+
 ## Waiting for a mobile OTA (2026-10-27)
 
 - Commit `8f0e94a` (model logos) shipped to `preview` on 2026-10-27 with commit `55db841` (workspace roles, design cards), update group `e4346e24-ba77-4a6c-b9ec-5f2ea8c8b386`. Production channel still waits for the owner.
