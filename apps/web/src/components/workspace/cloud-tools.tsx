@@ -77,6 +77,7 @@ export function CloudTools({
   };
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("publish");
   const [copied, setCopied] = useState(false);
+  const [launchReady, setLaunchReady] = useState(false);
   if (!open) return null;
 
   return (
@@ -141,11 +142,15 @@ export function CloudTools({
                   </div>
                 </div>
               )}
-              <button type="button" onClick={onPublish} disabled={publishing || project.fileCount === 0} className="btn-primary w-full py-2.5">
+              <LaunchChecklistCard projectId={project.projectId} version={project.version} onReady={setLaunchReady} />
+              <button type="button" onClick={onPublish} disabled={publishing || project.fileCount === 0} className={cn("w-full py-2.5", launchReady ? "btn-primary" : "btn-outline")}>
                 {publishing ? <Loader2 className="size-4 animate-spin" /> : <Rocket className="size-4" />}
-                {project.publishedUrl ? "Publish update" : "Publish"}
+                {launchReady ? (project.publishedUrl ? "Publish update" : "Publish") : project.publishedUrl ? "Publish update (test version)" : "Publish a test version"}
               </button>
-              <p className="text-xs text-slate">Published apps are public. Free SSL is included.</p>
+              <p className="text-xs text-slate">
+                Published apps are public. Free SSL is included.
+                {!launchReady && " Until the checklist passes, share it for testing only, not with real customers."}
+              </p>
               {unpublishError && <Alert>{unpublishError}</Alert>}
               {project.publishedUrl && can(project.role ?? "owner", "publish") && (
                 <button type="button" onClick={() => void unpublish()} disabled={unpublishing || publishing} className="btn-ghost w-full py-2 text-sm text-[#ffb3c1] hover:text-danger">
@@ -162,6 +167,71 @@ export function CloudTools({
           {tab === "rules" && <RulesPanel project={project} onSaved={onRulesSaved} />}
         </div>
       </aside>
+    </div>
+  );
+}
+
+interface LaunchItemView {
+  id: string;
+  level: "required" | "recommended" | "owner";
+  label: string;
+  status: "pass" | "fail" | "unknown";
+  detail?: string;
+}
+
+/**
+ * The go-live checklist: what has to be true before the app is ready for real users. Publishing
+ * stays possible (to share a test version), but it isn't presented as ready until nothing is open.
+ */
+function LaunchChecklistCard({ projectId, version, onReady }: { projectId: string; version?: number; onReady: (ready: boolean) => void }) {
+  const [data, setData] = useState<{ ready: boolean; headline: string; items: LaunchItemView[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api<{ ready: boolean; headline: string; items: LaunchItemView[] }>(`/projects/${projectId}/launch`).then(
+      (d) => {
+        if (!live) return;
+        setData(d);
+        onReady(d.ready);
+      },
+      (e) => live && setError((e as Error).message),
+    );
+    return () => {
+      live = false;
+    };
+  }, [projectId, version, onReady]);
+  if (error) return <p className="text-xs text-slate">The go-live checklist couldn&apos;t load: {error}</p>;
+  if (!data) return <p className="flex items-center gap-2 text-xs text-slate"><Loader2 className="size-3.5 animate-spin" /> Checking whether the app is ready to go live…</p>;
+  const group = (level: LaunchItemView["level"], title: string) => {
+    const items = data.items.filter((i) => i.level === level && (all || level === "owner" || i.status !== "pass"));
+    if (!items.length) return null;
+    return (
+      <div>
+        <p className="mb-1 text-[11px] font-medium tracking-wide text-slate uppercase">{title}</p>
+        <ul className="space-y-1.5">
+          {items.map((i) => (
+            <li key={i.id} className="flex items-start gap-2 text-xs">
+              {i.status === "pass" ? <Check className="mt-[1px] size-3.5 shrink-0 text-success" /> : i.status === "fail" ? <X className="mt-[1px] size-3.5 shrink-0 text-danger" /> : <span className="mt-[5px] size-2 shrink-0 rounded-full border border-slate" />}
+              <span className="text-white/85">
+                {i.label}
+                {i.detail && <span className="block text-slate">{i.detail}</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  };
+  return (
+    <div className={cn("space-y-3 rounded-xl border p-4", data.ready ? "border-success/30 bg-success/5" : "border-white/10 bg-white/[0.03]")} data-testid="launch-checklist">
+      <p className={cn("text-sm font-medium", data.ready ? "text-success" : "text-white")}>{data.headline}</p>
+      {group("required", data.ready ? "Required" : "Required before going live")}
+      {group("recommended", "Recommended")}
+      {group("owner", "Check yourself")}
+      <button type="button" onClick={() => setAll((v) => !v)} className="text-xs text-slate underline-offset-2 hover:text-white hover:underline">
+        {all ? "Hide passed checks" : `Show all checks (${data.items.filter((i) => i.status === "pass").length} passed)`}
+      </button>
     </div>
   );
 }

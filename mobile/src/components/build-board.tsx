@@ -543,6 +543,7 @@ function SummaryCard({ event: e, handlers }: { event: BuildEvent; handlers: Boar
   const s = e.details?.summary;
   const [showTests, setShowTests] = useState(false);
   if (!s) return null;
+  const launchReady = s.launch?.ready === true;
   const failing = s.tested.filter((x) => !x.ok).length;
   const head = (title: string) => <Text tone="slate" weight="500" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 4 }}>{title}</Text>;
   const list = (items: string[]) => (
@@ -602,11 +603,19 @@ function SummaryCard({ event: e, handlers }: { event: BuildEvent; handlers: Boar
             {list(s.limitations)}
           </View>
         ) : null}
+        {s.launch ? (
+          <View>
+            {head("Ready to go live?")}
+            <Text style={{ fontSize: 13, lineHeight: 19 }}>{s.launch.headline}</Text>
+            {list(s.launch.ready ? s.launch.owner : s.launch.open)}
+            {!s.launch.ready ? <Text tone="slate" style={{ fontSize: 12, marginTop: 4 }}>{"Ask Codaq “is it ready to go live?” to run the full checks, or to fix what’s open."}</Text> : null}
+          </View>
+        ) : null}
       </View>
-      {handlers.onPreview || handlers.onPublish || handlers.onContinue ? (
+      {handlers.onPreview || (handlers.onPublish && launchReady) || handlers.onContinue ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 14, paddingBottom: 14 }}>
           {handlers.onPreview ? <Button title="Preview" variant="outline" icon={<Eye size={14} color={t.white} />} onPress={handlers.onPreview} style={{ flexGrow: 1, minHeight: 40, paddingVertical: 6 }} textStyle={{ fontSize: 13 }} /> : null}
-          {handlers.onPublish ? <Button title="Publish" icon={<Rocket size={14} color="#fff" />} onPress={handlers.onPublish} style={{ flexGrow: 1, minHeight: 40, paddingVertical: 6 }} textStyle={{ fontSize: 13 }} /> : null}
+          {handlers.onPublish && launchReady ? <Button title="Publish" icon={<Rocket size={14} color="#fff" />} onPress={handlers.onPublish} style={{ flexGrow: 1, minHeight: 40, paddingVertical: 6 }} textStyle={{ fontSize: 13 }} /> : null}
           {handlers.onContinue ? <Button title="Continue editing" variant="ghost" icon={<Pencil size={14} color={t.white} />} onPress={handlers.onContinue} style={{ flexGrow: 1, minHeight: 40, paddingVertical: 6 }} textStyle={{ fontSize: 13 }} /> : null}
         </View>
       ) : null}

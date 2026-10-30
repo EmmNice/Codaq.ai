@@ -11,6 +11,8 @@ const VoiceBody = z.object({ audio: z.string().min(100).max(6_000_000), contentT
 
 const SpendingBody = z.object({ capUsd: z.number().positive().max(100_000).nullable(), warnAtPct: z.array(z.number().int().min(1).max(100)).max(10).optional(), maxConcurrent: z.number().int().min(1).max(50).nullable().optional() });
 import { getSecurityReport, listSecurityReports } from "../lib/security-reports.js";
+import { launchStatus } from "../agent/deployment-status.js";
+import { launchHeadline } from "@codaq/core";
 import { recordActivity } from "../lib/activity.js";
 import { audit } from "../lib/audit.js";
 import { listNotifications, markRead } from "../lib/notifications.js";
@@ -525,6 +527,14 @@ export const main = handler(async (event: AuthedEvent) => {
       const reports = await listSecurityReports(id!);
       const latest = reports[0] ? await getSecurityReport(id!, reports[0].projectVersion) : null;
       return json(200, { currentVersion: a.project.version, latest: customerSecurity(latest), history: reports.map((h) => customerSecurity(h)) });
+    }
+
+    case "GET /projects/{projectId}/launch": {
+      // The go-live checklist: what has to be true before the app is ready for real users.
+      const a = await projectAccess(me.sub, id!);
+      const files = await getFiles(a.ownerSub, id!);
+      const c = await launchStatus(id!, a.project, files);
+      return json(200, { ready: c.ready, headline: launchHeadline(c), items: c.items, version: a.project.version });
     }
 
     case "GET /projects/{projectId}/security/{version}": {

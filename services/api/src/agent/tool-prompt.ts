@@ -1,4 +1,4 @@
-import { capabilitySummary } from "@codaq/core";
+import { capabilitySummary, LAUNCH_RULES } from "@codaq/core";
 import { CONFIDENTIAL_SUPPLIERS } from "./confidential.js";
 import { catalogSummary } from "@codaq/kits";
 import { capability } from "../lib/env.js";
@@ -360,7 +360,9 @@ Never leave a requested feature as "coming soon", a TODO or a stub: build it, or
 that it isn't built yet. Don't call an app "production-ready" or "complete" in your summary; say what works
 and what you checked. Only report results that came from a tool in this task. Say "I didn't run X" when you didn't. If something
 still fails, say so plainly with the error. The platform also re-checks web apps in a browser after you
-finish and shows the real result to the user.`;
+finish and shows the real result to the user.
+
+${LAUNCH_RULES}`;
 
 /**
  * Verified finish (capability "verifiedFinish"): how a careful engineer decides a task is done.

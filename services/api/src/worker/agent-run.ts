@@ -77,7 +77,7 @@ import { vetDependencies, weeklyDownloads } from "../agent/packages.js";
 import type { BrowserReport, BrowserRequest } from "../agent/browser-check.js";
 import { plainToolNames, runAgentLoop, securityFixText, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
 import { featureFailures, testFeatures, TESTER_MODEL, type FeatureTestReport } from "../agent/feature-test.js";
-import { formatUsd, libraryNotes, rateForPlan, taskChanges } from "@codaq/core";
+import { formatUsd, launchHeadline, libraryNotes, rateForPlan, taskChanges, withoutLaunchClaims, type LaunchChecks } from "@codaq/core";
 import { toolAgentSystemPrompt } from "../agent/tool-prompt.js";
 import { gitCredential } from "../lib/git-auth.js";
 import { recordActivity } from "../lib/activity.js";
@@ -85,7 +85,7 @@ import { ByokError, byokConverse } from "../lib/byok-providers.js";
 import { clearKeyProblem, markKeyProblem } from "../lib/byok-store.js";
 import { notify } from "../lib/notifications.js";
 import { pushProjectToRepo } from "../lib/repo-link.js";
-import { deploymentStatusBlock, withStatus } from "../agent/deployment-status.js";
+import { deploymentStatusBlock, launchStatus, withStatus } from "../agent/deployment-status.js";
 import { matchTemplate } from "@codaq/kits";
 import { gateView, repairBrief, isBlocking, type GateFinding, type GateReport } from "@codaq/core";
 import { cachedInspector, securityGate } from "../security/gate.js";
@@ -217,6 +217,7 @@ export const DESIGN_REVIEW_MIN_CHANGED_LINES = 25;
 /** Tools after which the task's files may have changed (a checkpoint is due). */
 const FILE_CHANGING_TOOLS = new Set(["write_file", "edit_file", "delete_file", "rename_file", "add_module", "use_template", "provision_database"]);
 const PHASE_TEST_RESERVE_MS = 240_000;
+const LAUNCH_TEST_REQUEST = "Check this app is ready for real users: use every main feature end to end the way a real visitor would (sign up or sign in if it has accounts, the main tasks, forms, saving and seeing data again).";
 const hasWebEntry = (files: FileMap) => Boolean(buildApp(files, "preview").entry);
 const workspaceLanguage = (files: FileMap): "node" | "python" | "go" =>
   Object.keys(files).some((p) => p.endsWith("go.mod")) ? "go" : Object.keys(files).some((p) => p.endsWith("requirements.txt") || p.endsWith(".py")) ? "python" : "node";
@@ -871,6 +872,9 @@ export async function runToolAgent(
   }
   if (phasePlanning && !files[PHASED_SPEC]) await send(job.connectionId, { type: "notice", generationId: job.generationId, message: PHASED_ANNOUNCE });
   // "Add a section to the README. Don't change the app's code": notes and docs only, no app checks.
+  // "Is it ready to go live?" / "publish it": run the full checks, visitor feature test included, on
+  // the current app even with no edits, so the go-live checklist reflects the latest version.
+  const launchCheck = route.intent === "deploy" && hasWebEntry(startFiles);
   const docsOnly = !freeTask && !specMode && !job.securityFix && wantsDocsOnly(job.prompt);
   const ctx: ToolContext = {
     readOnly,
@@ -1132,7 +1136,7 @@ export async function runToolAgent(
     const report: Record<string, unknown> = {};
     // Nothing in the project changed and the task wasn't a fix: the app is exactly what the user
     // already had, so checking it would only push repair rounds (and edits) nobody asked for.
-    if ((ctx.changed.size === 0 && ctx.deleted.size === 0 && route.intent !== "debug" && route.intent !== "test" && !job.prompt.match(/\b(fix|bug|broken|error|not working)\b/i)) || readOnly || specMode || docsOnly) {
+    if ((ctx.changed.size === 0 && ctx.deleted.size === 0 && route.intent !== "debug" && route.intent !== "test" && !launchCheck && !job.prompt.match(/\b(fix|bug|broken|error|not working)\b/i)) || readOnly || specMode || docsOnly) {
       report.skipped = readOnly ? "read-only request" : specMode ? "spec only" : docsOnly ? "docs only" : "no project changes";
       return { ok: true, failures: [], report };
     }
@@ -1236,12 +1240,12 @@ export async function runToolAgent(
           // Feature test: a tester uses the app like a visitor and reports features that look done
           // but don't work. Only once the page is mechanically clean, at most twice per task.
           // Phased build: every phase is feature-tested, not just the first (later phases route as changes).
-          const wantsFeatureTest = !freeTask && !partialSpecTask && (Boolean(phase) || route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
+          const wantsFeatureTest = !freeTask && !partialSpecTask && (Boolean(phase) || launchCheck || route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
           if (failures.length === 0 && wantsFeatureTest && qa.runs < 2 && hard - Date.now() > 150_000) {
             qa.runs++;
             await onEvent({ kind: "verify", text: "Testing the app like a visitor (feature-test agent)" });
             await stream("Testing the features like a visitor would…\n");
-            const t = await testFeatures({ request: phase ? phaseTestRequest(goalOf(ctx.files[PHASED_SPEC] ?? files[PHASED_SPEC] ?? ""), phase, phases, ctx.files[PHASED_SPEC] ?? files[PHASED_SPEC] ?? "") : job.prompt, plan: planSteps, files: ctx.files, browser: (r) => browserCheck(r), rate, deadline: Math.min(hard - 120_000, Date.now() + 120_000) }).catch((e) => {
+            const t = await testFeatures({ request: phase ? phaseTestRequest(goalOf(ctx.files[PHASED_SPEC] ?? files[PHASED_SPEC] ?? ""), phase, phases, ctx.files[PHASED_SPEC] ?? files[PHASED_SPEC] ?? "") : launchCheck ? LAUNCH_TEST_REQUEST : job.prompt, plan: planSteps, files: ctx.files, browser: (r) => browserCheck(r), rate, deadline: Math.min(hard - 120_000, Date.now() + 120_000) }).catch((e) => {
               console.warn("feature test failed (not blocking)", e);
               return null;
             });
@@ -1734,6 +1738,33 @@ export async function runToolAgent(
     await saveSecurityReport(owner, job.projectId, version, { ...gate, findings: gate.findings.slice(0, 50) }, { stage: "build", autoFix }).catch((e) => console.warn("security report not saved", e));
   }
 
+  // Go-live checklist: the latest check results are saved for the version they ran on, so "is it
+  // ready to go live?" is answered from real checks on the latest version, never from one passing edit.
+  const checkedVersion = heldDraft ? undefined : version ?? (changed.length + ctx.deleted.size === 0 ? baseVersion : undefined);
+  const vr = result.verification?.report as { skipped?: string; build?: string[]; browser?: { rendered?: boolean; pageErrors?: string[]; mobileOverflowPx?: number }; backend?: { ran?: boolean; failures?: string[] } } | undefined;
+  const ranChecks = Boolean(vr && !vr.skipped);
+  const prevChecks = (project as { launchChecks?: LaunchChecks }).launchChecks;
+  const launchChecks: LaunchChecks | undefined =
+    checkedVersion === undefined || readOnly
+      ? undefined
+      : ranChecks
+        ? {
+            version: checkedVersion,
+            ...(vr!.build ? { build: vr!.build.length === 0 } : {}),
+            ...(vr!.browser ? { loads: vr!.browser.rendered !== false, runtimeErrors: vr!.browser.pageErrors?.length ?? 0, mobileFits: (vr!.browser.mobileOverflowPx ?? 0) <= 2 } : {}),
+            ...(qa.last ? { features: { passed: qa.last.results.filter((r) => r.works).length, total: qa.last.results.length, failing: qa.last.results.filter((r) => !r.works).map((r) => r.feature).slice(0, 5) } } : {}),
+            ...(vr!.backend?.ran ? { server: !vr!.backend.failures?.length } : {}),
+          }
+        : version !== undefined
+          ? { version } // changed without checks: nothing is verified for this version
+          : prevChecks;
+  if (launchChecks && launchChecks !== prevChecks) {
+    await ddb
+      .send(new UpdateCommand({ TableName: env.tableName, Key: keys.project(owner, job.projectId), UpdateExpression: "SET launchChecks = :c", ConditionExpression: "attribute_exists(PK)", ExpressionAttributeValues: { ":c": launchChecks } }))
+      .catch((e) => console.warn("launch checks not saved", (e as Error).message));
+  }
+  const launch = readOnly && !launchCheck ? null : await launchStatus(job.projectId, { ...project, version: checkedVersion ?? project.version, launchChecks: launchChecks ?? prevChecks }, ctx.files).catch(() => null);
+
   const notes = [
     userStopped
       ? version !== undefined
@@ -1869,7 +1900,15 @@ export async function runToolAgent(
   // A model error mid-task: whatever the model wrote last is a half-finished step, never the answer
   // (a big build replied "Done." after its model call failed).
   const unfinished = ((result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit") && !/<summary>/.test(result.finalText)) || result.stopped === "model_error";
-  const lead = unfinished ? "" : summaryText(result.finalText) || (userStopped ? "Stopped." : result.stopped === "time" ? "" : "Done.");
+  // Not ready to go live: the model's "ready to publish" / "you can now publish" lines are dropped.
+  const launchSafe = (t: string) => (launch?.ready ? t : withoutLaunchClaims(t));
+  const lead = launchSafe(unfinished ? "" : summaryText(result.finalText) || (userStopped ? "Stopped." : result.stopped === "time" ? "" : "Done."));
+  if (launchCheck && launch && !next) {
+    const open = launch.blockers.map((i) => `- ${i.label}${i.detail ? `: ${i.detail}` : ""}`);
+    const owner = launch.owner.map((i) => `- ${i.label}`);
+    notes.push(`**Go-live checklist.** ${launchHeadline(launch)}
+${launch.ready ? `Check yourself before real users rely on it:\n${owner.join("\n")}` : `Still needed:\n${open.join("\n")}`}`);
+  }
   // Verified finish: problems the final check still found are told plainly, not only in the checks panel.
   const stillFailing = capability("verifiedFinish") && !userStopped && !next ? stillFailingNote(result.verification?.ok === false ? result.verification.failures : [], lead) : null;
   // When the final check still fails, the reply leads with that, and the model's own "nothing left
@@ -1885,7 +1924,7 @@ export async function runToolAgent(
       else {
         const stopped = userStopped || Boolean(result.stopped && result.stopped !== "loop");
         await board.finishPlan(result.verification?.ok !== false, stopped);
-        await board.summary(unfinished ? "" : summaryText(result.finalText), { stopped: userStopped, limitations: [stillFailing ?? "", ...notes].filter(Boolean) });
+        await board.summary(unfinished ? "" : launchSafe(summaryText(result.finalText)), { stopped: userStopped, limitations: [stillFailing ?? "", ...notes].filter(Boolean), ...(launch ? { launch: { ready: launch.ready, headline: launchHeadline(launch), open: launch.blockers.map((i) => i.label).slice(0, 6), owner: launch.owner.map((i) => i.label) } } : {}) });
       }
     } catch (e) {
       console.warn("board summary not sent", (e as Error).message);

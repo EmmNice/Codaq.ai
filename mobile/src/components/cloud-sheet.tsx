@@ -476,6 +476,11 @@ function RulesTab({ projectId, owner, initial, onSaved }: { projectId: string; o
 function PublishTab({ projectId, owner, url, publishing, onPublish, onUnpublished }: { projectId: string; owner: boolean; url?: string; publishing: boolean; onPublish?: () => void; onUnpublished?: () => void }) {
   const t = useTheme();
   const [copied, setCopied] = useState(false);
+  const [launch, setLaunch] = useState<{ ready: boolean; headline: string; items: { id: string; level: string; label: string; status: string; detail?: string }[] } | null>(null);
+  useEffect(() => {
+    api<NonNullable<typeof launch>>(`/projects/${projectId}/launch`).then(setLaunch, () => setLaunch(null));
+  }, [projectId, publishing]);
+  const ready = launch?.ready === true;
   const unpublish = () =>
     showDialog("Unpublish this app?", `${url} stops working within a minute. Your project and its history stay. You can publish again any time, and it gets the same address.`, [
       { text: "Cancel", style: "cancel" },
@@ -509,8 +514,24 @@ function PublishTab({ projectId, owner, url, publishing, onPublish, onUnpublishe
           <Text tone="slate" style={{ fontSize: 13 }}>Not published yet.</Text>
         </View>
       )}
-      {onPublish ? <Button testID="publish-button" title={url ? "Publish update" : "Publish"} busy={publishing} icon={<Rocket size={16} color="#ffffff" />} onPress={onPublish} /> : null}
-      <Text tone="slate" style={{ fontSize: 12 }}>Published apps are public. Free SSL is included.</Text>
+      {launch ? (
+        <View testID="launch-checklist" style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: ready ? `${t.success}4d` : t.lineSoft, backgroundColor: ready ? `${t.success}0d` : t.obsidian, padding: 16, gap: 8 }}>
+          <Text weight="500" tone={ready ? "success" : undefined} style={{ fontSize: 14 }}>{launch.headline}</Text>
+          {launch.items
+            .filter((i) => i.level === "owner" || (i.level === "required" && i.status !== "pass"))
+            .map((i) => (
+              <View key={i.id} style={{ flexDirection: "row", gap: 8, alignItems: "flex-start" }}>
+                {i.status === "pass" ? <Check size={14} color={t.success} /> : i.status === "fail" ? <X size={14} color={t.dangerText} /> : <View style={{ width: 9, height: 9, marginTop: 3, borderRadius: 5, borderWidth: 1, borderColor: t.slate }} />}
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 13, lineHeight: 18 }}>{i.level === "owner" ? `Check yourself: ${i.label}` : i.label}</Text>
+                  {i.detail && i.level !== "owner" ? <Text tone="slate" style={{ fontSize: 12, lineHeight: 17 }}>{i.detail}</Text> : null}
+                </View>
+              </View>
+            ))}
+        </View>
+      ) : null}
+      {onPublish ? <Button testID="publish-button" variant={ready ? undefined : "outline"} title={ready ? (url ? "Publish update" : "Publish") : url ? "Publish update (test version)" : "Publish a test version"} busy={publishing} icon={<Rocket size={16} color={ready ? "#ffffff" : t.white} />} onPress={onPublish} /> : null}
+      <Text tone="slate" style={{ fontSize: 12 }}>Published apps are public. Free SSL is included.{ready ? "" : " Until the checklist passes, share it for testing only, not with real customers."}</Text>
       {url && owner ? <Button testID="unpublish-button" title="Unpublish" variant="ghost" disabled={publishing} textStyle={{ color: t.dangerText }} onPress={unpublish} /> : null}
     </View>
   );
