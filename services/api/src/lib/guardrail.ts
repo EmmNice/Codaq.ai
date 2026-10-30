@@ -1,5 +1,12 @@
-import { ApplyGuardrailCommand, type ApplyGuardrailCommandOutput } from "@aws-sdk/client-bedrock-runtime";
-import { bedrock } from "./bedrock.js";
+import { ApplyGuardrailCommand, BedrockRuntimeClient, type ApplyGuardrailCommandOutput } from "@aws-sdk/client-bedrock-runtime";
+
+/**
+ * The guardrail is a resource of the stack's own Region (AWS_REGION), not of BEDROCK_REGION: on
+ * lab and dev the models are called from another Region, and the guardrail looked up there
+ * "does not exist", so every check failed open (lab, 2026-10-30).
+ */
+let client: BedrockRuntimeClient | null = null;
+const bedrock = { send: (c: ApplyGuardrailCommand) => (client ??= new BedrockRuntimeClient({ maxAttempts: 2 })).send(c) };
 import { capability } from "./env.js";
 
 /** What to do with a user message after the Bedrock Guardrail has looked at it. */
