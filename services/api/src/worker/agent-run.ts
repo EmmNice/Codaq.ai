@@ -216,6 +216,7 @@ export function changedLines(before: Record<string, string>, after: Record<strin
 export const DESIGN_REVIEW_MIN_CHANGED_LINES = 25;
 /** Tools after which the task's files may have changed (a checkpoint is due). */
 const FILE_CHANGING_TOOLS = new Set(["write_file", "edit_file", "delete_file", "rename_file", "add_module", "use_template", "provision_database"]);
+const PHASE_TEST_RESERVE_MS = 240_000;
 const hasWebEntry = (files: FileMap) => Boolean(buildApp(files, "preview").entry);
 const workspaceLanguage = (files: FileMap): "node" | "python" | "go" =>
   Object.keys(files).some((p) => p.endsWith("go.mod")) ? "go" : Object.keys(files).some((p) => p.endsWith("requirements.txt") || p.endsWith(".py")) ? "python" : "node";
@@ -1234,7 +1235,8 @@ export async function runToolAgent(
 
           // Feature test: a tester uses the app like a visitor and reports features that look done
           // but don't work. Only once the page is mechanically clean, at most twice per task.
-          const wantsFeatureTest = !freeTask && !partialSpecTask && (route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
+          // Phased build: every phase is feature-tested, not just the first (later phases route as changes).
+          const wantsFeatureTest = !freeTask && !partialSpecTask && (Boolean(phase) || route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
           if (failures.length === 0 && wantsFeatureTest && qa.runs < 2 && hard - Date.now() > 150_000) {
             qa.runs++;
             await onEvent({ kind: "verify", text: "Testing the app like a visitor (feature-test agent)" });
@@ -1449,7 +1451,9 @@ export async function runToolAgent(
           recordMetered(job.sub, job.generationId, Math.min(reservedMicro, (lastModelCharge = modelCharge) + router.chargeMicro + review.chargeMicro + media.chargeMicro + (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0))),
         // The routing call is part of the bill, so it comes out of the task's budget too.
         budgetMicro: () => reservedMicro - router.chargeMicro - (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0) - review.chargeMicro - usedMicro(),
-        deadline: Math.min(startedAt + AGENT_DEADLINE_MS[complexity], hard),
+        // Phased build: stop new model turns early enough that the visitor feature test still fits
+        // (later clinic phases built until the gate's 150s floor and skipped the test).
+        deadline: Math.min(startedAt + AGENT_DEADLINE_MS[complexity], hard, phase ? hard - PHASE_TEST_RESERVE_MS : Number.POSITIVE_INFINITY),
         hardDeadline: hard,
         // Phased build: up to three fix attempts per phase before it stops and reports.
         ...(phase ? { maxRepairRounds: 3 } : {}),
@@ -1655,11 +1659,14 @@ export async function runToolAgent(
   let mergeConflicts: string[] = [];
   const userStopped = result.stopped === "user";
   // Phased build: a phase counts only when it finished and every check passed.
-  const phasePassed = Boolean(phase) && !result.stopped && result.verification?.ok === true;
+  // A web phase also needs a real visitor feature test: checks that skipped it don't count.
+  const featureTested = !hasWebEntry(ctx.files) || qa.last !== null;
+  const phaseUntested = Boolean(phase) && !result.stopped && result.verification?.ok === true && !featureTested;
+  const phasePassed = Boolean(phase) && !result.stopped && result.verification?.ok === true && featureTested;
   // A phase that didn't pass (failed checks, stopped, out of time) never replaces the working app
   // the finished phases built: its work is kept as a draft and the retry continues from there.
   const phaseHold = Boolean(phase) && !phasePassed && phases.some((p) => p.done) && changed.length + ctx.deleted.size > 0;
-  const phaseTests = phase ? phaseTestLines(result.verification ?? undefined, qa.last, result.stopped) : [];
+  const phaseTests = phase ? [...phaseTestLines(result.verification ?? undefined, qa.last, result.stopped), ...(phaseUntested ? ["Tested like a visitor: not yet (no time was left for the feature test), so the phase isn't marked done"] : [])] : [];
   const addSpecChange = () => {
     ctx.changed.add(PHASED_SPEC);
     if (!changed.includes(PHASED_SPEC)) changed.push(PHASED_SPEC);
@@ -1679,7 +1686,7 @@ export async function runToolAgent(
   // kept as a draft the user can keep fixing, apply anyway, or discard. (Off on dev/prod, so there
   // the result saves as a version as usual, below.)
   const decision = phaseHold
-    ? { hold: true, failures: (result.verification?.failures?.length ? result.verification.failures : [userStopped ? "you stopped the phase before it finished" : `the phase stopped before it finished (${result.stopped ?? "unknown"})`]).slice(0, 8) }
+    ? { hold: true, failures: (result.verification?.failures?.length ? result.verification.failures : [userStopped ? "you stopped the phase before it finished" : phaseUntested ? "the visitor feature test didn't run yet" : `the phase stopped before it finished (${result.stopped ?? "unknown"})`]).slice(0, 8) }
     : capability("safeDrafts") && !readOnly && !specMode && (changed.length || ctx.deleted.size) ? draftDecision({ startFiles, files: ctx.files, report: result.verification?.report, userStopped }) : { hold: false, failures: [] as string[] };
   let heldDraft: { draftId: string; failures: string[] } | null = null;
   if (decision.hold) {
@@ -1812,7 +1819,7 @@ export async function runToolAgent(
     const cost = await addPhaseCost(job.projectId, phase.n, settled.chargedMicro).catch(() => ({ phaseMicro: settled.chargedMicro, totalMicro: settled.chargedMicro }));
     const nx = phasePassed ? nextPhase(after) : null;
     const attempt = job.phase.attempt ?? 0;
-    const unfinishedStop = !userStopped && !next && (result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit" || result.stopped === "model_error");
+    const unfinishedStop = !userStopped && !next && (phaseUntested || result.stopped === "time" || result.stopped === "budget" || result.stopped === "limit" || result.stopped === "model_error");
     const lowCredit = (settled.balanceMicro ?? 0) < MIN_BALANCE_TO_GENERATE;
     const base = { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, projectId: job.projectId, requestedModel: job.requestedModel, autonomy: job.autonomy };
     let queued: string | undefined;
