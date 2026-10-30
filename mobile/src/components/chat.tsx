@@ -429,7 +429,7 @@ function AgentReply({
           )}
           {/* No file names or code in the conversation (Details and Code have them). */}
           {message && !board?.summary ? <View testID="chat-reply" collapsable={false}><Markdown text={message} /></View> : null}
-          {checks ? <BuildCheckBadge checks={checks} /> : null}
+          {checks?.build && !board?.summary ? <BuildCheckBadge checks={checks} /> : null}
           {checks?.featureTest?.results.length ? <FeatureTestBadge results={checks.featureTest.results} /> : null}
           {checks?.designs?.length ? <DesignsCard designs={checks.designs} /> : null}
           {security ? <SecurityBadge report={security} /> : null}
@@ -1012,11 +1012,13 @@ export function Chat({
             <VoiceButton disabled={busy} onText={(t) => setPrompt((v) => (v.trim() ? `${v.trim()} ${t}` : t))} />
             {busy ? (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                {/* With the Build Board, Stop lives in the now-doing bar above: one Stop button, not two. */}
                 {prompt.trim() ? (
                   <Pressable accessibilityRole="button" accessibilityLabel="Send to Codaq while it works" onPress={submit} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: t.pink, alignItems: "center", justifyContent: "center" }}>
                     <ArrowUp size={16} color="#fff" />
                   </Pressable>
                 ) : null}
+                {liveBoard ? null : (
                 <Pressable
                   testID="stop-button"
                   accessibilityRole="button"
@@ -1030,6 +1032,7 @@ export function Chat({
                   {stream?.stopping ? <ActivityIndicator size="small" color={t.white} /> : <CircleStop size={16} color={t.white} />}
                   <Text tone="white" style={{ fontSize: 13 }}>{stream?.stopping ? "Stopping…" : "Stop"}</Text>
                 </Pressable>
+                )}
               </View>
             ) : (
               <Pressable

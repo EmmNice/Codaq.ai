@@ -169,7 +169,7 @@ export async function readAttachments(atts: Attachment[], rate: MarkupRate, opts
             { image: { format: IMAGE_TYPES[a.contentType]!, source: { bytes: await (await s3.send(new GetObjectCommand({ Bucket: env.bucketName, Key: a.key }))).Body!.transformToByteArray() } } },
             { text: "Describe this image for a developer who can't see it: layout, every piece of visible text (quoted exactly), colours, UI elements, and anything that looks broken. No preamble." },
           ];
-    bedrock ??= new BedrockRuntimeClient({ maxAttempts: 3 });
+    bedrock ??= new BedrockRuntimeClient({ maxAttempts: 3, ...(process.env.BEDROCK_REGION ? { region: process.env.BEDROCK_REGION } : {}) });
     try {
       const r = await bedrock.send(new ConverseCommand({ modelId: VIDEO_MODEL, messages: [{ role: "user", content }], inferenceConfig: { maxTokens: 3000, temperature: 0.2 } }));
       const text = (r.output?.message?.content ?? []).map((c) => ("text" in c ? c.text : "")).join("").trim();

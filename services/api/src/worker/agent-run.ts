@@ -780,6 +780,7 @@ export async function runToolAgent(
     await send(job.connectionId, { type: "permission_resolved", generationId: job.generationId, requestId, decision });
     await board?.approvalResolved(requestId, decision, note).catch(() => undefined);
     // "Modify": not this way, but the user said how. The agent hears it before its next step.
+    if (note) ctx.reask?.add(req.key);
     if (note) pendingMessages.push({ id: newId(), text: `About "${req.title}": the user didn't approve it as asked and wants this instead: ${note}\nDo it their way (ask with request_permission again if their way still needs approval).` });
     await stream(`${decision === "approved" ? "+ Allowed" : "! Not allowed"}: ${req.title}\n`);
     return decision;
@@ -890,6 +891,7 @@ export async function runToolAgent(
     timeLeftMs: () => hard - Date.now(),
     startFiles,
     approve: (req) => approve(req),
+    reask: new Set(),
     popularity: weeklyDownloads,
     ask: (q) => ask(q),
     requestSecret,

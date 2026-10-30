@@ -79,6 +79,20 @@ describe("permission gate in tool execution", () => {
     expect(r.ok).toBe(true);
     expect("src/old.js" in c.files).toBe(false);
   });
+  it("after Modify, the user's own version of the step is asked about again, not refused", async () => {
+    const asked: string[] = [];
+    const reask = new Set<string>();
+    const answers: Decision[] = ["denied", "approved"];
+    const c = ctx({ ...start }, { startFiles: start, reask, approve: async (r) => (asked.push(r.title), reask.add(r.key), answers.shift()!) });
+    const r1 = await runTool("delete_file", { path: "src/old.js" }, c);
+    expect(r1.result.permission).toBe("modified");
+    expect(String(r1.result.error)).toMatch(/their way/);
+    // Modify isn't stored as a final no: the next try asks again (here the user approves).
+    reask.clear();
+    const r2 = await runTool("delete_file", { path: "src/old.js" }, c);
+    expect(asked).toHaveLength(2);
+    expect(r2.ok).toBe(true);
+  });
   it("request_permission and ask_user relay the user's answer", async () => {
     const c = ctx({}, { approve: async () => "denied", ask: async () => "Use Postgres" });
     expect((await runTool("request_permission", { action: "Remove the blog", reason: "unused" }, c)).result.approved).toBe(false);
