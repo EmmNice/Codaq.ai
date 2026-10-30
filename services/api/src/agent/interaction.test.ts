@@ -58,6 +58,12 @@ describe("sensitive-step detection", () => {
     expect((await assessRisk("run_command", { command: "npx prisma migrate reset --force" }, pc))?.kind).toBe("destructive-command");
     expect(await assessRisk("run_command", { command: "npm test" }, pc)).toBeNull();
   });
+  it("asks before renaming a migration the user already had, not other files", async () => {
+    const mig = { startFiles: { "server/db/migrations/001_foundation.sql": "CREATE INDEX IF NOT EXISTS users_role ON users (role);", "src/a.js": "x" }, files: {} };
+    expect((await assessRisk("rename_file", { from: "server/db/migrations/001_foundation.sql", to: "server/db/migrations/0301_foundation.sql" }, mig))?.kind).toBe("schema-change");
+    expect(await assessRisk("rename_file", { from: "src/a.js", to: "src/b.js" }, mig)).toBeNull();
+    expect(await assessRisk("rename_file", { from: "server/db/migrations/009_new.sql", to: "server/db/migrations/010_new.sql" }, mig)).toBeNull();
+  });
 });
 
 describe("permission gate in tool execution", () => {
