@@ -1,6 +1,6 @@
 /**
  * Stage config, baked in at build time from EXPO_PUBLIC_* (see .env.example). Values are the
- * same ones the web app gets from /config.json — take them from the stack outputs:
+ * same ones the web app gets from /config.json. Take them from the stack outputs:
  *   aws cloudformation describe-stacks --stack-name CodaqDev --query 'Stacks[0].Outputs'
  */
 export interface MobileConfig {

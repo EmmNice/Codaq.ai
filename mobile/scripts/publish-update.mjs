@@ -33,7 +33,7 @@ if (profile === "production") {
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("EXPO_PUBLIC_")));
 // CODAQ_PROFILE is deliberately NOT set: it changes app.config.js output, which is part of the
 // fingerprint (runtimeVersion). Updates must be published with the same config the builds used,
-// or they get a runtime no installed build has and are never delivered (2026-10-24).
+// or they get a runtime no installed build has and are never delivered.
 delete env.CODAQ_PROFILE;
 Object.assign(env, p.env ?? {}, { EXPO_NO_DOTENV: "1" });
 // The Expo access token: from the environment, else from AWS Secrets Manager (codaq/expo-token),

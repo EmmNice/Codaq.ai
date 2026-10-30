@@ -21,7 +21,7 @@ export const STAFF_ROLES = {
 } as const;
 
 /**
- * Staff identity for the Codaq Console — a separate user pool from customers.
+ * Staff identity for the Codaq Console, in a separate user pool from customers.
  *   - No self sign-up: staff are invited by an operator (see docs/OPERATIONS.md).
  *   - MFA (authenticator app) is mandatory.
  *   - Stronger password policy and short sessions.
