@@ -104,10 +104,20 @@ export async function send(connectionId: string, msg: ServerMessage): Promise<bo
   const results = await Promise.all(
     to.map(async (c) => {
       const delivered = await sendTo(c, msg);
-      if (!delivered) markGone(generationId, c);
+      if (!delivered) {
+        // A connection API Gateway calls gone gets nothing more from this task. Logged, so a client
+        // that missed the end of a task can be traced (eval board-gates "stuck", 2026-10-30).
+        console.log(JSON.stringify({ event: "WS_GONE", generationId, connectionId: c, type: msg.type }));
+        markGone(generationId, c);
+      }
       return delivered;
     }),
   );
+  // The end of a task: who it reached. A "done" that reached nobody is recovered by the clients'
+  // watchdog (they reload the saved task), but should be rare.
+  if (msg.type === "done" || msg.type === "error") {
+    console.log(JSON.stringify({ event: "WS_FINAL", generationId, type: msg.type, targets: to.length, delivered: results.filter(Boolean).length, origin: connectionId, originTargeted: to.includes(connectionId), bytes: JSON.stringify(msg).length }));
+  }
   await record(msg as { type: string; generationId: string }).catch((e) => console.warn("live record failed", (e as Error).name));
   return results.some(Boolean);
 }
