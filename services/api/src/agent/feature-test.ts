@@ -205,7 +205,8 @@ export async function testFeatures(input: {
           .filter((r) => r && typeof r.feature === "string")
           .slice(0, 8)
           .map((r) => ({ feature: String(r.feature).slice(0, 80), works: Boolean(r.works), evidence: String(r.evidence ?? "").slice(0, 240), ...(r.works ? {} : { problem: String(r.problem ?? r.evidence ?? "").slice(0, 240) }) }));
-        if (results.length) return { results, tries, usage: { ...usage, chargeMicro: charge.userChargeMicro, rawMicro: charge.rawCostMicro } } as FeatureTestReport;
+        const signedIn = results.find((r) => r.works && /sign.?in|log.?in|auth|otp|demo (owner|staff|admin|user)/i.test(r.feature) && tried.has(r.feature));
+        if (results.length) return { results, tries, ...(signedIn ? { signIn: tried.get(signedIn.feature) } : {}), usage: { ...usage, chargeMicro: charge.userChargeMicro, rawMicro: charge.rawCostMicro } } as FeatureTestReport;
       }
     }
   }
