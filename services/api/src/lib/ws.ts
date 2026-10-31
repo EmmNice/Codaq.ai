@@ -42,6 +42,8 @@ export type ServerMessage =
         stopDetail?: string;
       };
       intent?: string;
+      /** Phased build: this run was a phase (or the plan), its result and the project's progress. */
+      phase?: PhaseInfo;
     }
   | { type: "error"; generationId?: string; code: string; message: string; draftId?: string; balanceMicro?: number }
   | { type: "balance"; balanceMicro: number }
@@ -61,6 +63,9 @@ export type ServerMessage =
   /** The agent needs a secret (API key); the editor shows a secure box. The value goes back as {action:"secret"}. */
   | { type: "secret_request"; generationId: string; requestId: string; name: string; description: string; link?: string; expiresAt: string }
   | { type: "secret_resolved"; generationId: string; requestId: string; name: string; saved: boolean }
+  /** Ask first (capability askBusinessDetails): name, address, phone… with a countdown before placeholders. */
+  | { type: "details_request"; generationId: string; requestId: string; fields: { key: string; label: string; hint: string; value: string }[]; seconds: number; expiresAt: string }
+  | { type: "details_resolved"; generationId: string; requestId: string; outcome: "provided" | "skipped" | "timeout" }
   /** livePreview: the task's latest checkpoint builds; the editor fetches it (GET /projects/{id}/drafts/{draftId}). */
   | { type: "preview_ready"; generationId: string; draftId: string; seq: number }
   /** Answer to {action:"subscribe"}: the task running on the project, so far. */
@@ -81,12 +86,57 @@ export type ServerMessage =
   | { type: "idle"; projectId: string };
 
 /** One connection only (answers to the connection's own request). False when it is gone. */
+/** Phased build progress, sent with done (and saved on the generation). */
+export interface PhaseInfo {
+  kind: "plan" | "phase";
+  /** The phase this run built (absent for the plan). */
+  n?: number;
+  title?: string;
+  passed?: boolean;
+  total: number;
+  phases: { n: number; title: string; detail: string; done: boolean }[];
+  /** "Phase 3 of 6 in progress. Phases 1-2 done." */
+  status: string;
+  mode: "auto" | "ask";
+  /** The phase to build next (the editor offers it in "ask" mode; "auto" starts it). */
+  next?: { n: number; title: string };
+  /** Auto mode: the next phase (or a retry) has been queued as this generation. */
+  queued?: string;
+  /** Plain test results of this phase. */
+  tests?: string[];
+  costMicro?: number;
+  totalMicro?: number;
+  /** Before a large build: the expected cost range and its share of the balance. */
+  estimate?: { lowMicro: number; highMicro: number; text: string };
+}
+
+/** Pause before re-sending after a GoneException (a live connection can get one briefly). */
+export const GONE_RETRY_MS = 1_000;
+
 export async function sendTo(connectionId: string, msg: ServerMessage): Promise<boolean> {
+  // Background tasks (the Monitoring Agent) have no starting connection.
+  if (!connectionId) return false;
+  const post = () => api().send(new PostToConnectionCommand({ ConnectionId: connectionId, Data: Buffer.from(JSON.stringify(msg)) }));
+  const gone = (e: unknown) => (e as { name?: string }).name === "GoneException";
   try {
-    await api().send(new PostToConnectionCommand({ ConnectionId: connectionId, Data: Buffer.from(JSON.stringify(msg)) }));
+    await post();
     return true;
   } catch (e) {
-    if ((e as { name?: string }).name === "GoneException") return false;
+    if (!gone(e)) {
+      console.warn("ws send failed", e);
+      return true;
+    }
+  }
+  // API Gateway answered "gone" for a connection that was still open (live, small acceptance
+  // 2026-10-30: one 410 on a step, the same editor got the next part's "done" 9 minutes later),
+  // and a gone connection gets nothing more from the task. One retry tells a blip from a real close.
+  await new Promise((r) => setTimeout(r, GONE_RETRY_MS));
+  try {
+    await post();
+    console.log(JSON.stringify({ event: "WS_GONE_RECOVERED", connectionId, type: msg.type }));
+    return true;
+  } catch (e) {
+    if (gone(e)) return false;
     console.warn("ws send failed", e);
     return true;
   }
@@ -104,7 +154,7 @@ export async function send(connectionId: string, msg: ServerMessage): Promise<bo
   const results = await Promise.all(
     to.map(async (c) => {
       const delivered = await sendTo(c, msg);
-      if (!delivered) {
+      if (!delivered && c) {
         // A connection API Gateway calls gone gets nothing more from this task. Logged, so a client
         // that missed the end of a task can be traced (eval board-gates "stuck", 2026-10-30).
         console.log(JSON.stringify({ event: "WS_GONE", generationId, connectionId: c, type: msg.type }));

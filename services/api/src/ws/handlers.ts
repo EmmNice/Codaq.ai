@@ -11,12 +11,14 @@ import { ddb, newId, nowIso, ttlIn } from "../lib/db.js";
 import { env } from "../lib/env.js";
 import { getProfile } from "../lib/ledger.js";
 import { projectAccess } from "../lib/workspaces.js";
+import { setPhased } from "../worker/phased.js";
 import { can } from "@codaq/core";
 import { DAY, HOUR, hit, MINUTE, slidingHit } from "../lib/rate.js";
 import { getSecurityReport } from "../lib/security-reports.js";
 import { send, sendTo } from "../lib/ws.js";
 import { activeTask, attach, startLive } from "../lib/live.js";
-import { pendingSecretRequest, putDecision, putSteer, resolveSecretRequest, type SecretOutcome } from "../lib/interaction.js";
+import { holdDetails, pendingSecretRequest, putDecision, putDetails, putSteer, resolveSecretRequest, type SecretOutcome } from "../lib/interaction.js";
+import { cleanDetails } from "@codaq/core";
 import { MAX_VALUE, ProjectEnvError, setProjectVar } from "../lib/project-env.js";
 import { cancelKey, type GenerateJob } from "../worker/generate.js";
 import { isModelEnabled, platformConfig } from "../lib/platform-config.js";
@@ -65,6 +67,9 @@ export async function connect(event: ConnectEvent): Promise<APIGatewayProxyResul
 }
 
 export async function disconnect(event: APIGatewayProxyWebsocketEventV2): Promise<APIGatewayProxyResultV2> {
+  // Why API Gateway closed it (client close, idle timeout, 2-hour limit…), to trace dropped editors.
+  const rc = event.requestContext as { connectionId: string; disconnectStatusCode?: number; disconnectReason?: string; connectedAt?: number };
+  console.log(JSON.stringify({ event: "WS_DISCONNECT", connectionId: rc.connectionId, code: rc.disconnectStatusCode ?? null, reason: rc.disconnectReason ?? null, connectedForSec: rc.connectedAt ? Math.round((Date.now() - rc.connectedAt) / 1000) : null }));
   await ddb.send(new DeleteCommand({ TableName: env.tableName, Key: keys.connection(event.requestContext.connectionId) }));
   return ok;
 }
@@ -108,7 +113,11 @@ const Generate = z.object({
   board: z.boolean().optional(),
   /** Images/videos uploaded with POST /attachments (ids). */
   attachments: z.array(z.string().regex(/^[0-9a-f]{20}$/)).max(4).optional(),
+  /** Phased build: start (or continue with) phase `run` of the project's SPEC.md. */
+  phase: z.object({ run: z.number().int().min(1).max(20), mode: z.enum(["auto", "ask"]).default("ask") }).optional(),
 });
+/** Phased build: switch between auto-continue and asking after each phase (takes effect at the next phase boundary). */
+const PhaseMode = z.object({ action: z.literal("phase_mode"), projectId: z.string().min(1).max(64), mode: z.enum(["auto", "ask"]) });
 const Stop = z.object({ action: z.literal("stop"), generationId: z.string().min(1).max(64) });
 /** An editor opened (or came back to) a project: attach it to the task running there, if any. */
 const Subscribe = z.object({ action: z.literal("subscribe"), projectId: z.string().min(1).max(64) });
@@ -127,6 +136,16 @@ const BoardOp = z.discriminatedUnion("op", [
 ]);
 export const Board = z.object({ action: z.literal("board"), generationId: z.string().min(1).max(64), clientId: z.string().regex(/^[\w-]{4,64}$/), control: BoardOp });
 /** The user's answer to request_secret: the value (stored encrypted here, never sent to the worker) or null to skip. */
+/** Answer to a business-details request (brand name, address, phone…), or skip. */
+export const Details = z.object({
+  action: z.literal("details"),
+  generationId: z.string().min(1).max(64),
+  requestId: z.string().regex(/^[\w-]{4,64}$/),
+  values: z.record(z.string().max(40), z.string().max(300)).optional(),
+  skip: z.boolean().optional(),
+  /** The user started typing: hold the countdown (once, server-limited). */
+  hold: z.boolean().optional(),
+});
 export const Secret = z.object({
   action: z.literal("secret"),
   generationId: z.string().min(1).max(64),
@@ -266,6 +285,27 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
   const perm = Permission.safeParse(body);
   if (perm.success) {
     await putDecision(sub, perm.data.generationId, perm.data.requestId, perm.data.decision, perm.data.note);
+    return ok;
+  }
+  const phaseMode = PhaseMode.safeParse(body);
+  if (phaseMode.success) {
+    const role = await projectAccess(sub, phaseMode.data.projectId).then((a) => a.role).catch(() => null);
+    if (!role || !can(role, "edit")) {
+      await send(connectionId, { type: "error", code: "FORBIDDEN", message: "You can't change how this project is built." });
+      return ok;
+    }
+    await setPhased(phaseMode.data.projectId, { mode: phaseMode.data.mode });
+    await send(connectionId, { type: "notice", generationId: "", message: phaseMode.data.mode === "ask" ? "Codaq will stop after the phase it's on and ask before starting the next one." : "Codaq will carry on to the next phase on its own when each phase passes its tests." });
+    return ok;
+  }
+  const details = Details.safeParse(body);
+  if (details.success) {
+    if (details.data.hold) {
+      await holdDetails(sub, details.data.generationId, details.data.requestId);
+      return ok;
+    }
+    const values = cleanDetails(details.data.values ?? {});
+    await putDetails(sub, details.data.generationId, details.data.requestId, { values, skip: Boolean(details.data.skip) || Object.keys(values).length === 0 });
     return ok;
   }
   const secret = Secret.safeParse(body);
@@ -443,8 +483,11 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
     ...(req.specTask && !req.spec && !req.securityFix && !req.fixError ? { specTask: true } : {}),
     ...(req.securityFix ? { securityFix: true, model: "auto" } : {}),
     ...(req.draftId && !req.securityFix ? { draftId: req.draftId } : {}),
+    ...(req.phase && !req.securityFix && !req.fixError ? { phase: { run: req.phase.run, mode: req.phase.mode } } : {}),
     ...(req.board ? { board: true } : {}),
   };
+  // Phased build: starting a phase is the user choosing auto-continue or ask-after-each-phase.
+  if (job.phase) await setPhased(req.projectId, { mode: job.phase.mode }).catch(() => undefined);
   if (masked.found) await send(connectionId, { type: "notice", generationId: job.generationId, message: SECRET_REMOVED_MESSAGE });
   // So an editor that leaves and comes back (or another tab) can follow the task (lib/live.ts).
   await startLive({ generationId: job.generationId, projectId: req.projectId, sub, prompt: req.securityFix ? "Fix the security problems found by the security check." : req.prompt, connectionId }).catch((e) =>

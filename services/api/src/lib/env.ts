@@ -158,10 +158,14 @@ export type Capability =
   | "liveEdits"
   | "livePreview"
   | "webTools"
-  | "buildBoard";
+  | "buildBoard"
+  | "phasedBuild"
+  | "strictWrites"
+  | "askBusinessDetails"
+  | "monitoringAgent";
 
 /** Capabilities the web app needs to know about (returned by GET /me). */
-export const CLIENT_CAPABILITIES = ["visualEditor", "figmaImport", "safeDrafts", "liveEdits", "livePreview", "buildBoard"] as const satisfies readonly Capability[];
+export const CLIENT_CAPABILITIES = ["visualEditor", "figmaImport", "safeDrafts", "liveEdits", "livePreview", "buildBoard", "phasedBuild", "monitoringAgent"] as const satisfies readonly Capability[];
 
 /** Capabilities enabled on this stage (infra/config/stages.ts). Off unless explicitly listed. */
 export function capability(name: Capability): boolean {

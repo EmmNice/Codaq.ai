@@ -7,7 +7,7 @@
  * degrades to "unknown".
  */
 import { GetCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
-import { scanFiles } from "@codaq/core";
+import { launchChecklist, launchChecklistText, scanFiles, type LaunchChecklist, type LaunchChecks } from "@codaq/core";
 import { requiredEnvVars } from "../deploy/env-vars.js";
 import { hasBuildScript } from "../deploy/providers.js";
 import { getAppDatabase } from "../lib/app-db.js";
@@ -21,6 +21,30 @@ interface ProjectState {
   publishedVersion?: number;
   deployments?: Record<string, { url?: string; mode?: string; deployedAt?: string; note?: string }>;
   importedFrom?: { host?: string; repo?: string; ref?: string; pullRequestUrl?: string };
+  /** The latest results of Codaq's automatic checks (saved by the worker after each task). */
+  launchChecks?: LaunchChecks;
+}
+
+/**
+ * The go-live checklist for a project, from its files, its latest check results and the keys and
+ * database it has. The one answer to "is this app ready for real users?".
+ */
+export async function launchStatus(projectId: string, project: unknown, files: Record<string, string>, have?: { envKeys?: string[] | null; database?: boolean }): Promise<LaunchChecklist> {
+  const p = (project ?? {}) as ProjectState;
+  const [envKeys, database] = await Promise.all([
+    have?.envKeys !== undefined ? have.envKeys : safe(ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `PROJECT#${projectId}`, SK: "ENV" } })).then((r) => (r.Item?.keys as string[] | undefined) ?? []), null),
+    have?.database !== undefined ? have.database : safe(getAppDatabase(projectId).then(Boolean), false),
+  ]);
+  const required = requiredEnvVars(files).map((r) => r.key);
+  const blocking = scanFiles(files).filter((f) => f.severity === "HIGH").length;
+  return launchChecklist({
+    files,
+    version: p.version,
+    checks: p.launchChecks ?? null,
+    securityBlocking: blocking,
+    ...(envKeys ? { missingEnv: required.filter((k) => !envKeys.includes(k)) } : {}),
+    database: database || Boolean(envKeys?.includes("DATABASE_URL")),
+  });
 }
 
 const LABEL: Record<string, string> = { vercel: "Vercel", netlify: "Netlify", railway: "Railway", github: "GitHub", gitlab: "GitLab" };
@@ -118,11 +142,13 @@ export async function deploymentStatusBlock(sub: string, projectId: string, proj
     if (!Object.keys(files).some((f) => /^readme(\.\w+)?$/i.test(f))) gaps.push("no README with run/deploy steps");
     const behind = p.publishedUrl && p.version !== undefined && p.publishedVersion !== undefined && p.version > p.publishedVersion;
     if (behind) gaps.push("the live app is behind the latest edits");
-    lines.push(gaps.length ? `- Production readiness: NOT READY — ${gaps.join("; ")}.` : "- Production readiness: no blockers found by Codaq's automatic checks (build, security scan, environment variables).");
+    if (gaps.length) lines.push(`- Deploy prep gaps: ${gaps.join("; ")}.`);
+    // The go-live checklist decides whether the app is ready for real users (not a passing build).
+    lines.push(launchChecklistText(await launchStatus(projectId, project, files, { envKeys: envItem, database: db })));
 
     lines.push(
       "- Ways to go live: (1) Codaq hosting via the Publish button (web apps); (2) one-click deploy to the user's Vercel, Netlify or Railway account via Deploy; (3) ANY other cloud the user prefers (AWS, Google Cloud, Azure, Render, Fly.io, Cloudflare, DigitalOcean, Heroku…): you add the deployment config files for that platform (e.g. Dockerfile, render.yaml, fly.toml, wrangler.toml, app.yaml, Procfile, a GitHub Actions workflow) and give exact step-by-step commands; the user runs them with their own account.",
-      "When the user asks about going live, production, a domain or hosting, or when this status shows the project is NOT READY and they want to ship: say plainly where the project stands, offer to fix the gaps (run prepare_deployment first), ask which cloud they want if they haven't said, then prepare it for that cloud. Never claim a deploy or domain exists unless it is listed above.",
+      "When the user asks about going live, production, a domain or hosting, or when the go-live checklist is NOT READY and they want to ship: say plainly that it isn't ready yet and which required items are open, offer to fix the gaps (run prepare_deployment first), ask which cloud they want if they haven't said, then prepare it for that cloud. Never claim a deploy or domain exists unless it is listed above.",
     );
     return lines.join("\n");
   } catch (e) {

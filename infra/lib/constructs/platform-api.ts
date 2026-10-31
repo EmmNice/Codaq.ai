@@ -98,7 +98,7 @@ export class PlatformApi extends Construct {
   constructor(scope: Construct, id: string, props: PlatformApiProps) {
     super(scope, id);
     const { config, table } = props;
-    const fn = (name: string, entry: string, handler: string, extra: Partial<{ timeout: Duration; memorySize: number }> = {}) =>
+    const fn = (name: string, entry: string, handler: string, extra: Partial<{ timeout: Duration; memorySize: number; allowRecursion: boolean }> = {}) =>
       new ServiceFunction(this, name, { config, table, entry, handler, ...extra });
     const cognitoEnv = { USER_POOL_ID: props.userPool.userPoolId, USER_POOL_CLIENT_ID: props.webClient.userPoolClientId };
 
@@ -175,6 +175,7 @@ export class PlatformApi extends Construct {
     route("/projects/{projectId}/drafts/{draftId}", apigw.HttpMethod.DELETE, appInt);
     route("/projects/{projectId}/drafts/{draftId}/apply", apigw.HttpMethod.POST, appInt);
     route("/projects/{projectId}/security", apigw.HttpMethod.GET, appInt);
+    route("/projects/{projectId}/launch", apigw.HttpMethod.GET, appInt);
     route("/projects/{projectId}/database", apigw.HttpMethod.GET, appInt);
     route("/projects/{projectId}/changes/{generationId}", apigw.HttpMethod.GET, appInt);
     route("/projects/{projectId}/security/{version}", apigw.HttpMethod.GET, appInt);
@@ -311,7 +312,7 @@ export class PlatformApi extends Construct {
 
     // ── Generation worker ─────────────────────────────────────────────────────
     // Timeout and agent deadlines both come from @codaq/core (limits.ts), so they can't drift apart.
-    const worker = fn("Worker", "worker/generate.ts", "main", { timeout: Duration.seconds(WORKER_TIMEOUT_SECONDS), memorySize: 1024 })
+    const worker = fn("Worker", "worker/generate.ts", "main", { timeout: Duration.seconds(WORKER_TIMEOUT_SECONDS), memorySize: 1024, allowRecursion: true })
       .addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName, SECRETS_KEY_ID: props.userSecretsKey.keyArn, ...gitEnv });
     // Long tasks: a part that runs out of time starts the next part itself (worker/handoff.ts). By
     // name, so the function doesn't depend on its own ARN.
@@ -422,6 +423,11 @@ export class PlatformApi extends Construct {
       const assets = new GeneratedAssets(this, "GeneratedAssets", config);
       assets.bucket.grantPut(worker);
       worker.addEnvironments({ ASSETS_BUCKET: assets.bucket.bucketName, ASSETS_BASE_URL: assets.baseUrl, IMAGE_REGION: IMAGE_MODEL_REGION });
+      // Figma import copies a design's photos here (Figma's own image links expire).
+      if (config.capabilities?.figmaImport) {
+        assets.bucket.grantPut(importFn);
+        importFn.addEnvironments({ ASSETS_BUCKET: assets.bucket.bucketName, ASSETS_BASE_URL: assets.baseUrl });
+      }
       worker.addToRolePolicy(
         new iam.PolicyStatement({
           actions: ["bedrock:InvokeModel"],
@@ -464,6 +470,19 @@ export class PlatformApi extends Construct {
     for (const f of [worker, wsMessage, workerFailure]) {
       f.addEnvironment("WS_ENDPOINT", callbackUrl);
       wsStage.grantManagementApiAccess(f);
+    }
+
+    // ── Monitoring Agent: fixes errors in published apps (capability monitoringAgent) ───
+    // Auto-publish runs in the worker, with the same checks as the Publish button.
+    worker.addEnvironments({ APPS_BUCKET_NAME: props.appsBucket.bucketName, APPS_BASE_URL: props.appsBaseUrl });
+    props.appsBucket.grantPut(worker);
+    if (config.capabilities?.monitoringAgent) {
+      const monitoring = fn("Monitoring", "jobs/monitoring.ts", "main", { timeout: Duration.minutes(4) }).addEnvironments({ WORKER_FUNCTION_NAME: worker.functionName });
+      worker.grantInvoke(monitoring);
+      new events.Rule(this, "MonitoringSchedule", {
+        schedule: events.Schedule.rate(Duration.minutes(5)),
+        targets: [new targets.LambdaFunction(monitoring, { retryAttempts: 0 })],
+      });
     }
 
     // ── Maintenance: settle orphaned reservations, prune expired IP blocks ───

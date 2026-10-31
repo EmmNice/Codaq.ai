@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentRef, type React
 import { ActivityIndicator, Image, KeyboardAvoidingView, type NativeScrollEvent, type NativeSyntheticEvent, Linking, Modal, Pressable, ScrollView, Share, TextInput, View, type ScrollViewInstance } from "react-native";
 import * as WebBrowser from "expo-web-browser";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { projectsApi, type BuildChecks, type Generation, type SecurityReport } from "@/lib/api";
+import { projectsApi, type BuildChecks, type Generation, type PhaseInfo, type SecurityReport } from "@/lib/api";
 import { config } from "@/lib/config";
 import { useSession } from "@/lib/session";
 import { VoiceButton } from "@/components/voice-button";
@@ -300,6 +300,61 @@ function PlanCard({ plan, onBuild, onEdit, editable }: { plan: string; onBuild?:
   );
 }
 
+/** Phased build: the plan (Start, auto-continue or ask after each phase, Edit) or a phase's progress. */
+function PhaseCard({ info, latest, busy, onStart, onEditPlan, onPauseAfter }: { info: PhaseInfo; latest: boolean; busy: boolean; onStart?: (run: number, mode: "auto" | "ask") => void; onEditPlan?: () => void; onPauseAfter?: () => void }) {
+  const t = useTheme();
+  const [mode, setMode] = useState<"auto" | "ask">(info.mode ?? "auto");
+  const allDone = info.phases.length > 0 && info.phases.every((p) => p.done);
+  const runningNext = info.queued && info.next ? info.next.n : undefined;
+  const usd = (m?: number) => `$${((m ?? 0) / 1e6).toFixed(2)}`;
+  return (
+    <View testID={info.kind === "plan" ? "phase-plan" : "phase-progress"} style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: t.line, backgroundColor: t.fill, overflow: "hidden" }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: t.lineSoft }}>
+        <ClipboardList size={14} color={t.pink} />
+        <Text tone="slate2" weight="500" style={{ fontSize: 12 }}>{info.kind === "plan" ? "Phased build" : `Phase ${info.n} of ${info.total}`}</Text>
+        <Text testID="phase-status" tone="slate" numberOfLines={2} style={{ fontSize: 11, flex: 1, textAlign: "right" }}>{info.status}</Text>
+      </View>
+      <View style={{ paddingHorizontal: 14, paddingVertical: 10, gap: 6 }}>
+        {info.phases.map((p) => {
+          const running = runningNext === p.n && !p.done;
+          const failed = info.kind === "phase" && info.n === p.n && info.passed === false && !p.done;
+          return (
+            <View key={p.n} style={{ flexDirection: "row", gap: 8, alignItems: "flex-start" }}>
+              {p.done ? <CircleCheck size={14} color={t.success} style={{ marginTop: 2 }} /> : running ? <ActivityIndicator size="small" color={t.pink} style={{ width: 14, height: 14, transform: [{ scale: 0.7 }] }} /> : failed ? <CircleX size={14} color={t.warning} style={{ marginTop: 2 }} /> : <View style={{ width: 14, height: 14, marginTop: 2, borderRadius: 7, borderWidth: 1, borderColor: t.slate }} />}
+              <Text style={{ fontSize: 13, lineHeight: 18, flex: 1 }}>
+                <Text weight="600" tone="white" style={{ fontSize: 13 }}>{`${p.n}. ${p.title}`}</Text>
+                {p.detail ? <Text tone="slate" style={{ fontSize: 13 }}>{` — ${p.detail}`}</Text> : null}
+              </Text>
+            </View>
+          );
+        })}
+        {info.kind === "plan" && info.estimate ? <Text tone="slate2" style={{ fontSize: 12, marginTop: 4 }}>{info.estimate.text}</Text> : null}
+        {info.kind === "phase" && info.costMicro !== undefined ? <Text tone="slate" style={{ fontSize: 11, marginTop: 4 }}>{`This phase ${usd(info.costMicro)} · project so far ${usd(info.totalMicro)}`}</Text> : null}
+      </View>
+      {latest && !busy && !allDone && info.next && onStart ? (
+        <View style={{ paddingHorizontal: 14, paddingBottom: 12, gap: 10 }}>
+          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+            {(["auto", "ask"] as const).map((m) => (
+              <Pressable key={m} accessibilityRole="radio" accessibilityState={{ checked: mode === m }} onPress={() => setMode(m)} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 6, paddingHorizontal: 10, borderRadius: radius.full, borderWidth: 1, borderColor: mode === m ? t.pink : t.line, backgroundColor: mode === m ? t.pinkTint : "transparent" }}>
+                <Text tone={mode === m ? "white" : "slate2"} style={{ fontSize: 12 }}>{m === "auto" ? "Auto-continue" : "Ask me after each phase"}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+            <Button testID="phase-start" title={info.kind === "plan" ? "Start building" : info.passed === false ? `Retry Phase ${info.next.n}` : `Continue to Phase ${info.next.n}`} icon={<Hammer size={14} color="#fff" />} onPress={() => onStart(info.next!.n, mode)} style={{ minHeight: 36, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} />
+            {onEditPlan ? <Button title="Edit the plan" variant="outline" onPress={onEditPlan} style={{ minHeight: 36, paddingVertical: 6 }} textStyle={{ fontSize: 12 }} /> : null}
+          </View>
+        </View>
+      ) : null}
+      {latest && busy && info.queued && onPauseAfter ? (
+        <View style={{ paddingHorizontal: 14, paddingBottom: 12 }}>
+          <Button title="Pause after this phase" variant="outline" icon={<CircleStop size={14} color={t.slate2} />} onPress={onPauseAfter} style={{ minHeight: 34, paddingVertical: 6, alignSelf: "flex-start" }} textStyle={{ fontSize: 12 }} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 function AgentReply({
   live,
   status,
@@ -530,6 +585,8 @@ export function Chat({
   pendingPrompt,
   onPickRepo,
   onBuildPlan,
+  onPhaseStart,
+  onPhaseMode,
   projectId,
   onStillBroken,
   specs = [],
@@ -588,6 +645,10 @@ export function Chat({
   onPickRepo?: () => void;
   /** "Build this plan" on a Plan-mode reply. */
   onBuildPlan?: (plan: Generation, steps?: string[]) => void;
+  /** Phased build: start, continue or retry phase `run` (auto-continue or ask after each phase). */
+  onPhaseStart?: (run: number, mode: "auto" | "ask") => void;
+  /** Phased build: switch the next phase boundary between auto and ask. */
+  onPhaseMode?: (mode: "auto" | "ask") => void;
   /** Enables Details (steps and changes) on finished tasks. */
   projectId?: string;
   /** After a bug fix: "Still broken" sends Codaq back to find the real cause. */
@@ -775,6 +836,9 @@ export function Chat({
                 footer={<ReplyFooter g={g} onDetails={projectId && ((g.files ?? []).length > 0 || (g.steps?.length ?? 0) > 0) ? () => setDetails(g) : undefined} onRestore={onRestore && gi < generations.length - 1 && g.version && !stream ? () => onRestore(g) : undefined} />}
               />
               )}
+              {g.phase && (g.intent === "phase-plan" || g.intent === "phase") ? (
+                <PhaseCard info={g.phase} latest={gi === generations.length - 1} busy={Boolean(stream)} onStart={canBuild && onPhaseStart ? onPhaseStart : undefined} onEditPlan={() => setPrompt("Change the phase plan: ")} onPauseAfter={onPhaseMode ? () => onPhaseMode("ask") : undefined} />
+              ) : null}
               {g.intent === "spec"
                 ? (() => {
                     const spec = specs.find((s) => s.name === specOfPaths(g.files ?? []));

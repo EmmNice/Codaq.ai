@@ -16,7 +16,8 @@ import { zipSync, strToU8 } from "fflate";
 import { cn, LogoMark, Select, Spinner } from "@codaq/ui";
 import { CreditBadge } from "@/components/app/credit-badge";
 import { useSession } from "@/components/app/session";
-import { AgentPanel, type Notice, type PendingPermission, type PendingQuestion, type PendingSecret, type SteerItem, type StreamState } from "@/components/workspace/agent-panel";
+import { AgentPanel, type Notice, type PendingDetails, type PendingPermission, type PendingQuestion, type PendingSecret, type SteerItem, type StreamState } from "@/components/workspace/agent-panel";
+import { BusinessBanner } from "@/components/workspace/business-banner";
 import { useAutonomy, useAutonomyChosen, useAutoPreview, useModelChoice, usePlanDefault, useSendBehavior } from "@/lib/agent-prefs";
 import { chooseAutonomy } from "@/components/app/autonomy-choice";
 import dynamic from "next/dynamic";
@@ -43,7 +44,7 @@ type FileMap = Record<string, string>;
 /** What a message asks for: a build (false), a plan (true), a spec, or running a spec's task(s). */
 type SendKind = boolean | "spec" | "specTask";
 /** safeDrafts: "Keep fixing" a draft (the task starts from its files). */
-type SendOpts = { draftId?: string; /** "Build this plan" with the steps the user edited. */ planSteps?: string[] };
+type SendOpts = { draftId?: string; /** "Build this plan" with the steps the user edited. */ planSteps?: string[]; phase?: { run: number; mode: "auto" | "ask" } };
 type Tab = "preview" | "code" | "console";
 /** On phones only one panel is visible at a time; "chat" is the agent conversation. */
 type MobilePane = "chat" | Tab;
@@ -114,6 +115,7 @@ function Workspace() {
   const steersRef = useRef<SteerItem[]>([]);
   const [permission, setPermission] = useState<PendingPermission | null>(null);
   const [question, setQuestion] = useState<PendingQuestion | null>(null);
+  const [bizDetails, setBizDetails] = useState<PendingDetails | null>(null);
   const [secret, setSecret] = useState<PendingSecret | null>(null);
   const [autonomy, setAutonomy] = useAutonomy();
   const autonomyRef = useRef(autonomy);
@@ -263,14 +265,15 @@ function Workspace() {
       const mode = m.mode ?? cur?.mode;
       const base = cur ?? emptyStream(m.prompt, m.generationId);
       if (mode === "chat") {
-        updateStream({ ...base, generationId: m.generationId, stage: "generating", mode, modelLabel: m.modelLabel ?? base.modelLabel, message: streamText.current });
+        updateStream({ ...base, prompt: m.prompt || base.prompt, generationId: m.generationId, stage: "generating", mode, modelLabel: m.modelLabel ?? base.modelLabel, message: streamText.current });
       } else {
         const parsed = liveParse(streamText.current);
-        updateStream({ ...base, generationId: m.generationId, stage: m.stage === "routing" ? "routing" : "generating", mode, modelLabel: m.modelLabel ?? base.modelLabel, plan: parsed.plan, message: parsed.message, summarizing: parsed.summarizing, timeline: m.timeline && m.timeline.length >= (base.timeline?.length ?? 0) ? m.timeline : (base.timeline ?? []) });
+        updateStream({ ...base, prompt: m.prompt || base.prompt, generationId: m.generationId, stage: m.stage === "routing" ? "routing" : "generating", mode, modelLabel: m.modelLabel ?? base.modelLabel, plan: parsed.plan, message: parsed.message, summarizing: parsed.summarizing, timeline: m.timeline && m.timeline.length >= (base.timeline?.length ?? 0) ? m.timeline : (base.timeline ?? []) });
       }
       for (const r of m.pending) {
         if (r.type === "permission_request") setPermission({ requestId: String(r.requestId), kind: String(r.kind), title: String(r.title), detail: String(r.detail), expiresAt: String(r.expiresAt) });
         if (r.type === "question") setQuestion({ requestId: String(r.requestId), question: String(r.question), options: (r.options as string[]) ?? [], expiresAt: String(r.expiresAt) });
+        if (r.type === "details_request") setBizDetails({ requestId: String(r.requestId), fields: (r.fields as PendingDetails["fields"]) ?? [], seconds: Number(r.seconds) || 15, expiresAt: String(r.expiresAt) });
         if (r.type === "secret_request") setSecret({ requestId: String(r.requestId), name: String(r.name), description: String(r.description), link: r.link as string | undefined, expiresAt: String(r.expiresAt) });
       }
       setStarting(null);
@@ -300,6 +303,7 @@ function Workspace() {
         streamText.current = "";
         setPermission(null);
         setQuestion(null);
+        setBizDetails(null);
         setSecret(null);
         updateSteers([]);
       }
@@ -355,10 +359,10 @@ function Workspace() {
         return;
       }
       // The agent needs the person: a chime (if on) and a browser notification when the tab is hidden.
-      if (m.type === "permission_request" || m.type === "question" || m.type === "secret_request") {
+      if (m.type === "permission_request" || m.type === "question" || m.type === "secret_request" || m.type === "details_request") {
         playChime();
         desktopNotify(
-          m.type === "question" ? "Codaq has a question" : m.type === "secret_request" ? "Codaq needs a key" : "Codaq needs your permission",
+          m.type === "question" ? "Codaq has a question" : m.type === "secret_request" ? "Codaq needs a key" : m.type === "details_request" ? "Codaq needs your business details" : "Codaq needs your permission",
           "Open Codaq to answer so the agent can keep working.",
           `${location.pathname}${location.search}`,
         );
@@ -396,6 +400,14 @@ function Workspace() {
       }
       if (m.type === "secret_resolved") {
         setSecret((s) => (s?.requestId === m.requestId ? null : s));
+        return;
+      }
+      if (m.type === "details_request") {
+        setBizDetails({ requestId: m.requestId, fields: m.fields, seconds: m.seconds, expiresAt: m.expiresAt });
+        return;
+      }
+      if (m.type === "details_resolved") {
+        setBizDetails((d) => (d?.requestId === m.requestId ? null : d));
         return;
       }
       if (m.type === "question") {
@@ -456,6 +468,7 @@ function Workspace() {
         setBalance(m.balanceMicro);
         setPermission(null);
         setQuestion(null);
+        setBizDetails(null);
         setSecret(null);
         updateSteers([]);
         streamText.current = "";
@@ -471,6 +484,7 @@ function Workspace() {
         setBalance(m.balanceMicro);
         setPermission(null);
         setQuestion(null);
+        setBizDetails(null);
         setSecret(null);
         // Messages the task didn't get to (it finished first, or it was a chat reply) become the next request.
         // Only messages that never reached the task: one it received ("sent") was read at its next step,
@@ -516,6 +530,7 @@ function Workspace() {
         updateStream(null);
         setPermission(null);
         setQuestion(null);
+        setBizDetails(null);
         setSecret(null);
         updateSteers([]);
         streamText.current = "";
@@ -602,12 +617,13 @@ function Workspace() {
       updateSteers([]);
       setPermission(null);
       setQuestion(null);
+        setBizDetails(null);
       setSecret(null);
       updateStream(s);
       if (autoPreview) setTab("preview");
       setMobilePane("chat");
       try {
-        await socket.current!.send({ action: "generate", projectId, prompt, model, fixError, autonomy: autonomyRef.current, ...(securityFix ? { securityFix: true } : {}), ...(plan === "spec" ? { spec: true } : plan === "specTask" ? { specTask: true } : plan ? { plan: true } : {}), ...(attachments?.length ? { attachments } : {}), ...(planFrom ? { planFrom } : {}), ...(planFrom && opts.planSteps?.length ? { planSteps: opts.planSteps } : {}), ...(opts.draftId ? { draftId: opts.draftId } : {}), ...(caps.buildBoard ? { board: true } : {}) });
+        await socket.current!.send({ action: "generate", projectId, prompt, model, fixError, autonomy: autonomyRef.current, ...(securityFix ? { securityFix: true } : {}), ...(plan === "spec" ? { spec: true } : plan === "specTask" ? { specTask: true } : plan ? { plan: true } : {}), ...(attachments?.length ? { attachments } : {}), ...(planFrom ? { planFrom } : {}), ...(planFrom && opts.planSteps?.length ? { planSteps: opts.planSteps } : {}), ...(opts.draftId ? { draftId: opts.draftId } : {}), ...(caps.buildBoard ? { board: true } : {}), ...(opts.phase ? { phase: opts.phase } : {}) });
       } catch (e) {
         updateStream(null);
         setNotice({ kind: "error", text: (e as Error).message });
@@ -1097,6 +1113,18 @@ function Workspace() {
           projectId={projectId}
           baseVersion={project?.version}
           onClose={() => setFigmaOpen(false)}
+          onScreenshot={(ids) => {
+            setFigmaOpen(false);
+            void send(
+              "Recreate the design in the attached screenshot as a React component with Tailwind classes. Use Flexbox and Grid that match the layout (no absolute positioning for page structure), the same text exactly as shown, and colours, spacing and font sizes as close to the image as you can. Put it in src/figma/ and show it in the app. Don't add content that isn't in the screenshot; use grey boxes where the photos are.",
+              modelRef.current,
+              undefined,
+              false,
+              false,
+              false,
+              ids,
+            );
+          }}
           onImported={(r) => {
             setFigmaOpen(false);
             visualHistory.current.clear();
@@ -1106,7 +1134,8 @@ function Workspace() {
               setActiveFile(r.path);
               show("preview");
             });
-            const notes = r.warnings.length ? ` Notes: ${r.warnings.join(" ")}` : "";
+            const photos = r.images?.copied ? ` ${r.images.copied} photo${r.images.copied === 1 ? "" : "s"} copied.` : "";
+            const notes = `${photos}${r.warnings.length ? ` Notes: ${r.warnings.join(" ")}` : ""}`;
             setNotice({
               kind: "info",
               text: r.mode === "component" ? `Imported the design as ${r.path} (${r.stats.nodes} layers). Ask Codaq to place <${r.component} /> where it belongs, or import it yourself.${notes}` : `Imported the design as a new app (${r.stats.nodes} layers).${notes}`,
@@ -1171,6 +1200,12 @@ function Workspace() {
               setPlanMode(false);
               void send(prompt, modelRef.current, undefined, false, false, "specTask");
             }}
+            onPhaseStart={(run, mode) => {
+              setPlanMode(false);
+              setSpecMode(false);
+              void send(`Build Phase ${run}`, modelRef.current, undefined, false, false, false, undefined, undefined, { phase: { run, mode } });
+            }}
+            onPhaseMode={(mode) => void socket.current?.send({ action: "phase_mode", projectId, mode }).catch(() => undefined)}
             onBuildPlan={(plan, steps) => {
               setPlanMode(false);
               // The server reads the approved plan by its id: the chat shows only "Build this plan."
@@ -1227,6 +1262,17 @@ function Workspace() {
             steers={steers}
             permission={permission}
             question={question}
+            details={bizDetails}
+            onBusinessDetails={(requestId, values) => {
+              const id = streamRef.current?.generationId;
+              if (!id) return;
+              if (values === "hold") {
+                void socket.current?.send({ action: "details", generationId: id, requestId, hold: true });
+                return;
+              }
+              void socket.current?.send({ action: "details", generationId: id, requestId, ...(values ? { values } : { skip: true }) });
+              setBizDetails((d) => (d?.requestId === requestId ? { ...d, sending: true } : d));
+            }}
             secret={secret}
             onSecret={(requestId, value) => {
               const id = streamRef.current?.generationId;
@@ -1292,6 +1338,7 @@ function Workspace() {
             <div className={cn("absolute inset-0", tab !== "preview" && "invisible")}>
               <div className="flex h-full">
                 <div className="flex min-w-0 flex-1 flex-col">
+                  <BusinessBanner files={files} disabled={Boolean(stream) || !can(project?.role ?? "owner", "edit")} onSave={(next) => commitVisual(next)} />
                   {caps.safeDrafts && (
                     <DraftsBanner
                       drafts={draftList}

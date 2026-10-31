@@ -325,7 +325,7 @@ export class BoardRecorder {
   }
 
   /** The final summary card: the agent's words for what was built, the platform's record of what was tested. */
-  async summary(finalText: string, extra: { limitations?: string[]; tested?: SummaryDetails["tested"]; stopped?: boolean } = {}): Promise<void> {
+  async summary(finalText: string, extra: { limitations?: string[]; tested?: SummaryDetails["tested"]; stopped?: boolean; launch?: SummaryDetails["launch"] } = {}): Promise<void> {
     const parts = parseSummarySections(stripFiller(finalText));
     const tested = [...this.tested.values(), ...(extra.tested ?? [])];
     const notDone = this.plan.filter((s) => s.status !== "done" && s.status !== "skipped").map((s) => `Not finished: ${s.title}`);
@@ -334,6 +334,7 @@ export class BoardRecorder {
       tested,
       manual: parts.manual,
       limitations: [...parts.limitations, ...(extra.limitations ?? []), ...notDone],
+      ...(extra.launch ? { launch: extra.launch } : {}),
     };
     const failing = tested.some((t) => !t.ok);
     await this.emit({ id: "summary", type: "summary", title: extra.stopped ? "Stopped before the end" : failing ? "Built, with checks still failing" : "Build finished", status: extra.stopped ? "skipped" : failing ? "failed" : "done", details: { summary } });

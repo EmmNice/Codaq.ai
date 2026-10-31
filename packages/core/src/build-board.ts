@@ -33,6 +33,8 @@ export interface SummaryDetails {
   manual: string[];
   /** Known limitations and anything left undone. */
   limitations: string[];
+  /** The go-live checklist after this task: the Publish button is offered only when it's ready. */
+  launch?: { ready: boolean; headline: string; open: string[]; owner: string[] };
 }
 
 export interface ApprovalDetails {

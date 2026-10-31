@@ -26,8 +26,9 @@ import { env } from "../lib/env.js";
 import { caller, liveCaller, handler, HttpError, json, parseBody, type AuthedEvent } from "../lib/http.js";
 import { getProfile } from "../lib/ledger.js";
 import { createProject, LIMITS, saveVersion, validateFiles, VersionConflictError } from "../lib/projects.js";
-import { figmaAppFiles, figmaToReact, parseFigmaUrl } from "@codaq/core/figma";
-import { fetchFigmaFrame, FigmaError, figmaToken } from "../lib/figma.js";
+import { figmaAppFiles, figmaToReact, imageLeafNodes, imageRefs, parseFigmaUrl } from "@codaq/core/figma";
+import { cachedFrame, cacheFrame, copyFigmaImages, fetchFigmaFrame, FigmaError, figmaToken, renderFigmaImages } from "../lib/figma.js";
+import { storeAsset } from "../lib/image-gen.js";
 import { capability } from "../lib/env.js";
 import { hit, HOUR, MINUTE } from "../lib/rate.js";
 import { gitCredential } from "../lib/git-auth.js";
@@ -52,6 +53,8 @@ const FigmaBody = z.object({
   projectId: z.string().min(1).max(64).optional(),
   baseVersion: z.number().int().min(0).optional(),
   name: z.string().trim().min(1).max(80).optional(),
+  /** Read the frame from Figma again even if Codaq fetched it in the last 24 hours. */
+  fresh: z.boolean().optional(),
 });
 const PushBody = z.object({ title: z.string().trim().min(3).max(200).optional(), description: z.string().trim().max(6000).optional() });
 
@@ -192,12 +195,16 @@ export const main = handler(async (event: AuthedEvent) => {
       if (!ref) throw new HttpError(400, "INVALID_FIGMA_URL", "Paste a Figma link (figma.com/design/… or figma.com/file/…). In Figma: right-click a frame → Copy link to selection.");
       const token = await figmaToken(me.sub);
       if (!token) throw new HttpError(400, "FIGMA_NOT_CONNECTED", "Connect Figma on the Integrations page first (a personal access token with read access to files).");
-      const frame = await fetchFigmaFrame(token, ref).catch((e) => {
-        if (e instanceof FigmaError) throw new HttpError(e.status, e.code, e.message);
+      const toHttpFigma = (e: unknown): never => {
+        if (e instanceof FigmaError) throw new HttpError(e.status, e.code, e.message, e.code === "FIGMA_RATE_LIMITED" ? { retryAfterSec: e.retryAfterSec ?? null, fallback: "screenshot" } : undefined);
         throw e;
-      });
-      const conv = figmaToReact(frame.node);
-      if (conv.stats.nodes === 0) throw new HttpError(400, "FIGMA_NO_FRAME", "That frame is empty or hidden in Figma.");
+      };
+      // Figma counts every read, and files on its free plan allow very few: the same frame fetched
+      // in the last day comes from Codaq's cache unless the user asks for a fresh copy.
+      const cached = body.fresh ? null : await cachedFrame(me.sub, ref);
+      const frame = cached ?? (await fetchFigmaFrame(token, ref).catch(toHttpFigma));
+      if (!cached) await cacheFrame(me.sub, ref, frame);
+      if (figmaToReact(frame.node).stats.nodes === 0) throw new HttpError(400, "FIGMA_NO_FRAME", "That frame is empty or hidden in Figma.");
 
       let projectId: string;
       let projectName: string;
@@ -213,18 +220,9 @@ export const main = handler(async (event: AuthedEvent) => {
         projectId = project.projectId;
         projectName = project.name;
         expectedVersion = body.baseVersion ?? Number((project as { version?: number }).version ?? 0);
-        if (Object.keys(current).length === 0) {
-          mode = "empty";
-          files = figmaAppFiles(conv, body.name ?? frame.node.name);
-        } else {
-          // Never overwrite: a second import of the same frame gets a numbered file.
-          mode = "component";
-          let name = conv.component;
-          for (let n = 2; `src/figma/${name}.tsx` in current; n++) name = `${conv.component}${n}`;
-          const code = name === conv.component ? conv.code : conv.code.replace(`export default function ${conv.component}(`, `export default function ${name}(`);
-          files = { ...current, [`src/figma/${name}.tsx`]: code };
-          conv.component = name;
-        }
+        // Empty project → a runnable app; otherwise one new component file (never overwriting).
+        mode = Object.keys(current).length === 0 ? "empty" : "component";
+        files = current;
       } else {
         mode = "new";
         const max = isPaidPlan(profile.plan) ? LIMITS.maxProjectsPaid : LIMITS.maxProjectsFree;
@@ -232,8 +230,27 @@ export const main = handler(async (event: AuthedEvent) => {
         projectId = created.projectId;
         projectName = created.name;
         expectedVersion = 0;
-        files = figmaAppFiles(conv, body.name ?? frame.node.name);
+        files = {};
       }
+      // Photos: copied from Figma to Codaq's asset CDN (Figma's image links expire). Best effort.
+      const refs = imageRefs(frame.node);
+      const imgDeps = { fetch: (...a: Parameters<typeof fetch>) => fetch(...a), store: (bytes: Buffer, ext: "png" | "jpg" | "gif" | "webp", type: string) => storeAsset(projectId, bytes, ext, type) };
+      const copied =
+        refs.length && process.env.ASSETS_BUCKET
+          ? await copyFigmaImages(token, ref.fileKey, refs, imgDeps)
+          : { images: {}, skipped: refs.length, tooLarge: [] as string[], note: refs.length ? "Image storage isn't set up on this stage." : undefined };
+      if (copied.tooLarge.length) {
+        const rendered = await renderFigmaImages(token, ref.fileKey, imageLeafNodes(frame.node, copied.tooLarge), imgDeps);
+        Object.assign(copied.images, rendered);
+        copied.skipped += copied.tooLarge.length - Object.keys(rendered).length;
+      }
+      const conv = figmaToReact(frame.node, { images: copied.images });
+      if (mode === "component") {
+        let name = conv.component;
+        for (let n = 2; `src/figma/${name}.tsx` in files && files[`src/figma/${name}.tsx`] !== conv.code; n++) name = `${conv.component}${n}`;
+        files = { ...files, [`src/figma/${name}.tsx`]: name === conv.component ? conv.code : conv.code.replace(`export default function ${conv.component}(`, `export default function ${name}(`) };
+        conv.component = name;
+      } else files = figmaAppFiles(conv, body.name ?? frame.node.name);
       let version: number;
       try {
         version = await saveVersion(ownerSub, projectId, validateFiles(files), { expectedVersion, model: "figma-import" });
@@ -249,8 +266,10 @@ export const main = handler(async (event: AuthedEvent) => {
         mode,
         component: conv.component,
         path: componentPath,
-        warnings: conv.warnings,
+        warnings: [...conv.warnings, ...(copied.note && copied.skipped ? [`${copied.skipped} image${copied.skipped === 1 ? "" : "s"} not copied: ${copied.note}`] : [])],
         stats: conv.stats,
+        images: { copied: Object.keys(copied.images).length, skipped: copied.skipped },
+        fromCache: Boolean(cached),
       });
     }
 

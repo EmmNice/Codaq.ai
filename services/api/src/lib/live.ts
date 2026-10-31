@@ -57,7 +57,7 @@ export async function startLive(t: { generationId: string; projectId: string; su
     ddb.send(
       new PutCommand({
         TableName: env.tableName,
-        Item: { ...liveKey(t.generationId), projectId: t.projectId, sub: t.sub, generationId: t.generationId, prompt: t.prompt.slice(0, 4000), startedAt, conns: [...new Set([t.connectionId, ...(t.alsoConnections ?? [])])].slice(-MAX_CONNECTIONS), transcript: "", ttl },
+        Item: { ...liveKey(t.generationId), projectId: t.projectId, sub: t.sub, generationId: t.generationId, prompt: t.prompt.slice(0, 4000), startedAt, conns: [...new Set([t.connectionId, ...(t.alsoConnections ?? [])])].filter(Boolean).slice(-MAX_CONNECTIONS), transcript: "", ttl },
       }),
     ),
   ]);
@@ -174,8 +174,8 @@ async function flush(generationId: string): Promise<void> {
     .catch(() => undefined);
 }
 
-const PENDING: Record<string, string> = { permission_request: "permission", question: "question", secret_request: "secret" };
-const RESOLVED: Record<string, string> = { permission_resolved: "permission", question_resolved: "question", secret_resolved: "secret" };
+const PENDING: Record<string, string> = { permission_request: "permission", question: "question", secret_request: "secret", details_request: "details" };
+const RESOLVED: Record<string, string> = { permission_resolved: "permission", question_resolved: "question", secret_resolved: "secret", details_resolved: "details" };
 
 /** Keeps what a returning editor needs, from each event the worker sends. */
 export async function record(msg: { type: string; generationId?: string; [k: string]: unknown }): Promise<void> {

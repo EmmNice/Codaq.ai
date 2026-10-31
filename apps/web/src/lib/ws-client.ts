@@ -1,6 +1,6 @@
 "use client";
 
-import type { BuildChecks, SecurityReport } from "./api";
+import type { BuildChecks, PhaseInfo, SecurityReport } from "./api";
 import type { TimelineItem, TimelineStep } from "@codaq/core";
 import { idToken } from "./auth";
 import { getConfig } from "./config";
@@ -24,6 +24,8 @@ export type ServerMessage =
       security?: SecurityReport;
       checks?: BuildChecks;
       intent?: string;
+      /** Phased build: the plan, or this phase's result and the project's progress. */
+      phase?: PhaseInfo;
     }
   | { type: "error"; generationId?: string; code: string; message: string; balanceMicro?: number; /** safeDrafts: the work so far was kept as this draft. */ draftId?: string }
   /** livePreview: the task's latest checkpoint builds; fetch it with GET /projects/{id}/drafts/{draftId}. */
@@ -37,6 +39,9 @@ export type ServerMessage =
   | { type: "question_resolved"; generationId: string; requestId: string; answered: boolean }
   | { type: "secret_request"; generationId: string; requestId: string; name: string; description: string; link?: string; expiresAt: string }
   | { type: "secret_resolved"; generationId: string; requestId: string; name: string; saved: boolean }
+  /** Ask first: business details for the site, with a countdown before placeholders are used. */
+  | { type: "details_request"; generationId: string; requestId: string; fields: { key: string; label: string; hint: string; value: string }[]; seconds: number; expiresAt: string }
+  | { type: "details_resolved"; generationId: string; requestId: string; outcome: "provided" | "skipped" | "timeout" }
   /** The task running on the project, so far (answer to subscribe, also after a reconnect). */
   | {
       type: "resume";
@@ -49,7 +54,7 @@ export type ServerMessage =
       modelLabel?: string;
       transcript: string;
       timeline?: TimelineItem[];
-      pending: ({ type: "permission_request" | "question" | "secret_request" } & Record<string, unknown>)[];
+      pending: ({ type: "permission_request" | "question" | "secret_request" | "details_request" } & Record<string, unknown>)[];
     }
   /** Nothing is running on the project (answer to subscribe). */
   | { type: "idle"; projectId: string };
