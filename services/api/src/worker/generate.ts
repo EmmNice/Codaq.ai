@@ -146,6 +146,8 @@ export interface GenerateJob {
 
 export interface MonitoringJob {
   incidentId: string;
+  /** The error being fixed, for the visitor test. */
+  error?: { message: string; path: string };
   /** What's left of the app's daily budget: the task can't be charged more. */
   budgetMicro: number;
   autoPublish: boolean;

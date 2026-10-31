@@ -80,7 +80,7 @@ import { finishMonitoring } from "./monitoring-result.js";
 import type { MonitoringJob } from "./generate.js";
 import { plainToolNames, runAgentLoop, securityFixText, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
 import { featureFailures, looksLikeSignIn, testFeatures, TESTER_MODEL, type FeatureTestReport } from "../agent/feature-test.js";
-import { formatUsd, launchHeadline, libraryNotes, rateForPlan, taskChanges, withoutLaunchClaims, type LaunchChecks } from "@codaq/core";
+import { formatUsd, launchHeadline, monitoringTestRequest, libraryNotes, rateForPlan, taskChanges, withoutLaunchClaims, type LaunchChecks } from "@codaq/core";
 import { toolAgentSystemPrompt } from "../agent/tool-prompt.js";
 import { gitCredential } from "../lib/git-auth.js";
 import { recordActivity } from "../lib/activity.js";
@@ -1265,12 +1265,12 @@ export async function runToolAgent(
           // Feature test: a tester uses the app like a visitor and reports features that look done
           // but don't work. Only once the page is mechanically clean, at most twice per task.
           // Phased build: every phase is feature-tested, not just the first (later phases route as changes).
-          const wantsFeatureTest = !freeTask && !partialSpecTask && (Boolean(phase) || launchCheck || route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
-          if (failures.length === 0 && wantsFeatureTest && qa.runs < (phase ? 3 : 2) && hard - Date.now() > 150_000) {
+          const wantsFeatureTest = !freeTask && !partialSpecTask && (Boolean(phase) || launchCheck || Boolean(job.monitoring) || route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
+          if (failures.length === 0 && wantsFeatureTest && qa.runs < (phase || job.monitoring ? 3 : 2) && hard - Date.now() > 150_000) {
             qa.runs++;
             await onEvent({ kind: "verify", text: "Testing the app like a visitor (feature-test agent)" });
             await stream("Testing the features like a visitor would…\n");
-            const t = await testFeatures({ request: phase ? phaseTestRequest(goalOf(ctx.files[PHASED_SPEC] ?? files[PHASED_SPEC] ?? ""), phase, phases, ctx.files[PHASED_SPEC] ?? files[PHASED_SPEC] ?? "") : launchCheck ? LAUNCH_TEST_REQUEST : job.prompt, plan: planSteps, files: ctx.files, browser: (r) => browserCheck(r), rate, deadline: Math.min(hard - 120_000, Date.now() + (phase ? PHASE_TESTER_MS : 120_000)), ...(phase ? { maxTurns: 18 } : {}) }).catch((e) => {
+            const t = await testFeatures({ request: phase ? phaseTestRequest(goalOf(ctx.files[PHASED_SPEC] ?? files[PHASED_SPEC] ?? ""), phase, phases, ctx.files[PHASED_SPEC] ?? files[PHASED_SPEC] ?? "") : launchCheck ? LAUNCH_TEST_REQUEST : job.monitoring ? monitoringTestRequest(job.monitoring.error ?? { message: job.prompt.split("Error to fix:\n")[1]?.split("\n")[0] ?? "", path: "/" }) : job.prompt, plan: planSteps, files: ctx.files, browser: (r) => browserCheck(r), rate, deadline: Math.min(hard - 120_000, Date.now() + (phase ? PHASE_TESTER_MS : 120_000)), ...(phase ? { maxTurns: 18 } : {}) }).catch((e) => {
               console.warn("feature test failed (not blocking)", e);
               return null;
             });
