@@ -63,7 +63,7 @@ export interface Me {
   heardFrom?: string;
   role?: string;
   /** Features enabled on this stage (absent on older API versions = off). */
-  capabilities?: { visualEditor?: boolean; figmaImport?: boolean; safeDrafts?: boolean; liveEdits?: boolean; livePreview?: boolean; buildBoard?: boolean };
+  capabilities?: { visualEditor?: boolean; figmaImport?: boolean; safeDrafts?: boolean; liveEdits?: boolean; livePreview?: boolean; buildBoard?: boolean; phasedBuild?: boolean };
 }
 
 export interface Project {
@@ -152,7 +152,27 @@ export interface Generation {
   steps?: string[];
   /** The task timeline (narration, reasoning, tools with details), when the task recorded one. */
   timeline?: import("@codaq/core").TimelineItem[];
+  /** Phased build: the plan (intent "phase-plan") or a phase's result (intent "phase"). */
+  phase?: PhaseInfo;
   createdAt: string;
+}
+
+/** Phased build progress (large apps built one tested phase at a time; see SPEC.md). */
+export interface PhaseInfo {
+  kind: "plan" | "phase";
+  n?: number;
+  title?: string;
+  passed?: boolean;
+  total: number;
+  phases: { n: number; title: string; detail: string; done: boolean }[];
+  status: string;
+  mode: "auto" | "ask";
+  next?: { n: number; title: string };
+  queued?: string;
+  tests?: string[];
+  costMicro?: number;
+  totalMicro?: number;
+  estimate?: { lowMicro: number; highMicro: number; text: string };
 }
 
 export interface BuildChecks {

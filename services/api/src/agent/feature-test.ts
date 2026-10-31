@@ -19,6 +19,8 @@ import type { BrowserReport, BrowserRequest } from "./browser-check.js";
 export const TESTER_MODEL = "claude-haiku-4-5" as const;
 const MAX_TURNS = 10;
 const MAX_TRIES = 12;
+/** Actions per try (sign-in, navigation, a form and its submit). */
+const MAX_ACTIONS = 24;
 
 export interface FeatureResult {
   feature: string;
@@ -31,6 +33,8 @@ export interface FeatureResult {
 
 export interface FeatureTestReport {
   results: FeatureResult[];
+  /** The actions of a sign-in try that worked: replayed for signed-in screenshots (design review). */
+  signIn?: BrowserRequest["actions"];
   tries: number;
   usage: { inputTokens: number; outputTokens: number; chargeMicro: number; rawMicro: number };
 }
@@ -41,6 +45,7 @@ You get the user's request and the app's planned features. Pick the 3-6 features
 2. Judge from what is visible afterwards whether the feature REALLY did its job: results changed, an item appeared in the cart, a detail page opened with the right content, a confirmation showed, the count went up. Looking right is not enough; it must react correctly.
 3. If an action failed because you guessed wrong, try once more with the controls list; don't blame the app for your own wrong selector.
 Ignore purely decorative things and things that need real payment, email or third-party accounts.
+Sign-in: the preview runs the app with an in-browser demo backend. Use the demo sign-in details given in the request (for example a phone number and the code 123456); a demo OTP code counts as working sign-in, not a third-party account. Every try starts from a fresh page with empty storage, so start each try that needs an account with the sign-in actions. A try runs at most 24 actions: fill only the fields a form requires. Use fill for every kind of field, including dates (YYYY-MM-DD), times (HH:MM) and dropdowns (the option's text or value). Only test the features the request says are built.
 When you're done, call report once with every feature you tested. Be honest and specific: "Searching 'goblin' still shows all 8 stories" is useful; "search broken" is not.`;
 
 const TOOLS: Tool[] = [
@@ -59,12 +64,13 @@ const TOOLS: Tool[] = [
               items: {
                 type: "object",
                 properties: {
-                  type: { type: "string", enum: ["click", "clickText", "fill", "press", "wait"] },
+                  type: { type: "string", enum: ["click", "clickText", "fill", "press", "wait", "route"] },
                   selector: { type: "string" },
                   text: { type: "string", description: "For clickText: words on the button/link (regex, case-insensitive)" },
                   value: { type: "string" },
                   key: { type: "string" },
                   ms: { type: "integer" },
+                  path: { type: "string", description: "For route: an in-app path to open after signing in, e.g. /patients/new" },
                 },
                 required: ["type"],
               },
@@ -108,6 +114,11 @@ const summarize = (r: BrowserReport) => ({
   failedRequests: r.failedRequests.slice(0, 4),
 });
 
+/** A sign-in or one-time-code screen (the first screen of a staff app, or a step that didn't get past it). */
+export const looksLikeSignIn = (text: string) => /\b(sign in|log in|login|verification code|one-time code|enter (the |your )?(\d-digit )?code|send (me a |the )?code|otp)\b/i.test(text) && text.length < 1500;
+/** Only apps that open on a sign-in screen need signed-in screenshots. */
+const SIGNED_IN_FIRST = { test: (t: string) => looksLikeSignIn(t) };
+
 export async function testFeatures(input: {
   request: string;
   plan: string[];
@@ -115,12 +126,20 @@ export async function testFeatures(input: {
   browser: (req: BrowserRequest) => Promise<BrowserReport>;
   rate?: MarkupRate;
   deadline: number;
+  /** More turns for apps where every try starts with signing in (phased builds). */
+  maxTurns?: number;
 }): Promise<FeatureTestReport | null> {
+  const maxTurns = input.maxTurns ?? MAX_TURNS;
+  // Tries that ended inside the app (past any sign-in page): the shortest one is replayed for
+  // signed-in screenshots (live: replaying the try named "sign-in" stopped on the code screen).
+  const inside: NonNullable<BrowserRequest["actions"]>[] = [];
+  const signInSteps = () => (inside.length ? [...inside].sort((a, b) => a.length - b.length)[0] : undefined);
   const model = getModel(TESTER_MODEL);
   const usage = { inputTokens: 0, outputTokens: 0 };
   let tries = 0;
   // The first look: what's on the home screen and what can be clicked.
   const first = await input.browser({ files: input.files, viewport: { width: 1280, height: 800 } });
+  const firstScreen = first.visibleText ?? first.text ?? "";
   const messages: Message[] = [
     {
       role: "user",
@@ -131,7 +150,10 @@ export async function testFeatures(input: {
       ],
     },
   ];
-  for (let turn = 0; turn < MAX_TURNS && Date.now() < input.deadline; turn++) {
+  for (let turn = 0; turn < maxTurns && Date.now() < input.deadline; turn++) {
+    // Near the end (time or turns), every try is refused so the tester reports what it found
+    // instead of running out with no verdict (live: phased builds lost the whole test that way).
+    const wrapUp = turn >= maxTurns - 2 || Date.now() > input.deadline - 30_000;
     const res = await bedrock.send(
       new ConverseCommand({ modelId: model.bedrockModelId, system: [{ text: SYSTEM }], messages, toolConfig: { tools: TOOLS }, inferenceConfig: { maxTokens: 1500, temperature: 0 } }),
     );
@@ -147,7 +169,9 @@ export async function testFeatures(input: {
       if (name === "report") {
         const raw = ((args as { results?: unknown[] })?.results ?? []) as Partial<FeatureResult>[];
         const charge = computeCharge(usage, model.pricing, input.rate);
+        const steps = raw.some((r) => r?.works) ? signInSteps() : undefined;
         return {
+          ...(steps ? { signIn: steps } : {}),
           results: raw
             .filter((r) => r && typeof r.feature === "string")
             .slice(0, 8)
@@ -157,20 +181,53 @@ export async function testFeatures(input: {
         };
       }
       let out: unknown;
-      if (tries >= MAX_TRIES) out = { error: "No more tries left. Call report now with what you found." };
+      if (tries >= MAX_TRIES || wrapUp) out = { error: "No more tries left. Call report now with what you found." };
       else {
         tries++;
-        const a = args as { actions?: BrowserRequest["actions"]; viewport?: string };
+        const a = args as { actions?: BrowserRequest["actions"]; viewport?: string; feature?: string };
+        // Sign-in plus a full form easily needs more than a dozen steps; extra ones used to be dropped
+        // silently, so the submit never happened and the form "didn't work".
+        const dropped = Math.max(0, (a.actions?.length ?? 0) - MAX_ACTIONS);
         const r = await input
-          .browser({ files: input.files, viewport: a.viewport === "mobile" ? { width: 390, height: 844 } : { width: 1280, height: 800 }, actions: (a.actions ?? []).slice(0, 12) })
+          .browser({ files: input.files, viewport: a.viewport === "mobile" ? { width: 390, height: 844 } : { width: 1280, height: 800 }, actions: (a.actions ?? []).slice(0, MAX_ACTIONS) })
           .catch((e) => ({ error: (e as Error).message }) as never);
-        out = "error" in (r as object) ? r : summarize(r as BrowserReport);
+        const rep = r as BrowserReport;
+        if (!("error" in (r as object)) && (a.actions?.length ?? 0) >= 2 && a.viewport !== "mobile" && rep.rendered && !rep.actionErrors?.length && SIGNED_IN_FIRST.test(firstScreen) && !looksLikeSignIn(rep.visibleText ?? rep.text ?? ""))
+          inside.push(a.actions!.slice(0, MAX_ACTIONS));
+        out = "error" in (r as object) ? r : { ...summarize(r as BrowserReport), ...(dropped ? { note: `Only the first ${MAX_ACTIONS} actions ran; ${dropped} were dropped. Use fewer actions (fill only the required fields).` } : {}) };
       }
       results.push({ toolResult: { toolUseId, content: [{ text: JSON.stringify(out).slice(0, 7000) }] } });
     }
     messages.push({ role: "user", content: results });
   }
-  return null; // ran out of turns without a report: no verdict (never blocks the build)
+  // Out of turns or time: one last call that must report what was found, so a long app (sign-in
+  // first) still gets a verdict instead of none (phased acceptance, 2026-10-30: four phase attempts
+  // ended "not tested" because the tester never reached its report).
+  if (Date.now() < input.deadline + 30_000) {
+    const last = messages.at(-1);
+    const nudge = { text: "Time is up. Call report now with every planned feature: works=true only for what you actually saw working; for the rest, works=false with what you saw." };
+    if (last?.role === "user") last.content = [...(last.content ?? []), nudge];
+    else messages.push({ role: "user", content: [nudge] });
+    const res = await bedrock
+      .send(new ConverseCommand({ modelId: model.bedrockModelId, system: [{ text: SYSTEM }], messages, toolConfig: { tools: TOOLS, toolChoice: { tool: { name: "report" } } }, inferenceConfig: { maxTokens: 1500, temperature: 0 } }))
+      .catch(() => null);
+    if (res) {
+      usage.inputTokens += res.usage?.inputTokens ?? 0;
+      usage.outputTokens += res.usage?.outputTokens ?? 0;
+      const call = (res.output?.message?.content ?? []).find((b): b is ContentBlock.ToolUseMember => "toolUse" in b && b.toolUse?.name === "report");
+      if (call) {
+        const raw = ((call.toolUse!.input as { results?: unknown[] })?.results ?? []) as Partial<FeatureResult>[];
+        const charge = computeCharge(usage, model.pricing, input.rate);
+        const results = raw
+          .filter((r) => r && typeof r.feature === "string")
+          .slice(0, 8)
+          .map((r) => ({ feature: String(r.feature).slice(0, 80), works: Boolean(r.works), evidence: String(r.evidence ?? "").slice(0, 240), ...(r.works ? {} : { problem: String(r.problem ?? r.evidence ?? "").slice(0, 240) }) }));
+        const steps = results.some((r) => r.works) ? signInSteps() : undefined;
+        if (results.length) return { results, tries, ...(steps ? { signIn: steps } : {}), usage: { ...usage, chargeMicro: charge.userChargeMicro, rawMicro: charge.rawCostMicro } } as FeatureTestReport;
+      }
+    }
+  }
+  return null; // no verdict (never blocks the build)
 }
 
 /** Repair-round text for the builder: only features that don't work, in plain words. */

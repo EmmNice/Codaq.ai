@@ -324,6 +324,8 @@ export default function ProjectScreen() {
             specs={specs}
             onRunSpec={(prompt) => void send(prompt, { specTask: true })}
             // The server reads the approved plan by its id: the chat shows only "Build this plan."
+            onPhaseStart={(run, mode) => void send(`Build Phase ${run}`, { phase: { run, mode } })}
+            onPhaseMode={agent.phaseMode}
             onBuildPlan={(plan, steps) => void send("Build this plan.", { planFrom: plan.generationId, ...(steps?.length ? { planSteps: steps } : {}) })}
             board={
               agent.board

@@ -183,6 +183,24 @@ export interface SecurityReport {
   summary: { high: number; medium: number; low: number };
 }
 
+/** Phased build progress (large apps built one tested phase at a time; see SPEC.md). */
+export interface PhaseInfo {
+  kind: "plan" | "phase";
+  n?: number;
+  title?: string;
+  passed?: boolean;
+  total: number;
+  phases: { n: number; title: string; detail: string; done: boolean }[];
+  status: string;
+  mode: "auto" | "ask";
+  next?: { n: number; title: string };
+  queued?: string;
+  tests?: string[];
+  costMicro?: number;
+  totalMicro?: number;
+  estimate?: { lowMicro: number; highMicro: number; text: string };
+}
+
 export interface Generation {
   generationId: string;
   prompt: string;
@@ -201,6 +219,8 @@ export interface Generation {
   checks?: BuildChecks;
   /** "plan" for a Plan-mode reply (shown as a plan card with Build this plan). */
   intent?: string;
+  /** Phased build: the plan (intent "phase-plan") or a phase's result (intent "phase"). */
+  phase?: PhaseInfo;
   /** The task's steps, for Details. */
   steps?: string[];
   /** Narration, reasoning and tool calls in order (newer tasks). */

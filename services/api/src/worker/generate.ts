@@ -1,5 +1,7 @@
 // Server only: model endpoints and real prices (never shipped to clients).
 import "@codaq/core/endpoints";
+import { updateIncident } from "../lib/monitoring.js";
+import { closeUnfinishedIncident } from "./monitoring-result.js";
 import {
   ConverseCommand,
   ConverseStreamCommand,
@@ -27,6 +29,7 @@ import { autoModelFor, byokModelSpec, parseByokChoice, type ByokProvider,
   keys,
   maxChargeForCall,
   MIN_BALANCE_TO_GENERATE,
+  monitoringRate,
   multiplierOf,
   MODELS,
   ROUTER_MODEL,
@@ -44,6 +47,12 @@ import { autoModelFor, byokModelSpec, parseByokChoice, type ByokProvider,
   type PreviousTurn,
   classifierInput,
   unverifiedClaims,
+  estimateSize,
+  isContinueRequest,
+  nextPhase,
+  parsePhases,
+  PHASED_SPEC,
+  type RequestSize,
 } from "@codaq/core";
 import { vetDependencies } from "../agent/packages.js";
 import { AGENT_SYSTEM_PROMPT, CHAT_SYSTEM_PROMPT, parseAgentOutput, PLAN_SYSTEM_PROMPT, projectContext } from "../agent/prompt.js";
@@ -73,6 +82,8 @@ import { send } from "../lib/ws.js";
 import { resolveBilledUsage } from "./usage.js";
 import { runToolAgent } from "./agent-run.js";
 import type { Continuation } from "./handoff.js";
+import { getPhased, pausePhase, retryPhaseLater, type PhaseJob } from "./phased.js";
+import { capability } from "../lib/env.js";
 
 import { bedrock } from "../lib/bedrock.js";
 import { screenInput } from "../lib/guardrail.js";
@@ -125,6 +136,19 @@ export interface GenerateJob {
   continuation?: Continuation;
   /** "Keep fixing" a draft (lib/drafts.ts): start from its files, on top of the current version. */
   draftId?: string;
+  /** Phased build: build phase `run` of the project's SPEC.md (worker/phased.ts). */
+  phase?: PhaseJob;
+  /** Phased build: write or change the phase plan (SPEC.md) instead of building. */
+  phasePlan?: RequestSize;
+  /** Started by the Monitoring Agent (jobs/monitoring.ts) for an incident in the published app. */
+  monitoring?: MonitoringJob;
+}
+
+export interface MonitoringJob {
+  incidentId: string;
+  /** What's left of the app's daily budget: the task can't be charged more. */
+  budgetMicro: number;
+  autoPublish: boolean;
 }
 
 export { cancelKey } from "../lib/cancel.js";
@@ -202,7 +226,22 @@ async function classify(
   }
 }
 
-function fail(job: GenerateJob, code: string, message: string, balanceMicro?: number) {
+/**
+ * Phased build: "continue" (or a retry after a pause) picks up the first unfinished phase in
+ * SPEC.md, never the start of the project. Returns the job unchanged when it isn't that.
+ */
+async function resumedPhaseJob(job: GenerateJob, plan: Parameters<typeof isPaidPlan>[0], files: Record<string, string>): Promise<GenerateJob> {
+  if (job.phase || job.continuation || !capability("phasedBuild") || !isPaidPlan(plan) || !isContinueRequest(job.prompt) || !files[PHASED_SPEC]) return job;
+  const st = await getPhased(job.projectId).catch(() => null);
+  const nx = nextPhase(parsePhases(files[PHASED_SPEC]));
+  if (!st || st.status === "done" || st.status === "planned" || !nx) return job;
+  console.log(JSON.stringify({ event: "PHASE_RESUMED", projectId: job.projectId, phase: nx.n, generationId: job.generationId }));
+  return { ...job, phase: { run: nx.n, mode: st.mode ?? "ask" }, ...(st.draftPhase === nx.n && st.draftId ? { draftId: st.draftId } : {}) };
+}
+
+async function fail(job: GenerateJob, code: string, message: string, balanceMicro?: number) {
+  // A Monitoring Agent task that can't start records why on its incident.
+  if (job.monitoring) await updateIncident(job.projectId, job.monitoring.incidentId, { status: "skipped", summary: message }).catch(() => undefined);
   return send(job.connectionId, { type: "error", generationId: job.generationId, code, message, balanceMicro });
 }
 
@@ -249,10 +288,18 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   if (!isPaidPlan(profile.plan)) {
     job.planOnly = false;
     job.specOnly = false;
+    job.phase = undefined;
     job.autonomy = "ask";
   }
   if (profile.status !== "ACTIVE") {
     return void (await fail(job, "ACCOUNT_BLOCKED", `Your account is paused. Contact ${env.supportEmail}.`));
+  }
+  // The Monitoring Agent is a paid feature behind its own switch; re-checked here in case the plan
+  // changed or staff turned it off after the incident was opened.
+  if (job.monitoring) {
+    if (!isPaidPlan(profile.plan)) return void (await fail(job, "NOT_IN_PLAN", "The Monitoring Agent is available on paid plans."));
+    if (!capability("monitoringAgent")) return void (await fail(job, "FEATURE_DISABLED", "The Monitoring Agent is turned off."));
+    if (job.monitoring.budgetMicro < MIN_BALANCE_TO_GENERATE) return void (await fail(job, "BUDGET", "Today's Monitoring Agent budget for this app is used up."));
   }
   if (profile.balanceMicro < MIN_BALANCE_TO_GENERATE && !job.securityFix) {
     return void (await fail(job, "INSUFFICIENT_BALANCE", "You're out of credits. Upgrade your plan to keep building.", profile.balanceMicro));
@@ -267,7 +314,12 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   let rate = rateForPlan(config, profile.plan);
   if ((day.rawCostMicro ?? 0) >= caps.globalMicro) {
     console.error("GLOBAL DAILY SPEND CAP HIT", day);
-    return void (await fail(job, "CAPACITY", "Codaq is at capacity right now. Please try again later."));
+    // "Continue" on a paused phased build is a phase job too (resolved below for normal runs):
+    // at the cap it waits and retries like any other phase instead of failing outright.
+    if (!job.phase) job = await resumedPhaseJob(job, profile.plan, await getFiles(job.ownerSub ?? job.sub, job.projectId).catch(() => ({}) as Record<string, string>));
+    if (job.phase && (await retryPhaseLater({ ...job, requestedModel: job.model }, "Codaq is at capacity right now", (await getFiles(job.ownerSub ?? job.sub, job.projectId).catch(() => ({}) as Record<string, string>))[PHASED_SPEC]))) return;
+    if (job.phase) await pausePhase(job.projectId, job.phase.run);
+    return void (await fail(job, "CAPACITY", job.phase ? `Codaq is at capacity right now, so Phase ${job.phase.run} is paused. Your app keeps every phase that's done. Say "continue" later and Codaq picks up from Phase ${job.phase.run}.` : "Codaq is at capacity right now. Please try again later."));
   }
   if (profile.plan === "FREE" && (day.freeRawCostMicro ?? 0) >= caps.freeMicro) {
     return void (await fail(job, "FREE_CAPACITY", "Free capacity for today is used up. Upgrade for priority access."));
@@ -311,6 +363,15 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   ]);
   const previous = history.at(-1) ?? null;
   const priorMessages = historyMessages(history);
+  // Phased build: "continue" (or a retry after a pause) picks up the first unfinished phase in
+  // SPEC.md, never the start of the project.
+  if (!job.phase) job = await resumedPhaseJob(job, profile.plan, files);
+  if (job.phase) {
+    const run = job.phase.run;
+    const ph = parsePhases(files[PHASED_SPEC]).find((p) => p.n === run);
+    if (!ph) return void (await fail(job, "PHASE_NOT_FOUND", `Phase ${run} isn't in this project's plan (SPEC.md). Ask Codaq to plan the project again.`));
+    if (ph.done) return void (await fail(job, "PHASE_DONE", `Phase ${run} (${ph.title}) is already done and tested. Start the next phase instead.`));
+  }
 
   // 1) Route
   await send(job.connectionId, { type: "status", generationId: job.generationId, stage: "routing" });
@@ -333,7 +394,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   // A later part of a long task keeps the first part's route (no second classification).
   // Plan mode still classifies the message: a greeting or question in Plan mode gets a plain reply,
   // not a plan card with a Build button (only build/change requests become a plan).
-  const c = job.continuation ? { text: job.continuation.route, charge: null } : job.fix || job.securityFix || job.specOnly || job.draftId ? { text: "change standard", charge: null } : job.specTask ? { text: /^Run all remaining tasks/i.test(job.prompt) ? "change heavy" : "change standard", charge: null } : await classify(job.prompt, fileCount > 0, previous, rate);
+  const c = job.continuation ? { text: job.continuation.route, charge: null } : job.phase ? { text: "change heavy", charge: null } : job.fix || job.securityFix || job.specOnly || job.draftId ? { text: "change standard", charge: null } : job.specTask ? { text: /^Run all remaining tasks/i.test(job.prompt) ? "change heavy" : "change standard", charge: null } : await classify(job.prompt, fileCount > 0, previous, rate);
   // BYOK: Codaq absorbs the tiny routing call, so the task charges no Codaq AI credit at all.
   let routerCharge: ChargeBreakdown | null = byok && c.charge ? { ...c.charge, userChargeMicro: 0, rawCostMicro: c.charge.rawCostMicro } : c.charge;
   const paths = Object.keys(files);
@@ -360,12 +421,30 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   }
   // Codaq modes are priced differently (Fast below the plan rate, Max above). Auto keeps the plan rate.
   rate = rateFor(config, profile.plan, route.codaqMode);
+  // Monitoring Agent: the plan's rate times the multiplier staff set (Console → Settings).
+  if (job.monitoring) {
+    if (!config.monitoringAgent.enabled) return void (await fail(job, "FEATURE_DISABLED", "The Monitoring Agent is turned off."));
+    rate = monitoringRate(rate, config.monitoringAgent);
+  }
   // Build mode (the user did NOT ask for a plan or spec): a borderline request builds rather than
   // returning a plan card. Selecting Build means build — a "clarify" from the classifier becomes a
   // change/build run; the agent asks a short question itself only if a detail is genuinely missing.
   if (!job.planOnly && !job.specOnly && !job.specTask && route.intent === "clarify") {
     route = { ...route, intent: fileCount > 0 ? "change" : "build", mode: "agent" };
   }
+  // Phased build (capability phasedBuild): a large request (more than ~4 features or ~15 files) is
+  // planned in phases first. The planner writes SPEC.md only; the user edits it or starts it.
+  const sizeCheck =
+    capability("phasedBuild") && isPaidPlan(profile.plan) && !job.continuation && !job.phase && !job.specOnly && !job.specTask && !job.draftId && !job.fix && !job.securityFix && !job.displayPrompt && (route.intent === "build" || route.intent === "change" || route.intent === "clarify")
+      ? estimateSize(job.prompt, fileCount)
+      : null;
+  const changePhasePlan = capability("phasedBuild") && isPaidPlan(profile.plan) && !job.phase && /^change the phase plan\b/i.test(job.prompt) && parsePhases(files[PHASED_SPEC]).length > 0;
+  if (sizeCheck?.large || changePhasePlan) {
+    job = { ...job, planOnly: false, phasePlan: sizeCheck?.large ? sizeCheck : { modules: [], estimatedFiles: 0, large: true, reason: "the user's change to the plan" } };
+    route = { ...route, intent: "change", mode: "agent", complexity: "standard" };
+    console.log(JSON.stringify({ event: "PHASED_PLAN", projectId: job.projectId, size: sizeCheck?.reason ?? "plan change", generationId: job.generationId }));
+  }
+  if (job.phase) route = { ...route, intent: "change", mode: "agent", complexity: "heavy" };
   // Plan mode produces a plan ONLY when the message asks to build or change something. A greeting,
   // thanks or a question gets a plain chat reply — no plan card, no Build button. A
   // request too vague to build (clarify) also gets a plan.
@@ -426,14 +505,18 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   // real sandbox and the platform verifies the result before reporting done. Chat stays streaming.
   if (!chat) {
     await addStats({ router_micro: routerCharge?.userChargeMicro ?? 0 }).catch(() => undefined);
-    return runToolAgent(
-      { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", attached: attached ?? undefined, attachments: job.attachments, balanceMicro: profile.balanceMicro, hardDeadline: deadline, autonomy: job.autonomy ?? "ask", securityFix: job.securityFix, fix: job.fix, requestedModel: job.model, continuation: job.continuation, ...(job.draftId ? { draftId: job.draftId } : {}), ...(job.specOnly ? { spec: true } : {}), ...(job.specTask ? { specTask: true } : {}), ...(job.board ? { board: true } : {}), ...(job.displayPrompt ? { displayPrompt: job.displayPrompt } : {}) },
+    const agentRun = runToolAgent(
+      { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", attached: attached ?? undefined, attachments: job.attachments, balanceMicro: job.monitoring ? Math.min(profile.balanceMicro, job.monitoring.budgetMicro) : profile.balanceMicro, hardDeadline: deadline, autonomy: job.autonomy ?? "ask", ...(job.monitoring ? { monitoring: job.monitoring } : {}), securityFix: job.securityFix, fix: job.fix, requestedModel: job.model, continuation: job.continuation, ...(job.draftId ? { draftId: job.draftId } : {}), ...(job.phase ? { phase: job.phase } : {}), ...(job.phasePlan ? { phasePlan: job.phasePlan } : {}), ...(job.specOnly ? { spec: true } : {}), ...(job.specTask ? { specTask: true } : {}), ...(job.board ? { board: true } : {}), ...(job.displayPrompt ? { displayPrompt: job.displayPrompt } : {}) },
       route,
       model,
       priorMessages,
       // The intent classification is part of the task: settled (charged and counted) with it.
       { disabledModels: config.disabledModels, planModels: config.planModels ?? undefined, rate, plan: profile.plan, codaqMode: byok ? null : route.codaqMode, byok: byok ?? undefined, router: routerCharge ? { chargeMicro: routerCharge.userChargeMicro, rawMicro: routerCharge.rawCostMicro } : undefined },
     );
+    await agentRun;
+    // Refused before it started, or crashed: the incident still gets an outcome.
+    if (job.monitoring) await closeUnfinishedIncident(job.projectId, job.monitoring.incidentId).catch(() => undefined);
+    return;
   }
 
   // 2) Size the call to what the user can afford, then reserve the worst case atomically.
@@ -815,3 +898,4 @@ async function claimPart(taskId: string, part: number, generationId: string): Pr
     throw e;
   }
 }
+

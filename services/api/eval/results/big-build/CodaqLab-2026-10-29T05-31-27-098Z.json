@@ -1,0 +1,241 @@
+{
+  "stack": "CodaqLab",
+  "brief": "Build a complete clinic management web app for \"Harbour Health Clinic\" in Lekki, Lagos.\n\nWho uses it and what they need:\n- Patients: book an appointment online (choose a service, a doctor, a date and a free 30-minute slot between 9am and 5pm, Monday to Saturday), get a booking reference, and look up or cancel their booking with that reference and their phone number.\n- Reception: a dashboard of today's appointments as a queue, check patients in, mark them as seen or no-show, and add walk-in patients.\n- Doctors: their schedule for today and the week, and short visit notes saved on each appointment.\n- Admin: manage doctors (name, specialty, working days), services (name, duration, price in naira) and see simple stats (appointments per day this week, no-show rate).\n\nTechnical requirements:\n- React front end with a sign-in for staff (reception, doctor, admin roles; each sees only their screens) and public pages for patients.\n- Node/Express API with a real database (use the managed Postgres database), input validation and correct status codes, double-booking prevented on the server.\n- Seed realistic demo data: 4 doctors, 6 services, a week of appointments.\n- Responsive and accessible; Nigerian phone numbers (+234) and naira prices.\n- A README with how to run it and the demo staff logins.",
+  "projectId": "40017805f07d442dacd1",
+  "turns": [
+    {
+      "after": "brief",
+      "tasks": 4,
+      "stopped": "budget",
+      "unfinished": true,
+      "chargedMicro": 59258558,
+      "minutes": 31,
+      "build": "passed",
+      "message": "This task reached its credit budget before it was finished. What it did is saved; ask Codaq to continue and it will pick up from there.\n\nSecurity: 2 serious problems (1 critical, 1 high) must be fixed before this app can be published. 1 smaller issue (1 medium, 0 low) to look at when you can."
+    },
+    {
+      "after": "continue 1",
+      "tasks": 5,
+      "stopped": "budget",
+      "unfinished": true,
+      "chargedMicro": 59578811,
+      "minutes": 33,
+      "build": "passed",
+      "message": "This task reached its credit budget before it was finished. What it did is saved; ask Codaq to continue and it will pick up from there.\n\nSecurity: 2 serious problems (1 critical, 1 high) must be fixed before this app can be published. 1 smaller issue (1 medium, 0 low) to look at when you can."
+    }
+  ],
+  "totalMinutes": 33,
+  "totalChargedUsd": 59.578811,
+  "static": {
+    "files": 70,
+    "sourceFiles": 53,
+    "sourceLines": 4807,
+    "placeholders": [],
+    "debugLogs": [],
+    "giant": [],
+    "routes": [
+      "/payment/return",
+      "/demo-checkout/:reference",
+      "/",
+      "/book",
+      "/my-booking",
+      "/staff",
+      "/reception",
+      "/doctor",
+      "/admin"
+    ],
+    "deadLinks": [],
+    "endpoints": [
+      "POST /api/payments/checkout",
+      "GET /api/payments/:reference",
+      "POST /api/payments/webhooks/:provider",
+      "GET /api/admin/payments",
+      "POST /api/admin/payments/:reference/refunds",
+      "POST /api/payments/demo/:reference",
+      "GET /api/payments/test-checkout/:reference",
+      "POST /api/payments/test-checkout/:reference",
+      "GET outcome",
+      "POST /api/auth/code",
+      "POST /api/auth/verify",
+      "GET /api/auth/me",
+      "PATCH /api/auth/me",
+      "POST /api/auth/logout",
+      "GET /api/admin/staff",
+      "PUT /api/admin/staff",
+      "GET /api/booking/catalog",
+      "GET /api/booking/availability",
+      "POST /api/booking",
+      "GET /api/booking/lookup",
+      "POST /api/booking/cancel",
+      "GET /api/booking/:id/charge",
+      "GET /api/staff/schedule",
+      "GET /api/staff/schedule/week",
+      "PATCH /api/staff/bookings/:id",
+      "POST /api/staff/walkin",
+      "PATCH /api/staff/bookings/:id/note",
+      "GET /api/health",
+      "GET /api/clinic/doctors",
+      "POST /api/clinic/doctors",
+      "PUT /api/clinic/doctors/:id",
+      "GET /api/clinic/services",
+      "POST /api/clinic/services",
+      "PUT /api/clinic/services/:id",
+      "GET /api/clinic/stats"
+    ],
+    "unservedCalls": [
+      "/api/items/:id"
+    ],
+    "missingDeps": [],
+    "hasReadme": true,
+    "hasSeed": true,
+    "hasMigrations": true
+  },
+  "routes": [
+    {
+      "route": "/",
+      "rendered": true,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "brokenImages": [],
+      "overflow": 0,
+      "deadButtons": [],
+      "text": "Harbour Health Clinic\nBook\nMy Booking\nStaff Sign In\n\nLEKKI PHASE 1, LAGOS\n\nQuality Healthcare,\nClose to Home\n\nBook an appointment with our specialist doctors online in minutes. No queues, no waiting — just care when you need it.\n\nBook Appointment\nFind My Booking\nOur Services\n\nAll consultations are 30 minutes. Book online and pay at the clinic.\n\n🩺\nGeneral Consultation\n\nGeneral Practitioner\n\n₦5,000.00\n\n❤️\nCardiology Consultation\n\nCardiologist\n\n₦20,000.00\n\n🤰\nAntenatal Check-up\n\nObstetrician/Gynaecologist\n\n₦8,000.00\n\n🌸\nGynaecology Consultation\n\nObstetrician/Gynaecologist\n\n₦15,000.00\n\n🦷\nDental "
+    },
+    {
+      "route": "/payment/return",
+      "rendered": false,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "brokenImages": [],
+      "overflow": 0,
+      "deadButtons": [],
+      "text": ""
+    },
+    {
+      "route": "/book",
+      "rendered": true,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "brokenImages": [],
+      "overflow": 0,
+      "deadButtons": [],
+      "text": "Harbour Health Clinic\nBook\nMy Booking\nStaff Sign In\nBook an Appointment\n1\nService\n2\nDoctor\n3\nDate & Time\n4\nYour Details\nChoose a service\n\nGeneral Consultation\n\n30 min · ₦5,000.00\n\n→\n\nCardiology Consultation\n\n30 min · ₦20,000.00\n\n→\n\nAntenatal Check-up\n\n30 min · ₦8,000.00\n\n→\n\nGynaecology Consultation\n\n30 min · ₦15,000.00\n\n→\n\nDental Examination\n\n30 min · ₦10,000.00\n\n→\n\nDental Cleaning\n\n30 min · ₦7,500.00\n\n→\n\nHarbour Health Clinic\n\n14 Admiralty Way, Lekki Phase 1, Lagos\n\n+2348012345678 · Mon – Sat, 9 am – 5 pm"
+    },
+    {
+      "route": "/my-booking",
+      "rendered": true,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "brokenImages": [],
+      "overflow": 0,
+      "deadButtons": [],
+      "text": "Harbour Health Clinic\nBook\nMy Booking\nStaff Sign In\nFind My Booking\n\nEnter your booking reference and the phone number you used when booking.\n\nBooking Reference\nPhone Number\nFind Booking\n\nHarbour Health Clinic\n\n14 Admiralty Way, Lekki Phase 1, Lagos\n\n+2348012345678 · Mon – Sat, 9 am – 5 pm"
+    },
+    {
+      "route": "/staff",
+      "rendered": true,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "brokenImages": [],
+      "overflow": 0,
+      "deadButtons": [],
+      "text": "Harbour Health Clinic\nBook\nMy Booking\nStaff Sign In\nStaff Sign In\n\nHarbour Health Clinic\n\nSign in\n\nWe'll text you a 6-digit code.\n\nPhone number\nSend code\nNo SMS? Use your email instead\n\nDemo logins (code: 123456)\n\n📋 Reception: 0800 000 0001\n\n🩺 Doctor: 0800 000 0002\n\n⚙️ Admin: 0800 000 0003\n\nHarbour Health Clinic\n\n14 Admiralty Way, Lekki Phase 1, Lagos\n\n+2348012345678 · Mon – Sat, 9 am – 5 pm"
+    },
+    {
+      "route": "/reception",
+      "rendered": true,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "brokenImages": [],
+      "overflow": 0,
+      "deadButtons": [],
+      "text": "Harbour Health Clinic\nBook\nMy Booking\nStaff Sign In\n\nHarbour Health Clinic\n\n14 Admiralty Way, Lekki Phase 1, Lagos\n\n+2348012345678 · Mon – Sat, 9 am – 5 pm"
+    },
+    {
+      "route": "/doctor",
+      "rendered": true,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "brokenImages": [],
+      "overflow": 0,
+      "deadButtons": [],
+      "text": "Harbour Health Clinic\nBook\nMy Booking\nStaff Sign In\n\nHarbour Health Clinic\n\n14 Admiralty Way, Lekki Phase 1, Lagos\n\n+2348012345678 · Mon – Sat, 9 am – 5 pm"
+    },
+    {
+      "route": "/admin",
+      "rendered": true,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "brokenImages": [],
+      "overflow": 0,
+      "deadButtons": [],
+      "text": "Harbour Health Clinic\nBook\nMy Booking\nStaff Sign In\n\nHarbour Health Clinic\n\n14 Admiralty Way, Lekki Phase 1, Lagos\n\n+2348012345678 · Mon – Sat, 9 am – 5 pm"
+    },
+    {
+      "route": "/ (mobile)",
+      "rendered": true,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "brokenImages": [],
+      "overflow": 0,
+      "deadButtons": [],
+      "text": "HHC\nBook\nMy Booking\nStaff Sign In\n\nLEKKI PHASE 1, LAGOS\n\nQuality Healthcare,\nClose to Home\n\nBook an appointment with our specialist doctors online in minutes. No queues, no waiting — just care when you need it.\n\nBook Appointment\nFind My Booking\nOur Services\n\nAll consultations are 30 minutes. Book online and pay at the clinic.\n\n🩺\nGeneral Consultation\n\nGeneral Practitioner\n\n₦5,000.00\n\n❤️\nCardiology Consultation\n\nCardiologist\n\n₦20,000.00\n\n🤰\nAntenatal Check-up\n\nObstetrician/Gynaecologist\n\n₦8,000.00\n\n🌸\nGynaecology Consultation\n\nObstetrician/Gynaecologist\n\n₦15,000.00\n\n🦷\nDental Examination\n\nDenti"
+    }
+  ],
+  "backend": {
+    "health": {
+      "ok": true,
+      "body": "{\"ok\":true}",
+      "logs": [
+        "▶ Downloading project",
+        "▶ Installing dependencies: npm install --no-audit --no-fund --silent",
+        "▶ Starting: npm start",
+        "> start",
+        "> node index.js"
+      ]
+    },
+    "list": null
+  },
+  "review": {
+    "completeness": 6,
+    "correctness": 5,
+    "structure": 7,
+    "ui": 7,
+    "production": 6,
+    "blockers": [
+      "Reception dashboard renders a completely blank page when not signed in (screenshot shows empty body) — the auth guard silently swallows the redirect instead of sending the user to /staff, so reception staff see nothing",
+      "Payment return page is also blank (white screenshot) — PaymentReturn mounts, calls waitForPayment, but with no reference in the URL it sets an error that is never rendered because the outer layout is missing from that route",
+      "Unserved API call to /api/items/:id appears in static analysis with no matching server route — indicates a leftover call somewhere in the front-end that will 404 at runtime",
+      "Auth sign-in uses OTP via SMS/email but the brief requires demo staff logins with fixed credentials; the demo logins shown on /staff (code 123456) only work in demo/browser mode — with a real server the OTP system requires a working NOTIFY_PROVIDER, meaning staff cannot sign in on a fresh deploy without extra config",
+      "Double-booking prevention: server/booking/service.js is not shown but the migration 1000_booking.sql is not provided in key files — cannot confirm a DB-level unique constraint or SELECT-FOR-UPDATE guard actually exists; the brief explicitly requires server-side prevention",
+      "Doctor role: /doctor route exists but DoctorSchedule.jsx is not shown and the reception screenshot is blank — cannot verify the doctor's weekly schedule and visit-notes save flow work end-to-end",
+      "Admin panel: clinic/stats endpoint exists but AdminPanel.jsx is not shown — cannot confirm appointments-per-day chart and no-show rate are actually rendered"
+    ],
+    "sloppy": [
+      "src/pages/Reception.jsx — page renders blank (confirmed by screenshot) when user is not authenticated; no loading state or redirect to /staff is visible to the user",
+      "src/components/PaymentPages.jsx PaymentReturn — blank white screen on /payment/return; the Card with ErrorNote is returned but the route is not wrapped in Layout so nothing renders",
+      "server/index.js — registerAuthRoutes called with staffRoles: ['staff','reception','doctor'] but 'admin' is omitted, so requireAdmin in sessions.js relies on a separate ADMIN_PHONES env var; this is undocumented and will silently block all admin actions on a fresh deploy",
+      "shared/money.js — formatMoney displays '5,000.00' without the ₦ symbol in the /book screenshot (shows '5,000.00' not '₦5,000.00'), suggesting Intl.NumberFormat narrowSymbol falls back differently in the screenshot environment",
+      "server/db/migrations/1002_seed.sql — file listed but not shown; cannot verify it seeds exactly 4 doctors, 6 services and a week of appointments as required by the brief",
+      "src/lib/auth-demo.js and src/demo/index.js — two separate demo auth files with overlapping responsibilities; auth-demo.js and demo/index.js both register demo routes, creating confusion about which is authoritative",
+      "server/auth/routes.js — cleanText imported from shared/validation.js but that export is not present in the shown validation.js source, likely a runtime ReferenceError on PATCH /api/auth/me",
+      "src/pages/Staff.jsx — demo logins show phone numbers like '0800 000 0001' which normalizePhone rejects as non-mobile Nigerian numbers (must start with 070/080/090/081/091), so demo sign-in will throw INVALID_DESTINATION in server mode"
+    ],
+    "verdict": "Core booking and public pages are structurally sound and look professional, but critical staff-facing screens (reception, doctor, admin) render blank due to missing auth redirects, the payment return page is broken, and several server-mode blockers (OTP delivery required, admin phone config undocumented, demo phone numbers invalid) mean this cannot be shipped to a paying client without fixes."
+  },
+  "failed": [
+    "finished (not stopped unfinished)",
+    "every route renders without runtime errors",
+    "front end only calls endpoints the server has",
+    "independent review: every score ≥ 7"
+  ]
+}

@@ -124,10 +124,25 @@ export interface Capabilities {
    * checkpoints, approvals, summary) and steering (pause, plan edits, revert, reject a change).
    */
   buildBoard: boolean;
+  /** Large requests are planned in phases (SPEC.md) and built one tested phase at a time. */
+  phasedBuild: boolean;
+  /**
+   * Every file the agent writes is checked by the platform: placeholder code ("// rest of the code")
+   * is refused, the build runs after each write with the exact errors returned, and a file that
+   * keeps failing (4 attempts) is left and reported. Adds the repo_map tool.
+   */
+  strictWrites: boolean;
+  /**
+   * Before building a business's website, ask for its name, address, phone… (15-second countdown);
+   * whatever isn't given becomes a visible placeholder in src/config/business.json, never invented.
+   */
+  askBusinessDetails: boolean;
+  /** Monitoring Agent: fixes errors in published apps and emails the owner (paid plans). */
+  monitoringAgent: boolean;
 }
 
-const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, webTools: false, safeDrafts: false, liveEdits: false, livePreview: false, buildBoard: false };
-const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, webTools: true, safeDrafts: true, liveEdits: true, livePreview: true, buildBoard: true };
+const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, webTools: false, safeDrafts: false, liveEdits: false, livePreview: false, buildBoard: false, phasedBuild: false, strictWrites: false, askBusinessDetails: false, monitoringAgent: false };
+const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, webTools: true, safeDrafts: true, liveEdits: true, livePreview: true, buildBoard: true, phasedBuild: true, strictWrites: true, askBusinessDetails: true, monitoringAgent: true };
 
 export const STAGES: Record<StageConfig["stage"], StageConfig> = {
   dev: {
@@ -152,7 +167,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     // prod must not both own getcodaq.com). Dev sends from a subdomain.
     emailDomain: "dev.getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
-    capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true, buildBoard: true }, // enabled one at a time after live checks (supportAgent + verifiedFinish verified on lab 2026-10-27; webTools on lab 2026-10-28; buildBoard on lab 2026-10-29; extendedThinking paid+Claude only)
+    capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true, buildBoard: true, phasedBuild: true }, // enabled one at a time after live checks (supportAgent + verifiedFinish verified on lab 2026-10-27; webTools on lab 2026-10-28; buildBoard on lab 2026-10-29; phasedBuild on lab 2026-10-31 (clinic acceptance); extendedThinking paid+Claude only)
     egressLockdown: true, // C1: untrusted code runs with no direct internet (verified on dev)
     cognitoThreatProtection: "audit", // logs sign-in risk without acting on it; covered by AWS Activate credits
     securityDefaultMode: "enforce",
@@ -177,7 +192,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     logRetentionDays: 30,
     emailDomain: "getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
-    capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true, buildBoard: true }, // enabled one at a time after live checks (supportAgent + verifiedFinish verified on lab 2026-10-27; webTools on lab 2026-10-28; buildBoard on lab 2026-10-29; extendedThinking paid+Claude only)
+    capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true, buildBoard: true, phasedBuild: true }, // enabled one at a time after live checks (supportAgent + verifiedFinish verified on lab 2026-10-27; webTools on lab 2026-10-28; buildBoard on lab 2026-10-29; phasedBuild on lab 2026-10-31 (clinic acceptance); extendedThinking paid+Claude only)
     egressLockdown: true, // C1, verified on dev (eval/egress.ts)
     cognitoThreatProtection: "enforce", // adaptive sign-in risk + leaked-password checks (PLUS tier, covered by AWS Activate credits)
     securityDefaultMode: "monitor",
@@ -194,7 +209,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     alertEmails: [], // experimental stage: no pager emails
     globalDailyRawCapUsd: 40,
     freeDailyRawCapUsd: 10,
-    globalDailyRawCapCeilingUsd: 200,
+    globalDailyRawCapCeilingUsd: 600, // owner-approved 2026-10-30 for the phased-build acceptance runs
     freeDailyRawCapCeilingUsd: 50,
     extraPlatformOrigins: ["http://localhost:3000"],
     consoleOrigins: ["http://localhost:3001"],

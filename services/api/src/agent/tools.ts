@@ -21,6 +21,7 @@ import { hasBuildScript } from "../deploy/providers.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { DOCS_MAX_CALLS } from "./mcp-docs.js";
+import { buildCheckNote, checkAfterWrite, placeholderError, placeholderIssues, repoMap, type AttemptCounter } from "./write-checks.js";
 import { validatePath } from "../lib/projects.js";
 import type { BrowserReport, BrowserRequest } from "./browser-check.js";
 import type { ExecResult, Workspace } from "./sandbox.js";
@@ -153,6 +154,11 @@ export interface ToolContext {
    * agent/mcp-docs.ts). Present only when enabled and at least one server is configured.
    */
   docs?: { servers: { id: string; label: string }[]; query: (serverId: string, library: string, query: string) => Promise<string> };
+  /**
+   * Platform checks on every write (capability strictWrites): placeholders refused, a build
+   * after each write, a per-file attempt ceiling. Unset = the model checks its own work.
+   */
+  strict?: { attempts: AttemptCounter; failingFiles: Set<string> };
   /** Web search, page reading and package registry lookups (capability "webTools"; agent/web.ts). */
   web?: WebTools;
   /**
@@ -256,6 +262,21 @@ interface ToolDef<I> {
 }
 
 const define = <I>(t: ToolDef<I>) => t;
+
+/** strictWrites: refuse placeholder code; after the write, the build result for the file. */
+function strictBefore(ctx: ToolContext, path: string, after: string, before?: string): { ok: false; error: string } | null {
+  if (!ctx.strict) return null;
+  const issues = placeholderIssues(path, after, before);
+  return issues.length ? { ok: false, error: placeholderError(path, issues) } : null;
+}
+function strictAfter(ctx: ToolContext, path: string): Record<string, unknown> {
+  if (!ctx.strict) return {};
+  const c = checkAfterWrite(ctx.files, path, ctx.strict.attempts);
+  if (!c) return {};
+  if (c.stop) ctx.strict.failingFiles.add(path);
+  else if (c.ok) ctx.strict.failingFiles.delete(path);
+  return { buildCheck: { ok: c.ok, errors: c.errors, attempt: c.attempt, note: buildCheckNote(path, c) } };
+}
 /** component_docs lookups per task. */
 const docsCalls = new WeakMap<ToolContext, number>();
 
@@ -422,6 +443,16 @@ export const TOOLS = [
   }),
 
   define({
+    name: "repo_map",
+    description: "A compact map of the project: every file with its line count and top-level symbols (exported components, functions, API routes). Use it to find where things are before reading files, instead of reading many whole files.",
+    schema: z.object({ prefix: z.string().max(200).optional() }),
+    jsonSchema: { type: "object", properties: { prefix: { type: "string", description: "Only files under this path, e.g. 'src/components/'" } } },
+    summary: (i) => `map ${i.prefix ?? "project"}`,
+    available: (ctx) => Boolean(ctx.strict),
+    handler: async ({ prefix }, ctx) => ({ ok: true, map: repoMap(ctx.files, prefix ?? "") }),
+  }),
+
+  define({
     name: "read_files",
     description: "Read several project files in one call (up to 8): use it instead of read_file one by one when you need a few files, e.g. a component and the files it imports. Same rules as read_file: unchanged files you already read aren't sent again.",
     schema: z.object({ paths: z.array(z.string().min(1).max(200)).min(1).max(8) }),
@@ -484,8 +515,10 @@ export const TOOLS = [
       if (before !== undefined && !ctx.read.has(safe)) return { ok: false, error: `Read ${safe} before replacing it (read_file), so you don't lose existing work.` };
       const stale = before !== undefined ? staleSinceRead(ctx, safe) : null;
       if (stale) return { ok: false, error: stale };
+      const refused = strictBefore(ctx, safe, content, before);
+      if (refused) return refused;
       putFile(ctx, safe, content);
-      return { ok: true, path: safe, created: before === undefined, diff: before === undefined ? `(new file, ${content.split("\n").length} lines)` : lineDiff(before, content, safe) };
+      return { ok: true, path: safe, created: before === undefined, diff: before === undefined ? `(new file, ${content.split("\n").length} lines)` : lineDiff(before, content, safe), ...strictAfter(ctx, safe) };
     },
   }),
 
@@ -531,11 +564,14 @@ export const TOOLS = [
         if (r.how === "whitespace") loose.push(n + 1);
         after = r.after;
       }
+      const refused = strictBefore(ctx, path, after, before);
+      if (refused) return refused;
       putFile(ctx, path, after);
       return {
         ok: true,
         path,
         diff: lineDiff(before, after, path),
+        ...strictAfter(ctx, path),
         ...(loose.length ? { note: `Matched ignoring indentation/trailing spaces (${list.length > 1 ? `edit ${loose.join(", ")}` : "this edit"}); the file's own indentation was kept. Check the diff.` } : {}),
       };
     },

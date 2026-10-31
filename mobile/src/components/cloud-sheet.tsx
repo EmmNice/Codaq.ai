@@ -216,6 +216,66 @@ interface Analytics {
   days: { day: string; views: number; errors: number }[];
   totals: { views7: number; views30: number; errors7: number };
   recentErrors: { at: string; message: string; count: number }[];
+  monitoring?: MonitoringInfo;
+}
+
+interface MonitoringInfo {
+  available: boolean;
+  planOk: boolean;
+  priceMultiplier: number;
+  settings: { enabled: boolean; autoPublish: boolean; dailyBudgetUsd: number; maxFixesPerDay: number };
+  today: { fixes: number; chargedMicro: number };
+  incidents: { incidentId: string; message: string; status: string; summary?: string; createdAt: string }[];
+}
+
+const INCIDENT_LABEL: Record<string, string> = { investigating: "Investigating", fixed: "Fix ready to publish", published: "Fixed and published", held: "Fix didn't pass its checks", no_change: "No code change needed", failed: "Couldn't fix", skipped: "Not investigated" };
+
+/** Monitoring Agent: on/off and auto-publish, the price, and recent fixes. */
+function MonitoringAgent({ projectId, info, onChange }: { projectId: string; info: MonitoringInfo; onChange: (m: MonitoringInfo) => void }) {
+  const t = useTheme();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const s = info.settings;
+  const save = (patch: Partial<MonitoringInfo["settings"]>) => {
+    setBusy(true);
+    setError(null);
+    api<{ monitoring: MonitoringInfo["settings"] }>(`/projects/${projectId}/settings`, { method: "PUT", body: { monitoring: { ...s, ...patch } } })
+      .then((r) => onChange({ ...info, settings: r.monitoring }), (e) => setError(userMessage(e)))
+      .finally(() => setBusy(false));
+  };
+  if (!info.available) return null;
+  const toggle = (label: string, hint: string, on: boolean, disabled: boolean, set: () => void) => (
+    <Pressable accessibilityRole="switch" accessibilityState={{ checked: on, disabled }} disabled={disabled} onPress={set} style={{ flexDirection: "row", gap: 10, alignItems: "flex-start", opacity: disabled ? 0.5 : 1 }}>
+      <View style={{ width: 18, height: 18, marginTop: 2, borderRadius: 4, borderWidth: 1, borderColor: on ? t.pink : t.slate, backgroundColor: on ? t.pink : "transparent", alignItems: "center", justifyContent: "center" }}>{on ? <Check size={12} color="#fff" /> : null}</View>
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontSize: 14 }}>{label}</Text>
+        <Text tone="slate" style={{ fontSize: 12, lineHeight: 17 }}>{hint}</Text>
+      </View>
+    </Pressable>
+  );
+  return (
+    <View testID="monitoring-agent" style={{ gap: 10, borderWidth: 1, borderColor: t.lineSoft, borderRadius: radius.xl, padding: 14, backgroundColor: t.obsidian }}>
+      <Text weight="500" style={{ fontSize: 15 }}>Monitoring Agent</Text>
+      <Text tone="slate" style={{ fontSize: 12, lineHeight: 17 }}>When visitors hit an error, Codaq finds the cause, tests a fix and emails you what happened.</Text>
+      {error ? <Text tone="danger" style={{ fontSize: 13 }}>{error}</Text> : null}
+      {!info.planOk ? (
+        <Text tone="slate" style={{ fontSize: 13 }}>Available on paid plans.</Text>
+      ) : (
+        <>
+          {toggle("Fix errors before users report them", `Up to ${s.maxFixesPerDay} fixes and $${s.dailyBudgetUsd} a day.`, s.enabled, busy, () => save({ enabled: !s.enabled }))}
+          {toggle("Publish fixes automatically", "Only fixes that pass every check. Off: you publish them yourself.", s.autoPublish, busy || !s.enabled, () => save({ autoPublish: !s.autoPublish }))}
+          <Text tone="slate" style={{ fontSize: 11 }}>{`Charged at ${info.priceMultiplier}× the normal rate. Today: ${info.today.fixes} of ${s.maxFixesPerDay} fixes, $${(info.today.chargedMicro / 1e6).toFixed(2)} of $${s.dailyBudgetUsd}.`}</Text>
+        </>
+      )}
+      {info.incidents.slice(0, 5).map((i) => (
+        <View key={i.incidentId} style={{ borderTopWidth: 1, borderColor: t.lineSoft, paddingTop: 8 }}>
+          <Text tone={i.status === "published" || i.status === "fixed" ? "success" : i.status === "held" || i.status === "failed" ? "warning" : "white"} style={{ fontSize: 13 }}>{INCIDENT_LABEL[i.status] ?? i.status}</Text>
+          <Text style={{ fontSize: 12 }}>{i.message}</Text>
+          {i.summary ? <Text tone="slate" style={{ fontSize: 12, lineHeight: 17 }}>{i.summary.slice(0, 240)}</Text> : null}
+        </View>
+      ))}
+    </View>
+  );
 }
 
 function Monitoring({ projectId, published }: { projectId: string; published: boolean }) {
@@ -248,6 +308,7 @@ function Monitoring({ projectId, published }: { projectId: string; published: bo
           <View key={d.day} style={{ flex: 1, height: `${Math.max(3, (d.views / max) * 100)}%`, backgroundColor: t.pink, opacity: d.views ? 0.85 : 0.2, borderTopLeftRadius: 2, borderTopRightRadius: 2 }} />
         ))}
       </View>
+      {data.monitoring ? <MonitoringAgent projectId={projectId} info={data.monitoring} onChange={(m) => setData({ ...data, monitoring: m })} /> : null}
       {data.recentErrors.map((e) => (
         <View key={e.message} style={{ borderWidth: 1, borderColor: t.warning, borderRadius: radius.lg, padding: 10 }}>
           <Text tone="white" style={{ fontSize: 13 }}>{e.message}</Text>
@@ -476,6 +537,11 @@ function RulesTab({ projectId, owner, initial, onSaved }: { projectId: string; o
 function PublishTab({ projectId, owner, url, publishing, onPublish, onUnpublished }: { projectId: string; owner: boolean; url?: string; publishing: boolean; onPublish?: () => void; onUnpublished?: () => void }) {
   const t = useTheme();
   const [copied, setCopied] = useState(false);
+  const [launch, setLaunch] = useState<{ ready: boolean; headline: string; items: { id: string; level: string; label: string; status: string; detail?: string }[] } | null>(null);
+  useEffect(() => {
+    api<NonNullable<typeof launch>>(`/projects/${projectId}/launch`).then(setLaunch, () => setLaunch(null));
+  }, [projectId, publishing]);
+  const ready = launch?.ready === true;
   const unpublish = () =>
     showDialog("Unpublish this app?", `${url} stops working within a minute. Your project and its history stay. You can publish again any time, and it gets the same address.`, [
       { text: "Cancel", style: "cancel" },
@@ -509,8 +575,24 @@ function PublishTab({ projectId, owner, url, publishing, onPublish, onUnpublishe
           <Text tone="slate" style={{ fontSize: 13 }}>Not published yet.</Text>
         </View>
       )}
-      {onPublish ? <Button testID="publish-button" title={url ? "Publish update" : "Publish"} busy={publishing} icon={<Rocket size={16} color="#ffffff" />} onPress={onPublish} /> : null}
-      <Text tone="slate" style={{ fontSize: 12 }}>Published apps are public. Free SSL is included.</Text>
+      {launch ? (
+        <View testID="launch-checklist" style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: ready ? `${t.success}4d` : t.lineSoft, backgroundColor: ready ? `${t.success}0d` : t.obsidian, padding: 16, gap: 8 }}>
+          <Text weight="500" tone={ready ? "success" : undefined} style={{ fontSize: 14 }}>{launch.headline}</Text>
+          {launch.items
+            .filter((i) => i.level === "owner" || (i.level === "required" && i.status !== "pass"))
+            .map((i) => (
+              <View key={i.id} style={{ flexDirection: "row", gap: 8, alignItems: "flex-start" }}>
+                {i.status === "pass" ? <Check size={14} color={t.success} /> : i.status === "fail" ? <X size={14} color={t.dangerText} /> : <View style={{ width: 9, height: 9, marginTop: 3, borderRadius: 5, borderWidth: 1, borderColor: t.slate }} />}
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 13, lineHeight: 18 }}>{i.level === "owner" ? `Check yourself: ${i.label}` : i.label}</Text>
+                  {i.detail && i.level !== "owner" ? <Text tone="slate" style={{ fontSize: 12, lineHeight: 17 }}>{i.detail}</Text> : null}
+                </View>
+              </View>
+            ))}
+        </View>
+      ) : null}
+      {onPublish ? <Button testID="publish-button" variant={ready ? undefined : "outline"} title={ready ? (url ? "Publish update" : "Publish") : url ? "Publish update (test version)" : "Publish a test version"} busy={publishing} icon={<Rocket size={16} color={ready ? "#ffffff" : t.white} />} onPress={onPublish} /> : null}
+      <Text tone="slate" style={{ fontSize: 12 }}>Published apps are public. Free SSL is included.{ready ? "" : " Until the checklist passes, share it for testing only, not with real customers."}</Text>
       {url && owner ? <Button testID="unpublish-button" title="Unpublish" variant="ghost" disabled={publishing} textStyle={{ color: t.dangerText }} onPress={unpublish} /> : null}
     </View>
   );

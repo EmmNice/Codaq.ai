@@ -15,7 +15,8 @@ import { DeleteCommand, DynamoDBDocumentClient, PutCommand } from "@aws-sdk/lib-
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const KEY = { PK: "TESTLOCK", SK: "SES_SIMULATOR" };
-export const LEASE_MS = 5 * 60_000;
+/** A long acceptance test driven in steps across shells can hold a longer lease (TEST_LOCK_LEASE_MS). */
+export const LEASE_MS = Number(process.env.TEST_LOCK_LEASE_MS ?? 5 * 60_000);
 
 export class TestLock {
   readonly owner: string;

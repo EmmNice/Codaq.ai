@@ -352,6 +352,28 @@ export default function SettingsPage() {
                     <input type="number" min={1} max={10} step={0.5} value={draft.diagnosticsMarkupX} onChange={(e) => setDraft({ ...draft, diagnosticsMarkupX: Number(e.target.value) })} className={cn(inputClass, "mt-1.5 font-mono")} />
                     <span className="mt-1 block text-[11px] text-slate">Charged to the customer&apos;s balance as its own line, outside their spending limit.</span>
                   </label>
+                  <fieldset className="space-y-2 rounded-lg border border-line-soft p-3" data-testid="monitoring-agent-settings">
+                    <legend className="px-1 text-xs font-medium text-slate-2">Monitoring Agent (fixes errors in published apps, paid plans)</legend>
+                    <label className="flex items-center gap-2 text-xs text-slate-2">
+                      <input type="checkbox" checked={draft.monitoringAgent.enabled} onChange={(e) => setDraft({ ...draft, monitoringAgent: { ...draft.monitoringAgent, enabled: e.target.checked } })} />
+                      On for customers (off stops new fixes; running ones finish)
+                    </label>
+                    <label className="block max-w-xs">
+                      <span className="text-xs text-slate-2">Price (× the plan&apos;s normal rate)</span>
+                      <input type="number" min={1} max={10} step={0.5} value={draft.monitoringAgent.priceMultiplier} onChange={(e) => setDraft({ ...draft, monitoringAgent: { ...draft.monitoringAgent, priceMultiplier: Number(e.target.value) } })} className={cn(inputClass, "mt-1.5 font-mono")} />
+                    </label>
+                    <div className="grid max-w-md grid-cols-2 gap-3">
+                      <label className="block">
+                        <span className="text-xs text-slate-2">Default daily budget per app (USD)</span>
+                        <input type="number" min={1} max={100} step={1} value={draft.monitoringAgent.defaultDailyBudgetUsd} onChange={(e) => setDraft({ ...draft, monitoringAgent: { ...draft.monitoringAgent, defaultDailyBudgetUsd: Number(e.target.value) } })} className={cn(inputClass, "mt-1.5 font-mono")} />
+                      </label>
+                      <label className="block">
+                        <span className="text-xs text-slate-2">Default fixes per app per day</span>
+                        <input type="number" min={1} max={20} step={1} value={draft.monitoringAgent.defaultMaxFixesPerDay} onChange={(e) => setDraft({ ...draft, monitoringAgent: { ...draft.monitoringAgent, defaultMaxFixesPerDay: Math.round(Number(e.target.value)) } })} className={cn(inputClass, "mt-1.5 font-mono")} />
+                      </label>
+                    </div>
+                    <span className="block text-[11px] text-slate">At {draft.monitoringAgent.priceMultiplier}×, a fix that would cost $1.00 as a normal task costs ${draft.monitoringAgent.priceMultiplier.toFixed(2)}. Changes apply to fixes that start after saving. Needs billing access.</span>
+                  </fieldset>
                   <fieldset className="space-y-2 rounded-lg border border-line-soft p-3">
                     <legend className="px-1 text-xs font-medium text-slate-2">AI video clips (realistic footage)</legend>
                     <label className="flex items-center gap-2 text-xs text-slate-2">
