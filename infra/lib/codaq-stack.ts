@@ -195,6 +195,8 @@ export class CodaqStack extends Stack {
     media.grantWorker(worker);
     // Published apps report visits and errors to the extras API.
     platform.functions.publish.addEnvironment("BEACON_URL", `${platform.httpUrl}/a`);
+    // The Monitoring Agent's auto-publish builds the same page (with the visitor beacon).
+    platform.functions.worker.addEnvironment("BEACON_URL", `${platform.httpUrl}/a`);
     // Chat attachments are uploaded from the browser straight to S3 (presigned PUT).
     data.projectsBucket.addCorsRule({ allowedMethods: [s3.HttpMethods.PUT], allowedOrigins: [web.url, ...config.extraPlatformOrigins], allowedHeaders: ["content-type"], maxAge: 3600 });
     agent.grantStopWorkspaces(platform.functions.workerFailure);

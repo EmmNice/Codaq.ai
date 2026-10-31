@@ -16,6 +16,22 @@ import { clientIp, handler, HttpError, json, liveCaller, parseBody, type AuthedE
 import { getProfile } from "../lib/ledger.js";
 import { projectAccess, projectWith } from "../lib/workspaces.js";
 import { hit, HOUR } from "../lib/rate.js";
+import { capability } from "../lib/env.js";
+import { dayUsage, listIncidents, settingsOf } from "../lib/monitoring.js";
+import { platformConfig } from "../lib/platform-config.js";
+
+/** The Monitoring Agent panel: the owner's settings, today's usage, recent incidents and the price. */
+async function monitoringView(ownerSub: string, projectId: string, project: unknown) {
+  const [config, profile, incidents, today] = await Promise.all([platformConfig(), getProfile(ownerSub), listIncidents(projectId, 10), dayUsage(projectId)]);
+  return {
+    available: config.monitoringAgent.enabled,
+    planOk: isPaidPlan(profile?.plan ?? "FREE"),
+    priceMultiplier: config.monitoringAgent.priceMultiplier,
+    settings: settingsOf(project as { monitoring?: never }, config.monitoringAgent),
+    today,
+    incidents,
+  };
+}
 
 const Upload = z.object({ name: z.string().min(1).max(200), contentType: z.string().min(3).max(100), size: z.number().int().positive() });
 const DomainAction = z.discriminatedUnion("action", [z.object({ action: z.literal("connect"), domain: z.string().min(3).max(253) }), z.object({ action: z.literal("remove") })]);
@@ -41,7 +57,7 @@ export const main = handler(async (event: AuthedEvent) => {
     case "GET /projects/{projectId}/analytics": {
       const access = await projectAccess(me.sub, projectId);
       const p = access.project as { publishedUrl?: string };
-      return json(200, { published: Boolean(p.publishedUrl), ...(await appAnalytics(projectId)) });
+      return json(200, { published: Boolean(p.publishedUrl), ...(await appAnalytics(projectId)), ...(capability("monitoringAgent") ? { monitoring: await monitoringView(access.ownerSub, projectId, access.project) } : {}) });
     }
 
     case "GET /projects/{projectId}/domain": {
