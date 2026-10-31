@@ -15,7 +15,7 @@
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { DynamoDBDocumentClient, GetCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { CloudWatchLogsClient, FilterLogEventsCommand } from "@aws-sdk/client-cloudwatch-logs";
 import { boardFromTimeline, parsePhases } from "@codaq/core";
 import { buildApp } from "@codaq/core/preview";
@@ -155,7 +155,19 @@ async function editor(projectId: string): Promise<Editor> {
 }
 
 const phasedItem = async (pid: string) => (await ddb.send(new GetCommand({ TableName: h.out.TableName, Key: { PK: `PROJECT#${pid}`, SK: "PHASED" }, ConsistentRead: true }))).Item;
-const gens = async (pid: string) => ((await h.api("GET", `/projects/${pid}/generations`)).body.generations ?? []) as any[];
+// Every run of the project, oldest first. The editor's GET /generations returns only the latest 30
+// (chat history); a clinic build has more phase runs than that (live 2026-10-31: 31 runs, so Phases
+// 1-3, the approvals and the post-failure retry were missing from the results).
+const gens = async (pid: string) => {
+  const out: any[] = [];
+  let start: Record<string, unknown> | undefined;
+  do {
+    const r = await ddb.send(new QueryCommand({ TableName: h.out.TableName, KeyConditionExpression: "PK = :p AND begins_with(SK, :g)", ExpressionAttributeValues: { ":p": `PROJECT#${pid}`, ":g": "GEN#" }, ExclusiveStartKey: start }));
+    out.push(...(r.Items ?? []));
+    start = r.LastEvaluatedKey;
+  } while (start);
+  return out;
+};
 const sqlOf = (files: Record<string, string>) => Object.entries(files).filter(([k]) => /\.sql$|schema\.(prisma|ts|js)$|migrations?\//.test(k)).map(([k, v]) => `-- ${k}\n${v}`).join("\n");
 
 let ed: Editor | null = null;
