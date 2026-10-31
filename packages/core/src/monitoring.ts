@@ -167,6 +167,19 @@ export function monitoringPrompt(group: Pick<ErrorGroup, "message" | "path" | "c
   ].join("\n");
 }
 
+/**
+ * What the visitor tester checks after a fix: the error is gone where visitors hit it, and the
+ * app's main features still work. (Given the fix request instead, it tested an invented
+ * "Error diagnosis" feature it couldn't use.)
+ */
+export function monitoringTestRequest(group: Pick<ErrorGroup, "message" | "path">): string {
+  return [
+    `A published app had this error for real visitors: "${group.message}" (on ${group.path}).`,
+    "Find the control or flow that most likely caused it (the code shows which action uses the failing value), do that like a visitor, and check that the page keeps working without the error.",
+    "Then check two or three of the app's other main features still work. Name each feature after what a visitor does (for example \"Add today's offer to the cart\").",
+  ].join("\n");
+}
+
 export type IncidentStatus = "investigating" | "fixed" | "published" | "held" | "no_change" | "failed" | "skipped";
 
 export interface Incident {
