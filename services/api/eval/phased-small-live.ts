@@ -15,7 +15,7 @@
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { DynamoDBDocumentClient, GetCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { CloudWatchLogsClient, FilterLogEventsCommand } from "@aws-sdk/client-cloudwatch-logs";
 import { boardFromTimeline, parsePhases } from "@codaq/core";
 import { buildApp } from "@codaq/core/preview";
@@ -155,7 +155,18 @@ async function editor(projectId: string): Promise<Editor> {
 }
 
 const phasedItem = async (pid: string) => (await ddb.send(new GetCommand({ TableName: h.out.TableName, Key: { PK: `PROJECT#${pid}`, SK: "PHASED" }, ConsistentRead: true }))).Item;
-const gens = async (pid: string) => ((await h.api("GET", `/projects/${pid}/generations`)).body.generations ?? []) as any[];
+// Every task of the project, read from the table: the API returns only the latest 30, and a long
+// clinic run has more (the first full run "failed" three checks for that reason alone).
+const gens = async (pid: string) => {
+  const out: any[] = [];
+  let start: Record<string, unknown> | undefined;
+  do {
+    const r = await ddb.send(new QueryCommand({ TableName: h.out.TableName, KeyConditionExpression: "PK = :p AND begins_with(SK, :s)", ExpressionAttributeValues: { ":p": `PROJECT#${pid}`, ":s": "GEN#" }, ExclusiveStartKey: start }));
+    out.push(...(r.Items ?? []));
+    start = r.LastEvaluatedKey;
+  } while (start);
+  return out;
+};
 const sqlOf = (files: Record<string, string>) => Object.entries(files).filter(([k]) => /\.sql$|schema\.(prisma|ts|js)$|migrations?\//.test(k)).map(([k, v]) => `-- ${k}\n${v}`).join("\n");
 
 let ed: Editor | null = null;
