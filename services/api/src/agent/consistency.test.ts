@@ -32,6 +32,14 @@ describe("front-end calls the server doesn't serve", () => {
   it("doesn't check apps without their own API server", () => {
     expect(unservedApiCalls({ "src/App.jsx": 'fetch("/api/whatever")' })).toEqual([]);
   });
+  it("a query string built into the URL isn't a missing route; a missing one still is", () => {
+    const files = {
+      "server/index.js": 'app.get("/api/appointments", h); app.get("/api/appointments/:id", h);',
+      "src/pages/List.jsx": 'const r = await api(`/api/appointments${qs ? `?${qs}` : ""}`);\nconst one = await api(`/api/appointments/${id}`);\nconst q = await api(`/api/appointments${query}`);',
+      "src/pages/Bills.jsx": "await api(`/api/invoices${qs}`);",
+    };
+    expect(unservedApiCalls(files)).toEqual(["src/pages/Bills.jsx calls /api/invoices"]);
+  });
 });
 
 describe("demo backend and comments", () => {

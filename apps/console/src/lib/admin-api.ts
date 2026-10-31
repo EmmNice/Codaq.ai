@@ -535,6 +535,8 @@ export interface PlatformConfig {
   supportModel: string;
   supportDailyCapUsd: number;
   diagnosticsMarkupX: number;
+  /** Monitoring Agent: price is the plan's normal rate × priceMultiplier. */
+  monitoringAgent: { enabled: boolean; priceMultiplier: number; defaultDailyBudgetUsd: number; defaultMaxFixesPerDay: number };
   videoClips: { enabled: boolean; maxPerTask: number; allowHd: boolean; paidPlansOnly: boolean; markupX: number };
   longTaskParts: number;
   longTaskMaxUsd: number;
