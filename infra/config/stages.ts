@@ -167,7 +167,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     // prod must not both own getcodaq.com). Dev sends from a subdomain.
     emailDomain: "dev.getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
-    capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true, buildBoard: true }, // enabled one at a time after live checks (supportAgent + verifiedFinish verified on lab 2026-10-27; webTools on lab 2026-10-28; buildBoard on lab 2026-10-29; extendedThinking paid+Claude only)
+    capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true, buildBoard: true, phasedBuild: true }, // enabled one at a time after live checks (supportAgent + verifiedFinish verified on lab 2026-10-27; webTools on lab 2026-10-28; buildBoard on lab 2026-10-29; phasedBuild on lab 2026-10-31 (clinic acceptance); extendedThinking paid+Claude only)
     egressLockdown: true, // C1: untrusted code runs with no direct internet (verified on dev)
     cognitoThreatProtection: "audit", // logs sign-in risk without acting on it; covered by AWS Activate credits
     securityDefaultMode: "enforce",
@@ -192,7 +192,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     logRetentionDays: 30,
     emailDomain: "getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
-    capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true, buildBoard: true }, // enabled one at a time after live checks (supportAgent + verifiedFinish verified on lab 2026-10-27; webTools on lab 2026-10-28; buildBoard on lab 2026-10-29; extendedThinking paid+Claude only)
+    capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true, buildBoard: true, phasedBuild: true }, // enabled one at a time after live checks (supportAgent + verifiedFinish verified on lab 2026-10-27; webTools on lab 2026-10-28; buildBoard on lab 2026-10-29; phasedBuild on lab 2026-10-31 (clinic acceptance); extendedThinking paid+Claude only)
     egressLockdown: true, // C1, verified on dev (eval/egress.ts)
     cognitoThreatProtection: "enforce", // adaptive sign-in risk + leaked-password checks (PLUS tier, covered by AWS Activate credits)
     securityDefaultMode: "monitor",
