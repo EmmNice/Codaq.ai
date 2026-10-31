@@ -95,13 +95,13 @@ const json = (l: string) => {
 // ── The editor: one socket, like the web app, answering approvals and questions ─────────────────
 type Editor = { send: (m: object) => void; got: any[]; approvals: { kind: string; title: string; at: number }[]; dones: { generationId: string; at: number; phase?: unknown }[]; reconnects: number; closes: { at: number; code: number; reason: string }[]; close: () => void };
 async function editor(projectId: string): Promise<Editor> {
-  const token = (h as unknown as { token: string }).token;
   const ed: Editor = { send: () => undefined, got: [], approvals: st?.approvals ?? [], dones: st?.dones ?? [], reconnects: (st?.reconnects ?? 0) - 1, closes: st?.closes ?? [], close: () => undefined };
   let closed = false;
   const seen = new Set<string>();
   const open = () =>
     new Promise<void>((resolve) => {
-      const ws = new WebSocket(`${h.out.WsUrl}?token=${token}`);
+      // Read the token on every (re)connect: the harness signs in again when it expires (1 hour).
+      const ws = new WebSocket(`${h.out.WsUrl}?token=${(h as unknown as { token: string }).token}`);
       ed.reconnects++;
       if (st) (st.reconnects = ed.reconnects), saveSt();
       ws.onopen = () => {

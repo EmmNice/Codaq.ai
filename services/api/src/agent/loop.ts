@@ -143,6 +143,12 @@ export interface LoopDeps {
   securityOnly?: { fingerprints: string[] };
   /** Automatic repair rounds after a failed final check (default MAX_REPAIR_ROUNDS; the Build Board allows 3). */
   maxRepairRounds?: number;
+  /**
+   * At the soft deadline, run the final checks once on what was built instead of stopping
+   * untested (phased build: the time after the deadline is reserved for exactly these checks).
+   * Passing checks finish the task; failing ones stop it for time with their failures recorded.
+   */
+  verifyAtDeadline?: boolean;
 }
 
 /** The instruction for one security-fix round. */
@@ -362,7 +368,19 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
   let warned = false;
   for (let turn = 0; turn < maxModelCalls; turn++) {
     if (await deps.isCancelled()) return done("user");
-    if (Date.now() > Math.min(deps.deadline, hard)) return done("time", "The task ran out of time.");
+    if (Date.now() > Math.min(deps.deadline, hard)) {
+      // Live (phased acceptance 2026-10-30): every Phase 2 part stopped at the deadline "not tested",
+      // and its Lambda ended with ~7 minutes of reserved checking time unused, 7 parts in a row.
+      if (deps.verifyAtDeadline && Date.now() < hard && (deps.ctx.changed.size > 0 || deps.ctx.deleted.size > 0) && !deps.securityOnly) {
+        await deps.onEvent({ kind: "verify", text: "Out of building time: checking what was built" });
+        verification = await deps.verify({ afterSecurityRound: false });
+        const secFailures = verification.security?.failures ?? [];
+        const passed = verification.ok && secFailures.length === 0;
+        await deps.onEvent({ kind: "verify", ok: passed, text: passed ? "Checks passed" : `Checks found ${verification.failures.length + secFailures.length} problem(s)` });
+        if (passed) return done();
+      }
+      return done("time", "The task ran out of time.");
+    }
     if (await deps.spendLimitReached?.().catch(() => false)) return done("capacity", "Codaq's daily spending limit was reached.");
     const incoming = (await deps.pollMessages?.().catch(() => [])) ?? [];
     if (incoming.length) {
