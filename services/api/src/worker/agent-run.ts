@@ -1742,7 +1742,10 @@ export async function runToolAgent(
   // kept as a draft the user can keep fixing, apply anyway, or discard. (Off on dev/prod, so there
   // the result saves as a version as usual, below.)
   // A Monitoring Agent fix that didn't pass its checks is always held: the owner wasn't there to ask.
-  const monitorHold = Boolean(job.monitoring) && !readOnly && (changed.length + ctx.deleted.size > 0) && (Boolean(result.stopped) || result.verification?.ok !== true);
+  // ...including the visitor test when one ran: it must have passed on the final files, not on an
+  // earlier round (live: a fix was published with "0 of 1 features work" from before its repair).
+  const monitorTestOk = !qa.last || featureTested;
+  const monitorHold = Boolean(job.monitoring) && !readOnly && (changed.length + ctx.deleted.size > 0) && (Boolean(result.stopped) || result.verification?.ok !== true || !monitorTestOk);
   const decision = phaseHold
     ? { hold: true, failures: (result.verification?.failures?.length ? result.verification.failures : [userStopped ? "you stopped the phase before it finished" : phaseUntested ? "the visitor feature test didn't run yet" : `the phase stopped before it finished (${result.stopped ?? "unknown"})`]).slice(0, 8) }
     : monitorHold
@@ -2174,11 +2177,11 @@ ${launch.ready ? `Check yourself before real users rely on it:\n${owner.join("\n
       monitoring: job.monitoring,
       version,
       ...(heldDraft ? { heldDraftId: heldDraft.draftId } : {}),
-      checksPassed: result.verification?.ok === true,
+      checksPassed: result.verification?.ok === true && monitorTestOk,
       changedFiles: changedCount,
       ...(result.stopped ? { stopped: result.stopped } : {}),
       summary: summaryText(result.finalText).replace(/\s+\n/g, "\n").slice(0, 1200),
-      checks: monitoringChecks(result.verification ?? undefined, qa.last),
+      checks: monitoringChecks(result.verification ?? undefined, qa.last, monitorTestOk ? undefined : "The visitor test didn't pass on the final version"),
       chargedMicro: settled.chargedMicro,
     }).catch((e) => console.warn("monitoring result not recorded", (e as Error).message));
     return;
@@ -2351,7 +2354,7 @@ async function startNextPart(job: AgentJob, next: { generationId: string; part: 
 }
 
 /** The checks a Monitoring Agent fix went through, in plain words, for the incident and the email. */
-export function monitoringChecks(v: Verification | undefined, featureTest: FeatureTestReport | null): string[] {
+export function monitoringChecks(v: Verification | undefined, featureTest: FeatureTestReport | null, problem?: string): string[] {
   if (!v) return ["The checks didn't run."];
   const r = v.report as { skipped?: string; build?: string[]; browser?: { rendered?: boolean; pageErrors?: string[] }; backend?: { ran?: boolean; failures?: string[] } };
   const out: string[] = [];
@@ -2364,5 +2367,6 @@ export function monitoringChecks(v: Verification | undefined, featureTest: Featu
   }
   if (r.backend?.ran) out.push(r.backend.failures?.length ? `Server: ${r.backend.failures[0]}` : "Server: starts and responds");
   if (!v.ok && v.failures.length) out.push(`Still failing: ${v.failures[0]}`);
+  if (problem) out.push(problem);
   return out;
 }
