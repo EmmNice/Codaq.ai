@@ -111,7 +111,12 @@ try {
   const sweep = await lambda.send(new InvokeCommand({ FunctionName: `codaq-${stage}-monitoring`, Payload: Buffer.from("{}") }));
   const sweepOut = JSON.parse(Buffer.from(sweep.Payload ?? []).toString() || "{}");
   check("3. the sweep starts a fix", (sweepOut.started ?? 0) >= 1, sweepOut);
-  const opened = (await logs(`/aws/lambda/codaq-${stage}-monitoring`, t0, '"MONITORING_INCIDENT"')).map((l) => JSON.parse(l.slice(l.indexOf("{")))).find((e) => e.projectId === pid);
+  // Logs reach CloudWatch a few seconds after the sweep returns.
+  let opened: Record<string, any> | undefined;
+  for (let i = 0; i < 12 && !opened; i++) {
+    opened = (await logs(`/aws/lambda/codaq-${stage}-monitoring`, t0, '"MONITORING_INCIDENT"')).map((l) => JSON.parse(l.slice(l.indexOf("{")))).find((e) => e.projectId === pid);
+    if (!opened) await sleep(5_000);
+  }
   check("3. it uses a Claude 5 model when one is reachable (else Sonnet 4.6)", Boolean(opened?.model) && /claude-(opus|sonnet)-5|claude-sonnet-4-6/.test(opened.model), opened);
 
   // A second sweep must not start the same fix again.
@@ -133,7 +138,8 @@ try {
   check("4. the code no longer reads a missing product's price", after.version > before.version && fixed !== APP["src/App.jsx"], { before: before.version, after: after.version });
   const page = liveUrl ? await (await fetch(`${liveUrl}?v=${Date.now()}`)).text() : "";
   check("4. the live app serves the new version", incident?.publishedVersion === after.version && page.length > 500, { publishedVersion: incident?.publishedVersion, version: after.version, bytes: page.length });
-  check("4. the incident lists the checks it passed", Array.isArray(incident?.checks) && incident!.checks.some((c: string) => /Build: passed/.test(c)), incident?.checks);
+  const visitor = (incident?.checks ?? []).map((c: string) => c.match(/(\d+) of (\d+) features work/)).find(Boolean);
+  check("4. the incident lists the checks it passed, and the visitor test (if any) passed on the final version", Array.isArray(incident?.checks) && incident!.checks.some((c: string) => /Build: passed/.test(c)) && (!visitor || visitor[1] === visitor[2]), incident?.checks);
 
   // 5. Price: the task's markup is the plan's × the multiplier.
   const gens = (await h.api("GET", `/projects/${pid}/generations`)).body.generations ?? [];
@@ -144,7 +150,12 @@ try {
   check("5. the incident records what it cost, within the daily budget", Number(incident?.chargedMicro) > 0 && Number(incident?.chargedMicro) <= 5_000_000 && Number(incident?.chargedMicro) === Number(gen?.chargedMicro ?? genItem?.chargedMicro), { incident: incident?.chargedMicro, task: gen?.chargedMicro ?? genItem?.chargedMicro });
 
   // 6. The outcome email.
-  const mails = (await logs(`/aws/lambda/codaq-${stage}-worker`, t0, '"Fixed and published"')).filter((l) => l.includes('"email":true'));
+  // The email log can reach CloudWatch a minute after the incident is updated.
+  let mails: string[] = [];
+  for (let i = 0; i < 12 && !mails.length; i++) {
+    mails = (await logs(`/aws/lambda/codaq-${stage}-worker`, t0, '"email"')).filter((l) => l.includes('"email":true') && l.includes("Fixed and published"));
+    if (!mails.length) await sleep(10_000);
+  }
   check("6. the owner's outcome email was sent (or skipped because email is off on this stage)", mails.some((l) => /"status":"(sent|skipped_disabled)"/.test(l)), mails.map((l) => l.slice(l.indexOf("{"), l.indexOf("{") + 220)));
 
   // Off again: the project leaves the watch list.
