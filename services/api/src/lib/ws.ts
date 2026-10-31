@@ -82,6 +82,8 @@ export type ServerMessage =
 
 /** One connection only (answers to the connection's own request). False when it is gone. */
 export async function sendTo(connectionId: string, msg: ServerMessage): Promise<boolean> {
+  // Background tasks (the Monitoring Agent) have no starting connection.
+  if (!connectionId) return false;
   try {
     await api().send(new PostToConnectionCommand({ ConnectionId: connectionId, Data: Buffer.from(JSON.stringify(msg)) }));
     return true;
@@ -104,7 +106,7 @@ export async function send(connectionId: string, msg: ServerMessage): Promise<bo
   const results = await Promise.all(
     to.map(async (c) => {
       const delivered = await sendTo(c, msg);
-      if (!delivered) {
+      if (!delivered && c) {
         // A connection API Gateway calls gone gets nothing more from this task. Logged, so a client
         // that missed the end of a task can be traced (eval board-gates "stuck", 2026-10-30).
         console.log(JSON.stringify({ event: "WS_GONE", generationId, connectionId: c, type: msg.type }));

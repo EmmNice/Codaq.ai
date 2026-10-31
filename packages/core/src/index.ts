@@ -45,4 +45,5 @@ export * from "./media-prices.js";
 export * from "./outreach.js";
 export * from "./timeline.js";
 export * from "./build-board.js";
+export * from "./monitoring.js";
 export * from "./specs.js";

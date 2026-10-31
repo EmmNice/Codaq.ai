@@ -73,6 +73,8 @@ import { checkBackend } from "../agent/backend-check.js";
 import { send } from "../lib/ws.js";
 import { vetDependencies, weeklyDownloads } from "../agent/packages.js";
 import type { BrowserReport, BrowserRequest } from "../agent/browser-check.js";
+import { finishMonitoring } from "./monitoring-result.js";
+import type { MonitoringJob } from "./generate.js";
 import { plainToolNames, runAgentLoop, securityFixText, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
 import { featureFailures, testFeatures, TESTER_MODEL, type FeatureTestReport } from "../agent/feature-test.js";
 import { formatUsd, libraryNotes, rateForPlan, taskChanges } from "@codaq/core";
@@ -172,6 +174,8 @@ export interface AgentJob {
   board?: boolean;
   /** What the chat shows when `prompt` carries more for the model ("Build this plan." + the plan). */
   displayPrompt?: string;
+  /** Monitoring Agent incident this task fixes (jobs/monitoring.ts). */
+  monitoring?: MonitoringJob;
 }
 
 const WEB_LANGS = /\.(jsx|tsx)$/;
@@ -1606,7 +1610,11 @@ export async function runToolAgent(
   // safeDrafts: a result that fails required checks never replaces a version that worked. It's
   // kept as a draft the user can keep fixing, apply anyway, or discard. (Off on dev/prod, so there
   // the result saves as a version as usual, below.)
-  const decision = capability("safeDrafts") && !readOnly && !specMode && (changed.length || ctx.deleted.size) ? draftDecision({ startFiles, files: ctx.files, report: result.verification?.report, userStopped }) : { hold: false, failures: [] as string[] };
+  // A Monitoring Agent fix that didn't pass its checks is always held: the owner wasn't there to ask.
+  const monitorHold = Boolean(job.monitoring) && !readOnly && (changed.length + ctx.deleted.size > 0) && (Boolean(result.stopped) || result.verification?.ok !== true);
+  const decision = monitorHold
+    ? { hold: true, failures: (result.verification?.failures?.length ? result.verification.failures : [`the fix stopped before it finished (${result.stopped ?? "checks didn't run"})`]).slice(0, 8) }
+    : capability("safeDrafts") && !readOnly && !specMode && (changed.length || ctx.deleted.size) ? draftDecision({ startFiles, files: ctx.files, report: result.verification?.report, userStopped }) : { hold: false, failures: [] as string[] };
   let heldDraft: { draftId: string; failures: string[] } | null = null;
   if (decision.hold) {
     const draftId = fromDraftId ?? `d-${taskId}`;
@@ -1913,6 +1921,24 @@ export async function runToolAgent(
   // What happened, for the weekly recap; the in-app notification; and the "agent run complete" email
   // (only for real build work that took a while, so a quick question doesn't send an email).
   const changedCount = changed.length + ctx.deleted.size;
+  if (job.monitoring && !next) {
+    await finishMonitoring({
+      ownerSub: owner,
+      projectId: job.projectId,
+      projectName: project.name,
+      ownerEmail: (await getProfile(owner).catch(() => null))?.email,
+      monitoring: job.monitoring,
+      version,
+      ...(heldDraft ? { heldDraftId: heldDraft.draftId } : {}),
+      checksPassed: result.verification?.ok === true,
+      changedFiles: changedCount,
+      ...(result.stopped ? { stopped: result.stopped } : {}),
+      summary: summaryText(result.finalText).replace(/\s+\n/g, "\n").slice(0, 1200),
+      checks: monitoringChecks(result.verification ?? undefined, qa.last),
+      chargedMicro: settled.chargedMicro,
+    }).catch((e) => console.warn("monitoring result not recorded", (e as Error).message));
+    return;
+  }
   if (!userStopped && route.mode === "agent") {
     await recordActivity({ sub: job.sub, kind: "agent_task", projectId: job.projectId, projectName: project.name, workspaceId: (project as { workspaceId?: string }).workspaceId, detail: job.prompt.slice(0, 200), count: changedCount });
     if (changedCount > 0) {
@@ -2078,4 +2104,21 @@ async function startNextPart(job: AgentJob, next: { generationId: string; part: 
   console.log(JSON.stringify({ event: "LONG_TASK_NEXT_PART", taskId: continuation.taskId, from: job.generationId, to: next.generationId, part: next.part, maxParts: next.maxParts }));
   const resume = { type: "resume" as const, generationId: next.generationId, projectId: job.projectId, prompt: job.displayPrompt ?? job.prompt, startedAt: new Date().toISOString(), mode: "agent" as const, stage: "routing", transcript: "", pending: [] };
   for (const c of new Set([job.connectionId, ...followers])) await sendTo(c, resume);
+}
+
+/** The checks a Monitoring Agent fix went through, in plain words, for the incident and the email. */
+export function monitoringChecks(v: Verification | undefined, featureTest: FeatureTestReport | null): string[] {
+  if (!v) return ["The checks didn't run."];
+  const r = v.report as { skipped?: string; build?: string[]; browser?: { rendered?: boolean; pageErrors?: string[] }; backend?: { ran?: boolean; failures?: string[] } };
+  const out: string[] = [];
+  if (r.skipped) out.push(`Checks skipped: ${r.skipped}.`);
+  if (r.build) out.push(r.build.length ? `Build: failed (${r.build[0]})` : "Build: passed");
+  if (r.browser) out.push(r.browser.rendered === false ? "The app came up blank in a browser" : r.browser.pageErrors?.length ? `Opens in a browser with ${r.browser.pageErrors.length} error${r.browser.pageErrors.length === 1 ? "" : "s"}` : "Opens in a browser with no errors");
+  if (featureTest?.results.length) {
+    const ok = featureTest.results.filter((x) => x.works).length;
+    out.push(`Used like a visitor: ${ok} of ${featureTest.results.length} features work`);
+  }
+  if (r.backend?.ran) out.push(r.backend.failures?.length ? `Server: ${r.backend.failures[0]}` : "Server: starts and responds");
+  if (!v.ok && v.failures.length) out.push(`Still failing: ${v.failures[0]}`);
+  return out;
 }

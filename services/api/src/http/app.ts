@@ -1,6 +1,7 @@
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { setMonitored, settingsOf } from "../lib/monitoring.js";
 import { customerSecurity, INVITABLE_ROLES } from "@codaq/core";
-import { activeRestriction, EMAIL_TOPIC_IDS, notificationPrefs, buildAppConfig, MODE_ORDER, MODELS, MODES, modeModelFor, minPlanForMode, modesForPlan, isPaidPlan, keys, USERNAME_PATTERN, USERNAME_RULE, purchasablePlanForModel, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
+import { activeRestriction, normalizeMonitoringSettings, EMAIL_TOPIC_IDS, notificationPrefs, buildAppConfig, MODE_ORDER, MODELS, MODES, modeModelFor, minPlanForMode, modesForPlan, isPaidPlan, keys, USERNAME_PATTERN, USERNAME_RULE, purchasablePlanForModel, purchasedCreditKept, limitsFor, minPlanForModel, modelReachable, planAllowsModel, SELECTABLE_MODELS, toUsd } from "@codaq/core";
 import { z } from "zod";
 import { referralDashboard } from "../lib/referrals.js";
 import { setSpendingCap, spendingStatus } from "../lib/spending-caps.js";
@@ -95,6 +96,10 @@ const ProjectSettings = z.object({
   workspaceId: z.string().min(1).max(40).optional(),
   /** Project rules ("steering"): what Codaq should always follow in this project. */
   rules: z.string().max(4000).optional(),
+  /** Monitoring Agent (paid plans): watch the published app's errors and fix them. */
+  monitoring: z
+    .object({ enabled: z.boolean(), autoPublish: z.boolean().optional(), dailyBudgetUsd: z.number().min(1).max(100).optional(), maxFixesPerDay: z.number().int().min(1).max(20).optional() })
+    .optional(),
 });
 const USERNAME = new RegExp(USERNAME_PATTERN);
 const Onboarding = z.object({
@@ -292,6 +297,26 @@ export const main = handler(async (event: AuthedEvent) => {
       if (body.workspaceId) {
         if (a.role !== "owner") throw new HttpError(403, "ROLE_FORBIDDEN", "Only the owner can move a project to another workspace.");
         await moveProject(me.sub, project.projectId, body.workspaceId);
+      }
+      if (body.monitoring) {
+        if (!capability("monitoringAgent")) throw new HttpError(404, "NOT_AVAILABLE", "The Monitoring Agent isn't available yet.");
+        const config = await platformConfig();
+        const p = await getProfile(owner);
+        if (body.monitoring.enabled && !isPaidPlan(p?.plan ?? "FREE")) throw new HttpError(403, "PLAN_REQUIRED", "The Monitoring Agent is available on paid plans.", { requiredPlan: "PRO" });
+        if (body.monitoring.enabled && !config.monitoringAgent.enabled) throw new HttpError(403, "FEATURE_DISABLED", config.maintenanceMessage);
+        const current = settingsOf(project as { monitoring?: never }, config.monitoringAgent);
+        const next = normalizeMonitoringSettings({ ...current, ...body.monitoring }, config.monitoringAgent);
+        await ddb.send(
+          new UpdateCommand({
+            TableName: env.tableName,
+            Key: keys.project(owner, project.projectId),
+            UpdateExpression: "SET monitoring = :m, updatedAt = :now",
+            ExpressionAttributeValues: { ":m": next, ":now": nowIso() },
+          }),
+        );
+        await setMonitored(owner, project.projectId, next);
+        await audit({ actor: me.sub, action: "MONITORING_SETTINGS", target: project.projectId, details: { ...next, ...(owner !== me.sub ? { owner } : {}) } });
+        return json(200, { monitoring: next });
       }
       if (body.rules !== undefined) {
         const rules = maskChatSecrets(body.rules).text.trim();

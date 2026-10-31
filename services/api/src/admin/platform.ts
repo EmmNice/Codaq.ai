@@ -304,6 +304,8 @@ export const SettingsBody = z.object({
   supportModel: z.enum(SELECTABLE_MODELS.map((m) => m.id) as [string, ...string[]]).optional(),
   supportDailyCapUsd: z.number().min(0).max(1000).optional(),
   diagnosticsMarkupX: z.number().min(1).max(10).optional(),
+  /** Monitoring Agent: on/off for everyone, its price (× the plan's normal rate) and per-app defaults. */
+  monitoringAgent: z.object({ enabled: z.boolean(), priceMultiplier: z.number().min(1).max(10), defaultDailyBudgetUsd: z.number().min(1).max(100), defaultMaxFixesPerDay: z.number().int().min(1).max(20) }).optional(),
   videoClips: z.object({ enabled: z.boolean(), maxPerTask: z.number().int().min(0).max(6), allowHd: z.boolean(), paidPlansOnly: z.boolean(), markupX: z.number().min(1).max(10) }).optional(),
   longTaskParts: z.number().int().min(1).max(6).optional(),
   /** MCP servers the agent may query for component docs (capability componentDocs). Normalized again on save. */
@@ -467,7 +469,7 @@ export async function updateSettings(staff: Staff, body: z.infer<typeof Settings
   const next = normalizeConfig({ ...before, ...settingsOnly } as Partial<PlatformConfig>);
   // Prices and money limits decide what customers pay and what Codaq spends: changing them needs
   // a billing permission, not only technical settings access.
-  const MONEY: (keyof PlatformConfig)[] = ["markupX", "minMarkupX", "paygMarkupX", "modeMarkupX", "usdExchangeRate", "billingCurrency", "spendingCaps", "supportDailyCapUsd", "diagnosticsMarkupX", "videoClips", "longTaskParts", "longTaskMaxUsd", "regression", "outreach"];
+  const MONEY: (keyof PlatformConfig)[] = ["markupX", "minMarkupX", "paygMarkupX", "modeMarkupX", "usdExchangeRate", "billingCurrency", "spendingCaps", "supportDailyCapUsd", "diagnosticsMarkupX", "monitoringAgent", "videoClips", "longTaskParts", "longTaskMaxUsd", "regression", "outreach"];
   const was = normalizeConfig(before as Partial<PlatformConfig>);
   const touched = MONEY.filter((k) => JSON.stringify(was[k]) !== JSON.stringify(next[k]));
   if (touched.length && !staff.perms.has("billing:write")) {
