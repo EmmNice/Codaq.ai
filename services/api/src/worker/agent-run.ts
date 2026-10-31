@@ -1858,7 +1858,7 @@ export async function runToolAgent(
       changed,
       ...(heldDraft ? { draftId: heldDraft.draftId } : {}),
       ...(board?.plan.length ? { boardPlan: board.plan } : {}),
-      handoff: handoffText({ part, maxParts, plan: result.plan, finalText: result.finalText, changed, deleted: [...ctx.deleted], activity: activityLog, failures: result.verification?.failures ?? [], unread, files: ctx.files }),
+      handoff: handoffText({ part, maxParts, plan: result.plan, finalText: result.finalText, changed, deleted: [...ctx.deleted], activity: activityLog, failures: [...(result.verification?.failures ?? []), ...(result.verification?.security?.failures ?? [])], unread, files: ctx.files }),
     };
     notes.unshift(`This is a big task. Everything so far is ${heldDraft ? "kept as a draft (its checks don't pass yet)" : `saved${version !== undefined ? ` (version ${version})` : ""}`}, and Codaq is carrying on with part ${next.part} of up to ${maxParts}.`);
   }
