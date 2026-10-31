@@ -155,13 +155,14 @@ async function editor(projectId: string): Promise<Editor> {
 }
 
 const phasedItem = async (pid: string) => (await ddb.send(new GetCommand({ TableName: h.out.TableName, Key: { PK: `PROJECT#${pid}`, SK: "PHASED" }, ConsistentRead: true }))).Item;
-// Every task of the project, read from the table: the API returns only the latest 30, and a long
-// clinic run has more (the first full run "failed" three checks for that reason alone).
+// Every run of the project, oldest first. The editor's GET /generations returns only the latest 30
+// (chat history); a clinic build has more phase runs than that (live 2026-10-31: 31 runs, so Phases
+// 1-3, the approvals and the post-failure retry were missing from the results).
 const gens = async (pid: string) => {
   const out: any[] = [];
   let start: Record<string, unknown> | undefined;
   do {
-    const r = await ddb.send(new QueryCommand({ TableName: h.out.TableName, KeyConditionExpression: "PK = :p AND begins_with(SK, :s)", ExpressionAttributeValues: { ":p": `PROJECT#${pid}`, ":s": "GEN#" }, ExclusiveStartKey: start }));
+    const r = await ddb.send(new QueryCommand({ TableName: h.out.TableName, KeyConditionExpression: "PK = :p AND begins_with(SK, :g)", ExpressionAttributeValues: { ":p": `PROJECT#${pid}`, ":g": "GEN#" }, ExclusiveStartKey: start }));
     out.push(...(r.Items ?? []));
     start = r.LastEvaluatedKey;
   } while (start);
