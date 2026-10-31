@@ -158,12 +158,25 @@ export function shouldOpenIncident(input: {
 /** What the agent is asked to do for an incident. The error text follows the fix marker. */
 export function monitoringPrompt(group: Pick<ErrorGroup, "message" | "path" | "count" | "firstAt" | "lastAt">): string {
   return [
-    "Codaq's Monitoring Agent found an error in the published version of this app. Find the cause in the code and fix it with the smallest change that makes it go away for real users. Don't change anything unrelated, don't restyle, and don't add features.",
-    "If the cause is outside the app's code (a visitor's browser extension, an outage of a service the app calls), change nothing and say so in the summary.",
+    "Codaq's Monitoring Agent found an error in the published version of this app. Find the cause in the code and fix it with the smallest change that makes it go away for real users. Keep the change limited to this error: no restyling, no new features.",
+    "If the cause turns out to be outside the app's code (a visitor's browser extension, an outage of a service the app calls), leave the files as they are and explain that in the summary.",
     "",
     "Error to fix:",
     `${group.message}`,
     `Page: ${group.path}. Seen ${group.count} time${group.count === 1 ? "" : "s"} between ${group.firstAt} and ${group.lastAt}.`,
+  ].join("\n");
+}
+
+/**
+ * What the visitor tester checks after a fix: the error is gone where visitors hit it, and the
+ * app's main features still work. (Given the fix request instead, it tested an invented
+ * "Error diagnosis" feature it couldn't use.)
+ */
+export function monitoringTestRequest(group: Pick<ErrorGroup, "message" | "path">): string {
+  return [
+    `A published app had this error for real visitors: "${group.message}" (on ${group.path}).`,
+    "Find the control or flow that most likely caused it (the code shows which action uses the failing value), do that like a visitor, and check that the page keeps working without the error.",
+    "Then check two or three of the app's other main features still work. Name each feature after what a visitor does (for example \"Add today's offer to the cart\").",
   ].join("\n");
 }
 
