@@ -1,5 +1,8 @@
 // Server only: model endpoints and real prices (never shipped to clients).
 import "@codaq/core/endpoints";
+import { updateIncident } from "../lib/monitoring.js";
+import { closeUnfinishedIncident } from "./monitoring-result.js";
+import { capability } from "../lib/env.js";
 import {
   ConverseCommand,
   ConverseStreamCommand,
@@ -27,6 +30,7 @@ import { autoModelFor, byokModelSpec, parseByokChoice, type ByokProvider,
   keys,
   maxChargeForCall,
   MIN_BALANCE_TO_GENERATE,
+  monitoringRate,
   multiplierOf,
   MODELS,
   ROUTER_MODEL,
@@ -125,6 +129,15 @@ export interface GenerateJob {
   continuation?: Continuation;
   /** "Keep fixing" a draft (lib/drafts.ts): start from its files, on top of the current version. */
   draftId?: string;
+  /** Started by the Monitoring Agent (jobs/monitoring.ts) for an incident in the published app. */
+  monitoring?: MonitoringJob;
+}
+
+export interface MonitoringJob {
+  incidentId: string;
+  /** What's left of the app's daily budget: the task can't be charged more. */
+  budgetMicro: number;
+  autoPublish: boolean;
 }
 
 export { cancelKey } from "../lib/cancel.js";
@@ -202,7 +215,9 @@ async function classify(
   }
 }
 
-function fail(job: GenerateJob, code: string, message: string, balanceMicro?: number) {
+async function fail(job: GenerateJob, code: string, message: string, balanceMicro?: number) {
+  // A Monitoring Agent task that can't start records why on its incident.
+  if (job.monitoring) await updateIncident(job.projectId, job.monitoring.incidentId, { status: "skipped", summary: message }).catch(() => undefined);
   return send(job.connectionId, { type: "error", generationId: job.generationId, code, message, balanceMicro });
 }
 
@@ -253,6 +268,13 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   }
   if (profile.status !== "ACTIVE") {
     return void (await fail(job, "ACCOUNT_BLOCKED", `Your account is paused. Contact ${env.supportEmail}.`));
+  }
+  // The Monitoring Agent is a paid feature behind its own switch; re-checked here in case the plan
+  // changed or staff turned it off after the incident was opened.
+  if (job.monitoring) {
+    if (!isPaidPlan(profile.plan)) return void (await fail(job, "NOT_IN_PLAN", "The Monitoring Agent is available on paid plans."));
+    if (!capability("monitoringAgent")) return void (await fail(job, "FEATURE_DISABLED", "The Monitoring Agent is turned off."));
+    if (job.monitoring.budgetMicro < MIN_BALANCE_TO_GENERATE) return void (await fail(job, "BUDGET", "Today's Monitoring Agent budget for this app is used up."));
   }
   if (profile.balanceMicro < MIN_BALANCE_TO_GENERATE && !job.securityFix) {
     return void (await fail(job, "INSUFFICIENT_BALANCE", "You're out of credits. Upgrade your plan to keep building.", profile.balanceMicro));
@@ -360,6 +382,11 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   }
   // Codaq modes are priced differently (Fast below the plan rate, Max above). Auto keeps the plan rate.
   rate = rateFor(config, profile.plan, route.codaqMode);
+  // Monitoring Agent: the plan's rate times the multiplier staff set (Console → Settings).
+  if (job.monitoring) {
+    if (!config.monitoringAgent.enabled) return void (await fail(job, "FEATURE_DISABLED", "The Monitoring Agent is turned off."));
+    rate = monitoringRate(rate, config.monitoringAgent);
+  }
   // Build mode (the user did NOT ask for a plan or spec): a borderline request builds rather than
   // returning a plan card. Selecting Build means build — a "clarify" from the classifier becomes a
   // change/build run; the agent asks a short question itself only if a detail is genuinely missing.
@@ -426,14 +453,18 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   // real sandbox and the platform verifies the result before reporting done. Chat stays streaming.
   if (!chat) {
     await addStats({ router_micro: routerCharge?.userChargeMicro ?? 0 }).catch(() => undefined);
-    return runToolAgent(
-      { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", attached: attached ?? undefined, attachments: job.attachments, balanceMicro: profile.balanceMicro, hardDeadline: deadline, autonomy: job.autonomy ?? "ask", securityFix: job.securityFix, fix: job.fix, requestedModel: job.model, continuation: job.continuation, ...(job.draftId ? { draftId: job.draftId } : {}), ...(job.specOnly ? { spec: true } : {}), ...(job.specTask ? { specTask: true } : {}), ...(job.board ? { board: true } : {}), ...(job.displayPrompt ? { displayPrompt: job.displayPrompt } : {}) },
+    const agentRun = runToolAgent(
+      { sub: job.sub, ownerSub: job.ownerSub, connectionId: job.connectionId, generationId: job.generationId, projectId: job.projectId, prompt: job.prompt, plan: "", attached: attached ?? undefined, attachments: job.attachments, balanceMicro: job.monitoring ? Math.min(profile.balanceMicro, job.monitoring.budgetMicro) : profile.balanceMicro, hardDeadline: deadline, autonomy: job.autonomy ?? "ask", ...(job.monitoring ? { monitoring: job.monitoring } : {}), securityFix: job.securityFix, fix: job.fix, requestedModel: job.model, continuation: job.continuation, ...(job.draftId ? { draftId: job.draftId } : {}), ...(job.specOnly ? { spec: true } : {}), ...(job.specTask ? { specTask: true } : {}), ...(job.board ? { board: true } : {}), ...(job.displayPrompt ? { displayPrompt: job.displayPrompt } : {}) },
       route,
       model,
       priorMessages,
       // The intent classification is part of the task: settled (charged and counted) with it.
       { disabledModels: config.disabledModels, planModels: config.planModels ?? undefined, rate, plan: profile.plan, codaqMode: byok ? null : route.codaqMode, byok: byok ?? undefined, router: routerCharge ? { chargeMicro: routerCharge.userChargeMicro, rawMicro: routerCharge.rawCostMicro } : undefined },
     );
+    await agentRun;
+    // Refused before it started, or crashed: the incident still gets an outcome.
+    if (job.monitoring) await closeUnfinishedIncident(job.projectId, job.monitoring.incidentId).catch(() => undefined);
+    return;
   }
 
   // 2) Size the call to what the user can afford, then reserve the worst case atomically.

@@ -1,4 +1,5 @@
 import { clampMarkupX, DEFAULT_MARKUP_X, DEFAULT_PAYG_MARKUP_X, MAX_MARKUP_X, MIN_MARKUP_X, rateFromMultiplier, type MarkupRate } from "./billing.js";
+import { DEFAULT_MONITORING_POLICY, normalizeMonitoringPolicy, type MonitoringPolicy } from "./monitoring.js";
 import { MODELS, type ModelId } from "./models.js";
 import { normalizePlanModels, type PlanModels } from "./entitlements.js";
 import { BILLING_CURRENCIES, type BillingCurrency } from "./subscriptions.js";
@@ -138,6 +139,8 @@ export interface PlatformConfig {
   outreach: OutreachPolicy;
   /** Long tasks: no further part starts once the task's parts together have been charged this much. */
   longTaskMaxUsd: number;
+  /** Monitoring Agent: on or off for everyone, its price multiplier and per-app defaults. */
+  monitoringAgent: MonitoringPolicy;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -166,6 +169,7 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   longTaskParts: 2,
   outreach: { companyName: "ENICE Technology Limited", postalAddress: "", maxRecipientsPerCampaign: 2000, maxPerSenderPerDay: 500, maxPromoPerCustomerPerWeek: 3, announcementFrom: "" },
   longTaskMaxUsd: 15,
+  monitoringAgent: DEFAULT_MONITORING_POLICY,
   regression: { afterDeploy: "quick", scheduled: "full", everyHours: 168, maxUsdPerRun: 15, retryFailures: true },
   spendingCaps: { enabled: true, presetsUsd: [50, 60, 100], minUsd: 5, maxUsd: 5000, allowCustom: true, defaultWarnPct: [50, 80, 100], maxWarnings: 5 },
 };
@@ -287,6 +291,7 @@ export function normalizeConfig(stored: Partial<PlatformConfig> | null | undefin
     outreach: normalizeOutreach(s.outreach),
     longTaskParts: typeof s.longTaskParts === "number" && Number.isInteger(s.longTaskParts) ? Math.min(6, Math.max(1, s.longTaskParts)) : DEFAULT_PLATFORM_CONFIG.longTaskParts,
     docsServers: normalizeDocsServers(s.docsServers),
+    monitoringAgent: normalizeMonitoringPolicy(s.monitoringAgent),
   };
 }
 

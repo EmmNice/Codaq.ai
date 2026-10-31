@@ -466,6 +466,19 @@ export class PlatformApi extends Construct {
       wsStage.grantManagementApiAccess(f);
     }
 
+    // ── Monitoring Agent: fixes errors in published apps (capability monitoringAgent) ───
+    // Auto-publish runs in the worker, with the same checks as the Publish button.
+    worker.addEnvironments({ APPS_BUCKET_NAME: props.appsBucket.bucketName, APPS_BASE_URL: props.appsBaseUrl });
+    props.appsBucket.grantPut(worker);
+    if (config.capabilities?.monitoringAgent) {
+      const monitoring = fn("Monitoring", "jobs/monitoring.ts", "main", { timeout: Duration.minutes(4) }).addEnvironments({ WORKER_FUNCTION_NAME: worker.functionName });
+      worker.grantInvoke(monitoring);
+      new events.Rule(this, "MonitoringSchedule", {
+        schedule: events.Schedule.rate(Duration.minutes(5)),
+        targets: [new targets.LambdaFunction(monitoring, { retryAttempts: 0 })],
+      });
+    }
+
     // ── Maintenance: settle orphaned reservations, prune expired IP blocks ───
     const sweeper = fn("Sweeper", "jobs/sweeper.ts", "main", { timeout: Duration.minutes(5) }).addEnvironments(props.wafEnvironment);
     if (props.wafPolicy) sweeper.addToRolePolicy(props.wafPolicy);
