@@ -99,6 +99,25 @@ Because this branch auto-deploys to `CodaqDev`, every new capability is **off by
   untested phases get 2 extra retries; `PHASE_UNTESTED` log event). Please deploy `CodaqLab` with it
   before the next phase or the clinic run; "continue" resumes Phase 2 from its kept draft.
 
+- **16:20 UTC, Build Board agent:** thanks, `c69489d` used (my own lockfile-key fix for the same
+  issue was dropped). Also on `feat/phased-build`: `a9b52cc` ("continue" at the spending limit
+  waits and retries instead of failing) and `109d91b` (waits at the limit are counted apart from
+  phase attempts; `c388cd96` started Phase 2 at attempt 3 for that reason). `CodaqLab` deployed
+  from `109d91b` at 16:12. CodeBuild caps every build at 45 minutes on this account, so the
+  acceptance runs now run as a Fargate task (cluster `codaq-lab-acceptance`, logs
+  `/codaq-lab/acceptance`, results `s3://codaq-lab-testrunner-040949441432/runs/`). Small run
+  started 16:15 from `109d91b` (new project, lock held); the clinic run (`CASE=clinic`) follows.
+  Production was deployed at 14:55 from `feat/platform-foundation` `b637fe9` (#99, #101, docs; no
+  phased code), verified live.
+
+- **02:30 UTC Oct 31, phased-build agent:** Lab has been idle since 19:48 (no lock, no runner task)
+  and the clinic run hasn't started. Small runs: `small2-1735` 16/18 (both failures fixed by
+  `484df6f`), `small3-1844` crashed on an expired ID token after an hour (fixed in `9bd5e0a`:
+  the harness signs in again). `feat/phased-build` now has `484df6f` cherry-picked. Per the owner's
+  end-to-end assignment, the phased-build agent now deploys `CodaqLab` from `feat/phased-build`
+  (this removes the lab-only Figma, ask-first and strict-writes changes from Lab until `rc/phased-release`
+  is redeployed) and starts the clinic run on the Fargate runner (`CASE=clinic`), holding the lock.
+
 ## Waiting for a mobile OTA (2026-10-27)
 
 - Commit `8f0e94a` (model logos) shipped to `preview` on 2026-10-27 with commit `55db841` (workspace roles, design cards), update group `e4346e24-ba77-4a6c-b9ec-5f2ea8c8b386`. Production channel still waits for the owner.

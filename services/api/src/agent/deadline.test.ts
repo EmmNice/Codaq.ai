@@ -1,7 +1,6 @@
 /**
  * C4 regression tests: an agent task must always end, verify, save and settle before the worker
- * Lambda is stopped (audit 2026-10-23: worker timeout 600 s < heavy deadline 1,080 s, killed
- * tasks billed $0).
+ * Lambda is stopped. A worker timeout shorter than the agent deadline would kill tasks unbilled.
  */
 import type { ConverseCommandOutput } from "@aws-sdk/client-bedrock-runtime";
 import {

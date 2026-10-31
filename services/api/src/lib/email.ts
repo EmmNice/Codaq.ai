@@ -3,14 +3,14 @@
  * in @codaq/core/email.
  *
  * Addresses (all @getcodaq.com):
- *   - noreply@  — the From address for all automated mail (verification, resets, notifications).
- *   - support@ / security@ / billing@ / privacy@ — set as Reply-To by category, so a customer's
+ *   - noreply@: the From address for all automated mail (verification, resets, notifications).
+ *   - support@ / security@ / billing@ / privacy@: set as Reply-To by category, so a customer's
  *     reply reaches the right forwarding alias. These are forwarding aliases configured at the
- *     DNS/mail provider (no incoming SES infrastructure needed — minimises cost).
+ *     DNS/mail provider (no incoming SES infrastructure needed, which keeps cost down).
  *
  * Safety: sending is OFF unless EMAIL_ENABLED=true and EMAIL_FROM is set, so development and any
  * stage whose domain isn't verified yet simply log the intent instead of sending. Delivery is
- * best-effort — an email failure never breaks the action that triggered it. Optional idempotency
+ * best-effort: an email failure never breaks the action that triggered it. Optional idempotency
  * keys prevent duplicate sends from retried events. Logs record status only: never the body,
  * tokens, or links, and the recipient is masked.
  */
@@ -70,7 +70,7 @@ async function claimIdempotency(key: string): Promise<boolean> {
     );
     return true;
   } catch {
-    return false; // already sent (conditional failure) or a transient error — don't double-send
+    return false; // already sent (conditional failure) or a transient error; don't double-send
   }
 }
 

@@ -1,6 +1,6 @@
 /**
  * Visual design review: a vision model looks at real screenshots of the built app (desktop + mobile)
- * and judges it against the user's request — the check that "it renders" can't make.
+ * and judges it against the user's request: the check that "it renders" can't make.
  *
  * Runs only after the automated checks (build, runtime errors, broken images, overflow) pass, on a
  * cheap vision-capable model, so it adds roughly a cent per build. Its findings feed the agent's

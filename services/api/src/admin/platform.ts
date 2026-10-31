@@ -448,7 +448,7 @@ export async function updateSettings(staff: Staff, body: z.infer<typeof Settings
   // The effective floor for this save: the new one if supplied, else the existing one.
   const floor = rest.minMarkupX ?? before.minMarkupX;
   const nextMarkup = rest.markupX ?? before.markupX;
-  // Explicit, auditable rejection — a markup below the margin floor is never silently applied.
+  // Explicit, auditable rejection: a markup below the margin floor is never silently applied.
   if (nextMarkup < floor) {
     throw new HttpError(
       400,

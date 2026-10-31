@@ -59,7 +59,7 @@ export function VoiceButton({ onText, disabled }: { onText: (text: string) => vo
   const start = async () => {
     const perm = await AudioModule.requestRecordingPermissionsAsync();
     if (!perm.granted) {
-      // Can still ask: the OS prompt was shown and declined — just stop quietly. Permanently
+      // Can still ask: the OS prompt was shown and declined, so just stop quietly. Permanently
       // denied (can't ask again): one tap to the right place to turn it on.
       if (perm.canAskAgain === false) {
         showDialog("Microphone", "To speak your messages, turn on microphone access for Codaq in your phone's settings.", [

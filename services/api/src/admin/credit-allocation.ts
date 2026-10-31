@@ -197,7 +197,7 @@ export async function approveCreditRequest(staff: Staff, id: string, reason: str
       new TransactWriteCommand({
         TransactItems: [
           {
-            // Approve — only if still pending, not expired, and NOT self-approval. This is the
+            // Approve only if still pending, not expired, and NOT self-approval. This is the
             // atomic guarantee against duplicate approval and self-approval.
             Update: {
               TableName: env.tableName,
@@ -374,7 +374,7 @@ export async function revokeCreditAllocation(staff: Staff, id: string, reason: s
       if (!isConditionalFailure(err)) throw err;
       const fresh = await loadRequest(id);
       if (fresh.status !== "approved") throw new HttpError(409, "ALREADY_DECIDED", `This request is already ${fresh.status}.`);
-      // Balance moved under us (grant missing / concurrent spend) — recompute and retry.
+      // Balance moved under us (grant missing / concurrent spend): recompute and retry.
     }
   }
   throw new HttpError(409, "REVOKE_CONFLICT", "The balance changed during revoke; please retry.");
@@ -447,7 +447,7 @@ export async function sweepExpiredCredits(): Promise<{ grantsExpired: number; re
       grantsExpired++;
     } catch (e) {
       if (!isConditionalFailure(e)) console.error("grant expiry failed", { grantId: g.grantId, e });
-      // else: balance moved or already handled — next sweep retries.
+      // else: balance moved or already handled; the next sweep retries.
     }
   }
 

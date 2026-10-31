@@ -32,7 +32,7 @@ import type { ApiRoutes } from "./api-routes.js";
 /**
  * us-east-1 AZs beyond the VPC's first two (a, b), on free /22s after the VPC's own subnets.
  * Not us-east-1e (use1-az3): Fargate has no ARM64 (Graviton) capacity there, and every Codaq task
- * is ARM64 (tested 2026-10-26: "Capacity is unavailable" there, tasks start fine in a-d and f).
+ * is ARM64 (tasks fail there with "Capacity is unavailable" but start fine in a-d and f).
  * 10.0.24.0/22 stays free for it.
  */
 const EXTRA_ISOLATED_SUBNETS = [["c", "10.0.16.0/22"], ["d", "10.0.20.0/22"], ["f", "10.0.28.0/22"]] as const;
@@ -59,7 +59,7 @@ export interface CodeRunnerProps {
  * Server-side code execution.
  *
  *   Isolation: own VPC (no route to Codaq resources), no task IAM role, all Linux
- *   capabilities dropped, containers can't reach each other — only the preview proxy can
+ *   capabilities dropped, containers can't reach each other; only the preview proxy can
  *   reach them, on port 8080. Each run is a fresh Fargate microVM that's destroyed after.
  *   Cost: no NAT gateway or load balancer; containers use a public IP for outbound package
  *   installs (inbound is blocked by the security group). Fixed cost ≈ $0.
@@ -87,7 +87,7 @@ export class CodeRunner extends Construct {
       maxAzs: 2,
       natGateways: 0,
       // "public": the egress proxy (trusted) and, until lockdown, the untrusted tasks.
-      // "isolated": no internet route at all — where untrusted tasks run once lockdown is on; the
+      // "isolated": no internet route at all, where untrusted tasks run once lockdown is on; the
       // only way out is the egress proxy, and AWS is reached via the interface/gateway endpoints.
       subnetConfiguration: [
         { name: "public", subnetType: ec2.SubnetType.PUBLIC, cidrMask: 22 },

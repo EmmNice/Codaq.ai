@@ -7,7 +7,7 @@ import { hydrate, secureStorage } from "./secure-storage";
 /**
  * Cognito auth, same flows as apps/web/src/lib/auth.ts: SRP sign-in (password never sent in
  * plain form), optional TOTP, email code confirmation. Sign-up itself goes through
- * POST /auth/signup (FraudShield) — see api.ts. The API and WebSocket expect the ID token.
+ * POST /auth/signup (FraudShield); see api.ts. The API and WebSocket expect the ID token.
  */
 
 let pool: CognitoUserPool | null = null;

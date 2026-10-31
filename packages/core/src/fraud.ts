@@ -1,5 +1,5 @@
 /**
- * FraudShield — pure decision logic. Persistence (DynamoDB counters) and enforcement
+ * FraudShield: pure decision logic. Persistence (DynamoDB counters) and enforcement
  * (Cognito pre-sign-up trigger, WAF IP sets, account status) live in the services.
  */
 
@@ -112,7 +112,7 @@ export function errorSignature(error: string): string {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 300);
-  // FNV-1a 32-bit — tiny, deterministic, good enough for de-duplication.
+  // FNV-1a 32-bit: tiny, deterministic, good enough for de-duplication.
   let h = 0x811c9dc5;
   for (let i = 0; i < normalized.length; i++) {
     h ^= normalized.charCodeAt(i);

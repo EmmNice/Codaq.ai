@@ -189,7 +189,7 @@ export const main = handler(async (event: AuthedEvent) => {
       // The badge goes with the app wherever it is hosted (also into source builds on Vercel).
       const badgeOn = showsBadge(profile.plan, project as { hideBadge?: boolean });
       const files = badgeOn && rawFiles["index.html"] ? { ...rawFiles, "index.html": withBadge(rawFiles["index.html"]) } : rawFiles;
-      // Build the static artifact on the server from saved files — never trust client HTML.
+      // Build the static artifact on the server from saved files; never trust client HTML.
       let html: string;
       try {
         html = buildPublishArtifact(files, { badge: badgeOn }).html;

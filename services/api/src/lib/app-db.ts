@@ -1,7 +1,7 @@
 /**
  * Managed Postgres for user apps (capability "appDatabases"): one Aurora DSQL cluster per project.
  *
- * Security model — no AWS credentials ever leave Codaq:
+ * Security model: no AWS credentials ever leave Codaq:
  *   - Each cluster gets a Postgres role `app` that can only use schema `app` (its search_path).
  *     `public` and the admin role stay off-limits to the app.
  *   - `app` is mapped (AWS IAM GRANT) to the token-broker Lambda's role only.

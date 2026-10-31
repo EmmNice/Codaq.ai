@@ -100,7 +100,7 @@ async function editor(projectId: string): Promise<Editor> {
   const seen = new Set<string>();
   const open = () =>
     new Promise<void>((resolve) => {
-      // Read the token on every (re)connect: the harness signs in again when it expires (1 hour).
+      // The current token: a reconnect after an hour needs the refreshed one.
       const ws = new WebSocket(`${h.out.WsUrl}?token=${(h as unknown as { token: string }).token}`);
       ed.reconnects++;
       if (st) (st.reconnects = ed.reconnects), saveSt();
