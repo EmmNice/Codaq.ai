@@ -110,6 +110,14 @@ Because this branch auto-deploys to `CodaqDev`, every new capability is **off by
   Production was deployed at 14:55 from `feat/platform-foundation` `b637fe9` (#99, #101, docs; no
   phased code), verified live.
 
+- **02:30 UTC Oct 31, phased-build agent:** Lab has been idle since 19:48 (no lock, no runner task)
+  and the clinic run hasn't started. Small runs: `small2-1735` 16/18 (both failures fixed by
+  `484df6f`), `small3-1844` crashed on an expired ID token after an hour (fixed in `9bd5e0a`:
+  the harness signs in again). `feat/phased-build` now has `484df6f` cherry-picked. Per the owner's
+  end-to-end assignment, the phased-build agent now deploys `CodaqLab` from `feat/phased-build`
+  (this removes the lab-only Figma, ask-first and strict-writes changes from Lab until `rc/phased-release`
+  is redeployed) and starts the clinic run on the Fargate runner (`CASE=clinic`), holding the lock.
+
 ## Waiting for a mobile OTA (2026-10-27)
 
 - Commit `8f0e94a` (model logos) shipped to `preview` on 2026-10-27 with commit `55db841` (workspace roles, design cards), update group `e4346e24-ba77-4a6c-b9ec-5f2ea8c8b386`. Production channel still waits for the owner.
