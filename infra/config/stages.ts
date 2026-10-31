@@ -124,10 +124,12 @@ export interface Capabilities {
    * checkpoints, approvals, summary) and steering (pause, plan edits, revert, reject a change).
    */
   buildBoard: boolean;
+  /** Monitoring Agent: fixes errors in published apps and emails the owner (paid plans). */
+  monitoringAgent: boolean;
 }
 
-const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, webTools: false, safeDrafts: false, liveEdits: false, livePreview: false, buildBoard: false };
-const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, webTools: true, safeDrafts: true, liveEdits: true, livePreview: true, buildBoard: true };
+const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, webTools: false, safeDrafts: false, liveEdits: false, livePreview: false, buildBoard: false, monitoringAgent: false };
+const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, webTools: true, safeDrafts: true, liveEdits: true, livePreview: true, buildBoard: true, monitoringAgent: true };
 
 export const STAGES: Record<StageConfig["stage"], StageConfig> = {
   dev: {

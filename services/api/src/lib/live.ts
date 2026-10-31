@@ -57,7 +57,7 @@ export async function startLive(t: { generationId: string; projectId: string; su
     ddb.send(
       new PutCommand({
         TableName: env.tableName,
-        Item: { ...liveKey(t.generationId), projectId: t.projectId, sub: t.sub, generationId: t.generationId, prompt: t.prompt.slice(0, 4000), startedAt, conns: [...new Set([t.connectionId, ...(t.alsoConnections ?? [])])].slice(-MAX_CONNECTIONS), transcript: "", ttl },
+        Item: { ...liveKey(t.generationId), projectId: t.projectId, sub: t.sub, generationId: t.generationId, prompt: t.prompt.slice(0, 4000), startedAt, conns: [...new Set([t.connectionId, ...(t.alsoConnections ?? [])])].filter(Boolean).slice(-MAX_CONNECTIONS), transcript: "", ttl },
       }),
     ),
   ]);
