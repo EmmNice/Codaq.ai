@@ -16,7 +16,6 @@ import { send } from "../lib/ws.js";
 import { getReservation, settleOrphan } from "../jobs/orphans.js";
 import type { GenerateJob } from "./generate.js";
 import { s3Drafts } from "../lib/drafts.js";
-import { pausePhase } from "./phased.js";
 
 export interface FailureEvent {
   requestContext?: { requestId?: string; condition?: string; approximateInvokeCount?: number };
