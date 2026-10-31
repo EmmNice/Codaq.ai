@@ -19,6 +19,8 @@ import type { BrowserReport, BrowserRequest } from "./browser-check.js";
 export const TESTER_MODEL = "claude-haiku-4-5" as const;
 const MAX_TURNS = 10;
 const MAX_TRIES = 12;
+/** Actions per try (sign-in, navigation, a form and its submit). */
+const MAX_ACTIONS = 24;
 
 export interface FeatureResult {
   feature: string;
@@ -43,7 +45,7 @@ You get the user's request and the app's planned features. Pick the 3-6 features
 2. Judge from what is visible afterwards whether the feature REALLY did its job: results changed, an item appeared in the cart, a detail page opened with the right content, a confirmation showed, the count went up. Looking right is not enough; it must react correctly.
 3. If an action failed because you guessed wrong, try once more with the controls list; don't blame the app for your own wrong selector.
 Ignore purely decorative things and things that need real payment, email or third-party accounts.
-Sign-in: the preview runs the app with an in-browser demo backend. Use the demo sign-in details given in the request (for example a phone number and the code 123456); a demo OTP code counts as working sign-in, not a third-party account. Every try starts from a fresh page with empty storage, so start each try that needs an account with the sign-in actions. Only test the features the request says are built.
+Sign-in: the preview runs the app with an in-browser demo backend. Use the demo sign-in details given in the request (for example a phone number and the code 123456); a demo OTP code counts as working sign-in, not a third-party account. Every try starts from a fresh page with empty storage, so start each try that needs an account with the sign-in actions. A try runs at most 24 actions: fill only the fields a form requires. Use fill for every kind of field, including dates (YYYY-MM-DD), times (HH:MM) and dropdowns (the option's text or value). Only test the features the request says are built.
 When you're done, call report once with every feature you tested. Be honest and specific: "Searching 'goblin' still shows all 8 stories" is useful; "search broken" is not.`;
 
 const TOOLS: Tool[] = [
@@ -62,12 +64,13 @@ const TOOLS: Tool[] = [
               items: {
                 type: "object",
                 properties: {
-                  type: { type: "string", enum: ["click", "clickText", "fill", "press", "wait"] },
+                  type: { type: "string", enum: ["click", "clickText", "fill", "press", "wait", "route"] },
                   selector: { type: "string" },
                   text: { type: "string", description: "For clickText: words on the button/link (regex, case-insensitive)" },
                   value: { type: "string" },
                   key: { type: "string" },
                   ms: { type: "integer" },
+                  path: { type: "string", description: "For route: an in-app path to open after signing in, e.g. /patients/new" },
                 },
                 required: ["type"],
               },
@@ -182,13 +185,16 @@ export async function testFeatures(input: {
       else {
         tries++;
         const a = args as { actions?: BrowserRequest["actions"]; viewport?: string; feature?: string };
+        // Sign-in plus a full form easily needs more than a dozen steps; extra ones used to be dropped
+        // silently, so the submit never happened and the form "didn't work".
+        const dropped = Math.max(0, (a.actions?.length ?? 0) - MAX_ACTIONS);
         const r = await input
-          .browser({ files: input.files, viewport: a.viewport === "mobile" ? { width: 390, height: 844 } : { width: 1280, height: 800 }, actions: (a.actions ?? []).slice(0, 12) })
+          .browser({ files: input.files, viewport: a.viewport === "mobile" ? { width: 390, height: 844 } : { width: 1280, height: 800 }, actions: (a.actions ?? []).slice(0, MAX_ACTIONS) })
           .catch((e) => ({ error: (e as Error).message }) as never);
         const rep = r as BrowserReport;
         if (!("error" in (r as object)) && (a.actions?.length ?? 0) >= 2 && a.viewport !== "mobile" && rep.rendered && !rep.actionErrors?.length && SIGNED_IN_FIRST.test(firstScreen) && !looksLikeSignIn(rep.visibleText ?? rep.text ?? ""))
-          inside.push(a.actions!.slice(0, 12));
-        out = "error" in (r as object) ? r : summarize(r as BrowserReport);
+          inside.push(a.actions!.slice(0, MAX_ACTIONS));
+        out = "error" in (r as object) ? r : { ...summarize(r as BrowserReport), ...(dropped ? { note: `Only the first ${MAX_ACTIONS} actions ran; ${dropped} were dropped. Use fewer actions (fill only the required fields).` } : {}) };
       }
       results.push({ toolResult: { toolUseId, content: [{ text: JSON.stringify(out).slice(0, 7000) }] } });
     }
