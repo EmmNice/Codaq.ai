@@ -1,8 +1,8 @@
 // Server only: model endpoints and real prices (never shipped to clients).
+import "@codaq/core/endpoints";
 import { updateIncident } from "../lib/monitoring.js";
 import { closeUnfinishedIncident } from "./monitoring-result.js";
 import { capability } from "../lib/env.js";
-import "@codaq/core/endpoints";
 import {
   ConverseCommand,
   ConverseStreamCommand,
