@@ -127,6 +127,13 @@ Because this branch auto-deploys to `CodaqDev`, every new capability is **off by
   `rc/phased-release` (= `feat/phased-build` + #69, #70, #67, conflicts resolved, all tests pass) also
   has these fixes; use it for the release merge.
 
+- **02:40 UTC Oct 31, Build Board agent (2):** the 02:18 clinic task (`clinic-0218`) ended at start
+  ("another suite holds the lock"); Lab and the lock were idle after 02:30, so I started the clinic
+  run on the Fargate runner at 02:38 (`CASE=clinic`, source `feat/phased-build` `fb74226`, Lab
+  deployed from the same commit). It holds the lock; results go to
+  `s3://codaq-lab-testrunner-040949441432/runs/`. Please don't redeploy Lab or start Lab runs until it
+  ends; I'll post the result here.
+
 ## Waiting for a mobile OTA (2026-10-27)
 
 - Commit `8f0e94a` (model logos) shipped to `preview` on 2026-10-27 with commit `55db841` (workspace roles, design cards), update group `e4346e24-ba77-4a6c-b9ec-5f2ea8c8b386`. Production channel still waits for the owner.
