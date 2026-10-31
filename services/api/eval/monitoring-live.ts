@@ -150,7 +150,12 @@ try {
   check("5. the incident records what it cost, within the daily budget", Number(incident?.chargedMicro) > 0 && Number(incident?.chargedMicro) <= 5_000_000 && Number(incident?.chargedMicro) === Number(gen?.chargedMicro ?? genItem?.chargedMicro), { incident: incident?.chargedMicro, task: gen?.chargedMicro ?? genItem?.chargedMicro });
 
   // 6. The outcome email.
-  const mails = (await logs(`/aws/lambda/codaq-${stage}-worker`, t0, '"Fixed and published"')).filter((l) => l.includes('"email":true'));
+  // The email log can reach CloudWatch a minute after the incident is updated.
+  let mails: string[] = [];
+  for (let i = 0; i < 12 && !mails.length; i++) {
+    mails = (await logs(`/aws/lambda/codaq-${stage}-worker`, t0, '"email"')).filter((l) => l.includes('"email":true') && l.includes("Fixed and published"));
+    if (!mails.length) await sleep(10_000);
+  }
   check("6. the owner's outcome email was sent (or skipped because email is off on this stage)", mails.some((l) => /"status":"(sent|skipped_disabled)"/.test(l)), mails.map((l) => l.slice(l.indexOf("{"), l.indexOf("{") + 220)));
 
   // Off again: the project leaves the watch list.
