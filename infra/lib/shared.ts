@@ -62,6 +62,13 @@ export interface ServiceFunctionProps {
   environment?: Record<string, string>;
   timeout?: Duration;
   memorySize?: number;
+  /**
+   * The function invokes itself in a long chain (the worker: each long-task part and each phase
+   * starts the next one). Lambda's recursive loop detection otherwise drops the event after about
+   * 16 calls in one chain (live, clinic acceptance 2026-10-31: Phase 4's next part was dropped as
+   * RecursiveInvocation after 3 phases). The chain stays bounded by parts, phase retries and caps.
+   */
+  allowRecursion?: boolean;
 }
 
 /**
@@ -78,6 +85,7 @@ export class ServiceFunction extends nodejs.NodejsFunction {
       runtime: lambda.Runtime.NODEJS_22_X,
       architecture: lambda.Architecture.ARM_64,
       memorySize: props.memorySize ?? 512,
+      ...(props.allowRecursion ? { recursiveLoop: lambda.RecursiveLoop.ALLOW } : {}),
       timeout: props.timeout ?? Duration.seconds(15),
       logGroup: new logs.LogGroup(scope, `${id}Logs`, {
         logGroupName: `/aws/lambda/${functionName}`,
