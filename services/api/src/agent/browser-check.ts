@@ -104,6 +104,40 @@ const PREVIEW_ORIGIN = "https://preview.codaq.local";
 // SSRF guards live in net-guard.ts (also used by the agent's web tools); re-exported for existing callers.
 export { isBlockedDestination, isPrivateAddress, resolvesPrivate } from "./net-guard.js";
 
+/**
+ * Types into a field like a person would. Date, time, colour and range inputs can't be typed into
+ * reliably (Chromium splits a date into day, month and year segments, so "1990-05-15" ends up
+ * invalid and the form rejects it), and a <select> needs an option picked: those get their value
+ * set the way the browser does it for a person, with the input and change events React listens to.
+ */
+async function fill(page: Page, selector: string, value: string): Promise<void> {
+  const kind = await page.$eval(selector, (el) => (el.tagName.toLowerCase() === "select" ? "select" : el.tagName.toLowerCase() === "input" ? (el as HTMLInputElement).type : "text"));
+  if (kind === "select") {
+    const picked = await page.select(selector, value);
+    if (picked.length) return;
+    // Not an option value: pick the option whose text matches.
+    await page.$eval(selector, (el, v) => {
+      const s = el as HTMLSelectElement;
+      const o = Array.from(s.options).find((x) => x.text.trim().toLowerCase() === String(v).trim().toLowerCase());
+      if (!o) throw new Error(`no option "${String(v)}"`);
+      s.value = o.value;
+      s.dispatchEvent(new Event("change", { bubbles: true }));
+    }, value);
+    return;
+  }
+  if (/^(date|time|datetime-local|month|week|color|range)$/.test(kind)) {
+    await page.$eval(selector, (el, v) => {
+      const input = el as HTMLInputElement;
+      // React tracks the last value it saw; the prototype setter makes it notice the change.
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, String(v));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }, value);
+    return;
+  }
+  await page.type(selector, value);
+}
+
 export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport> {
   const started = Date.now();
   // The preview swaps HashRouter for in-memory history (no real URL in the editor), so a check
@@ -184,7 +218,7 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
     await page.waitForNetworkIdle({ idleTime: 600, timeout: 30_000 }).catch(() => undefined);
     await new Promise((r) => setTimeout(r, Math.min(req.waitMs ?? 1500, 10_000)));
 
-    for (const a of (req.actions ?? []).slice(0, 20)) {
+    for (const a of (req.actions ?? []).slice(0, 30)) {
       try {
         if (a.type === "click") await page.click(a.selector, { timeout: 5000 } as never);
         else if (a.type === "route") {
@@ -228,7 +262,7 @@ export async function checkInBrowser(req: BrowserRequest): Promise<BrowserReport
           }, a.text);
           if (!clicked && !a.optional) throw new Error(`no visible element matching /${a.text}/`);
         }
-        else if (a.type === "fill") await page.type(a.selector, a.value);
+        else if (a.type === "fill") await fill(page, a.selector, a.value);
         else if (a.type === "press") await page.keyboard.press(a.key as never);
         else if (a.type === "wait") await new Promise((r) => setTimeout(r, Math.min(a.ms, 5000)));
         await new Promise((r) => setTimeout(r, 500));
