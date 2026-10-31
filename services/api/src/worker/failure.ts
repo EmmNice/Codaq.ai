@@ -10,11 +10,13 @@
  *   4. logs WORKER_FAILURE (an alarm watches it).
  * The sweeper remains as a backstop; settling is idempotent.
  */
+import { pausePhase } from "./phased.js";
 import { addStats } from "../lib/ledger.js";
 import { send } from "../lib/ws.js";
 import { getReservation, settleOrphan } from "../jobs/orphans.js";
 import type { GenerateJob } from "./generate.js";
 import { s3Drafts } from "../lib/drafts.js";
+import { pausePhase } from "./phased.js";
 
 export interface FailureEvent {
   requestContext?: { requestId?: string; condition?: string; approximateInvokeCount?: number };
@@ -35,6 +37,9 @@ export async function main(event: FailureEvent) {
   // Checkpoint recovery (safeDrafts): the work the task saved as it ran is kept as a draft.
   const checkpointId = `cp-${job.generationId}`;
   const kept = job.projectId ? await s3Drafts.mark(job.projectId, checkpointId, "interrupted").then(() => true).catch(() => false) : false;
+  // A phase whose run never happened (dropped event, crash) shows as paused, so the editor offers
+  // "continue" instead of a "running" phase with nothing running (live, clinic acceptance 2026-10-31).
+  if (job.projectId && typeof job.phase?.run === "number") await pausePhase(job.projectId, job.phase.run).catch(() => undefined);
   if (job.connectionId) {
     await send(job.connectionId, {
       type: "error",
