@@ -138,7 +138,8 @@ try {
   check("4. the code no longer reads a missing product's price", after.version > before.version && fixed !== APP["src/App.jsx"], { before: before.version, after: after.version });
   const page = liveUrl ? await (await fetch(`${liveUrl}?v=${Date.now()}`)).text() : "";
   check("4. the live app serves the new version", incident?.publishedVersion === after.version && page.length > 500, { publishedVersion: incident?.publishedVersion, version: after.version, bytes: page.length });
-  check("4. the incident lists the checks it passed", Array.isArray(incident?.checks) && incident!.checks.some((c: string) => /Build: passed/.test(c)), incident?.checks);
+  const visitor = (incident?.checks ?? []).map((c: string) => c.match(/(\d+) of (\d+) features work/)).find(Boolean);
+  check("4. the incident lists the checks it passed, and the visitor test (if any) passed on the final version", Array.isArray(incident?.checks) && incident!.checks.some((c: string) => /Build: passed/.test(c)) && (!visitor || visitor[1] === visitor[2]), incident?.checks);
 
   // 5. Price: the task's markup is the plan's × the multiplier.
   const gens = (await h.api("GET", `/projects/${pid}/generations`)).body.generations ?? [];
