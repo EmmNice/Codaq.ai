@@ -15,6 +15,17 @@ export class ApiError extends Error {
   }
 }
 
+/** No response from Codaq at all (as opposed to an error Codaq sent back). */
+function networkError(offline: boolean): ApiError {
+  return new ApiError(
+    0,
+    "NETWORK",
+    offline
+      ? "You're offline. Reconnect to the internet and try again."
+      : "Couldn't reach Codaq: the connection dropped before an answer came back. Check your internet and try again.",
+  );
+}
+
 export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown; auth?: boolean } = {}): Promise<T> {
   const { httpApiUrl } = await getConfig();
   const headers: Record<string, string> = { "content-type": "application/json" };
@@ -23,11 +34,25 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
     if (!token) throw new ApiError(401, "UNAUTHORIZED", "Please log in.");
     headers.authorization = `Bearer ${token}`;
   }
-  const res = await fetch(`${httpApiUrl}${path}`, {
-    method: init.method ?? (init.body ? "POST" : "GET"),
-    headers,
-    body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-  });
+  const method = init.method ?? (init.body ? "POST" : "GET");
+  const send = () => fetch(`${httpApiUrl}${path}`, { method, headers, body: init.body !== undefined ? JSON.stringify(init.body) : undefined });
+  let res: Response;
+  try {
+    res = await send();
+  } catch {
+    // fetch() rejects only when no response arrived (connection dropped, offline, blocked). The
+    // browser's own text for that is "Failed to fetch", which told users nothing (live, Publish
+    // panel 2026-10-31). Reads are retried once; a change isn't, since it may have gone through.
+    const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+    if (method === "GET" && !offline) {
+      await new Promise((r) => setTimeout(r, 1500));
+      try {
+        res = await send();
+      } catch {
+        throw networkError(false);
+      }
+    } else throw networkError(offline);
+  }
   const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string; details?: Record<string, unknown> };
   if (!res.ok) throw new ApiError(res.status, data.error ?? "ERROR", data.message ?? `Request failed (${res.status})`, data.details);
   return data as T;
