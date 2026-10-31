@@ -263,7 +263,11 @@ function paymentChecks(path: string, content: string, browser: boolean): GateFin
       const line = lineOf(content, s.index);
       out.push(finding({ rule: "payment.secret-in-browser", severity: "critical", category: "secret", file: path, line, title: "Payment secret key in browser code", explanation: "Everything in browser code is public: anyone can copy this key and move money from your account.", fix: "Remove the key, roll it in the provider dashboard, and only use it on the server (request_secret).", snippet: lineText(content, line) }));
     }
-    const fake = /status\s*[:=]\s*["'](paid|success)["']/.exec(content);
+    // The in-browser demo backend (demoRoute handlers, src/demo/) stands in for the server when no
+    // API_URL is set and only simulates payments; its "paid" is the fake server's answer, not a page
+    // skipping verification (live, clinic acceptance 2026-10-31: the billing demo route blocked Phase 4).
+    const demoServer = /(^|\/)demo\//.test(path) || /\bdemoRoute\(/.test(content);
+    const fake = demoServer ? null : /status\s*[:=]\s*["'](paid|success)["']/.exec(content);
     if (fake && /(reference|trxref|tx_ref|callback|onSuccess)/.test(content) && !/api\(|fetch\(|verify|waitForPayment/.test(content.slice(Math.max(0, fake.index - 600), fake.index + 200))) {
       const line = lineOf(content, fake.index);
       out.push(finding({ rule: "payment.client-confirmation", severity: "high", category: "payment", file: path, line, title: "The browser decides that a payment succeeded", explanation: "The page marks the payment as paid without asking the server, so a customer can skip paying.", fix: "After the provider redirects back, ask your server to verify the payment with the provider, and show the server's answer.", snippet: lineText(content, line) }));

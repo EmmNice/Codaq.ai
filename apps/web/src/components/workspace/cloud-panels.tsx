@@ -15,6 +15,118 @@ interface Analytics {
   days: { day: string; views: number; errors: number }[];
   totals: { views7: number; views30: number; errors7: number };
   recentErrors: { at: string; message: string; path: string; count: number }[];
+  /** Present when the stage offers the Monitoring Agent. */
+  monitoring?: MonitoringInfo;
+}
+
+interface MonitoringSettings {
+  enabled: boolean;
+  autoPublish: boolean;
+  dailyBudgetUsd: number;
+  maxFixesPerDay: number;
+}
+
+interface MonitoringInfo {
+  available: boolean;
+  planOk: boolean;
+  priceMultiplier: number;
+  settings: MonitoringSettings;
+  today: { fixes: number; chargedMicro: number };
+  incidents: { incidentId: string; message: string; path: string; status: string; summary?: string; chargedMicro?: number; createdAt: string; publishedVersion?: number }[];
+}
+
+const INCIDENT_LABEL: Record<string, string> = {
+  investigating: "Investigating",
+  fixed: "Fix ready to publish",
+  published: "Fixed and published",
+  held: "Fix didn't pass its checks",
+  no_change: "No code change needed",
+  failed: "Couldn't fix",
+  skipped: "Not investigated",
+};
+
+/**
+ * Monitoring Agent: when the published app hits an error, Codaq investigates, tests a fix and
+ * emails a summary. Auto-publish puts a fix that passed every check live straight away.
+ */
+function MonitoringAgentCard({ project, info, onChange }: { project: Project; info: MonitoringInfo; onChange: (m: MonitoringInfo) => void }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const canEdit = can(project.role ?? "owner", "settings");
+  const s = info.settings;
+  const save = async (patch: Partial<MonitoringSettings>) => {
+    setSaving(true);
+    setError(null);
+    try {
+      const r = await api<{ monitoring: MonitoringSettings }>(`/projects/${project.projectId}/settings`, { method: "PUT", body: { monitoring: { ...s, ...patch } } });
+      onChange({ ...info, settings: r.monitoring });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  if (!info.available) return null;
+  return (
+    <div className="space-y-3 rounded-xl border border-line-soft bg-obsidian p-4" data-testid="monitoring-agent">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium text-white">Monitoring Agent</p>
+          <p className="mt-0.5 text-xs text-slate">When visitors hit an error, Codaq finds the cause, tests a fix and emails you what happened.</p>
+        </div>
+        {saving && <Loader2 className="size-4 animate-spin text-slate" />}
+      </div>
+      {error && <Alert>{error}</Alert>}
+      {!info.planOk ? (
+        <p className="text-xs text-slate">
+          Available on paid plans. <Link href="/pricing" className="text-pink hover:underline">See plans</Link>
+        </p>
+      ) : (
+        <>
+          <label className="flex items-center gap-2 text-sm text-white">
+            <input type="checkbox" checked={s.enabled} disabled={!canEdit || saving} onChange={(e) => void save({ enabled: e.target.checked })} />
+            Fix errors before users report them
+          </label>
+          <label className="flex items-start gap-2 text-sm text-white">
+            <input type="checkbox" className="mt-1" checked={s.autoPublish} disabled={!canEdit || saving || !s.enabled} onChange={(e) => void save({ autoPublish: e.target.checked })} />
+            <span>
+              Publish fixes automatically
+              <span className="block text-xs text-slate">Only fixes that pass every check. Off: you get an email and publish the fix yourself.</span>
+            </span>
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block text-xs text-slate">
+              Daily budget (USD)
+              <input type="number" min={1} max={100} defaultValue={s.dailyBudgetUsd} disabled={!canEdit || saving || !s.enabled} onBlur={(e) => Number(e.target.value) !== s.dailyBudgetUsd && void save({ dailyBudgetUsd: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-line bg-charcoal px-2.5 py-1.5 font-mono text-xs text-white outline-none focus:border-pink/60 disabled:opacity-50" />
+            </label>
+            <label className="block text-xs text-slate">
+              Fixes per day
+              <input type="number" min={1} max={20} defaultValue={s.maxFixesPerDay} disabled={!canEdit || saving || !s.enabled} onBlur={(e) => Number(e.target.value) !== s.maxFixesPerDay && void save({ maxFixesPerDay: Math.round(Number(e.target.value)) })} className="mt-1 w-full rounded-lg border border-line bg-charcoal px-2.5 py-1.5 font-mono text-xs text-white outline-none focus:border-pink/60 disabled:opacity-50" />
+            </label>
+          </div>
+          <p className="text-[11px] text-slate">
+            Charged at {info.priceMultiplier}× the normal rate for this work. Today: {info.today.fixes} of {s.maxFixesPerDay} fixes, {formatUsd(info.today.chargedMicro)} of ${s.dailyBudgetUsd}.
+          </p>
+        </>
+      )}
+      {info.incidents.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium tracking-wide text-slate uppercase">Recent fixes</p>
+          {info.incidents.map((i) => (
+            <div key={i.incidentId} className="rounded-lg border border-line-soft px-3 py-2 text-xs">
+              <p className="flex items-center justify-between gap-2">
+                <span className={cn("font-medium", i.status === "published" || i.status === "fixed" ? "text-success" : i.status === "investigating" || i.status === "no_change" ? "text-white" : "text-warning")}>{INCIDENT_LABEL[i.status] ?? i.status}</span>
+                <span className="text-[11px] text-slate">{new Date(i.createdAt).toLocaleString()}</span>
+              </p>
+              <p className="mt-1 break-words text-white/85">{i.message}</p>
+              {i.summary && <p className="mt-1 break-words whitespace-pre-line text-slate">{i.summary.slice(0, 400)}</p>}
+              {i.chargedMicro ? <p className="mt-1 text-[11px] text-slate">Cost {formatUsd(i.chargedMicro)}</p> : null}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** Visitors and errors of the published app (from the beacon in published pages), plus project stats. */
@@ -72,6 +184,7 @@ export function MonitoringPanel({ project, generations }: { project: Project; ge
               ))}
             </div>
           </div>
+          {data.monitoring && <MonitoringAgentCard project={project} info={data.monitoring} onChange={(m) => setData({ ...data, monitoring: m })} />}
           {data.recentErrors.length > 0 && (
             <div className="space-y-1.5">
               <p className="text-xs font-medium tracking-wide text-slate uppercase">Errors visitors hit</p>

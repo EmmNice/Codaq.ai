@@ -284,6 +284,60 @@ export function billingNotice(
   });
 }
 
+// ───────────────────────── Monitoring Agent ─────────────────────────
+
+/** What the Monitoring Agent did about an error in a published app. */
+export function monitoringIncident(
+  data: {
+    projectName: string;
+    headline: string;
+    error: string;
+    path: string;
+    count: number;
+    outcome: "published" | "fixed" | "held" | "no_change" | "failed";
+    summary?: string;
+    checks?: string[];
+    costUsd: string;
+    projectUrl: string;
+    liveUrl?: string;
+    preferencesUrl?: string;
+  },
+  links?: EmailLinks,
+): EmailContent {
+  const tone = data.outcome === "published" ? "success" : data.outcome === "held" || data.outcome === "failed" ? "warning" : "info";
+  const next: Record<typeof data.outcome, string> = {
+    published: "The fix is live. Nothing for you to do.",
+    fixed: "The fix is saved in your project but not published yet. Publish it when you're ready.",
+    held: "Your live app is unchanged. The attempted fix is kept as a draft you can review, keep fixing or discard.",
+    no_change: "Codaq didn't change your app. The summary says why.",
+    failed: "Your live app is unchanged. Open the project to look at the error, or ask Codaq to fix it.",
+  };
+  return render({
+    subject: `${data.projectName}: ${data.headline}`,
+    preheader: next[data.outcome],
+    heading: data.headline,
+    links,
+    unsubscribeUrl: data.preferencesUrl,
+    reason: "You received this because the Monitoring Agent is on for this app. You can turn it off in the app's Monitoring settings.",
+    blocks: [
+      { notice: { tone, text: escapeHtml(next[data.outcome]) } },
+      {
+        details: [
+          ["App", escapeHtml(data.projectName)],
+          ["Error", escapeHtml(data.error.slice(0, 300))],
+          ["Page", escapeHtml(data.path)],
+          ["Seen", `${data.count} time${data.count === 1 ? "" : "s"}`],
+          ["Cost", escapeHtml(data.costUsd)],
+        ],
+      },
+      ...(data.summary ? [{ p: escapeHtml(data.summary) } as Block] : []),
+      ...(data.checks?.length ? [{ steps: data.checks.slice(0, 6).map((c) => ({ title: "Check", text: escapeHtml(c) })) } as Block] : []),
+      { button: { href: data.outcome === "published" && data.liveUrl ? data.liveUrl : data.projectUrl, label: data.outcome === "published" && data.liveUrl ? "Open the live app" : data.outcome === "fixed" ? "Review and publish" : "Open project" } },
+      { muted: `You can change what the Monitoring Agent does, or turn it off, in ${link(data.projectUrl, "your project")} under Monitoring.` },
+    ],
+  });
+}
+
 // ───────────────────────── Security / system ─────────────────────────
 
 export function securityAlert(data: { title: string; detail: string; actionUrl?: string }, links?: EmailLinks): EmailContent {
