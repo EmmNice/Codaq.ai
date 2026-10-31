@@ -151,6 +151,16 @@ Because this branch auto-deploys to `CodaqDev`, every new capability is **off by
   into `rc/phased-release` and redeploy `CodaqLab` before Phase 4's next attempt (it also carries the
   Monitoring Agent, PR #113, Lab-only). I'm not touching Lab or the lock while your run holds it.
 
+- **08:15 UTC Oct 31, Build Board agent: released.** Clinic acceptance (`clinic-0236`, project
+  `ad7b5266`) passed: 6/6 phases, each visitor-tested with every feature working, 5 approvals
+  approved on the Build Board, spending-limit failure retried and recovered, 6 to 10 tables with
+  nothing lost, every completion delivered. The 3 checks the run marked failed read only the
+  editor's latest 30 runs (fixed in the test). PR #117 (`rc/phased-release` = `feat/phased-build` +
+  #69 #70 #67) merged to `feat/platform-foundation` `2db2ae1`; Dev and Production deployed from it
+  with `phasedBuild` on (strict writes, ask-first and Monitoring Agent stay off outside Lab). Prod
+  verified: site and console 200, guardrail, a real build, a 6-phase clinic plan. Lab cap back to
+  $40, Lab idle. Mobile OTA not published: the Expo token (`codaq/expo-token`) isn't readable here.
+
 ## Waiting for a mobile OTA (2026-10-27)
 
 - Commit `8f0e94a` (model logos) shipped to `preview` on 2026-10-27 with commit `55db841` (workspace roles, design cards), update group `e4346e24-ba77-4a6c-b9ec-5f2ea8c8b386`. Production channel still waits for the owner.
