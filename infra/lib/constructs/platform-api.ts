@@ -98,7 +98,7 @@ export class PlatformApi extends Construct {
   constructor(scope: Construct, id: string, props: PlatformApiProps) {
     super(scope, id);
     const { config, table } = props;
-    const fn = (name: string, entry: string, handler: string, extra: Partial<{ timeout: Duration; memorySize: number }> = {}) =>
+    const fn = (name: string, entry: string, handler: string, extra: Partial<{ timeout: Duration; memorySize: number; allowRecursion: boolean }> = {}) =>
       new ServiceFunction(this, name, { config, table, entry, handler, ...extra });
     const cognitoEnv = { USER_POOL_ID: props.userPool.userPoolId, USER_POOL_CLIENT_ID: props.webClient.userPoolClientId };
 
@@ -312,7 +312,7 @@ export class PlatformApi extends Construct {
 
     // ── Generation worker ─────────────────────────────────────────────────────
     // Timeout and agent deadlines both come from @codaq/core (limits.ts), so they can't drift apart.
-    const worker = fn("Worker", "worker/generate.ts", "main", { timeout: Duration.seconds(WORKER_TIMEOUT_SECONDS), memorySize: 1024 })
+    const worker = fn("Worker", "worker/generate.ts", "main", { timeout: Duration.seconds(WORKER_TIMEOUT_SECONDS), memorySize: 1024, allowRecursion: true })
       .addEnvironments({ BUCKET_NAME: props.projectsBucket.bucketName, SECRETS_KEY_ID: props.userSecretsKey.keyArn, ...gitEnv });
     // Long tasks: a part that runs out of time starts the next part itself (worker/handoff.ts). By
     // name, so the function doesn't depend on its own ARN.
