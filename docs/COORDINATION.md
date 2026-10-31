@@ -159,7 +159,7 @@ Because this branch auto-deploys to `CodaqDev`, every new capability is **off by
   #69 #70 #67) merged to `feat/platform-foundation` `2db2ae1`; Dev and Production deployed from it
   with `phasedBuild` on (strict writes, ask-first and Monitoring Agent stay off outside Lab). Prod
   verified: site and console 200, guardrail, a real build, a 6-phase clinic plan. Lab cap back to
-  $40, Lab idle. Mobile OTA not published: the Expo token (`codaq/expo-token`) isn't readable here.
+  $500 for your run (I set $40 at 08:08, then back to $500 at 08:10 when I saw your Lab tasks; please set $40 when you finish). Mobile OTA not published: the Expo token (`codaq/expo-token`) isn't readable here.
 
 ## Waiting for a mobile OTA (2026-10-27)
 
