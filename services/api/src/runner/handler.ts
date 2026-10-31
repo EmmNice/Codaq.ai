@@ -172,6 +172,7 @@ async function startRun(sub: string, projectId: string, ownerSub = sub): Promise
     const filesUrl = await getSignedUrl(s3, new GetObjectCommand({ Bucket: env.bucketName, Key: objectKey }), { expiresIn: 600 });
 
     const userEnv = await projectEnv(ownerSub, projectId);
+    const proxied = env.egressProxyEnv().length > 0;
     const taskDefinition = env.runnerTaskDefinitions[plan.language];
     const started = await ecs.send(
       new RunTaskCommand({
@@ -188,11 +189,15 @@ async function startRun(sub: string, projectId: string, ownerSub = sub): Promise
               name: "app",
               command: ["sh", "-c", bootstrapCommand(plan)],
               environment: [
-                ...Object.entries(userEnv).map(([name, value]) => ({ name, value })),
+                ...Object.entries(userEnv).filter(([name]) => !(proxied && name === "NODE_OPTIONS")).map(([name, value]) => ({ name, value })),
                 { name: "PORT", value: String(RUN_PORT) },
                 { name: "HOST", value: "0.0.0.0" },
                 { name: "CODAQ_FILES_URL", value: filesUrl },
                 ...env.egressProxyEnv(),
+                // Node prints "[UNDICI-EHPA] EnvHttpProxyAgent is experimental" for every node
+                // process that uses the proxy (npm, the app...), which buried the app's own output in
+                // the Console. The project's own NODE_OPTIONS are kept.
+                ...(proxied ? [{ name: "NODE_OPTIONS", value: [userEnv.NODE_OPTIONS, "--disable-warning=UNDICI-EHPA"].filter(Boolean).join(" ") }] : []),
               ],
             },
           ],
