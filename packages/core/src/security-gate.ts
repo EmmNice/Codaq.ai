@@ -133,7 +133,19 @@ export function applySuppressions(findings: GateFinding[], files: Record<string,
   const suppressed: Suppression[] = [];
   for (const f of findings) {
     const lines = files[f.file]?.split("\n") ?? [];
-    const here = [lines[f.line - 1] ?? "", lines[f.line - 2] ?? ""].map((l) => SUPPRESS.exec(l)).find((m) => m && (m[1] === f.rule || f.rule.endsWith(`.${m[1]}`) || m[1] === f.rule.split(".").pop()));
+    // The comment may sit on the line, the line above, or above the start of the same statement when
+    // it spans lines (live, clinic acceptance 2026-10-31: a justified comment above
+    // `const updated = await query(` didn't count for the SQL on the next line, and three parts in a
+    // row ran out of time "fixing" an already-safe query).
+    const candidates = [lines[f.line - 1] ?? "", lines[f.line - 2] ?? ""];
+    for (let i = f.line - 2; i >= Math.max(1, f.line - 4); i--) {
+      const prev = (lines[i - 1] ?? "").trim();
+      if (!prev || /[;}]$/.test(prev) || SUPPRESS.test(prev)) {
+        if (SUPPRESS.test(prev)) candidates.push(prev);
+        break;
+      }
+    }
+    const here = candidates.map((l) => SUPPRESS.exec(l)).find((m) => m && (m[1] === f.rule || f.rule.endsWith(`.${m[1]}`) || m[1] === f.rule.split(".").pop()));
     if (!here) {
       kept.push(f);
       continue;
