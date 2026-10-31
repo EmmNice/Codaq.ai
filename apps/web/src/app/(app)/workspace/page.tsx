@@ -869,8 +869,20 @@ function Workspace() {
       const build = buildApp(files, "publish");
       if (build.errors.length) throw new Error(`Fix build errors first: ${build.errors[0]!.file}: ${build.errors[0]!.message}`);
       const html = previewDocument(build, { reportErrors: false });
-      const r = await api<{ url: string }>(`/projects/${projectId}/publish`, { body: { html } });
-      setProject((p) => (p ? { ...p, publishedUrl: r.url } : p));
+      const startedAt = new Date().toISOString();
+      try {
+        const r = await api<{ url: string }>(`/projects/${projectId}/publish`, { body: { html } });
+        setProject((p) => (p ? { ...p, publishedUrl: r.url } : p));
+      } catch (e) {
+        if (!(e instanceof ApiError && e.code === "NETWORK")) throw e;
+        // The connection dropped mid-publish: it may have gone through anyway. Ask the server
+        // instead of showing an error next to a "Live" link the user can't trust.
+        const now = await api<{ project: Project }>(`/projects/${projectId}`).catch(() => null);
+        if (!now?.project.publishedAt || now.project.publishedAt < startedAt) {
+          throw new ApiError(0, "NETWORK", "Publishing didn't finish: the connection dropped before Codaq answered, and your live app is still the previous version. Check your internet and press Publish again.");
+        }
+        setProject((p) => (p ? { ...p, publishedUrl: now.project.publishedUrl, publishedAt: now.project.publishedAt } : p));
+      }
       void refreshProjects();
     } catch (e) {
       if (e instanceof ApiError && e.code === "SECURITY_BLOCKED") setPublishBlocked(e.details as unknown as SecurityBlockedDetails);
