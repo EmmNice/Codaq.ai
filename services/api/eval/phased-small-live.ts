@@ -46,7 +46,7 @@ const STATE = `${DIR}state.json`;
 type St = {
   snap: HarnessSnapshot; pid: string; t0: number; stage: "plan" | "p1" | "fail" | "recover" | "rest" | "done";
   log: string; kept: { version: number; files: Record<string, string> } | null; capLoweredAt: number; startSpend: number;
-  stoppedGen?: string; approvals: { kind: string; title: string; at: number }[]; dones: { generationId: string; at: number; phase?: unknown }[]; reconnects: number; checks: { name: string; ok: boolean; detail?: unknown }[]; closes?: { at: number; code: number; reason: string }[];
+  stoppedGen?: string; armedAt?: number; stopPhase?: number; resumed?: boolean; kept2?: { version: number; files: Record<string, string> }; approvals: { kind: string; title: string; at: number }[]; dones: { generationId: string; at: number; phase?: unknown }[]; reconnects: number; checks: { name: string; ok: boolean; detail?: unknown }[]; closes?: { at: number; code: number; reason: string }[];
 };
 let st: St | null = existsSync(STATE) ? (JSON.parse(readFileSync(STATE, "utf8")) as St) : null;
 const saveSt = () => st && writeFileSync(STATE, JSON.stringify(st));
@@ -293,7 +293,32 @@ try {
       ed.send({ action: "generate", projectId: pid, model: "auto", prompt: "continue", autonomy: "ask", board: true });
       stage = "fail";
       save();
-    } else if (stage === "fail" && Date.now() - capLoweredAt > 100_000) {
+    } else if (FAILURE === "stop" && stage !== "fail" && doneN >= 2 && doneN < ph.length && !st!.stoppedGen && item?.status === "running") {
+      // Stop and recovery on a later phase (a run whose Phase 2 already started without one).
+      if (!st!.armedAt) {
+        const p = await h.project(pid);
+        st!.armedAt = Date.now();
+        st!.kept2 = { version: p.version, files: p.files };
+        log(`\n## Deliberate failure ${at()}: Phases 1-${doneN} done (version ${p.version}). Stop Phase ${doneN + 1} after 2 minutes, then "continue"`);
+        save();
+      } else if (Date.now() - st!.armedAt > 120_000) {
+        const gen = [...ed.got].reverse().find((m) => m.generationId && m.type !== "done" && m.type !== "error")?.generationId;
+        log(`- ${at()} user taps Stop on Phase ${doneN + 1} (${gen ?? "no running task seen"})`);
+        if (gen) ed.send({ action: "stop", generationId: gen });
+        st!.stoppedGen = gen ?? "none";
+        st!.stopPhase = doneN + 1;
+        save();
+      }
+    } else if (FAILURE === "stop" && st!.stopPhase && !st!.resumed && item?.status === "paused") {
+      const p = await h.project(pid);
+      const k = st!.kept2!;
+      check(`failure: after Stop, the working app stayed as Phases 1-${st!.stopPhase - 1} left it`, p.version === k.version && Object.keys(k.files).every((f) => p.files[f] === k.files[f]), { version: p.version, was: k.version });
+      check("failure: the stopped phase's work was kept as a draft", Boolean(item?.draftId), { draftId: item?.draftId ?? null });
+      log(`- ${at()} user says "continue"`);
+      ed.send({ action: "generate", projectId: pid, model: "auto", prompt: "continue", autonomy: "ask", board: true });
+      st!.resumed = true;
+      save();
+    } else if (FAILURE === "cap" && stage === "fail" && Date.now() - capLoweredAt > 100_000) {
       const p = await h.project(pid);
       check("failure: while Codaq couldn't build, the working app stayed as Phase 1 left it", Boolean(kept) && p.version === kept!.version && Object.keys(kept!.files).every((f) => f in p.files), { version: p.version, was: kept?.version });
       // While the cap was down, no AI work may have run for this project (no tool steps, no model calls).
@@ -357,7 +382,7 @@ try {
   const ev = (await workerLog(t0 - 60_000, '?PHASE_RETRY_SCHEDULED ?PHASE_RESULT')).map(json).filter((e) => e?.projectId === pid);
   const retries = ev.filter((e) => e.event === "PHASE_RETRY_SCHEDULED");
   if (FAILURE === "cap") check("4. the deliberate failure was retried automatically", retries.length > 0, retries.map((e) => `${e.phase}/${e.attempt} ${e.reason}`));
-  check(FAILURE === "cap" ? "4. after the cap was restored, the failed phase ran and passed" : "4. after Stop and \"continue\", Phase 2 ran and passed", passed.some((r) => r.phase?.n === 2), passed.map((r) => r.phase?.n));
+  check(FAILURE === "cap" ? "4. after the cap was restored, the failed phase ran and passed" : "4. after Stop and \"continue\", Phase 2 ran and passed", passed.some((r) => r.phase?.n === (FAILURE === "stop" ? (st?.stopPhase ?? 2) : 2)), passed.map((r) => r.phase?.n));
 
   const finals = (await workerLog(t0 - 60_000, '"WS_FINAL"')).map(json).filter((e) => e && runs.some((r) => r.generationId === e.generationId));
   const gone = (await workerLog(t0 - 60_000, '"WS_GONE"')).map(json).filter((e) => e && runs.some((r) => r.generationId === e.generationId));
