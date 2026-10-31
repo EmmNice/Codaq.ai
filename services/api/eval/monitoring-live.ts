@@ -111,7 +111,12 @@ try {
   const sweep = await lambda.send(new InvokeCommand({ FunctionName: `codaq-${stage}-monitoring`, Payload: Buffer.from("{}") }));
   const sweepOut = JSON.parse(Buffer.from(sweep.Payload ?? []).toString() || "{}");
   check("3. the sweep starts a fix", (sweepOut.started ?? 0) >= 1, sweepOut);
-  const opened = (await logs(`/aws/lambda/codaq-${stage}-monitoring`, t0, '"MONITORING_INCIDENT"')).map((l) => JSON.parse(l.slice(l.indexOf("{")))).find((e) => e.projectId === pid);
+  // Logs reach CloudWatch a few seconds after the sweep returns.
+  let opened: Record<string, any> | undefined;
+  for (let i = 0; i < 12 && !opened; i++) {
+    opened = (await logs(`/aws/lambda/codaq-${stage}-monitoring`, t0, '"MONITORING_INCIDENT"')).map((l) => JSON.parse(l.slice(l.indexOf("{")))).find((e) => e.projectId === pid);
+    if (!opened) await sleep(5_000);
+  }
   check("3. it uses a Claude 5 model when one is reachable (else Sonnet 4.6)", Boolean(opened?.model) && /claude-(opus|sonnet)-5|claude-sonnet-4-6/.test(opened.model), opened);
 
   // A second sweep must not start the same fix again.
