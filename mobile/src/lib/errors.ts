@@ -1,8 +1,7 @@
 /**
  * Turns any thrown value into a sentence a customer can act on. Raw platform text (Java
- * exception names, "fetch failed", stack traces, HTTP codes) is never shown: on 2026-10-24 the
- * sign-in screen displayed `fetch failed: java.net.UnknownHostException: Unable to resolve host
- * "cognito-idp…"` because the Cognito library only recognises the exact message "Network error".
+ * exception names, "fetch failed", stack traces, HTTP codes) is never shown. The Cognito library
+ * only recognises the exact message "Network error", so other network failures need mapping here.
  */
 export const OFFLINE_MESSAGE = "Can't reach Codaq. Check that you're connected to the internet (Wi-Fi or mobile data), then try again.";
 export const TIMEOUT_MESSAGE = "Codaq is taking too long to respond. Check your connection and try again.";

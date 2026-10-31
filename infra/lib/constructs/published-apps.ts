@@ -19,8 +19,7 @@ export class PublishedApps extends Construct {
 
     // Each published app is served with a CSP `sandbox` directive and NO allow-same-origin, so
     // every app document gets its own opaque origin. One app can't read another's localStorage,
-    // cookies or DOM — the same isolation the editor preview uses. (Audit 2026-10-23: all apps
-    // previously shared one real origin.)
+    // cookies or DOM: the same isolation the editor preview uses.
     const headers = new cloudfront.ResponseHeadersPolicy(this, "Headers", {
       responseHeadersPolicyName: resourceName(config, "apps-headers"),
       securityHeadersBehavior: {

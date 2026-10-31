@@ -8,7 +8,7 @@
  * Callers record signals (lib/security.ts on the server) and ask decide() what to do for one
  * action (sign-up, AI task, checkout…). decide() is deterministic; the AI assessment is an
  * optional, bounded input: it may raise an outcome by at most one step and only up to "throttle"
- * or "escalate" (human review) — it can never restrict an account by itself, never lower a
+ * or "escalate" (human review). It can never restrict an account by itself, never lower a
  * deterministic outcome, and never touch billing or permissions.
  */
 import { OUTCOMES, type Outcome, type SecurityPolicy, type RiskSeverity, type SignalKind } from "./security-policy.js";
@@ -86,7 +86,7 @@ export function decide(input: {
   policy: SecurityPolicy;
   /** Exempt subject (allowlisted): logged, never restricted or challenged. */
   allowlisted?: boolean;
-  /** Hard, deterministic outcome from a rule (e.g. limit exceeded) — the floor. */
+  /** Hard, deterministic outcome from a rule (e.g. limit exceeded): the floor. */
   floor?: Outcome;
   floorReason?: string;
   ai?: AiAssessment | null;

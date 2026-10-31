@@ -42,7 +42,7 @@ STACK=CodaqDev EVAL_SPLIT=holdout npm run eval  # held-out cases only
 STACK=CodaqDev EVAL_ONLY=new-tip,inc-green npm run eval
 ```
 
-Reports go to `eval/results/` (JSON + Markdown). The metrics are:
+Reports go to `eval/results/` (JSON + Markdown; not committed). The metrics are:
 - task success
 - build pass rate
 - unnecessary file changes

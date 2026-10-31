@@ -7,7 +7,7 @@
  * For each alarm: forces it into ALARM with a unique reason, waits until that exact notification
  * arrives on the SQS delivery-check queue (which is subscribed to the same SNS topic as the
  * on-call emails), then returns the alarm to its real state. Also prints every email
- * subscription's confirmation status — an unconfirmed email means a human is NOT being paged.
+ * subscription's confirmation status: an unconfirmed email means a human is NOT being paged.
  * Exit code 1 if any alarm wasn't delivered within 90 s or no email subscription is confirmed.
  */
 import { CloudFormationClient, DescribeStacksCommand } from "@aws-sdk/client-cloudformation";

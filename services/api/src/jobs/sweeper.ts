@@ -31,7 +31,7 @@ async function settleStuckRun(r: ReservationItem & { GSI1SK?: string }) {
 /**
  * Runs every 10 minutes:
  *  1. Settles reservations whose worker died (crash/timeout) at the last metered amount and
- *     refunds the rest — users are never left with credit stuck "in flight".
+ *     refunds the rest, so users are never left with credit stuck "in flight".
  *  2. Removes expired IP blocks from the WAF IP set.
  *  3. Runs the optional, budgeted AI-assisted security analysis on a few queued cases.
  */

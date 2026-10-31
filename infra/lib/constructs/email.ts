@@ -10,7 +10,7 @@ import { resourceName } from "../shared.js";
  * subdomain (for SPF alignment), plus a configuration set that tracks delivery, bounces and
  * complaints in CloudWatch. All automated mail is sent From noreply@<domain>; the human addresses
  * (support/security/billing/privacy@<domain>) are used as Reply-To and are forwarding aliases the
- * operator configures at the DNS/mail provider — no incoming SES infrastructure is provisioned, to
+ * operator configures at the DNS/mail provider. No incoming SES infrastructure is provisioned, to
  * avoid unnecessary cost.
  *
  * DNS is intentionally left to the operator: the required DKIM CNAMEs and MAIL FROM records are

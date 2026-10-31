@@ -1,8 +1,7 @@
 /**
  * Cheap, deterministic checks that a build is really finished, run with the platform's other checks
- * after the agent stops. Found by building a large clinic app (eval/big-build-live.ts): the agent
- * left "coming soon" screens for requested features and front-end calls to API routes the server
- * didn't have, then reported the app as complete.
+ * after the agent stops. They catch "coming soon" screens for requested features and front-end
+ * calls to API routes the server doesn't have, in an app reported as complete.
  */
 import type { FileMap } from "./tools.js";
 
@@ -71,7 +70,7 @@ export function unservedApiCalls(files: FileMap): string[] {
 
 /**
  * In-app links (<Link to="/x">, href="/x", navigate("/x")) to paths no <Route> matches, in a
- * React Router app. A big build linked "Book now" to /book while only /book/:serviceId existed.
+ * React Router app, e.g. "Book now" linking to /book when only /book/:serviceId exists.
  */
 export function deadLinks(files: FileMap): string[] {
   const src = Object.entries(files).filter(([p]) => /\.(jsx|tsx|js|ts)$/.test(p) && !SERVER_DIR.test(p) && !SKIP.test(p));
