@@ -7,6 +7,16 @@ vi.mock("../lib/publish-project.js", () => ({ publishProject: (...a: unknown[]) 
 const { finishMonitoring, incidentStatus } = await import("./monitoring-result.js");
 const monitoring = await import("../lib/monitoring.js");
 
+describe("the fix request", () => {
+  it("isn't mistaken for a request to change nothing", async () => {
+    const { monitoringPrompt } = await import("@codaq/core");
+    const { wantsDocsOnly, wantsNoFileChanges } = await import("../agent/scope.js");
+    const p = monitoringPrompt({ message: "Cannot read properties of undefined (reading 'price')", path: "/", count: 3, firstAt: "a", lastAt: "b" });
+    expect(wantsNoFileChanges(p)).toBe(false);
+    expect(wantsDocsOnly(p)).toBe(false);
+  });
+});
+
 describe("incident outcome", () => {
   it("only counts a saved fix that passed its checks as fixed", () => {
     expect(incidentStatus({ version: 5, checksPassed: true, changedFiles: 2 })).toBe("fixed");

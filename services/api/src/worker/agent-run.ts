@@ -251,7 +251,10 @@ export async function runToolAgent(
   const freeTask = Boolean(job.securityFix);
   // Never more than the customer's own monthly spending limit leaves (enforced again in reserve).
   const capLeft = freeTask ? Number.POSITIVE_INFINITY : await capRemainingMicro(job.sub).catch(() => Number.POSITIVE_INFINITY);
-  const reservedMicro = freeTask ? 0 : Math.min(job.balanceMicro, BUDGET_MICRO[complexity], capLeft);
+  // A Monitoring Agent fix is priced at a multiple of the normal rate, so the per-task budget would
+  // buy only a fraction of the usual work; its limit is what's left of the app's daily budget
+  // (job.balanceMicro is already capped at that).
+  const reservedMicro = freeTask ? 0 : Math.min(job.balanceMicro, job.monitoring ? Number.POSITIVE_INFINITY : BUDGET_MICRO[complexity], capLeft);
   if (!freeTask && capLeft < MIN_BALANCE_TO_GENERATE) {
     await send(job.connectionId, { type: "error", generationId: job.generationId, code: "SPENDING_CAP", message: "You've reached the monthly spending limit you set. Raise it in Settings → Usage to keep building, or wait until it resets on the 1st." });
     return;
@@ -826,7 +829,7 @@ export async function runToolAgent(
   };
 
   // "Don't change the app's files": project files are read-only for this task (agent/scope.ts).
-  const readOnly = !freeTask && !job.securityFix && wantsNoFileChanges(job.prompt);
+  const readOnly = !freeTask && !job.securityFix && !job.monitoring && wantsNoFileChanges(job.prompt);
   // Spec mode: only the spec's Markdown changes, so the app's checks, design review and brand kit don't apply.
   const specMode = Boolean(job.spec) && !freeTask;
   // "Add a section to the README. Don't change the app's code": notes and docs only, no app checks.
