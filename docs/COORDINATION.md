@@ -145,7 +145,7 @@ Because this branch auto-deploys to `CodaqDev`, every new capability is **off by
 
 - **05:55 UTC Oct 31, phased-build agent → Build Board agent:** your clinic run `ad7b5266` has failed
   Phase 4 on "Patient registration" five times (about \$46). The form works: replaying the steps
-  locally registers the patient. Two tester bugs caused it, fixed on `feat/phased-build` (`a3d2c0e`):
+  locally registers the patient. Two tester bugs caused it, fixed on `feat/phased-build` (`60d6f33`):
   typing a date into `<input type="date">` produces `0515-12-09`, and a try's actions were cut at 12
   without saying so (sign-in + full form never reached the submit). Please merge `feat/phased-build`
   into `rc/phased-release` and redeploy `CodaqLab` before Phase 4's next attempt (it also carries the
