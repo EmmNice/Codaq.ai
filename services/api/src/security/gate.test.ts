@@ -95,6 +95,25 @@ describe("gate rules", () => {
     const unjustified = applySuppressions(codaqChecks(short), short);
     expect(unjustified.suppressed[0]?.accepted).toBe(false);
   });
+  it("a justified comment above a multi-line statement covers it, but not the next statement", () => {
+    const sql = (between: string[]) => ({
+      "server/routes.js": [
+        'import express from "express";',
+        "const sets = cols.map((c, i) => `${c} = $${i + 2}`).join(\", \");",
+        "// codaq-ignore sqli.interpolated-query: cols comes from a hardcoded column whitelist, never user input",
+        ...between,
+        "  `UPDATE staff SET ${sets} WHERE id = $1 RETURNING *`,",
+        "  params,",
+        ");",
+      ].join("\n"),
+    });
+    const covered = sql(["const updated = await query("]);
+    const r1 = applySuppressions(codaqChecks(covered), covered);
+    expect(r1.findings.some((f) => f.rule === "sqli.interpolated-query")).toBe(false);
+    expect(r1.suppressed[0]?.accepted).toBe(true);
+    const other = sql(["const x = 1;", "const updated = await query("]);
+    expect(applySuppressions(codaqChecks(other), other).findings.some((f) => f.rule === "sqli.interpolated-query")).toBe(true);
+  });
   it("fingerprints survive line moves; secrets are masked", () => {
     const a = fingerprintOf({ tool: "codaq", rule: "x", file: "a.js", snippet: "  db.query(`SELECT ${req.query.q}`)" });
     const b = fingerprintOf({ tool: "codaq", rule: "x", file: "a.js", snippet: "db.query(`SELECT ${req.query.q}`)" });
