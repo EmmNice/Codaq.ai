@@ -65,6 +65,30 @@ describe("time limits fit inside the worker Lambda", () => {
   });
 });
 
+describe("verify at the soft deadline (phased build)", () => {
+  const changed = () => ctx({ files: { "src/App.jsx": "x" }, changed: new Set(["src/App.jsx"]) });
+  const never: LoopDeps["converse"] = async () => {
+    throw new Error("no model call expected");
+  };
+  it("finishes when the checks pass on what was built", async () => {
+    let verified = 0;
+    const r = await runAgentLoop({ system: "s", history: [], userText: "u" }, deps({ converse: never, ctx: changed(), deadline: Date.now() - 1, hardDeadline: Date.now() + 400_000, verifyAtDeadline: true, verify: async () => (verified++, { ok: true, failures: [], report: {} }) }));
+    expect(verified).toBe(1);
+    expect(r.stopped).toBeUndefined();
+    expect(r.verification?.ok).toBe(true);
+  });
+  it("stops for time with the failures when the checks don't pass, and not without the option or changes", async () => {
+    const failing = async () => ({ ok: false, failures: ["the category filter doesn't work"], report: {} });
+    const r = await runAgentLoop({ system: "s", history: [], userText: "u" }, deps({ converse: never, ctx: changed(), deadline: Date.now() - 1, hardDeadline: Date.now() + 400_000, verifyAtDeadline: true, verify: failing }));
+    expect(r.stopped).toBe("time");
+    expect(r.verification?.failures).toEqual(["the category filter doesn't work"]);
+    let verified = 0;
+    const off = await runAgentLoop({ system: "s", history: [], userText: "u" }, deps({ converse: never, ctx: changed(), deadline: Date.now() - 1, hardDeadline: Date.now() + 400_000, verify: async () => (verified++, { ok: true, failures: [], report: {} }) }));
+    const none = await runAgentLoop({ system: "s", history: [], userText: "u" }, deps({ converse: never, ctx: ctx(), deadline: Date.now() - 1, hardDeadline: Date.now() + 400_000, verifyAtDeadline: true, verify: async () => (verified++, { ok: true, failures: [], report: {} }) }));
+    expect([off.stopped, none.stopped, verified]).toEqual(["time", "time", 0]);
+  });
+});
+
 describe("agent loop respects the hard deadline", () => {
   it("sizes each model call so it can finish before the hard deadline", async () => {
     const asked: number[] = [];

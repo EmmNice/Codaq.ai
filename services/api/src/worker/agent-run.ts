@@ -1529,7 +1529,7 @@ export async function runToolAgent(
         deadline: Math.min(startedAt + AGENT_DEADLINE_MS[complexity], hard, phase ? hard - PHASE_TEST_RESERVE_MS : Number.POSITIVE_INFINITY),
         hardDeadline: hard,
         // Phased build: up to three fix attempts per phase before it stops and reports.
-        ...(phase ? { maxRepairRounds: 3 } : {}),
+        ...(phase ? { maxRepairRounds: 3, verifyAtDeadline: true } : {}),
         // Heavy (full-stack/commerce/dashboard) builds were hitting the 40-step cap mid-build in the
         // quality eval. Budget, deadline and hard deadline still bound cost and time.
         // Boost (Scale and up): a larger step budget, so big tasks finish in one go.

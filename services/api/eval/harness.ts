@@ -186,6 +186,11 @@ export class Harness {
       body: body ? JSON.stringify(body) : undefined,
     });
     const out = { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, any> };
+    // The sign-in token lasts an hour; long runs (phased acceptance) sign in again and retry once.
+    if (out.status === 401 && token && token === this.token && this.password) {
+      this.token = await this.login();
+      return this.api(method, path, body, this.token);
+    }
     // Sign-up proof-of-work check: solve it like the web and mobile apps do, then send again.
     const CAPTCHA_ASKED = Boolean(out.body.details?.captcha);
     const challenge = out.status === 428 && out.body.error === "CHALLENGE_REQUIRED" ? out.body.details?.challenge : null;
@@ -205,7 +210,13 @@ export class Harness {
   }
 
   async project(id: string): Promise<{ version: number; files: FileMap }> {
-    const r = await this.api("GET", `/projects/${id}`);
+    let r = await this.api("GET", `/projects/${id}`);
+    // A brief API error (5xx, throttling) mid-run shouldn't end a multi-hour test.
+    for (let i = 0; i < 3 && !r.body.project; i++) {
+      await new Promise((ok) => setTimeout(ok, 5_000 * (i + 1)));
+      r = await this.api("GET", `/projects/${id}`);
+    }
+    if (!r.body.project) throw new Error(`GET /projects/${id} failed: ${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
     return { version: r.body.project.version, files: r.body.files ?? {} };
   }
 
