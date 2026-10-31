@@ -98,7 +98,7 @@ export async function main(): Promise<SweepResult> {
         model,
         fix: true,
         autonomy: "auto",
-        monitoring: { incidentId: incident.incidentId, budgetMicro, autoPublish: settings.autoPublish },
+        monitoring: { incidentId: incident.incidentId, budgetMicro, autoPublish: settings.autoPublish, error: { message: pick.message, path: pick.path } },
       };
       // An editor that has the project open follows the fix like any other task.
       await startLive({ generationId, projectId: m.projectId, sub: m.ownerSub, prompt: job.displayPrompt ?? prompt, connectionId: "" });

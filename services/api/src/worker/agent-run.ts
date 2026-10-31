@@ -80,7 +80,7 @@ import { finishMonitoring } from "./monitoring-result.js";
 import type { MonitoringJob } from "./generate.js";
 import { plainToolNames, runAgentLoop, securityFixText, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
 import { featureFailures, looksLikeSignIn, testFeatures, TESTER_MODEL, type FeatureTestReport } from "../agent/feature-test.js";
-import { formatUsd, launchHeadline, libraryNotes, rateForPlan, taskChanges, withoutLaunchClaims, type LaunchChecks } from "@codaq/core";
+import { formatUsd, launchHeadline, monitoringTestRequest, libraryNotes, rateForPlan, taskChanges, withoutLaunchClaims, type LaunchChecks } from "@codaq/core";
 import { toolAgentSystemPrompt } from "../agent/tool-prompt.js";
 import { gitCredential } from "../lib/git-auth.js";
 import { recordActivity } from "../lib/activity.js";
@@ -279,7 +279,10 @@ export async function runToolAgent(
   const freeTask = Boolean(job.securityFix);
   // Never more than the customer's own monthly spending limit leaves (enforced again in reserve).
   const capLeft = freeTask ? Number.POSITIVE_INFINITY : await capRemainingMicro(job.sub).catch(() => Number.POSITIVE_INFINITY);
-  const reservedMicro = freeTask ? 0 : Math.min(job.balanceMicro, BUDGET_MICRO[complexity], capLeft);
+  // A Monitoring Agent fix is priced at a multiple of the normal rate, so the per-task budget would
+  // buy only a fraction of the usual work; its limit is what's left of the app's daily budget
+  // (job.balanceMicro is already capped at that).
+  const reservedMicro = freeTask ? 0 : Math.min(job.balanceMicro, job.monitoring ? Number.POSITIVE_INFINITY : BUDGET_MICRO[complexity], capLeft);
   if (!freeTask && capLeft < MIN_BALANCE_TO_GENERATE) {
     await send(job.connectionId, { type: "error", generationId: job.generationId, code: "SPENDING_CAP", message: "You've reached the monthly spending limit you set. Raise it in Settings → Usage to keep building, or wait until it resets on the 1st." });
     return;
@@ -875,7 +878,7 @@ export async function runToolAgent(
   };
 
   // "Don't change the app's files": project files are read-only for this task (agent/scope.ts).
-  const readOnly = !freeTask && !job.securityFix && wantsNoFileChanges(job.prompt);
+  const readOnly = !freeTask && !job.securityFix && !job.monitoring && wantsNoFileChanges(job.prompt);
   // Phased build: the planner writes SPEC.md only (like Spec mode: no app checks); a phase run
   // builds one phase from SPEC.md and is tested before the next one may start.
   const phasePlanning = Boolean(job.phasePlan) && !freeTask && !readOnly;
@@ -1270,12 +1273,12 @@ export async function runToolAgent(
           // Feature test: a tester uses the app like a visitor and reports features that look done
           // but don't work. Only once the page is mechanically clean, at most twice per task.
           // Phased build: every phase is feature-tested, not just the first (later phases route as changes).
-          const wantsFeatureTest = !freeTask && !partialSpecTask && (Boolean(phase) || launchCheck || route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
-          if (failures.length === 0 && wantsFeatureTest && qa.runs < (phase ? 3 : 2) && hard - Date.now() > 150_000) {
+          const wantsFeatureTest = !freeTask && !partialSpecTask && (Boolean(phase) || launchCheck || Boolean(job.monitoring) || route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
+          if (failures.length === 0 && wantsFeatureTest && qa.runs < (phase || job.monitoring ? 3 : 2) && hard - Date.now() > 150_000) {
             qa.runs++;
             await onEvent({ kind: "verify", text: "Testing the app like a visitor (feature-test agent)" });
             await stream("Testing the features like a visitor would…\n");
-            const t = await testFeatures({ request: phase ? phaseTestRequest(goalOf(ctx.files[PHASED_SPEC] ?? files[PHASED_SPEC] ?? ""), phase, phases, ctx.files[PHASED_SPEC] ?? files[PHASED_SPEC] ?? "") : launchCheck ? LAUNCH_TEST_REQUEST : job.prompt, plan: planSteps, files: ctx.files, browser: (r) => browserCheck(r), rate, deadline: Math.min(hard - 120_000, Date.now() + (phase ? PHASE_TESTER_MS : 120_000)), ...(phase ? { maxTurns: 18 } : {}) }).catch((e) => {
+            const t = await testFeatures({ request: phase ? phaseTestRequest(goalOf(ctx.files[PHASED_SPEC] ?? files[PHASED_SPEC] ?? ""), phase, phases, ctx.files[PHASED_SPEC] ?? files[PHASED_SPEC] ?? "") : launchCheck ? LAUNCH_TEST_REQUEST : job.monitoring ? monitoringTestRequest(job.monitoring.error ?? { message: job.prompt.split("Error to fix:\n")[1]?.split("\n")[0] ?? "", path: "/" }) : job.prompt, plan: planSteps, files: ctx.files, browser: (r) => browserCheck(r), rate, deadline: Math.min(hard - 120_000, Date.now() + (phase ? PHASE_TESTER_MS : 120_000)), ...(phase ? { maxTurns: 18 } : {}) }).catch((e) => {
               console.warn("feature test failed (not blocking)", e);
               return null;
             });
@@ -1769,7 +1772,10 @@ export async function runToolAgent(
   // kept as a draft the user can keep fixing, apply anyway, or discard. (Off on dev/prod, so there
   // the result saves as a version as usual, below.)
   // A Monitoring Agent fix that didn't pass its checks is always held: the owner wasn't there to ask.
-  const monitorHold = Boolean(job.monitoring) && !readOnly && (changed.length + ctx.deleted.size > 0) && (Boolean(result.stopped) || result.verification?.ok !== true);
+  // ...including the visitor test when one ran: it must have passed on the final files, not on an
+  // earlier round (live: a fix was published with "0 of 1 features work" from before its repair).
+  const monitorTestOk = !qa.last || featureTested;
+  const monitorHold = Boolean(job.monitoring) && !readOnly && (changed.length + ctx.deleted.size > 0) && (Boolean(result.stopped) || result.verification?.ok !== true || !monitorTestOk);
   const decision = phaseHold
     ? { hold: true, failures: (result.verification?.failures?.length ? result.verification.failures : [userStopped ? "you stopped the phase before it finished" : phaseUntested ? "the visitor feature test didn't run yet" : `the phase stopped before it finished (${result.stopped ?? "unknown"})`]).slice(0, 8) }
     : monitorHold
@@ -2205,11 +2211,11 @@ ${launch.ready ? `Check yourself before real users rely on it:\n${owner.join("\n
       monitoring: job.monitoring,
       version,
       ...(heldDraft ? { heldDraftId: heldDraft.draftId } : {}),
-      checksPassed: result.verification?.ok === true,
+      checksPassed: result.verification?.ok === true && monitorTestOk,
       changedFiles: changedCount,
       ...(result.stopped ? { stopped: result.stopped } : {}),
       summary: summaryText(result.finalText).replace(/\s+\n/g, "\n").slice(0, 1200),
-      checks: monitoringChecks(result.verification ?? undefined, qa.last),
+      checks: monitoringChecks(result.verification ?? undefined, qa.last, monitorTestOk ? undefined : "The visitor test didn't pass on the final version"),
       chargedMicro: settled.chargedMicro,
     }).catch((e) => console.warn("monitoring result not recorded", (e as Error).message));
     return;
@@ -2382,7 +2388,7 @@ async function startNextPart(job: AgentJob, next: { generationId: string; part: 
 }
 
 /** The checks a Monitoring Agent fix went through, in plain words, for the incident and the email. */
-export function monitoringChecks(v: Verification | undefined, featureTest: FeatureTestReport | null): string[] {
+export function monitoringChecks(v: Verification | undefined, featureTest: FeatureTestReport | null, problem?: string): string[] {
   if (!v) return ["The checks didn't run."];
   const r = v.report as { skipped?: string; build?: string[]; browser?: { rendered?: boolean; pageErrors?: string[] }; backend?: { ran?: boolean; failures?: string[] } };
   const out: string[] = [];
@@ -2395,5 +2401,6 @@ export function monitoringChecks(v: Verification | undefined, featureTest: Featu
   }
   if (r.backend?.ran) out.push(r.backend.failures?.length ? `Server: ${r.backend.failures[0]}` : "Server: starts and responds");
   if (!v.ok && v.failures.length) out.push(`Still failing: ${v.failures[0]}`);
+  if (problem) out.push(problem);
   return out;
 }
