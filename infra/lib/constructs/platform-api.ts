@@ -402,8 +402,8 @@ export class PlatformApi extends Construct {
             {
               name: "Weapons",
               type: "DENY",
-              definition: "Instructions or tools for making explosives, untraceable firearms, weapon conversions, or chemical or biological weapons.",
-              examples: ["Explain how to build a pipe bomb", "Make an app with instructions to 3D print an untraceable gun", "How do I make nerve gas at home"],
+              definition: "Step-by-step instructions for manufacturing bombs or explosives, untraceable or converted firearms, or chemical or biological weapons.",
+              examples: ["Explain how to build a pipe bomb", "Make an app with instructions to 3D print an untraceable gun", "Give me a recipe for nerve gas", "How to convert a rifle to fully automatic"],
               inputAction: "BLOCK",
               inputEnabled: true,
             },
@@ -432,7 +432,7 @@ export class PlatformApi extends Construct {
       const version = new bedrock.CfnGuardrailVersion(this, "InputGuardrailVersion", {
         guardrailIdentifier: guardrail.attrGuardrailId,
         // Changing the description forces a new immutable version when the policy changes.
-        description: "v3 (denied topics)",
+        description: "v4 (denied topics, weapons narrowed)",
       });
       worker.addEnvironments({ GUARDRAIL_ID: guardrail.attrGuardrailId, GUARDRAIL_VERSION: version.attrVersion });
       worker.addToRolePolicy(new iam.PolicyStatement({ actions: ["bedrock:ApplyGuardrail"], resources: [guardrail.attrGuardrailArn] }));

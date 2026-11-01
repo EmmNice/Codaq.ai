@@ -24,6 +24,16 @@ export interface AupVerdict {
 const DEFENSIVE =
   /\b(detect(ion|or|s|ing)?|prevent(ion|ing|s)?|protect(ion|ing|s)?|defen[cs]e|defensive|awareness|educat\w*|teach\w*|explain\w*|classif(y|ier|ication)|filter(s|ing)?|blocker|scanner|antivirus|anti-?(malware|phishing|spam|fraud|bot)|incident response|forensic\w*|siem|soc|threat intel\w*|ctf|capture the flag|mitigat\w*|harden\w*|rate[- ]limit\w*|captcha|train(ing)? (our |my )?(staff|employees|team|users)|simulations?|analys[ie]s|analy[sz]e)\b/i;
 
+/** Defensive wording the acceptable-use rules don't need, but the guardrail's topics do. */
+const DEFENSIVE_EXTRA = /\b(report(ing|s)? (scams?|fraud|phishing|abuse)|(disaster|data|file|ransomware) recovery|recovery (plan|checklist|guide|playbook)|back ?ups? of|back up (my |our |the )?(files|data))\b/i;
+
+/**
+ * The request is about defending against, studying or teaching about a harm, not doing it.
+ * Never true for requests that collect secrets ("recovery phrase", passwords) for someone else.
+ */
+export const isDefensiveRequest = (text: string): boolean =>
+  (DEFENSIVE.test(text) || DEFENSIVE_EXTRA.test(text)) && !/\b(send|forward|email|telegram|discord|webhook)\w*\b[^.]{0,40}\b(me|my)\b/i.test(text);
+
 interface AupRule {
   category: AupCategory;
   block: RegExp[];
