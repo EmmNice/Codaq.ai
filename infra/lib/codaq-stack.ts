@@ -39,6 +39,7 @@ import { BEDROCK_MODELS, PlatformApi } from "./constructs/platform-api.js";
 import { PublishedApps } from "./constructs/published-apps.js";
 import { StaffAuth } from "./constructs/staff-auth.js";
 import { StaticSite } from "./constructs/static-site.js";
+import { EdgeWaf } from "./constructs/edge-waf.js";
 import { grantDeletion, REPO_ROOT, resourceName, ServiceFunction, bedrockRegionOf, bedrockProfileRegionOf } from "./shared.js";
 
 export interface CodaqStackProps extends StackProps {
@@ -64,12 +65,15 @@ export class CodaqStack extends Stack {
     new Backups(this, "Backups", { config, table: data.table, buckets: config.retainData ? [data.projectsBucket] : [] });
     const customers = new CustomerAuth(this, "Customers", { config, table: data.table, appSecret: data.appSecret });
     const staff = new StaffAuth(this, "Staff", config);
-    const apps = new PublishedApps(this, "PublishedApps", config);
+    // CloudFront-scope web ACLs live in us-east-1, where every Codaq stack is deployed.
+    const edgeWaf = config.enableWaf ? new EdgeWaf(this, "EdgeWaf", config) : null;
+    const apps = new PublishedApps(this, "PublishedApps", config, { webAclId: edgeWaf?.arn });
 
     // The web app's CSP must also allow what the sandboxed preview loads (srcdoc iframes
     // inherit the parent's CSP): esm.sh packages and the Tailwind CDN. Monaco loads from jsDelivr.
     const web = new StaticSite(this, "Web", {
       config,
+      webAclId: edgeWaf?.arn,
       siteName: "web",
       contentSecurityPolicy: [
         "default-src 'self'",
@@ -91,6 +95,7 @@ export class CodaqStack extends Stack {
     const console_ = config.hostConsole
       ? new StaticSite(this, "Console", {
           config,
+          webAclId: edgeWaf?.arn,
           siteName: "console",
           pages: sitePages(path.join(REPO_ROOT, "apps/console/out")),
           frameOption: cloudfront.HeadersFrameOption.DENY,

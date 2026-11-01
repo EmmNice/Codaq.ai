@@ -77,6 +77,8 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
       if ((await hit("ASSIST_IP", ip, MINUTE)) > 15 || (await hit("ASSIST_IP_DAY", ip, DAY)) > 200) {
         throw new HttpError(429, "RATE_LIMITED", "You're sending messages too quickly. Wait a moment and try again.");
       }
+      // Across everyone: a bot rotating addresses can't burn the day's assistant budget in minutes.
+      if ((await hit("ASSIST_ALL", "all", MINUTE)) > 300) throw new HttpError(429, "RATE_LIMITED", "The assistant is very busy right now. Try again in a minute.");
       const body = parseBody(event, Chat);
       const sub = await signedIn(event);
       const account = sub ? await accountFacts(sub) : null;

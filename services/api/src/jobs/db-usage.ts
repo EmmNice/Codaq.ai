@@ -8,7 +8,7 @@
  */
 import { CloudWatchClient, GetMetricDataCommand, type MetricDataQuery } from "@aws-sdk/client-cloudwatch";
 import { dbDayCharge, rateForPlan, type MarkupRate } from "@codaq/core";
-import { listAppDatabases } from "../lib/app-db.js";
+import { listAppDatabases, markDbPaid } from "../lib/app-db.js";
 import { chargeUsage, getProfile } from "../lib/ledger.js";
 import { platformConfig } from "../lib/platform-config.js";
 
@@ -77,6 +77,7 @@ export async function main(event: { day?: string } = {}) {
         details: { projectId: db.projectId, day, dpu: Math.round(u.dpu), storageBytes: Math.round(u.storageBytes), note: `Database usage ${day}` },
       });
       if (r.duplicate) continue;
+      await markDbPaid(db.projectId, r.shortfall === 0);
       billed++;
       charged += r.charged;
       shortfall += r.shortfall;

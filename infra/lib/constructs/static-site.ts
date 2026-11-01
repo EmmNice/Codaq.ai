@@ -7,6 +7,8 @@ export interface StaticSiteProps {
   config: StageConfig;
   /** Short name used in resource names, e.g. "web" or "console". */
   siteName: string;
+  /** Web ACL (CloudFront scope) in front of the site. */
+  webAclId?: string;
   /** Content-Security-Policy header value. */
   contentSecurityPolicy: string;
   frameOption?: cloudfront.HeadersFrameOption;
@@ -78,6 +80,7 @@ ${props.pages ? `  var pages = ${JSON.stringify(Object.fromEntries(props.pages.m
 
     const origin = origins.S3BucketOrigin.withOriginAccessControl(bucket);
     this.distribution = new cloudfront.Distribution(this, "Cdn", {
+      ...(props.webAclId ? { webAclId: props.webAclId } : {}),
       comment: resourceName(config, siteName),
       defaultRootObject: "index.html",
       priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
