@@ -27,7 +27,7 @@ const STACK = process.env.STACK ?? "CodaqLab";
 const PROD = STACK === "CodaqProd";
 if (STACK !== "CodaqLab" && !PROD) throw new Error("Lab or Production only");
 const FAILURE: "cap" | "stop" = PROD ? "stop" : process.env.FAILURE === "stop" ? "stop" : "cap";
-// The owner's Lab cap (CAP_USD, default 40; raised for the acceptance runs with the owner's approval).
+// The owner's Lab cap (CAP_USD, default 40).
 // This test lowers it for the failure step and puts it back, never above.
 const CAP_USD = Number(process.env.CAP_USD ?? 40);
 // A real database (not only the in-browser demo): each feature adds tables, so later phases change
@@ -156,8 +156,7 @@ async function editor(projectId: string): Promise<Editor> {
 
 const phasedItem = async (pid: string) => (await ddb.send(new GetCommand({ TableName: h.out.TableName, Key: { PK: `PROJECT#${pid}`, SK: "PHASED" }, ConsistentRead: true }))).Item;
 // Every run of the project, oldest first. The editor's GET /generations returns only the latest 30
-// (chat history); a clinic build has more phase runs than that (live 2026-10-31: 31 runs, so Phases
-// 1-3, the approvals and the post-failure retry were missing from the results).
+// (chat history); a clinic build can have more phase runs than that.
 const gens = async (pid: string) => {
   const out: any[] = [];
   let start: Record<string, unknown> | undefined;

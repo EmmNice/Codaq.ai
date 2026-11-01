@@ -1,6 +1,6 @@
 /**
  * C1 live acceptance: untrusted code can reach package registries but NOT the open internet,
- * cloud metadata, or internal addresses — enforced by the network, not a blocklist.
+ * cloud metadata, or internal addresses. Enforced by the network, not a blocklist.
  *   STACK=CodaqDev npx tsx eval/egress.ts
  *
  * Runs real commands in a fresh agent workspace through the deployed relay + daemon (the exact

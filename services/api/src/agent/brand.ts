@@ -89,7 +89,7 @@ export function brandWithLogo(files: Readonly<FileMap>, brand: string, palette: 
     if (HEX.test(p.hex) && !colors[key]) colors[key] = p.hex;
   }
   const fonts = { ...((base.fonts as Record<string, string>) ?? {}) };
-  // The logo designer answers in prose ("Cormorant Garamond — its high-contrast serifs…"): keep the name.
+  // The logo designer answers in prose ("Cormorant Garamond - its high-contrast serifs…"): keep the name.
   const fontName = fontSuggestion?.split(/\s[—–-]\s|[,;:(]|\s(?:or|and|with|for|paired)\s/i)[0]?.trim().replace(/["'.]+$/g, "");
   if (fontName && fontName.length <= 40 && !fonts.display) fonts.display = fontName;
   return `${JSON.stringify({ ...base, name: base.name ?? brand, colors, fonts, logo: LOGO_FILES }, null, 2)}\n`;

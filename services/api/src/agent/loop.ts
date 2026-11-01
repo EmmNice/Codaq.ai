@@ -35,7 +35,7 @@ const COMPACT_ABOVE_CHARS = 220_000;
 /**
  * Trimming goes well below the trigger in one step. Every change to an earlier message throws away
  * the prompt cache from that point on, and cache writes cost ~12x cache reads: trimming one more old
- * message on every turn made cache writes 70% of a big build's AI cost (eval big-build, 2026-10-28).
+ * message on every turn made cache writes 70% of a big build's AI cost.
  */
 const COMPACT_TO_CHARS = 110_000;
 const SAME_FAILURE_WARN = 3;
@@ -193,8 +193,8 @@ const RETRY_PRIMARY_AFTER = 6;
 
 /**
  * What to do after a reply hit its output limit. The limit can be small near the end of a part
- * (it shrinks with the time left), and retrying the same whole-file write just gets cut off again
- * (seen in the long-task eval), so the agent is told the room it has and how to split the file.
+ * (it shrinks with the time left), and retrying the same whole-file write just gets cut off again,
+ * so the agent is told the room it has and how to split the file.
  */
 export function cutOffText(maxTokens: number, paths: string[]): string {
   const lines = Math.max(40, Math.floor((maxTokens * 0.8) / 12));
@@ -363,14 +363,14 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
   const maxModelCalls = deps.maxModelCalls ?? MAX_MODEL_CALLS;
   const maxToolCalls = deps.maxToolCalls ?? MAX_TOOL_CALLS;
   // Warn once before the step budget runs out, so the agent finishes a working app instead of
-  // stopping mid-build with half-wired code (full-stack builds hit the cap in the quality eval).
+  // stopping mid-build with half-wired code.
   const wrapUpAt = Math.max(6, Math.round(maxModelCalls * 0.2));
   let warned = false;
   for (let turn = 0; turn < maxModelCalls; turn++) {
     if (await deps.isCancelled()) return done("user");
     if (Date.now() > Math.min(deps.deadline, hard)) {
-      // Live (phased acceptance 2026-10-30): every Phase 2 part stopped at the deadline "not tested",
-      // and its Lambda ended with ~7 minutes of reserved checking time unused, 7 parts in a row.
+      // At the deadline, use the reserved checking time to verify what was built instead of
+      // stopping "not tested".
       if (deps.verifyAtDeadline && Date.now() < hard && (deps.ctx.changed.size > 0 || deps.ctx.deleted.size > 0) && !deps.securityOnly) {
         await deps.onEvent({ kind: "verify", text: "Out of building time: checking what was built" });
         verification = await deps.verify({ afterSecurityRound: false });
@@ -392,8 +392,8 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       await deps.onEvent({ kind: "steer", text: incoming.map((m) => m.id).join(",") });
     }
     const stepsLeft = maxModelCalls - turn;
-    // The credit budget runs out too (live: two builds hit it mid-step and had no summary): warn at 80%
-    // of it, the same way as near the step limit, so the agent finishes and reports.
+    // The credit budget can run out mid-step too: warn at 80% of it, the same way as near the step
+    // limit, so the agent finishes and reports.
     const nearBudget = !freeMode && charge >= 0.8 * deps.budgetMicro();
     if (!warned && turn > 0 && (stepsLeft <= wrapUpAt || toolCalls >= maxToolCalls - wrapUpAt * 2 || nearBudget)) {
       warned = true;
@@ -459,7 +459,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
           Number.isFinite(hard) ? AbortSignal.timeout(Math.max(1, hard - Date.now())) : undefined,
         );
       // Transient Bedrock errors (throttling, brief outages) are retried with backoff before the
-      // task gives up or falls back — one blip must not end a build.
+      // task gives up or falls back. One blip must not end a build.
       let attempt = 0;
       for (;;) {
         try {
@@ -481,7 +481,7 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       // Still failing after retries: on the first call, step down to the next model (Auto).
       // Mid-task, only a model of the same provider can continue: the conversation (tool calls,
       // reasoning blocks) is portable between Claude models but not to other providers. Without this,
-      // throttling on Opus halfway through ended the whole build (seen 6x in the quality eval).
+      // throttling on Opus halfway through would end the whole build.
       const next = deps.models[modelIndex + 1];
       const canSwitch = next && (!anySuccess || (next.provider === model.provider && TRANSIENT.has(name)));
       if (canSwitch && (UNAVAILABLE.has(name) || TRANSIENT.has(name))) {
@@ -586,8 +586,8 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
 
     if (res.stopReason === "max_tokens") {
       // A reply cut off mid tool call still carries the toolUse block, and the model provider
-      // rejects the next request unless every toolUse gets a toolResult (ValidationException, seen
-      // in the long-task eval). Answer each one as not run, then ask for smaller steps.
+      // rejects the next request unless every toolUse gets a toolResult (ValidationException).
+      // Answer each one as not run, then ask for smaller steps.
       const cut: ContentBlock[] = uses.map((u2) => ({ toolResult: { toolUseId: u2.toolUse!.toolUseId, status: "error", content: [{ text: JSON.stringify({ ok: false, error: "Your reply was cut off before this call was complete, so it was not run." }) }] } }) as ContentBlock);
       messages.push({ role: "user", content: [...cut, { text: cutOffText(callMax, uses.map((u2) => String((u2.toolUse!.input as { path?: string } | undefined)?.path ?? "")).filter(Boolean)) }] });
       continue;

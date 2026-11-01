@@ -1,5 +1,5 @@
 /**
- * "Where is this project in its life?" — a short, factual block prepended to every agent and
+ * "Where is this project in its life?": a short, factual block prepended to every agent and
  * chat message, so Codaq knows whether the app is live, behind its latest edits, deployed to
  * the user's own cloud, connected to a custom domain, and what still stands between it and
  * production. Built only from data Codaq already stores. It never contains secret values

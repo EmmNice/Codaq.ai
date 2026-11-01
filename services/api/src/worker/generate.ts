@@ -164,7 +164,7 @@ const HISTORY_REPLY_CHARS = 1200;
 
 /**
  * The last few turns of this project's conversation, oldest first. Each earlier reply is the
- * summary the user saw plus the files it touched — never the full file contents (the current
+ * summary the user saw plus the files it touched, never the full file contents (the current
  * files are sent separately), so history stays cheap.
  */
 export async function recentTurns(projectId: string, limit = HISTORY_TURNS): Promise<PreviousTurn[]> {
@@ -253,7 +253,7 @@ export async function main(job: GenerateJob, context?: { getRemainingTimeInMilli
   const deadline = hardDeadline(Date.now(), context?.getRemainingTimeInMillis?.() ?? WORKER_TIMEOUT_SECONDS * 1000);
   // Keep the event loop alive for the whole task. Some awaits (AbortSignal.timeout, idle keep-alive
   // sockets) hold only unref'd handles; if the loop drains while one is pending, Node exits and
-  // Lambda reports Runtime.NodeJsExit mid-task (seen 2026-10-24). Cleared when the task ends.
+  // Lambda reports Runtime.NodeJsExit mid-task. Cleared when the task ends.
   const keepAlive = setInterval(() => undefined, 30_000);
   try {
     await run(job, deadline);
@@ -429,7 +429,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     rate = monitoringRate(rate, config.monitoringAgent);
   }
   // Build mode (the user did NOT ask for a plan or spec): a borderline request builds rather than
-  // returning a plan card. Selecting Build means build — a "clarify" from the classifier becomes a
+  // returning a plan card. Selecting Build means build: a "clarify" from the classifier becomes a
   // change/build run; the agent asks a short question itself only if a detail is genuinely missing.
   if (!job.planOnly && !job.specOnly && !job.specTask && route.intent === "clarify") {
     route = { ...route, intent: fileCount > 0 ? "change" : "build", mode: "agent" };
@@ -448,7 +448,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   }
   if (job.phase) route = { ...route, intent: "change", mode: "agent", complexity: "heavy" };
   // Plan mode produces a plan ONLY when the message asks to build or change something. A greeting,
-  // thanks or a question gets a plain chat reply — no plan card, no Build button. A
+  // thanks or a question gets a plain chat reply with no plan card or Build button. A
   // request too vague to build (clarify) also gets a plan.
   const planRequested = Boolean(job.planOnly) && (route.intent === "build" || route.intent === "change" || route.intent === "clarify" || route.intent === "deploy");
   if (planRequested) route = { ...route, intent: "clarify", mode: "chat" };
@@ -721,7 +721,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     return;
   }
 
-  // 5) Apply complete file blocks as a new version — agent mode only. Chat replies never touch files.
+  // 5) Apply complete file blocks as a new version (agent mode only). Chat replies never touch files.
   const parsed = chat
     ? { message: output.replace(/<\/?[a-z]+[^>]*>/gi, "").trim().slice(0, 8000), plan: [], files: {}, deletes: [] }
     : parseAgentOutput(output);

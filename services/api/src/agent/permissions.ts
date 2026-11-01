@@ -164,8 +164,7 @@ export async function assessRisk(tool: string, input: Record<string, unknown>, c
   }
 
   // Renaming a schema or migration file the user already had: a database that already ran it may run
-  // it again under the new name, or skip a later one (live, phased acceptance 2026-10-30: a later
-  // phase renamed Phase 1's 001_foundation.sql to 0301_foundation.sql without asking).
+  // it again under the new name, or skip a later one.
   if (tool === "rename_file") {
     const from = String(input.from ?? "");
     const original = ctx.startFiles[from];

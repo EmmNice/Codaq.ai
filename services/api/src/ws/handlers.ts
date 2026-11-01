@@ -34,7 +34,7 @@ const ok: APIGatewayProxyResultV2 = { statusCode: 200, body: "" };
 
 type ConnectEvent = APIGatewayProxyWebsocketEventV2 & { queryStringParameters?: Record<string, string> };
 
-/** $connect — browsers can't set WS headers, so the Cognito ID token comes as ?token=. */
+/** $connect: browsers can't set WS headers, so the Cognito ID token comes as ?token=. */
 export async function connect(event: ConnectEvent): Promise<APIGatewayProxyResultV2> {
   const token = event.queryStringParameters?.token;
   if (!token) return { statusCode: 401, body: "Unauthorized" };
@@ -91,7 +91,7 @@ const Generate = z.object({
   projectId: z.string().min(1).max(64),
   prompt: z.string().trim().min(1).max(8000),
   model: z.string().max(64).default("auto"),
-  /** Present when the agent is auto-fixing an error — feeds the loop breaker. */
+  /** Present when the agent is auto-fixing an error; feeds the loop breaker. */
   fixError: z.string().max(4000).optional(),
   /** "auto" = autonomous mode: the agent never stops to ask for permission. */
   autonomy: z.enum(["ask", "auto"]).default("ask"),

@@ -65,8 +65,8 @@ export interface ServiceFunctionProps {
   /**
    * The function invokes itself in a long chain (the worker: each long-task part and each phase
    * starts the next one). Lambda's recursive loop detection otherwise drops the event after about
-   * 16 calls in one chain (live, clinic acceptance 2026-10-31: Phase 4's next part was dropped as
-   * RecursiveInvocation after 3 phases). The chain stays bounded by parts, phase retries and caps.
+   * 16 calls in one chain (a phased build's next part was dropped as RecursiveInvocation). The
+   * chain stays bounded by parts, phase retries and caps.
    */
   allowRecursion?: boolean;
 }
