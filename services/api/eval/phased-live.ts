@@ -102,7 +102,7 @@ async function ownAccount(snap?: HarnessSnapshot): Promise<HarnessSnapshot> {
     hh.token = await hh.login();
     return snap;
   }
-  hh.email = `kiro-phased-${Date.now().toString(36)}@codaq-tests.dev`;
+  hh.email = `eval-phased-${Date.now().toString(36)}@codaq-tests.dev`;
   const r = await h.api("POST", "/auth/signup", { email: hh.email, password: hh.password, name: "Phased test" }, "");
   if (r.status !== 200) throw new Error(`signup failed: ${JSON.stringify(r.body)}`);
   const { CognitoIdentityProviderClient, ListUsersCommand, AdminConfirmSignUpCommand } = await import("@aws-sdk/client-cognito-identity-provider");

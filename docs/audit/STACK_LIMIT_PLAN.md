@@ -109,7 +109,7 @@ Each stage goes through all steps before the next stage starts: **Lab → Dev �
 
 ### Coordination
 - Dev and prod need a **deploy freeze** for the duration of each stage's three steps, about 30–45 minutes each.
-- On Dev, the other agent's auto-deploys must pause, because a deploy from old code during the window would try to recreate the routes in the parent.
+- Automatic deploys to Dev must pause, because a deploy from old code during the window would try to recreate the routes in the parent.
 - I'll add a note to `docs/COORDINATION.md` and ask before starting Dev.
 
 ## 5. Risks and mitigations

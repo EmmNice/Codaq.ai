@@ -25,7 +25,7 @@ describe("applyStep", () => {
 });
 
 describe("groupTimeline", () => {
-  it("folds a narration that leads into work as the block's lead (Kiro-style)", () => {
+  it("folds a narration that leads into work as the block's lead", () => {
     const items: TimelineItem[] = [
       { kind: "say", id: "s1", text: "I'll start." },
       { kind: "think", id: "k1", text: "Need a layout." },

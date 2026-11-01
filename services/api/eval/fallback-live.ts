@@ -61,7 +61,7 @@ async function account(s?: S): Promise<void> {
     hh.token = await hh.login();
     return;
   }
-  hh.email = `kiro-fallback-${Date.now().toString(36)}@codaq-tests.dev`;
+  hh.email = `eval-fallback-${Date.now().toString(36)}@codaq-tests.dev`;
   const r = await h.api("POST", "/auth/signup", { email: hh.email, password: hh.password, name: "Fallback test" }, "");
   if (r.status !== 200) throw new Error(`signup failed: ${JSON.stringify(r.body)}`);
   const cg = new CognitoIdentityProviderClient({});
