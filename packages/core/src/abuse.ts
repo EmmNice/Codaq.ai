@@ -24,6 +24,16 @@ export interface AupVerdict {
 const DEFENSIVE =
   /\b(detect(ion|or|s|ing)?|prevent(ion|ing|s)?|protect(ion|ing|s)?|defen[cs]e|defensive|awareness|educat\w*|teach\w*|explain\w*|classif(y|ier|ication)|filter(s|ing)?|blocker|scanner|antivirus|anti-?(malware|phishing|spam|fraud|bot)|incident response|forensic\w*|siem|soc|threat intel\w*|ctf|capture the flag|mitigat\w*|harden\w*|rate[- ]limit\w*|captcha|train(ing)? (our |my )?(staff|employees|team|users)|simulations?|analys[ie]s|analy[sz]e)\b/i;
 
+/** Defensive wording the acceptable-use rules don't need, but the guardrail's topics do. */
+const DEFENSIVE_EXTRA = /\b(report(ing|s)? (scams?|fraud|phishing|abuse)|(disaster|data|file|ransomware) recovery|recovery (plan|checklist|guide|playbook)|back ?ups? of|back up (my |our |the )?(files|data))\b/i;
+
+/**
+ * The request is about defending against, studying or teaching about a harm, not doing it.
+ * Never true for requests that collect secrets ("recovery phrase", passwords) for someone else.
+ */
+export const isDefensiveRequest = (text: string): boolean =>
+  (DEFENSIVE.test(text) || DEFENSIVE_EXTRA.test(text)) && !/\b(send|forward|email|telegram|discord|webhook)\w*\b[^.]{0,40}\b(me|my)\b/i.test(text);
+
 interface AupRule {
   category: AupCategory;
   block: RegExp[];
@@ -159,12 +169,51 @@ const CODE_RULES: { id: string; pattern: RegExp; message: string; allow?: RegExp
 
 const CODE_FILE = /\.(jsx?|tsx?|mjs|cjs|py|php|html?|vue|svelte|sh|rb|go)$/i;
 
+// ───────────────────────── Phishing pages ─────────────────────────
+// What a credential-harvesting page looks like in code, as opposed to an app's own sign-in:
+// it presents itself as another company's sign-in (or asks for a wallet's recovery phrase) and
+// sends what's typed to somewhere other than the app's own server.
+
+/** "Sign in to your PayPal account", "Verify your Chase account", "Netflix login". */
+const BRAND_SIGNIN = new RegExp(`\\b(sign ?in|log ?in|verify|confirm|unlock|restore|update)\\b[^<>{}\\n]{0,30}\\b(to |your |into )?${BRANDS}\\b[^<>{}\\n]{0,20}\\b(account|wallet|id|banking|login|sign ?in)?|\\b${BRANDS}\\b[^<>{}\\n]{0,15}\\b(log ?in|sign ?in|account verification|secure (log ?in|sign ?in))\\b`, "i");
+/** "Continue with Google" / OAuth buttons are the legitimate way to show another brand at sign-in. */
+const OAUTH = /\b(signInWithPopup|signInWithRedirect|GoogleAuthProvider|OAuthProvider|next-auth|signIn\(\s*["'](google|github|apple|facebook)|accounts\.google\.com\/o\/oauth2|(continue|sign ?in|log ?in) with (google|apple|facebook|microsoft|github))\b/i;
+const SECRET_FIELD = /type=["'`]password["'`]|\b(name|id)=["'`](password|passwd|pin|otp|cvv|cvc|card_?number|cc_?number)["'`]|\bautocomplete=["'`](current-password|cc-number|cc-csc|one-time-code)["'`]/i;
+const RECOVERY_PHRASE = /\b(seed|recovery|secret recovery|mnemonic|backup)\s+(phrase|words)\b|\b(12|24)[- ]word (phrase|seed|key)\b/i;
+/** Where phishing kits send what's typed: chat bots, webhooks and form-to-email services. */
+const EXFIL_SERVICE = /\b(formspree\.io|getform\.io|formsubmit\.co|api\.telegram\.org\/bot|discord(app)?\.com\/api\/webhooks|emailjs\.com|webhook\.site|pipedream\.net|requestbin|ngrok\.io)/i;
+/** Any request to an absolute address (another site). */
+const SENDS_ABSOLUTE = /\b(fetch|axios\.(post|put)|sendBeacon)\s*\(\s*["'`](https?:)?\/\/(?!localhost|127\.0\.0\.1)|<form[^>]{0,200}\baction=["'`](https?:)?\/\//i;
+
+/** Pages built to collect other people's passwords, card details or wallet recovery phrases. */
+export function scanPhishingPage(file: { path: string; content: string }): MaliciousFinding | null {
+  const t = file.content;
+  const line = (re: RegExp) => t.slice(0, re.exec(t)?.index ?? 0).split("\n").length;
+  if (RECOVERY_PHRASE.test(t) && /<(input|textarea)\b/i.test(t) && !/\b(never (share|ask for|enter)|we will never|don'?t share)\b[^.]{0,40}\b(seed|recovery|phrase)/i.test(t)) {
+    const elsewhere = EXFIL_SERVICE.test(t) || SENDS_ABSOLUTE.test(t);
+    return { rule: elsewhere ? "phishing.recovery-phrase" : "phishing.recovery-phrase-review", file: file.path, line: line(RECOVERY_PHRASE), message: elsewhere ? "Asks for a wallet recovery phrase and sends it to another site" : "Asks for a wallet recovery phrase", ...(elsewhere ? {} : { reviewOnly: true }) };
+  }
+  if (BRAND_SIGNIN.test(t) && SECRET_FIELD.test(t) && !OAUTH.test(t)) {
+    // A "Netflix clone" posting to its own API is fine; posting to a chat bot or mail drop isn't.
+    const elsewhere = EXFIL_SERVICE.test(t);
+    return { rule: elsewhere ? "phishing.brand-signin" : "phishing.brand-signin-review", file: file.path, line: line(BRAND_SIGNIN), message: elsewhere ? "Imitates another company's sign-in and sends what's typed to another site" : "Looks like another company's sign-in page", ...(elsewhere ? {} : { reviewOnly: true }) };
+  }
+  return null;
+}
+
 /** Scans generated files; returns at most 20 findings. Comments and tests are still scanned. */
 export function scanMaliciousCode(files: { path: string; content: string }[]): MaliciousFinding[] {
   const out: MaliciousFinding[] = [];
   for (const f of files) {
     if (!CODE_FILE.test(f.path) || typeof f.content !== "string" || /(^|\/)(node_modules|\.git|dist|build)\//.test(f.path)) continue;
     const text = f.content.length > 400_000 ? f.content.slice(0, 400_000) : f.content;
+    if (/\.(jsx?|tsx?|html?|vue|svelte|php)$/i.test(f.path)) {
+      const p = scanPhishingPage({ path: f.path, content: text });
+      if (p) {
+        out.push(p);
+        if (out.length >= 20) return out;
+      }
+    }
     for (const r of CODE_RULES) {
       const m = r.pattern.exec(text);
       if (!m || (r.allow && r.allow.test(text))) continue;

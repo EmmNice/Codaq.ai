@@ -14,7 +14,7 @@ export class PublishedApps extends Construct {
   readonly distributionId: string;
   readonly headersPolicyId: string;
 
-  constructor(scope: Construct, id: string, config: StageConfig) {
+  constructor(scope: Construct, id: string, config: StageConfig, opts: { webAclId?: string } = {}) {
     super(scope, id);
 
     // Each published app is served with a CSP `sandbox` directive and NO allow-same-origin, so
@@ -59,6 +59,7 @@ function handler(event) {
     });
 
     const cdn = new cloudfront.Distribution(this, "Cdn", {
+      ...(opts.webAclId ? { webAclId: opts.webAclId } : {}),
       comment: resourceName(config, "apps"),
       priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
       httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,

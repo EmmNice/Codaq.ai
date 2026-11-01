@@ -7,6 +7,7 @@
  * any workspace container time. Everything that stops the task (budget, time, limit, loop, model
  * error) is reported, never hidden.
  */
+import { screenTaskText } from "../lib/content-screen.js";
 import { createHash } from "node:crypto";
 import { BRAND_FILE, brandBlock, brandFile, deriveBrand, readBrand } from "../agent/brand.js";
 import { customerSecurity } from "@codaq/core";
@@ -80,7 +81,7 @@ import { finishMonitoring } from "./monitoring-result.js";
 import type { MonitoringJob } from "./generate.js";
 import { plainToolNames, runAgentLoop, securityFixText, summaryText, type LoopEvent, type Verification } from "../agent/loop.js";
 import { featureFailures, looksLikeSignIn, testFeatures, TESTER_MODEL, type FeatureTestReport } from "../agent/feature-test.js";
-import { formatUsd, launchHeadline, monitoringTestRequest, libraryNotes, rateForPlan, taskChanges, withoutLaunchClaims, type LaunchChecks } from "@codaq/core";
+import { AUP_BLOCK_MESSAGE, formatUsd, launchHeadline, monitoringTestRequest, libraryNotes, rateForPlan, taskChanges, withoutLaunchClaims, type LaunchChecks } from "@codaq/core";
 import { toolAgentSystemPrompt } from "../agent/tool-prompt.js";
 import { gitCredential } from "../lib/git-auth.js";
 import { recordActivity } from "../lib/activity.js";
@@ -280,8 +281,8 @@ export async function runToolAgent(
   const capLeft = freeTask ? Number.POSITIVE_INFINITY : await capRemainingMicro(job.sub).catch(() => Number.POSITIVE_INFINITY);
   // A Monitoring Agent fix is priced at a multiple of the normal rate, so the per-task budget would
   // buy only a fraction of the usual work; its limit is what's left of the app's daily budget
-  // (job.balanceMicro is already capped at that).
-  const reservedMicro = freeTask ? 0 : Math.min(job.balanceMicro, job.monitoring ? Number.POSITIVE_INFINITY : BUDGET_MICRO[complexity], capLeft);
+  // (job.balanceMicro is already capped at that), and never more than the largest task budget.
+  const reservedMicro = freeTask ? 0 : Math.min(job.balanceMicro, job.monitoring ? BUDGET_MICRO.heavy : BUDGET_MICRO[complexity], capLeft);
   if (!freeTask && capLeft < MIN_BALANCE_TO_GENERATE) {
     await send(job.connectionId, { type: "error", generationId: job.generationId, code: "SPENDING_CAP", message: "You've reached the monthly spending limit you set. Raise it in Settings → Usage to keep building, or wait until it resets on the 1st." });
     return;
@@ -412,6 +413,10 @@ export async function runToolAgent(
   const meterNow = () => void recordMetered(job.sub, job.generationId, Math.min(reservedMicro, spentSoFar()));
   const spentSoFar = () =>
     lastModelCharge + router.chargeMicro + review.chargeMicro + media.chargeMicro + (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0);
+  // The platform's own checks (visual check, visitor test, design review) are part of the task's
+  // bill, so they only run while the task's reserved credit still covers one more of them.
+  const CHECK_HEADROOM_MICRO = 300_000;
+  const checksAffordable = () => freeTask || byok !== undefined || spentSoFar() + CHECK_HEADROOM_MICRO <= reservedMicro;
   const imageTools =
     !byok && capability("imageGeneration") && imageGenerationConfigured()
       ? {
@@ -421,6 +426,8 @@ export async function runToolAgent(
             const raw = IMAGE_QUALITIES[req.quality ?? "standard"].rawMicro;
             // Never let an image push the task past its reserved credit.
             if (spentSoFar() + imageChargeMicro(rate, raw).chargeMicro > reservedMicro) throw new Error("Not enough task budget left for another image.");
+            const ok = await screenTaskText(`${req.prompt}\n${req.negativePrompt ?? ""}`, { sub: job.sub, projectId: job.projectId, source: "image_prompt" });
+            if (!ok.allowed) throw new Error("This image can't be made: it goes against Codaq's acceptable use policy. Make a different image.");
             media.images++; // counted on attempt: a refused prompt still used an attempt
             const img = await generateImage({ ...req, aspectRatio: req.aspectRatio as AspectRatio, projectId: job.projectId, rate });
             media.chargeMicro += img.chargeMicro;
@@ -431,6 +438,10 @@ export async function runToolAgent(
           editImage: async (req: { action: ImageEdit; image: string; search?: string; prompt?: string }) => {
             if (media.edits >= MAX_EDITS_PER_TASK) throw new Error(`Image edit limit for this task reached (${MAX_EDITS_PER_TASK}).`);
             if (spentSoFar() + imageChargeMicro(rate, IMAGE_EDITS[req.action].rawMicro).chargeMicro > reservedMicro) throw new Error("Not enough task budget left for another image edit.");
+            if (req.prompt) {
+              const ok = await screenTaskText(req.prompt, { sub: job.sub, projectId: job.projectId, source: "image_prompt" });
+              if (!ok.allowed) throw new Error("This edit can't be made: it goes against Codaq's acceptable use policy.");
+            }
             const bytes = await readOwnAsset(req.image);
             media.edits++;
             const out = await editImage({ action: req.action, image: bytes, search: req.search, prompt: req.prompt, projectId: job.projectId, rate });
@@ -647,10 +658,25 @@ export async function runToolAgent(
   let paused = false;
   let pauses = 0;
   /** Build Board controls ride on the steering queue; they act here, chat messages go to the agent. */
+  // Everything the customer sends mid-task is screened like the first prompt.
+  const screened = async (text: string, source: string): Promise<string | null> => {
+    if (freeTask) return text;
+    const r = await screenTaskText(text, { sub: job.sub, projectId: job.projectId, source }).catch(() => ({ allowed: true as const, text }));
+    if (r.allowed) return r.text;
+    await stream(`! Codaq didn't pass on that message: it looks like it could be used to harm other people.\n`);
+    await send(job.connectionId, { type: "notice", generationId: job.generationId, message: AUP_BLOCK_MESSAGE });
+    return null;
+  };
   const takeMessages = async (msgs: { id: string; text: string; control?: BoardControl }[]) => {
     for (const m of msgs) {
       if (!m.control) {
-        pendingMessages.push({ id: m.id, text: m.text });
+        const text = await screened(m.text, "steer");
+        if (text !== null) pendingMessages.push({ id: m.id, text });
+        else await send(job.connectionId, { type: "steer_ack", generationId: job.generationId, ids: [m.id] });
+        continue;
+      }
+      if (m.control.op === "plan" && (await screened(m.control.steps.map((x: { title: string }) => x.title).join("\n"), "plan_edit")) === null) {
+        await send(job.connectionId, { type: "steer_ack", generationId: job.generationId, ids: [m.id] });
         continue;
       }
       await applyControl(m.control).catch((e) => console.warn("board control failed", { op: m.control?.op, error: (e as Error).message }));
@@ -798,6 +824,7 @@ export async function runToolAgent(
     await send(job.connectionId, { type: "permission_resolved", generationId: job.generationId, requestId, decision });
     await board?.approvalResolved(requestId, decision, note).catch(() => undefined);
     // "Modify": not this way, but the user said how. The agent hears it before its next step.
+    if (note && (await screened(note, "modify_note")) === null) note = undefined;
     if (note) ctx.reask?.add(req.key);
     if (note) pendingMessages.push({ id: newId(), text: `About "${req.title}": the user didn't approve it as asked and wants this instead: ${note}\nDo it their way (ask with request_permission again if their way still needs approval).` });
     await stream(`${decision === "approved" ? "+ Allowed" : "! Not allowed"}: ${req.title}\n`);
@@ -1226,7 +1253,7 @@ export async function runToolAgent(
           }
           failures.push(...ui);
 
-          if (wantsHeal && !heal.done) {
+          if (wantsHeal && !heal.done && checksAffordable()) {
             const textIssues = { desktop: b.audit?.textIssues ?? [], mobile: mobile?.audit?.textIssues ?? [] };
             if (heal.pending) {
               // Re-verify the heal round: keep it only if it measurably helped.
@@ -1270,7 +1297,7 @@ export async function runToolAgent(
           // but don't work. Only once the page is mechanically clean, at most twice per task.
           // Phased build: every phase is feature-tested, not just the first (later phases route as changes).
           const wantsFeatureTest = !freeTask && !partialSpecTask && (Boolean(phase) || launchCheck || Boolean(job.monitoring) || route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
-          if (failures.length === 0 && wantsFeatureTest && qa.runs < (phase || job.monitoring ? 3 : 2) && hard - Date.now() > 150_000) {
+          if (failures.length === 0 && wantsFeatureTest && qa.runs < (phase || job.monitoring ? 3 : 2) && hard - Date.now() > 150_000 && checksAffordable()) {
             qa.runs++;
             await onEvent({ kind: "verify", text: "Testing the app like a visitor (feature-test agent)" });
             await stream("Testing the features like a visitor would…\n");
@@ -1300,7 +1327,7 @@ export async function runToolAgent(
           // A small edit to an existing app (a footer text, a colour) isn't a redesign: no design review,
           // which otherwise pushes full restyles onto one-line changes.
           const designScope = route.intent === "build" || Object.keys(startFiles).length === 0 || changedLines(startFiles, ctx.files) >= DESIGN_REVIEW_MIN_CHANGED_LINES;
-          if (failures.length === 0 && wantsDesignReview && designScope && review.runs < 2 && b.screenshot && mobile?.screenshot) {
+          if (failures.length === 0 && wantsDesignReview && designScope && review.runs < 2 && b.screenshot && mobile?.screenshot && checksAffordable()) {
             review.runs++;
             await onEvent({ kind: "verify", text: "Reviewing the design (design-review agent)" });
             // Long pages: also show the reviewer the middle, so weak sections below the hero are caught.

@@ -6,7 +6,7 @@
  */
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { z } from "zod";
-import { issueDbToken } from "../lib/app-db.js";
+import { DatabaseSuspendedError, issueDbToken } from "../lib/app-db.js";
 import { clientIp, handler, HttpError, json, parseBody } from "../lib/http.js";
 import { hit, MINUTE } from "../lib/rate.js";
 
@@ -18,7 +18,10 @@ export const main = handler(async (event: APIGatewayProxyEventV2) => {
   if ((await hit("DBTOKEN_IP", ip, MINUTE)) > 60) throw new HttpError(429, "RATE_LIMITED");
   const { projectId, secret, host } = parseBody(event, Body);
   if ((await hit("DBTOKEN_PROJECT", projectId, MINUTE)) > 120) throw new HttpError(429, "RATE_LIMITED");
-  const token = await issueDbToken(projectId, secret, host);
+  const token = await issueDbToken(projectId, secret, host).catch((e) => {
+    if (e instanceof DatabaseSuspendedError) throw new HttpError(402, "DATABASE_SUSPENDED", e.message);
+    throw e;
+  });
   if (!token) {
     await hit("DBTOKEN_FAIL", ip, MINUTE);
     throw new HttpError(401, "INVALID_CREDENTIALS");

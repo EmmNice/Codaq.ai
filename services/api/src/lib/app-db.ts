@@ -35,6 +35,29 @@ export interface AppDatabase {
   privateHost?: string;
   secretHash: string;
   createdAt: string;
+  /** Set when a day's usage couldn't be paid from the owner's balance; cleared when one is. */
+  unpaidSince?: string;
+}
+
+/** After this long unpaid, with no credit, the app's backend gets no new database tokens. */
+export const DB_UNPAID_GRACE_MS = 7 * 86_400_000;
+
+export class DatabaseSuspendedError extends Error {
+  constructor() {
+    super("This app's database is paused because its usage couldn't be paid. The owner can add credit to turn it back on.");
+  }
+}
+
+/** Records whether the latest daily database charge was paid in full (jobs/db-usage.ts). */
+export async function markDbPaid(projectId: string, paid: boolean): Promise<void> {
+  await ddb.send(
+    new UpdateCommand({
+      TableName: env.tableName,
+      Key: dbKey(projectId),
+      ConditionExpression: "attribute_exists(PK)",
+      ...(paid ? { UpdateExpression: "REMOVE unpaidSince" } : { UpdateExpression: "SET unpaidSince = if_not_exists(unpaidSince, :now)", ExpressionAttributeValues: { ":now": nowIso() } }),
+    }),
+  ).catch(() => undefined);
 }
 
 const dbKey = (projectId: string) => ({ PK: `PROJECT#${projectId}`, SK: "APPDB" });
@@ -250,8 +273,10 @@ export async function issueDbToken(projectId: string, secret: string, requestedH
   const b = Buffer.from(db.secretHash, "hex");
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   // A closed or banned account's apps lose database access at once.
-  const owner = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `USER#${db.sub}`, SK: "PROFILE" }, ProjectionExpression: "#s", ExpressionAttributeNames: { "#s": "status" } }))).Item;
+  const owner = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `USER#${db.sub}`, SK: "PROFILE" }, ProjectionExpression: "#s, balanceMicro", ExpressionAttributeNames: { "#s": "status" } }))).Item;
   if (!owner || owner.status === "PENDING_DELETION" || owner.status === "BANNED") return null;
+  // Usage that keeps going unpaid stops after a grace period (the data stays; adding credit restores access).
+  if (db.unpaidSince && Date.now() - Date.parse(db.unpaidSince) > DB_UNPAID_GRACE_MS && Number(owner.balanceMicro ?? 0) <= 0) throw new DatabaseSuspendedError();
   // Tokens are signed for the hostname the app connects to: public, or the PrivateLink name in a sandbox.
   const host = requestedHost && requestedHost === db.privateHost ? db.privateHost : db.host;
   const signer = new DsqlSigner({ hostname: host, region: REGION, expiresIn: TOKEN_TTL_SEC });

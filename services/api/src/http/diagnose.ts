@@ -19,7 +19,7 @@ import { HttpError, type AuthedEvent } from "../lib/http.js";
 import { chargeUsage, getProfile } from "../lib/ledger.js";
 import { platformConfig } from "../lib/platform-config.js";
 import { getFiles } from "../lib/projects.js";
-import { hit, HOUR } from "../lib/rate.js";
+import { hit, HOUR, MINUTE } from "../lib/rate.js";
 import { projectAccess, projectWith } from "../lib/workspaces.js";
 import { billedInspector, securityGate } from "../security/gate.js";
 
@@ -65,6 +65,9 @@ export async function diagnose(me: { sub: string }, event: AuthedEvent) {
   const projectId = event.pathParameters?.projectId ?? "";
   const access = await projectWith(me.sub, projectId, "edit");
   if ((await hit("DIAGNOSE", me.sub, HOUR)) > 20) throw new HttpError(429, "RATE_LIMITED", "You've run a lot of checks this hour. Please try again later.");
+  // The balance check below isn't a hold, so checks started together could each pass it: at most
+  // two a minute keeps that to a couple of checks' worth of credit.
+  if ((await hit("DIAGNOSE_MIN", me.sub, MINUTE)) > 2) throw new HttpError(429, "RATE_LIMITED", "A check is already running. Wait for it to finish.");
   const [profile, config] = await Promise.all([getProfile(me.sub), platformConfig()]);
   if (!profile) throw new HttpError(404, "NOT_FOUND");
   if (profile.balanceMicro < DIAGNOSE_MAX_CHARGE_MICRO) throw new HttpError(402, "INSUFFICIENT_BALANCE", `A project check costs up to $${(DIAGNOSE_MAX_CHARGE_MICRO / 1e6).toFixed(2)}. Add credit to run one.`);

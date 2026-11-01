@@ -89,7 +89,9 @@ export class CustomerAuth extends Construct {
           actions: {
             lowAction: { eventAction: "NO_ACTION", notify: false },
             mediumAction: { eventAction: "MFA_IF_CONFIGURED", notify: false },
-            highAction: { eventAction: "MFA_IF_CONFIGURED", notify: false },
+            // A high-risk sign-in (stolen password from a new device, a known attack source) is
+            // refused outright when the account has no MFA to challenge with.
+            highAction: { eventAction: "BLOCK", notify: true },
           },
         },
       });

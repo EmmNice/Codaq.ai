@@ -195,7 +195,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true, buildBoard: true, phasedBuild: true, monitoringAgent: true }, // each enabled after it was verified on lab; extendedThinking is paid plans + Claude only
     egressLockdown: true, // C1, verified on dev (eval/egress.ts)
     cognitoThreatProtection: "enforce", // adaptive sign-in risk + leaked-password checks (PLUS tier, covered by AWS Activate credits)
-    securityDefaultMode: "monitor",
+    securityDefaultMode: "enforce", // acceptable-use refusals and automated throttles apply (the saved Console policy can still switch to monitor)
   },
   // Isolated stage for agent-quality/feature work and evals, so that work never redeploys
   // CodaqDev. Every resource is named codaq-lab-*; nothing is shared with

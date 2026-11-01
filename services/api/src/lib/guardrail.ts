@@ -7,6 +7,7 @@ import { ApplyGuardrailCommand, BedrockRuntimeClient, type ApplyGuardrailCommand
  */
 let client: BedrockRuntimeClient | null = null;
 const bedrock = { send: (c: ApplyGuardrailCommand) => (client ??= new BedrockRuntimeClient({ maxAttempts: 2 })).send(c) };
+import { isDefensiveRequest } from "@codaq/core";
 import { capability } from "./env.js";
 
 /** What to do with a user message after the Bedrock Guardrail has looked at it. */
@@ -89,6 +90,13 @@ export function interpret(out: GuardrailResult, head: string, tail = ""): Screen
         reasons.push(`TOPIC:${t.name}`);
       }
     }
+  }
+  // Denied topics read "phishing awareness quiz" or "ransomware recovery checklist" as the topic
+  // itself. When only topics fired and the request is clearly defensive or educational, it goes
+  // through (the acceptable-use rules still refuse "fake ... that sends the passwords to me").
+  if (blocked && reasons.every((r) => r.startsWith("TOPIC:")) && isDefensiveRequest(head)) {
+    console.info(JSON.stringify({ event: "GUARDRAIL_TOPIC_DEFENSIVE_ALLOWED", topics: reasons }));
+    return { action: "allow", text: head + tail, masked: false };
   }
   if (blocked) return { action: "block", reasons };
   // Intervened without a block = sensitive data was anonymized (continue with the masked text),
