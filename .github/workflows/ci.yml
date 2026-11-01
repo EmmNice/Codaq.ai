@@ -30,6 +30,7 @@ jobs:
       - run: npm run build -w @codaq/core
       - run: npm run typecheck
       - run: npm run lint
+      - run: node scripts/check-comment-style.mjs
       - run: npm test
       # Builds the static apps and synthesizes both stacks — catches infra/CDK breakage.
       - name: Synthesize infrastructure
