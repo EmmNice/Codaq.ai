@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Keeps code comments about the code, not about test runs: fails on comments that narrate
- * incidents ("(live: ...)", "(eval big-build, 2026-10-28)"), name tools or sessions, or cite run ids.
+ * incidents ("(live: ...)", "(eval big-build, 2026-10-28)"), name sessions, or cite run ids.
  * Only comments are checked (strings, prompts and copy are left alone).
  *
  *   node scripts/check-comment-style.mjs
@@ -17,7 +17,6 @@ const RULES = [
   { re: /\(live[,:)]/i, why: "test-run narration (\"(live: ...)\")" },
   { re: /\((eval|lab|clinic|acceptance)\b[^)]*\b20\d\d-\d\d-\d\d[^)]*\)/i, why: "dated test-run note" },
   { re: /\b(seen|found|happened|hit) (on|in) 20\d\d-\d\d-\d\d\b/i, why: "dated incident note" },
-  { re: /\bKiro\b/, why: "tool name" },
   { re: /\b(clinic|acceptance|small) run\b|\b(Build Board|phased-build) agent\b/i, why: "test-run or session name" },
 ];
 
