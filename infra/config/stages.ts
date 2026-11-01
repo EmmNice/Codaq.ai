@@ -185,7 +185,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     globalDailyRawCapCeilingUsd: 10_000,
     freeDailyRawCapCeilingUsd: 2_000,
     extraPlatformOrigins: [],
-    consoleOrigins: [],
+    consoleOrigins: ["https://console.codaq.com"], // the staff console's domain: deploys without -c consoleOrigins keep it
     hostConsole: true,
     enableWaf: true,
     retainData: true,
