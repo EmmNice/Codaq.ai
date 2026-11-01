@@ -6,7 +6,7 @@
  * For each brief, in a NEW project (independent chat): build with the real pipeline, then
  *  - capture screenshots (desktop top, desktop mid-page, mobile) in the same headless browser as the preview,
  *  - measure image loading, overflow, rendered text vs required content, page length,
- *  - grade the screenshots with an INDEPENDENT vision judge (Sonnet — not the builder's own Haiku review),
+ *  - grade the screenshots with an INDEPENDENT vision judge (Sonnet, not the builder's own Haiku review),
  *  - for full-stack briefs, run the backend in a real container and call it,
  *  - record the build's model usage and cost per model/task from its generation record.
  * Results: eval/results/quality/<case>.json + screenshots in eval/results/artifacts/screenshots/quality/.

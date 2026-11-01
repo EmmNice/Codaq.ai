@@ -64,7 +64,7 @@ page.on("response", (r) => {
 try {
   await page.goto(`${CONSOLE}/login`, { waitUntil: "networkidle" });
   // The tab still holds the idle stamp of an old session (signed out for inactivity hours ago):
-  // a fresh sign-in must not be signed straight back out (the owner hit this on 2026-10-27).
+  // a fresh sign-in must not be signed straight back out.
   await page.evaluate(() => sessionStorage.setItem("codaq-console-last-active", String(Date.now() - 5 * 3_600_000)));
   await page.getByLabel("Work email").fill(email);
   await page.getByLabel("Password").fill(temp);

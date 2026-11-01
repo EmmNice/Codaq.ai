@@ -1,6 +1,6 @@
 /**
  * Per-environment settings. This is the ONE place to change budgets, limits, domains and
- * contacts — nothing environment-specific is hardcoded in the stack or the services.
+ * contacts. Nothing environment-specific is hardcoded in the stack or the services.
  *
  * Values can be overridden at deploy time with CDK context, e.g.
  *   npx cdk deploy CodaqProd -c prod=true -c alertEmails=ops@codaq.com -c consoleOrigins=https://console.codaq.com
@@ -30,7 +30,7 @@ export interface StageConfig {
   extraPlatformOrigins: string[];
   /**
    * Origins allowed to call the Admin API. The staff console may be hosted on another
-   * cloud — add its URL here. The CloudFront URL of the bundled console is always allowed.
+   * cloud: add its URL here. The CloudFront URL of the bundled console is always allowed.
    */
   consoleOrigins: string[];
   /** Deploy the bundled staff console to S3 + CloudFront. Turn off if hosting it elsewhere. */
@@ -167,7 +167,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     // prod must not both own getcodaq.com). Dev sends from a subdomain.
     emailDomain: "dev.getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
-    capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true, buildBoard: true, phasedBuild: true, monitoringAgent: true }, // enabled one at a time after live checks (supportAgent + verifiedFinish verified on lab 2026-10-27; webTools on lab 2026-10-28; buildBoard on lab 2026-10-29; monitoringAgent on lab 2026-10-31; phasedBuild on lab 2026-10-31 (clinic acceptance); extendedThinking paid+Claude only)
+    capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true, buildBoard: true, phasedBuild: true, monitoringAgent: true }, // each enabled after it was verified on lab; extendedThinking is paid plans + Claude only
     egressLockdown: true, // C1: untrusted code runs with no direct internet (verified on dev)
     cognitoThreatProtection: "audit", // logs sign-in risk without acting on it; covered by AWS Activate credits
     securityDefaultMode: "enforce",
@@ -192,13 +192,13 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     logRetentionDays: 30,
     emailDomain: "getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
-    capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true, buildBoard: true, phasedBuild: true, monitoringAgent: true }, // enabled one at a time after live checks (supportAgent + verifiedFinish verified on lab 2026-10-27; webTools on lab 2026-10-28; buildBoard on lab 2026-10-29; monitoringAgent on lab 2026-10-31; phasedBuild on lab 2026-10-31 (clinic acceptance); extendedThinking paid+Claude only)
+    capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true, buildBoard: true, phasedBuild: true, monitoringAgent: true }, // each enabled after it was verified on lab; extendedThinking is paid plans + Claude only
     egressLockdown: true, // C1, verified on dev (eval/egress.ts)
     cognitoThreatProtection: "enforce", // adaptive sign-in risk + leaked-password checks (PLUS tier, covered by AWS Activate credits)
     securityDefaultMode: "monitor",
   },
-  // Isolated stage for agent-quality/feature work and live evals, so that work never redeploys
-  // CodaqDev under another session. Every resource is named codaq-lab-*; nothing is shared with
+  // Isolated stage for agent-quality/feature work and evals, so that work never redeploys
+  // CodaqDev. Every resource is named codaq-lab-*; nothing is shared with
   // dev/prod. Only synthesized with -c lab=true (see infra/bin/app.ts).
   lab: {
     stage: "lab",
@@ -209,7 +209,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     alertEmails: [], // experimental stage: no pager emails
     globalDailyRawCapUsd: 40,
     freeDailyRawCapUsd: 10,
-    globalDailyRawCapCeilingUsd: 600, // owner-approved 2026-10-30 for the phased-build acceptance runs
+    globalDailyRawCapCeilingUsd: 600, // owner-approved, to leave room for phased builds
     freeDailyRawCapCeilingUsd: 50,
     extraPlatformOrigins: ["http://localhost:3000"],
     consoleOrigins: ["http://localhost:3001"],

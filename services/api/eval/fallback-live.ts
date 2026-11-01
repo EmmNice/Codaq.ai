@@ -1,5 +1,5 @@
 /**
- * Live test (lab) of the phased-build quota fallback and the per-task credit cap.
+ * Live test on Lab of the phased-build quota fallback and the per-task credit cap.
  *  A. One full phase where Claude Sonnet 4.6 answers with the real daily-quota error (lab-only
  *     switch testThrottleModel on the test account's profile): the phase must switch to Claude
  *     Opus 4.6, finish, pass its tests, and charge no more than the credit it reserved.

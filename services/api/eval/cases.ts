@@ -1,8 +1,8 @@
 /**
  * Codaq agent evaluation cases.
  *
- * Every case is scored on what the platform can verify — mode chosen, files changed, the
- * server build check, file contents, a real container run — never on the model's own claims.
+ * Every case is scored on what the platform can verify (mode chosen, files changed, the
+ * server build check, file contents, a real container run), never on the model's own claims.
  *
  * `split`:
  *   dev      used while tuning prompts and routing
@@ -145,7 +145,7 @@ export default function Menu() {
 `,
 };
 
-/** Imports a named export that doesn't exist — a classic generated-code bug. */
+/** Imports a named export that doesn't exist: a classic generated-code bug. */
 const BROKEN_IMPORT: FileMap = {
   ...COUNTER,
   "src/App.jsx": `import { useState } from "react";

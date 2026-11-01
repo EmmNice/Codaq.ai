@@ -13,7 +13,7 @@ import { computeCharge, getModel, type MarkupRate } from "@codaq/core";
 import { bedrock } from "../lib/bedrock.js";
 
 /**
- * Sonnet, not Haiku: in the quality eval Haiku scored builds 8.6–9.0 that an independent judge scored
+ * Sonnet, not Haiku: Haiku scored builds 8.6–9.0 that an independent judge scored
  * 7.0–7.8, so it never triggered a repair. Sonnet costs ~1.5¢ per review (a few % of a build).
  */
 export const REVIEW_MODEL = "claude-sonnet-4-6" as const;

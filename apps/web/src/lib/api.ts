@@ -41,8 +41,8 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
     res = await send();
   } catch {
     // fetch() rejects only when no response arrived (connection dropped, offline, blocked). The
-    // browser's own text for that is "Failed to fetch", which told users nothing (live, Publish
-    // panel 2026-10-31). Reads are retried once; a change isn't, since it may have gone through.
+    // browser's own text for that is "Failed to fetch", which tells users nothing. Reads are retried
+    // once; a change isn't, since it may have gone through.
     const offline = typeof navigator !== "undefined" && navigator.onLine === false;
     if (method === "GET" && !offline) {
       await new Promise((r) => setTimeout(r, 1500));

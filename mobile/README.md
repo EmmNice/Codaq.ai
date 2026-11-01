@@ -34,7 +34,7 @@ line, e.g. `Google Pixel 8 · phone · Android 14 (API 34) · 411×914dp · 7 GB
 
 ## Weak or no connection
 
-- Reads (GET) retry up to 3 times with backoff on network errors, timeouts, 429 and 502–504.
+- Reads (GET) retry up to 3 times with backoff on network errors, timeouts, 429 and 502 to 504.
   Writes are never retried automatically, so nothing gets created or charged twice.
 - The last account and project list are saved per account (the key includes the Cognito sub) and
   shown at once on the next start. When Codaq can't be reached, a banner says the data is saved,
@@ -78,41 +78,57 @@ Every native module the app uses ships in Expo Go. For store builds use EAS
 | `EXPO_PUBLIC_PURCHASE_LINKS=1` | off | Shows "See plans / Manage plan" links to web billing. Keep it off for store builds unless the storefront allows it: Apple 3.1.1/3.1.3 allow external purchase links on the **US** storefront only, and elsewhere digital credits need In-App Purchase. Google Play requires Play Billing for digital goods unless you enroll in its US external-links or alternative-billing programs, which carry reporting duties and fees. While the flag is off, plan-limit messages have their "Upgrade…" sentences removed. |
 | `EXPO_PUBLIC_DIAGNOSTICS=1` | off | Test builds only: adds `codaq://diagnostics` (on-device checks) and a "Simulate connection loss" control. |
 
-`eas.json`: the `preview` profile builds an internal APK against **CodaqDev**. `production` has no
-stage config yet; add it (and store credentials) before the first store build.
+## EAS profiles
+
+`eas.json` defines these build profiles:
+
+| Profile | Channel | Stage | Output |
+|---|---|---|---|
+| `preview` | `preview` | CodaqDev | Internal APK, purchase links on |
+| `lab` | `lab` | CodaqLab | Internal APK, diagnostics and purchase links on |
+| `production` | `production` | CodaqProd | Store AAB, auto-incremented version codes |
+| `production-apk` | `production` | CodaqProd | Internal APK of the production build |
 
 ## Shipping changes to the phone app
 
-Every change that affects something the app also shows (UI, copy, models, plans, chat) is made in
-`mobile/` in the same piece of work, checked with `npx tsc --noEmit`, `npx expo lint` and
-`npm test`, and shipped by OTA after the server is deployed:
+When a change affects something the app also shows (UI, copy, models, plans, chat), update
+`mobile/` in the same piece of work. Check it with `npx tsc --noEmit`, `npx expo lint` and
+`npm test`, then ship it by OTA after the server change is deployed:
 
-- `CodaqDev` deployed → `node scripts/publish-update.mjs preview "<what changed>"` (the owner's phone
-  runs `preview`).
-- `production` channel: only with the owner's go-ahead. The script refuses it; publish with the
-  `production` profile's settings from `eas.json` after `npm run release:check` passes and the
-  update's runtime matches the latest production build.
-- The Expo token comes from `EXPO_TOKEN` or AWS Secrets Manager `codaq/expo-token`. An update counts
-  as published only when the command prints its update group id.
-- OTA ships JavaScript and assets only. A new native module or an `app.json` plugin or permission
-  change needs a new EAS build first; the script refuses mismatched runtimes.
+```bash
+node scripts/publish-update.mjs preview "what changed"   # after a CodaqDev deploy
+node scripts/publish-update.mjs lab "what changed"       # after a CodaqLab deploy
+```
 
-## Local builds and OTA updates
+How the script works:
 
-- **Local release APK** (~1–5 min, no EAS queue): `npx expo prebuild --platform android --clean`
-  then `cd android && ./gradlew assembleRelease`. It uses `.env`, takes its update channel from
-  `CODAQ_PROFILE` (default `lab`, see `app.config.js`), and is **signed with the debug key**, so it
-  is for testing only and can never go to Google Play.
-- **OTA (EAS Update)**: `node scripts/publish-update.mjs <lab|preview> "what changed"`. It refuses
-  to publish when the update's runtime (fingerprint) doesn't match the latest finished EAS build on
-  that channel, because such an update reaches no phone. Every launch logs
-  `[codaq] js=<embedded|update id> channel=… runtime=…`; support and the device tests read it. It takes the
-  stage settings from that eas.json profile and ignores `.env`. It refuses `production`.
-  `runtimeVersion` uses the `fingerprint` policy, so an update only reaches builds with the same
-  native code. A change to native modules or the app config needs a new build. Installed apps
-  download the update on launch and run it from the next cold start.
-  Verified on real devices: the Pixel 8 and Redmi Note 13 switched from the embedded JS to the
-  published update after one restart.
+- It takes the stage settings from that profile's `env` in `eas.json` and ignores `.env`.
+- It reads the Expo token from `EXPO_TOKEN`, or from AWS Secrets Manager `codaq/expo-token`.
+- It refuses to publish when the update's runtime (fingerprint) doesn't match the latest finished
+  EAS build on that channel, because such an update reaches no phone.
+- It refuses the `production` channel. A production update needs the owner's approval, a passing
+  `npm run release:check`, and a runtime that matches the latest production build. Publish it with
+  the `production` profile's settings from `eas.json`.
+- An update counts as published only when the command prints its update group id.
+
+OTA ships JavaScript and assets only. `runtimeVersion` uses the `fingerprint` policy, so an update
+reaches only builds with the same native code. A new native module, or a change to an `app.json`
+plugin or permission, needs a new EAS build first. Installed apps download the update on launch
+and run it from the next cold start. Every launch logs
+`[codaq] js=<embedded|update id> channel=… runtime=…`; support and the device tests read it.
+
+## Local release builds
+
+For a quick test build without the EAS queue (1 to 5 minutes):
+
+```bash
+npx expo prebuild --platform android --clean
+cd android && ./gradlew assembleRelease
+```
+
+The APK uses `.env` and takes its update channel from `CODAQ_PROFILE` (default `lab`, see
+`app.config.js`). It is **signed with the debug key**, so it is for testing only and can never go
+to Google Play.
 
 ## Google Play readiness (Android)
 
@@ -123,9 +139,9 @@ Every change that affects something the app also shows (UI, copy, models, plans,
 - the build isn't an AAB on the `production` channel with auto-incremented version codes;
 - the target SDK is below Play's minimum (API 36 since 31 Aug 2026).
 
-Checked on the release build: target SDK 36; 25/25 native libraries 16 KB page-aligned. The
-permissions are INTERNET, ACCESS_NETWORK_STATE and VIBRATE; `blockedPermissions` drops
-overlay/storage/biometric. `allowBackup=false`, so tokens and the Keychain-backed session aren't
+The release build targets SDK 36, and its native libraries are 16 KB page-aligned. The
+permissions are INTERNET, ACCESS_NETWORK_STATE and VIBRATE; `blockedPermissions` drops overlay,
+storage and biometric permissions. `allowBackup=false`, so tokens and the Keychain-backed session aren't
 copied to backups.
 
 Before the first Play upload (not code):
@@ -136,14 +152,14 @@ Before the first Play upload (not code):
   as the in-app option), and a content rating.
 - **Payments**: keep `EXPO_PUBLIC_PURCHASE_LINKS` off unless enrolled in Play's US external-links
   programme, or add Play Billing.
-- `EXPO_PUBLIC_SITE_URL` for production is the CloudFront URL, because getcodaq.com didn't
-  resolve when checked. Switch it once the domain is live.
+- `EXPO_PUBLIC_SITE_URL` for production is the CloudFront URL. Switch it to getcodaq.com once
+  the domain is live.
 
 ## Task status after backgrounding or network loss
 
 The worker posts events only to the WebSocket connection that started the task. A watchdog
 (`use-agent.ts`) notices when that connection closes or goes quiet for 45s, then checks the saved
-state: the task's generation record, and `activeGenerations` on `GET /me` (added for this). It
+state: the task's generation record, and `activeGenerations` on `GET /me`. It
 ends the task when the result lands, reports "ended without saving changes" when the account has
 no running task, and stops at the worker timeout. `task-status.ts` holds that decision and has unit
 tests (`npm test`).
@@ -156,7 +172,7 @@ cd ../../services/api
 DF_DEVICES=<device ARNs> DF_LIVE_DEVICES="Pixel 8" npx tsx ../../mobile/devicefarm/orchestrate.ts <apk>
 ```
 
-This takes the shared test-account lock and creates a throwaway CodaqLab account with $5 of test
+This takes the shared test lock and creates a throwaway CodaqLab account with $5 of test
 credit. Each device then runs the diagnostics, signs in, starts a build, drops the socket, sends
 the app to the background, and requires the result to appear. A second request is backgrounded
 for 60s. The account is deleted at the end. Screenshots, video and logs are saved in

@@ -134,9 +134,8 @@ export function applySuppressions(findings: GateFinding[], files: Record<string,
   for (const f of findings) {
     const lines = files[f.file]?.split("\n") ?? [];
     // The comment may sit on the line, the line above, or above the start of the same statement when
-    // it spans lines (live, clinic acceptance 2026-10-31: a justified comment above
-    // `const updated = await query(` didn't count for the SQL on the next line, and three parts in a
-    // row ran out of time "fixing" an already-safe query).
+    // it spans lines, so a justified comment above `const updated = await query(` also covers the SQL
+    // on the next line (otherwise the agent keeps "fixing" an already-safe query).
     const candidates = [lines[f.line - 1] ?? "", lines[f.line - 2] ?? ""];
     for (let i = f.line - 2; i >= Math.max(1, f.line - 4); i--) {
       const prev = (lines[i - 1] ?? "").trim();

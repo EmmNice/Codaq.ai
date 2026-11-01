@@ -142,7 +142,7 @@ Keep files focused and split large components.`;
 
 /**
  * Chat mode: greetings, small talk, questions and clarifying questions. No files are written in
- * this mode, whatever the model outputs — the worker only saves files for agent-mode requests.
+ * this mode, whatever the model outputs: the worker only saves files for agent-mode requests.
  */
 export const CHAT_SYSTEM_PROMPT = `${CONFIDENTIAL_SUPPLIERS}
 
@@ -197,7 +197,7 @@ const MAX_CONTEXT_CHARS = 160_000;
 
 /**
  * Serializes the current project for the model, capped to keep input cost bounded.
- * Describes state only — it must never contain instructions that compete with the user's message.
+ * Describes state only. It must never contain instructions that compete with the user's message.
  */
 export function projectContext(files: FileMap, maxChars = MAX_CONTEXT_CHARS): string {
   const paths = Object.keys(files).sort();
