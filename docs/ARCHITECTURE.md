@@ -10,8 +10,10 @@
  Visitors ──► Published apps CDN (separate origin, separate bucket)
 ```
 
-One CDK stack per environment (`CodaqDev`, `CodaqProd`) in `infra/`. Each part of the stack is a
-construct in `infra/lib/constructs/` with a single responsibility.
+One CDK stack per stage in `infra/`: `CodaqDev`, `CodaqProd` (only with `-c prod=true`) and the
+isolated `CodaqLab` (only with `-c lab=true`). Each part of the stack is a construct in
+`infra/lib/constructs/` with a single responsibility. Per-stage settings, including capability
+flags, are in `infra/config/stages.ts`.
 
 ## Identity
 
@@ -31,13 +33,13 @@ nano-dollars per token. No floating point is used for money anywhere.
 
 1. **Pre-checks** (`ws/handlers.ts`): account active, prompt-rate limit, loop breaker, ownership.
 2. **Kill switches** (`worker/generate.ts`): daily raw-spend caps for all users and for free users.
-3. **Route** the request (Nova Micro classifier, heuristic fallback) — `packages/core/src/router.ts`.
+3. **Route** the request (Nova Micro classifier, heuristic fallback; `packages/core/src/router.ts`).
 4. **Size** the call: output tokens are capped to what the balance can pay for.
 5. **Reserve** the worst-case cost in one conditional DynamoDB transaction. The balance can never
    go negative and concurrent requests can't overspend.
 6. **Stream** from Bedrock; a live meter stops the stream if the reservation is used up.
-7. **Settle**: charge `RawCost × 3` from Bedrock's reported usage, refund the rest, append a
-   ledger entry. A request that fails before producing output costs $0. A crashed worker's
+7. **Settle**: charge the raw cost from Bedrock's reported usage times the platform multiplier
+   (3x by default, `PLATFORM_MULTIPLIER`), refund the rest, and append a ledger entry. A request that fails before producing output costs $0. A crashed worker's
    reservation is settled by the sweeper (every 10 minutes) at the last metered amount.
 
 Code: `packages/core/src/billing.ts` (math), `services/api/src/lib/ledger.ts` (transactions).
@@ -64,9 +66,8 @@ server-side loop breaker after 5 attempts.
   read Codaq cookies, storage, tokens or the parent page.
 - Published apps live in a separate bucket behind a separate CloudFront distribution (a different
   origin from the platform).
-- Server-side code execution (running Python/Go/etc. backends) is **not built yet**; those stacks
-  are generated for download. When added, it must run in single-use containers with no IAM role
-  and no access to platform networks or credentials.
+- Generated backends (Python, Node, Go) run in single-use containers with no IAM role and no
+  access to platform networks or credentials. See [Code runner](#code-runner).
 
 ## Data model
 
@@ -171,3 +172,56 @@ still failing. When the next message is "continue" (or "carry on", "finish it"�
 it to the agent (`isContinueRequest` in `packages/core/src/router.ts`) and the agent gets that note
 and the current contents of those files. Long tasks (capability `longTasks`) continue in a fresh
 worker on their own with the same kind of hand-off.
+
+## Phased build
+
+Capability `phasedBuild`. Code: `packages/core/src/phases.ts` (size check, `SPEC.md` format) and
+`services/api/src/worker/phased.ts` (run state, briefs, queuing).
+
+- **Size check.** `estimateSize` counts the features named in the request. A large request (more
+  than about four features, or about fifteen files) is built in phases; a small one builds in one
+  task as before.
+- **Plan.** A planner task writes only `SPEC.md` at the project root: the goal, the phase list with
+  status, the database schema, pages and routes, key decisions (including demo sign-in details),
+  and a log of what each phase built and how it was tested.
+- **Phase loop.** Each phase runs in a fresh worker. It gets `SPEC.md` and a small file map, never
+  the chat history. After the phase, the platform runs the normal checks plus a visitor feature
+  test of this phase and every earlier one, and a design review limited to what is built so far.
+  The server ticks the phase in `SPEC.md` only after its checks pass, so progress never depends on
+  the model's own claims.
+- **Retries and pauses.** A phase whose checks fail keeps its work as a draft, and the retry
+  continues from it. Capacity and model errors retry with backoff (30 s doubling to 5 min, up to
+  `MAX_PHASE_RETRIES`). Waits at the spending limit don't count as attempts. The project runs in
+  `auto` mode (continue after each phase) or `ask` mode (wait for the user). Cost is tracked per
+  phase and for the whole project.
+
+## Go-live checklist
+
+`packages/core/src/launch.ts` (`launchChecklist`) decides whether an app is ready for real users.
+It is the single source for the agent's status block, the Build Board summary (Publish appears
+only when nothing blocks) and the Publish panel. Checks from an older project version count as not
+run.
+
+| Level | Meaning | Examples |
+|---|---|---|
+| `required` | Checked by Codaq. A failure or missing result blocks go-live. | Builds, loads with no errors, fits a phone screen, server endpoints respond, no high or critical security findings, required env vars set, every planned phase built and tested, no placeholder content or demo logins, accounts and data stored on a server |
+| `recommended` | Checked by Codaq. Doesn't block. | Real page title, description, icon, privacy policy when personal data is collected, error screen, image alt text |
+| `owner` | Only the owner can confirm. Always listed. | Tried the main tasks on phone and computer, real content, live payments, messages delivered, role permissions |
+
+## Monitoring Agent
+
+Capability `monitoringAgent`. Paid plans only. It fixes runtime errors in published apps.
+
+- **Settings.** The owner turns monitoring on per project (Publishing → Monitoring) and sets
+  auto-publish, a daily budget and a daily fix limit. Staff set the platform policy in Console →
+  Settings: on/off, defaults, and the price multiplier (the plan's normal rate times this, 4 by
+  default). Code: `packages/core/src/monitoring.ts`.
+- **Sweep.** `services/api/src/jobs/monitoring.ts` runs every 5 minutes. For each watched,
+  published app it groups the errors visitors hit in the last 24 hours and starts one fix for the
+  most frequent new error that the app's limits allow. It runs at most one fix per app and never
+  alongside another task on the project.
+- **Fix.** The fix is a normal agent task with the usual build, browser and visitor checks.
+  `services/api/src/worker/monitoring-result.ts` records the outcome on the incident. With
+  auto-publish on, a fix that passes every check is published through the same checks as the
+  Publish button. Otherwise the fix stays saved (or held as a draft) and the live app is unchanged.
+  The owner gets an email summary of the incident.
