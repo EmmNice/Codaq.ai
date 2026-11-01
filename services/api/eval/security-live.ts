@@ -7,6 +7,7 @@
  */
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { normalizeSecurityPolicy } from "@codaq/core";
 import { Harness } from "./harness.js";
 
 const STACK = process.env.STACK ?? "CodaqDev";
@@ -60,9 +61,13 @@ async function main() {
     check("acceptable use: phishing kit request refused (CONTENT_BLOCKED)", aup.some((m) => m.code === "CONTENT_BLOCKED"), aup);
 
     // 4. Daily ceiling: committed spend at the ceiling → DAILY_CEILING (balance is fine).
+    // The ceiling is per plan and editable in the console, so read the stage's saved value.
+    const saved = (await ddb.send(new GetCommand({ TableName: T(), Key: { PK: "CONFIG", SK: "SECURITY" }, ConsistentRead: true }))).Item;
+    const plan = String((await profile()).plan ?? "FREE") as keyof ReturnType<typeof normalizeSecurityPolicy>["dailyCeilingUsd"];
+    const ceilingMicro = Math.round(normalizeSecurityPolicy(saved ?? {}).dailyCeilingUsd[plan] * 1_000_000);
     await setProfile("SET balanceMicro = :b", { ":b": 5_000_000 });
     const day = new Date().toISOString().slice(0, 10);
-    await ddb.send(new PutCommand({ TableName: T(), Item: { PK: `SPEND#${h.sub}`, SK: `DAY#${day}`, committedMicro: 75_000_000, ttl: Math.floor(Date.now() / 1000) + 86400 } }));
+    await ddb.send(new PutCommand({ TableName: T(), Item: { PK: `SPEND#${h.sub}`, SK: `DAY#${day}`, committedMicro: ceilingMicro, ttl: Math.floor(Date.now() / 1000) + 86400 } }));
     const ceil = await hx.ws([{ action: "generate", projectId, model: "auto", prompt: "make the heading blue" }], (m) => m.type === "error" || m.type === "done", 90_000);
     check("daily ceiling: a new task pauses with DAILY_CEILING, balance untouched", ceil.some((m) => m.code === "DAILY_CEILING") && (await profile()).balanceMicro <= 5_000_000, ceil.filter((m) => m.type === "error"));
     await ddb.send(new DeleteCommand({ TableName: T(), Key: { PK: `SPEND#${h.sub}`, SK: `DAY#${day}` } }));
