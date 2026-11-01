@@ -1,5 +1,5 @@
 /**
- * Live check (lab) of the chat-UX changes on a paid Claude task:
+ * Live check on Lab of the chat-UX changes on a paid Claude task:
  *  - a new build on a Claude model streams reasoning ("think" steps) → the "Thought" card
  *    (extendedThinking is a server-side capability, so it's verified by behaviour, not /me),
  *  - the final summary is short and plain (no "What was built / Verified working / ✓" report,

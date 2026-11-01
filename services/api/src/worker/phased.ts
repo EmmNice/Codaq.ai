@@ -24,8 +24,7 @@ export interface PhaseJob {
   attempt?: number;
   /**
    * Waits at the spending limit before the phase could start (no work ran). Counted apart from
-   * attempt, so waiting out the limit doesn't use up the phase's retries (live: three waits left
-   * Phase 2 with none, and it paused after one untested run).
+   * attempt, so waiting out the limit doesn't use up the phase's retries.
    */
   waits?: number;
 }
@@ -158,7 +157,7 @@ ${map.length ? `\nProject files:\n${map.join("\n")}` : ""}`;
 export function phaseTestRequest(goal: string, phase: Phase, phases: Phase[], spec = ""): string {
   const upTo = phases.filter((p) => p.n <= phase.n);
   // The tester needs what a real user would be told: demo sign-in details and other key decisions
-  // (live: without them it couldn't sign in and reported every feature behind sign-in as broken).
+  // (without them it can't sign in and reports every feature behind sign-in as broken).
   const decisions = spec.match(/##\s+key decisions\s*\n([\s\S]*?)(\n##\s|$)/i)?.[1]?.trim().slice(0, 1200) ?? "";
   const later = phases.filter((p) => p.n > phase.n);
   return `${goal}\nBuilt so far (test all of these):\n${upTo.map((p) => `- ${p.title}${p.detail ? `: ${p.detail}` : ""}`).join("\n")}${later.length ? `\nNot built yet (later phases; don't test them): ${later.map((p) => p.title).join(", ")}.` : ""}${decisions ? `\n\nKey decisions (includes the demo sign-in details to use):\n${decisions}` : ""}`;
@@ -166,8 +165,8 @@ export function phaseTestRequest(goal: string, phase: Phase, phases: Phase[], sp
 
 /**
  * What the design reviewer of a phase is told: only what's built so far. The project goal lists
- * every feature, so a reviewer given it marked down "requirements" for features of later (or
- * removed) phases (small acceptance run, 2026-10-30: 7.7/10 failed for "no Reports section").
+ * every feature, so a reviewer given it marks down "requirements" for features of later (or
+ * removed) phases.
  * Whether features work is the visitor tester's job.
  */
 export function phaseDesignRequest(phase: Phase, phases: Phase[]): string {
@@ -180,7 +179,7 @@ export function phaseDesignRequest(phase: Phase, phases: Phase[]): string {
  * A design review of a phase judged against what that phase delivers: problems about features of
  * later phases ("no Stock Movements item in the sidebar" during Phase 3 of 7) or about only seeing
  * the sign-in page are dropped, and a phase whose remaining problems are none passes if the review
- * was close (Phase 3 of the small acceptance test failed 7 times for later-phase "gaps").
+ * was close.
  */
 export function scopeDesignReview(review: { overall: number; passed: boolean; problems: string[] }, phase: Phase, phases: Phase[], passScore: number): { passed: boolean; problems: string[]; dropped: string[] } {
   if (review.passed) return { passed: true, problems: [], dropped: [] };

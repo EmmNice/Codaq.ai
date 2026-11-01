@@ -127,9 +127,8 @@ export async function sendTo(connectionId: string, msg: ServerMessage): Promise<
       return true;
     }
   }
-  // API Gateway answered "gone" for a connection that was still open (live, small acceptance
-  // 2026-10-30: one 410 on a step, the same editor got the next part's "done" 9 minutes later),
-  // and a gone connection gets nothing more from the task. One retry tells a blip from a real close.
+  // API Gateway can answer "gone" (410) for a connection that is still open, and a gone connection
+  // gets nothing more from the task. One retry tells a blip from a real close.
   await new Promise((r) => setTimeout(r, GONE_RETRY_MS));
   try {
     await post();
@@ -156,7 +155,7 @@ export async function send(connectionId: string, msg: ServerMessage): Promise<bo
       const delivered = await sendTo(c, msg);
       if (!delivered && c) {
         // A connection API Gateway calls gone gets nothing more from this task. Logged, so a client
-        // that missed the end of a task can be traced (eval board-gates "stuck", 2026-10-30).
+        // that missed the end of a task can be traced.
         console.log(JSON.stringify({ event: "WS_GONE", generationId, connectionId: c, type: msg.type }));
         markGone(generationId, c);
       }

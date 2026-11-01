@@ -130,7 +130,7 @@ export class Harness {
 
   /**
    * Removes test accounts left behind by an interrupted run. Only SES-simulator addresses
-   * (success+…@simulator.amazonses.com) are touched — never real customers.
+   * (success+…@simulator.amazonses.com) are touched, never real customers.
    */
   private async removeStaleTestAccounts() {
     const users = await cognito.send(new ListUsersCommand({ UserPoolId: this.out.UserPoolId, Filter: `email ^= "success+"` }));

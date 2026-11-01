@@ -77,7 +77,7 @@ try {
   const pbroken = await publish(broken);
   check("a project that doesn't build is refused", pbroken.status === 400, { status: pbroken.status, code: pbroken.body?.code ?? pbroken.body?.error });
 
-  // Cross-app isolation in a real browser (web security ON — do not disable it).
+  // Cross-app isolation in a real browser (web security ON; do not disable it).
   const args = chromium.args.filter((x) => !/disable-web-security|disable-site-isolation|IsolateOrigins|site-per-process/.test(x));
   const browser = await puppeteer.launch({ executablePath: await chromium.executablePath(), args, headless: true });
   try {

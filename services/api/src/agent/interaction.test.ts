@@ -45,7 +45,7 @@ describe("sensitive-step detection", () => {
     expect(rare?.kind).toBe("dependency");
     expect(rare?.detail).toMatch(/12 downloads/);
     expect((await assessRisk("write_file", { path: "package.json", content: add("ghostpkg") }, pc))?.detail).toMatch(/not found/);
-    // Ordinary tooling never prompts (this blocked two eval builds before).
+    // Ordinary tooling never prompts.
     expect(await assessRisk("write_file", { path: "package.json", content: add("@vitejs/plugin-react", "postcss", "zod") }, pc)).toBeNull();
     // Registry unreachable: don't prompt (the dependency vetting still runs on save).
     expect(await assessRisk("write_file", { path: "package.json", content: add("registry-down") }, pc)).toBeNull();

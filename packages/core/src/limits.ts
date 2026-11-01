@@ -1,7 +1,7 @@
 /**
  * Time limits for agent tasks. The worker Lambda's timeout (infra) and the agent's deadlines
- * (worker) both come from here, so they can't drift apart again: in October 2026 the worker
- * timed out at 600 s while heavy tasks were allowed 1,080 s, and killed tasks were billed $0.
+ * (worker) both come from here, so they can't drift apart (a 600 s Lambda timeout once killed
+ * heavy tasks that were allowed 1,080 s, and those tasks were billed $0).
  */
 import type { Complexity } from "./router.js";
 
