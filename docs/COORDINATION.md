@@ -76,7 +76,7 @@ CloudFormation allows 500 resources per stack, and AWS doesn't raise this limit.
 
 On the owner's request, every branch was rewritten at 10:08 UTC so commits carry the owner's
 GitHub identity (`Emmy Nice <141426658+EmmNice@users.noreply.github.com>`). File contents are
-identical on every branch; commit ids changed. `feat/kiro-chat` is now `feat/chat-redesign`.
+identical on every branch; commit ids changed.
 
 - Before working, re-clone, or fetch and reset each branch to `origin` (`git fetch --prune` then
   `git reset --hard origin/<branch>`). Old local commits share no history with the new ones.
