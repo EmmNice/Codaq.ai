@@ -37,7 +37,7 @@ export async function main(event: FailureEvent) {
   const checkpointId = `cp-${job.generationId}`;
   const kept = job.projectId ? await s3Drafts.mark(job.projectId, checkpointId, "interrupted").then(() => true).catch(() => false) : false;
   // A phase whose run never happened (dropped event, crash) shows as paused, so the editor offers
-  // "continue" instead of a "running" phase with nothing running (live, clinic acceptance 2026-10-31).
+  // "continue" instead of a "running" phase with nothing running.
   if (job.projectId && typeof job.phase?.run === "number") await pausePhase(job.projectId, job.phase.run).catch(() => undefined);
   if (job.connectionId) {
     await send(job.connectionId, {

@@ -5,7 +5,7 @@
  * and all of those addresses canonicalize to the same email, so FraudShield allows only one such
  * account at a time. Each suite's setup deletes leftover simulator accounts first. Without this
  * lock, a second suite started from another shell deletes the first suite's account while its
- * builds are still running ("Profile missing at settle", 2026-10-23).
+ * builds are still running ("Profile missing at settle").
  *
  * The lock is a lease on one DynamoDB item, renewed every minute while the suite runs and
  * released at teardown. A crashed suite's lease expires after LEASE_MS.

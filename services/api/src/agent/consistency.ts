@@ -61,8 +61,8 @@ export function unservedApiCalls(files: FileMap): string[] {
     const code = c.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
     for (const m of code.matchAll(/["'`](\/api\/[^"'`\s?]*)/g)) {
       // A `${…}` glued to the end of a segment is a query string or suffix, not a path segment
-      // (live, clinic acceptance 2026-10-31: `/api/appointments${qs ? `?${qs}` : ""}` was reported as
-      // the unserved route "/api/appointments${qs", and two parts ran out of time on it).
+      // (otherwise `/api/appointments${qs ? `?${qs}` : ""}` is reported as the unserved route
+      // "/api/appointments${qs").
       const call = m[1]!
         .replace(/([^/])\$\{.*$/, "$1")
         .replace(/\$\{[^}]*\}/g, ":p")

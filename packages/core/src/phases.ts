@@ -72,7 +72,7 @@ function phasesSection(md: string): { start: number; end: number } | null {
   return { start, end };
 }
 
-/** The phase list from SPEC.md's "## Phases" section (checkbox lines "- [ ] 2. Patients — …"). */
+/** The phase list from SPEC.md's "## Phases" section (checkbox lines such as "- [ ] 2. Patients …"). */
 export function parsePhases(md: string | undefined): Phase[] {
   if (!md) return [];
   const sec = phasesSection(md);
@@ -102,7 +102,7 @@ export function markPhaseDone(md: string, n: number): string {
   return lines.join("\n");
 }
 
-/** Adds (or replaces) "### Phase n — Title" under "## Phase log". */
+/** Adds (or replaces) the "### Phase n" entry and its list under "## Phase log". */
 export function logPhase(md: string, n: number, title: string, lines: string[]): string {
   const block = [`### Phase ${n} — ${title}`, ...lines.map((l) => `- ${l}`)].join("\n");
   let out = md.replace(new RegExp(`\\n### Phase ${n} —[^\\n]*\\n(?:- [^\\n]*\\n?)*`, "g"), "\n");
@@ -163,5 +163,5 @@ export function initialSpec(goal: string, phases: { title: string; detail: strin
 }
 
 /** Typical cost of one phase (customer credit, µ$): used for the warning before a large build. */
-// Measured: a 6-phase clinic system cost $5.53-$30.29 per phase, $96 in total (lab, 2026-10-30).
+// Measured: a 6-phase clinic system cost $5.53-$30.29 per phase, $96 in total.
 export const PHASE_COST_MICRO = { low: 8_000_000, high: 20_000_000 } as const;

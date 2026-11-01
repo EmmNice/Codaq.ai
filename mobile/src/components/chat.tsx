@@ -164,7 +164,7 @@ function SecurityBadge({ report }: { report: SecurityReport }) {
 }
 
 /** What the agent is doing, folded into one line; tap to see every step. */
-/** Paid plans: what Codaq did, as a "Thought + Tools (N)" card (live: "Thinking (N)"). */
+/** Paid plans: what Codaq did, as a "Thought + Tools (N)" card ("Thinking (N)" while running). */
 function Steps({ lines, live }: { lines: string[]; clean: boolean; live?: boolean }) {
   const t = useTheme();
   const [open, setOpen] = useState(false);

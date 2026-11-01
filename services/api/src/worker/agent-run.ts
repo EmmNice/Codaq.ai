@@ -134,12 +134,11 @@ const lambda = new LambdaClient({});
 
 /**
  * Credit reserved up front per complexity (unused credit is refunded). Sized so a quality build is
- * never cut short by a premature budget stop — standard runs on Sonnet, heavy on Opus.
+ * never cut short by a premature budget stop: standard runs on Sonnet, heavy on Opus.
  */
 /**
  * Credit one part of a task may use. A heavy build that ran out at $10 restarted in a fresh part
- * every ~6 minutes and spent much of each part re-reading the project (eval big-build, 2026-10-28:
- * 6 parts, $57); at $25 a part usually runs until its time limit instead. The customer's balance,
+ * every ~6 minutes and spent much of each part re-reading the project; at $25 a part usually runs until its time limit instead. The customer's balance,
  * spending limit and the task's total cap (longTaskMaxUsd) still apply.
  */
 /** Build Board: browser-test screenshots kept per task. */
@@ -226,7 +225,7 @@ export const DESIGN_REVIEW_MIN_CHANGED_LINES = 25;
 /** Tools after which the task's files may have changed (a checkpoint is due). */
 const FILE_CHANGING_TOOLS = new Set(["write_file", "edit_file", "delete_file", "rename_file", "add_module", "use_template", "provision_database"]);
 // Phased build: the visitor test signs in on every try, so it gets more time and turns, and the
-// build stops early enough to leave that time (live: a 2-minute tester ran out with no verdict).
+// build stops early enough to leave that time, so the tester can reach a verdict.
 const PHASE_TEST_RESERVE_MS = 420_000;
 const PHASE_TESTER_MS = 240_000;
 /** The app's files without SPEC.md (Codaq writes it after the tests), for "were these the files tested?". */
@@ -350,18 +349,16 @@ export async function runToolAgent(
   let byokReported = false;
   // BYOK never falls back to Codaq's paid models.
   // A fallback never drops a real build below the chosen model's class: a heavy build that hit
-  // throttling on Sonnet carried on with Haiku for 61 of its 68 calls, and the result was sloppy
-  // (eval big-build, 2026-10-28). Light tasks may still step down to a fast model.
+  // throttling on Sonnet and carried on with Haiku produced sloppy results. Light tasks may still step down to a fast model.
   const TIER_RANK = { router: 0, fast: 1, balanced: 2, frontier: 3 } as const;
   const sameClass = (m: ModelSpec) => route.complexity === "light" || TIER_RANK[m.tier] >= Math.min(TIER_RANK[model.tier], TIER_RANK.balanced);
   const models = byok ? [model] : [model, ...FALLBACK_MODELS.filter((m: string) => !config.disabledModels.includes(m) && m !== model.id && planOk(m)).map(getModel).filter(cheaper).filter(sameClass)];
-  // Phased build: a phase must not stall on one model's quota (live, Sonnet 4.6's daily token quota
-  // ran out and every phase run failed). As a last resort it continues on another Claude model of
+  // Phased build: a phase must not stall on one model's daily quota. As a last resort it continues on another Claude model of
   // the same class or better; the phase's reserved credit still bounds what it can spend.
   if (job.phase && !byok && model.provider === "Anthropic") {
     for (const id of PHASE_QUOTA_FALLBACKS) {
       // Not limited to the plan's model picker: the customer didn't pick it, Codaq switches only
-      // when the chosen model's quota is used up (live: Opus is Team-only, so Scale phases stalled).
+      // when the chosen model's quota is used up (Opus is Team-only, so Scale phases would stall).
       if (id === model.id || models.some((m) => m.id === id) || config.disabledModels.includes(id)) continue;
       const m = getModel(id);
       if (TIER_RANK[m.tier] >= TIER_RANK[model.tier]) models.push(m);
@@ -888,7 +885,7 @@ export async function runToolAgent(
   const specMode = (Boolean(job.spec) || phasePlanning) && !freeTask;
   if (phase && job.phase) {
     // The mode is the user's (set when they start a phase or switch it); a retry or next part
-    // must not overwrite it (live: "pause after this phase" was undone by the next part).
+    // must not overwrite it (e.g. undo "pause after this phase").
     await setPhased(job.projectId, { status: "running", current: phase.n, total: phases.length }).catch(() => undefined);
     await send(job.connectionId, { type: "notice", generationId: job.generationId, message: phaseStatus(phases, phase.n) });
   }
@@ -950,7 +947,7 @@ export async function runToolAgent(
     if (servers.length) ctx.docs = { servers: servers.map((d) => ({ id: d.id, label: d.label })), query: (id, library, q) => queryDocs(servers.find((d) => d.id === id)!, library, q) };
   }
 
-  // The editor only ever sees a clean activity feed — never the model's raw text, code blocks or
+  // The editor only ever sees a clean activity feed, never the model's raw text, code blocks or
   // tool JSON. The plan block is forwarded once so the checklist renders; everything else is a
   // short, human one-liner. The authoritative result (files, summary, checks) arrives in \`done\`.
   let planStreamed = false;
@@ -1080,14 +1077,14 @@ export async function runToolAgent(
   // A fix/debug request is about problems the app already has, so existing failures stay in scope.
   const fixTask = route.intent === "debug" || Boolean(job.prompt.match(/\b(fix|bug|broken|error|not working|doesn'?t work)\b/i));
   // A fix is judged on the error going away, not on looks: a design review there turns "fix the
-  // routes" into a redesign nobody asked for (eval dbg-routes, 2026-10-27).
+  // routes" into a redesign nobody asked for.
   // One task of a spec is a step towards the feature, not the finished app: judging its looks or
-  // its features pushed a "set up the data" task into building every page (eval spec-live, 2026-10-28).
+  // its features pushes a "set up the data" task into building every page.
   const partialSpecTask = Boolean(job.specTask) && !/^Run all remaining tasks/i.test(job.prompt);
   // Phased build: the design review runs on the first phase (the look is set there) and the last
   // (polish). Middle phases are gated by the visitor feature test, which signs in and uses the new
-  // screens; the design reviewer only sees the public sign-in page of a staff app, and kept failing
-  // Patients for "only the sign-in page is visible" although 6 of 6 features worked (clinic, 2026-10-30).
+  // screens; the design reviewer only sees the public sign-in page of a staff app and would fail
+  // working phases for "only the sign-in page is visible".
   const phaseDesignReview = !phase || phase.n === 1 || phase.n === Math.max(...phases.map((p) => p.n));
   const wantsDesignReview = phaseDesignReview && !freeTask && !specMode && !partialSpecTask && !byok && !fixTask && !job.fix && (modeSpec ? modeSpec.designReview : true) && planOk(REVIEW_MODEL) && (Boolean(phase) || route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
   const wantsHeal = capability("visualHeal") && !freeTask && !specMode && !partialSpecTask && !byok && !job.fix && planOk(REVIEW_MODEL) && (route.intent === "build" || route.intent === "change");
@@ -1148,8 +1145,7 @@ export async function runToolAgent(
   const baselineUiFailures = () => (baseline ??= checkStart().catch(() => [] as string[]));
   // Layout checks (overlaps, gaps, slow images) can differ between two runs of the same page. Before
   // a failure the start didn't show becomes this task's repair round, the start is checked once
-  // more, so a flaky reading of an old problem doesn't send the agent rewriting code nobody asked about
-  // (eval scope-preexisting, 2026-10-28: 2 repair rounds on a footer-text change).
+  // more, so a flaky reading of an old problem doesn't send the agent rewriting code nobody asked about.
   let rechecked = false;
   const recheckBaseline = async (): Promise<string[]> => {
     const first = await baselineUiFailures();
@@ -1206,7 +1202,7 @@ export async function runToolAgent(
       failures.push(...(report.build as string[]));
       if (build.errors.length === 0) {
         try {
-          // Inspect at desktop AND mobile — a page that renders but has broken images or horizontal
+          // Inspect at desktop AND mobile: a page that renders but has broken images or horizontal
           // overflow is not a finished product, so these feed the repair loop.
           const [b, mobile] = await Promise.all([
             browserCheck({ files: ctx.files, screenshot: wantsDesignReview || wantsHeal, audit: true, ...(heal.pending ? { compareTo: heal.pending.desktopPng } : {}) }),
@@ -1299,10 +1295,10 @@ export async function runToolAgent(
             }
           }
 
-          // Design review on the real screenshots — only once the mechanical checks are clean, and
+          // Design review on the real screenshots, only once the mechanical checks are clean, and
           // at most twice per task (initial + after one repair) to keep cost bounded.
           // A small edit to an existing app (a footer text, a colour) isn't a redesign: no design review,
-          // which otherwise pushed full restyles onto one-line changes (eval scope-preexisting, 2026-10-28).
+          // which otherwise pushes full restyles onto one-line changes.
           const designScope = route.intent === "build" || Object.keys(startFiles).length === 0 || changedLines(startFiles, ctx.files) >= DESIGN_REVIEW_MIN_CHANGED_LINES;
           if (failures.length === 0 && wantsDesignReview && designScope && review.runs < 2 && b.screenshot && mobile?.screenshot) {
             review.runs++;
@@ -1310,8 +1306,8 @@ export async function runToolAgent(
             // Long pages: also show the reviewer the middle, so weak sections below the hero are caught.
             const long = (b.pageHeight ?? 0) > 1600;
             // A staff app opens on its sign-in page: for a phase, the reviewer also sees the app after
-            // the demo sign-in the visitor test used (live: Phase 1 failed review for "only the sign-in
-            // page is visible" while 8 of 8 features worked).
+            // the demo sign-in the visitor test used, so a working phase isn't failed for "only the
+            // sign-in page is visible".
             const insideRaw = phase && qa.last?.signIn?.length
               ? await Promise.all([
                   browserCheck({ files: ctx.files, screenshot: true, actions: qa.last.signIn, waitMs: 800 }).catch(() => null),
@@ -1330,8 +1326,8 @@ export async function runToolAgent(
                 ])
               : [null, null];
             const dr = await reviewDesign({
-              // A phase's prompt is just "Build Phase 2": the reviewer gets what the phase builds (live,
-              // it scored phases low because it "couldn't see what was asked").
+              // A phase's prompt is just "Build Phase 2": the reviewer gets what the phase builds, or it
+              // scores phases low because it can't see what was asked.
               request: phase ? `${phaseDesignRequest(phase, phases)}\n(${inside[0]?.screenshot ? "The desktop and phone screenshots show the app after signing in as a demo user; the extra screenshot is the sign-in page." : "The screenshots show the first screen; apps with sign-in open on the sign-in page."} Judge only what this phase and earlier ones built.)` : job.prompt, desktopPng: inside[0]?.screenshot ?? b.screenshot, mobilePng: inside[1]?.screenshot ?? mobile.screenshot, midPng: mid?.screenshot, endPng: end?.screenshot, pageText: b.text, rate }).catch((e) => {
               console.warn("design review failed (not blocking)", e);
               return null;
@@ -1476,7 +1472,7 @@ export async function runToolAgent(
       { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish"), designSystem: capability("visualEditor"), webTools: Boolean(webTools), buildBoard: Boolean(board), strictWrites: capability("strictWrites") }) + (specMode || listSpecs(files).length ? SPEC_TASK_RULES : ""), history: phase ? [] : history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
       {
         converse: async (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => {
-          // Lab only (live tests of the quota fallback): the test account's chosen model answers
+          // Lab only, for testing the quota fallback: the test account's chosen model answers
           // with the real daily-quota throttling error. Set straight on the profile, never via the API.
           if (testThrottleModel === m.id) throw Object.assign(new Error("Too many tokens per day, please wait before trying again."), { name: "ThrottlingException" });
           // E6: Stop also aborts the in-flight model call (a call can run for a minute), not just the next turn.
@@ -1532,13 +1528,12 @@ export async function runToolAgent(
         // The routing call is part of the bill, so it comes out of the task's budget too.
         budgetMicro: () => reservedMicro - router.chargeMicro - (workspaceStartedAt ? workspaceChargeMicro((Date.now() - workspaceStartedAt) / 1000, rate).chargeMicro : 0) - review.chargeMicro - usedMicro(),
         // Phased build: stop new model turns early enough that the visitor feature test still fits
-        // (later clinic phases built until the gate's 150s floor and skipped the test).
+        // (otherwise later phases build until the gate's 150s floor and skip the test).
         deadline: Math.min(startedAt + AGENT_DEADLINE_MS[complexity], hard, phase ? hard - PHASE_TEST_RESERVE_MS : Number.POSITIVE_INFINITY),
         hardDeadline: hard,
         // Phased build: up to three fix attempts per phase before it stops and reports.
         ...(phase ? { maxRepairRounds: 3, verifyAtDeadline: true } : {}),
-        // Heavy (full-stack/commerce/dashboard) builds were hitting the 40-step cap mid-build in the
-        // quality eval. Budget, deadline and hard deadline still bound cost and time.
+        // Heavy (full-stack/commerce/dashboard) builds can hit the 40-step cap mid-build. Budget, deadline and hard deadline still bound cost and time.
         // Boost (Scale and up): a larger step budget, so big tasks finish in one go.
         ...(limitsFor(config.plan).agentSteps
           ? { maxModelCalls: limitsFor(config.plan).agentSteps!.modelCalls, maxToolCalls: limitsFor(config.plan).agentSteps!.toolCalls }
@@ -1743,8 +1738,7 @@ export async function runToolAgent(
   // ...and that test must have passed on the files being saved (a later repair round without a new
   // test doesn't count: it could break what the test saw working).
   // Tested in the final verification (the one that passed): files the platform itself adds after the
-  // test in that round (lockfiles from the server check, SPEC.md) don't count as untested changes
-  // (live: 8 of 8 worked, then the phase was refused as "not tested" and its retries ran out).
+  // test in that round (lockfiles from the server check, SPEC.md) don't count as untested changes.
   const featureTested = !hasWebEntry(ctx.files) || (qa.last !== null && qa.last.results.length > 0 && qa.last.results.every((r) => r.works) && (qa.round === qa.verifyRounds || qa.filesKey === appFilesKey(ctx.files)));
   if (phase && !featureTested && qa.last) console.log(JSON.stringify({ event: "PHASE_UNTESTED", generationId: job.generationId, testRound: qa.round, verifyRounds: qa.verifyRounds, sameFiles: qa.filesKey === appFilesKey(ctx.files), allWork: qa.last.results.every((r) => r.works) }));
   const phaseUntested = Boolean(phase) && !result.stopped && result.verification?.ok === true && !featureTested;
@@ -1773,7 +1767,7 @@ export async function runToolAgent(
   // the result saves as a version as usual, below.)
   // A Monitoring Agent fix that didn't pass its checks is always held: the owner wasn't there to ask.
   // ...including the visitor test when one ran: it must have passed on the final files, not on an
-  // earlier round (live: a fix was published with "0 of 1 features work" from before its repair).
+  // earlier round.
   const monitorTestOk = !qa.last || featureTested;
   const monitorHold = Boolean(job.monitoring) && !readOnly && (changed.length + ctx.deleted.size > 0) && (Boolean(result.stopped) || result.verification?.ok !== true || !monitorTestOk);
   const decision = phaseHold
@@ -1887,9 +1881,8 @@ export async function runToolAgent(
   const withinBudget = taskTotals.chargedMicro < Math.round((longCfg?.longTaskMaxUsd ?? 15) * 1_000_000);
   let next: { generationId: string; part: number; maxParts: number; handoff: string; changed: string[]; draftId?: string; boardPlan?: PlanStep[] } | null = null;
   // A phase stopped by a model/quota error retries with backoff (below) instead of an instant next
-  // part: live, three back-to-back parts were throttled again within seconds (lab, 2026-10-29).
-  // No next part on crumbs of credit: live, a phase that hit its budget with $0.52 left started
-  // four more parts that each reserved $0.52 and did nothing (lab, 2026-10-29).
+  // part, which would just be throttled again within seconds.
+  // No next part on crumbs of credit: each would reserve the little that's left and do nothing.
   const creditForPart = (settled.balanceMicro ?? 0) >= MIN_CREDIT_FOR_PART;
   const continueArgs = { enabled: maxParts > 1 && creditForPart && !(job.phase && (result.stopped === "model_error" || result.stopped === "capacity")), stopped: result.stopped, part, maxParts, agent: route.mode === "agent", readOnly, securityOnly: freeTask, progress: changed.length + ctx.deleted.size > 0, withinBudget };
   // Diagnosable: a part that stopped for time and didn't continue says which condition stopped it.
@@ -1907,13 +1900,13 @@ export async function runToolAgent(
     };
     notes.unshift(`This is a big task. Everything so far is ${heldDraft ? "kept as a draft (its checks don't pass yet)" : `saved${version !== undefined ? ` (version ${version})` : ""}`}, and Codaq is carrying on with part ${next.part} of up to ${maxParts}.`);
   }
-  // Out of time with nothing more to come: say so, never a bare "Done." (the long-task eval showed it).
+  // Out of time with nothing more to come: say so, never a bare "Done.".
   if (!next && result.stopped === "time" && !userStopped) {
     const why = part > 1 && part >= maxParts ? ` (it used all ${maxParts} parts)` : part > 1 || maxParts > 1 ? (withinBudget ? "" : " (it reached this task's credit limit)") : "";
     notes.unshift(`This task ran out of time before it was finished${why}. What it did is saved${version !== undefined ? ` as version ${version}` : ""}; ask Codaq to continue and it will pick up from there.`);
   }
-  // Stopped at the task's credit budget or step limit: same honest note (a live build ended on
-  // "Now let's check the build:" as its whole reply).
+  // Stopped at the task's credit budget or step limit: same honest note, so the reply isn't just
+  // a half-finished sentence.
   if (!next && result.stopped === "capacity") {
     notes.unshift(`Codaq stopped this task because it reached today's spending limit for AI work. What it did is saved${version !== undefined ? ` as version ${version}` : ""}; ask Codaq to continue later and it will pick up from there.`);
   }
@@ -2007,8 +2000,7 @@ ${launch.ready ? `Check yourself before real users rely on it:\n${owner.join("\n
   // Verified finish: problems the final check still found are told plainly, not only in the checks panel.
   const stillFailing = capability("verifiedFinish") && !userStopped && !next ? stillFailingNote(result.verification?.ok === false ? result.verification.failures : [], lead) : null;
   // When the final check still fails, the reply leads with that, and the model's own "nothing left
-  // to do" (written before the check ran) is dropped: a big build said "None — the app is complete
-  // and working" above a note that booking lookup was broken (eval big-build, 2026-10-28).
+  // to do" (written before the check ran) is dropped, so it can't contradict the failure note.
   const failing = result.verification?.ok === false && Boolean(stillFailing);
   const message = [phaseLead, ...(failing ? [stillFailing, withoutDoneClaims(lead), ...notes] : [lead, stillFailing, ...notes])].filter(Boolean).join("\n\n");
   // The Build Board's last word: the plan closed honestly and the summary card (a part that hands

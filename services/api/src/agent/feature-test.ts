@@ -2,7 +2,7 @@
  * Feature testing: a separate, small tester (its own model context, so the builder's stays clean)
  * uses the app the way a person would and reports which requested features really work.
  *
- * It exists for the failure every builder has: screens that look finished but don't work — a
+ * It exists for the failure every builder has: screens that look finished but don't work: a
  * search box that filters nothing, an "Add to cart" that adds nothing, a form that never submits,
  * tabs that don't switch. Rendering checks can't see that; only using the feature can.
  *
@@ -131,7 +131,7 @@ export async function testFeatures(input: {
 }): Promise<FeatureTestReport | null> {
   const maxTurns = input.maxTurns ?? MAX_TURNS;
   // Tries that ended inside the app (past any sign-in page): the shortest one is replayed for
-  // signed-in screenshots (live: replaying the try named "sign-in" stopped on the code screen).
+  // signed-in screenshots (the try named "sign-in" can stop on the code screen).
   const inside: NonNullable<BrowserRequest["actions"]>[] = [];
   const signInSteps = () => (inside.length ? [...inside].sort((a, b) => a.length - b.length)[0] : undefined);
   const model = getModel(TESTER_MODEL);
@@ -152,7 +152,7 @@ export async function testFeatures(input: {
   ];
   for (let turn = 0; turn < maxTurns && Date.now() < input.deadline; turn++) {
     // Near the end (time or turns), every try is refused so the tester reports what it found
-    // instead of running out with no verdict (live: phased builds lost the whole test that way).
+    // instead of running out with no verdict.
     const wrapUp = turn >= maxTurns - 2 || Date.now() > input.deadline - 30_000;
     const res = await bedrock.send(
       new ConverseCommand({ modelId: model.bedrockModelId, system: [{ text: SYSTEM }], messages, toolConfig: { tools: TOOLS }, inferenceConfig: { maxTokens: 1500, temperature: 0 } }),
@@ -201,8 +201,7 @@ export async function testFeatures(input: {
     messages.push({ role: "user", content: results });
   }
   // Out of turns or time: one last call that must report what was found, so a long app (sign-in
-  // first) still gets a verdict instead of none (phased acceptance, 2026-10-30: four phase attempts
-  // ended "not tested" because the tester never reached its report).
+  // first) still gets a verdict instead of none.
   if (Date.now() < input.deadline + 30_000) {
     const last = messages.at(-1);
     const nudge = { text: "Time is up. Call report now with every planned feature: works=true only for what you actually saw working; for the rest, works=false with what you saw." };

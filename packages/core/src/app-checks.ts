@@ -265,7 +265,7 @@ function paymentChecks(path: string, content: string, browser: boolean): GateFin
     }
     // The in-browser demo backend (demoRoute handlers, src/demo/) stands in for the server when no
     // API_URL is set and only simulates payments; its "paid" is the fake server's answer, not a page
-    // skipping verification (live, clinic acceptance 2026-10-31: the billing demo route blocked Phase 4).
+    // skipping verification. Flagging it would block a build on its own demo route.
     const demoServer = /(^|\/)demo\//.test(path) || /\bdemoRoute\(/.test(content);
     const fake = demoServer ? null : /status\s*[:=]\s*["'](paid|success)["']/.exec(content);
     if (fake && /(reference|trxref|tx_ref|callback|onSuccess)/.test(content) && !/api\(|fetch\(|verify|waitForPayment/.test(content.slice(Math.max(0, fake.index - 600), fake.index + 200))) {
