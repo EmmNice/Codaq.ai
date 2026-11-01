@@ -71,3 +71,14 @@ CloudFormation allows 500 resources per stack, and AWS doesn't raise this limit.
 - A capability is turned on for prod only after it is verified on Lab and the owner approves.
 - Mobile updates to the `production` channel need the owner's approval (see
   [mobile/README.md](../mobile/README.md#shipping-changes-to-the-phone-app)).
+
+## History rewritten (2026-11-01)
+
+On the owner's request, every branch was rewritten at 10:08 UTC so commits carry the owner's
+GitHub identity (`Emmy Nice <141426658+EmmNice@users.noreply.github.com>`). File contents are
+identical on every branch; commit ids changed. `feat/kiro-chat` is now `feat/chat-redesign`.
+
+- Before working, re-clone, or fetch and reset each branch to `origin` (`git fetch --prune` then
+  `git reset --hard origin/<branch>`). Old local commits share no history with the new ones.
+- Never force-push or push a branch made from the old history.
+- New commits use the same identity: `git commit --author="Emmy Nice <141426658+EmmNice@users.noreply.github.com>"`.
