@@ -348,8 +348,13 @@ export class CodaqStack extends Stack {
     // Reserved concurrency (a setting, not a resource):
     //  - the payment webhook always has room to credit payments, however busy the AI functions are
     //    (25 at once is far above the payment provider's delivery rate; it retries anything throttled);
-    //  - renewals and the sweeper run one at a time, so an overlapping schedule never double-processes.
+    //  - renewals and the sweeper run one at a time, so an overlapping schedule never double-processes;
+    //  - the worker is capped at 20 at once (normal peak is about 7). It invokes itself in long chains
+    //    with Lambda's recursive-loop detection off (allowRecursion), so this cap is what stops a
+    //    runaway chain from fanning out across the account. Anything over it is throttled and
+    //    raises WorkerThrottles.
     const reserve = (fn: lambda.IFunction, n: number) => ((fn.node.defaultChild as lambda.CfnFunction).reservedConcurrentExecutions = n);
+    reserve(platform.functions.worker, 20);
     reserve(platform.functions.webhook, 25);
     reserve(platform.functions.renewals, 1);
     reserve(platform.functions.sweeper, 1);
