@@ -194,7 +194,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     logRetentionDays: 30,
     emailDomain: "getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
-    capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true, buildBoard: true, phasedBuild: true, monitoringAgent: true }, // each enabled after it was verified on lab; extendedThinking is paid plans + Claude only
+    capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true, awsDocs: true, buildBoard: true, phasedBuild: true, monitoringAgent: true }, // each enabled after it was verified on lab; extendedThinking is paid plans + Claude only
     egressLockdown: true, // C1, verified on dev (eval/egress.ts)
     cognitoThreatProtection: "enforce", // adaptive sign-in risk + leaked-password checks (PLUS tier, covered by AWS Activate credits)
     securityDefaultMode: "enforce", // acceptable-use refusals and automated throttles apply (the saved Console policy can still switch to monitor)
