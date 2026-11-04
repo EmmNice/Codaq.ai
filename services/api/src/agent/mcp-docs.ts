@@ -82,7 +82,16 @@ function resultText(result: unknown): string {
 }
 
 export async function queryDocs(server: DocsServer, library: string, query: string, deps: DocsDeps = defaultDeps): Promise<string> {
-  const url = new URL(server.url);
+  const args = Object.fromEntries(Object.entries(server.args).map(([k, v]) => [k, v === "$library" ? library : v === "$query" ? query : v]));
+  return callDocsTool(server.url, server.tool, args, deps);
+}
+
+/**
+ * One MCP tools/call on a public documentation server, with the guardrails above. Returns the
+ * text content, capped at DOCS_MAX_BYTES. Also used by the AWS docs tool (agent/aws-docs.ts).
+ */
+export async function callDocsTool(endpoint: string, tool: string, args: Record<string, unknown>, deps: DocsDeps = defaultDeps): Promise<string> {
+  const url = new URL(endpoint);
   if (url.protocol !== "https:") throw new DocsError("Documentation servers must use https.");
   const addresses = await deps.resolve(url.hostname).catch(() => [] as string[]);
   if (!addresses.length || addresses.some(isNonPublicAddress)) throw new DocsError("The documentation server's address isn't allowed.");
@@ -115,8 +124,7 @@ export async function queryDocs(server: DocsServer, library: string, query: stri
   try {
     await call("initialize", { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "codaq-agent", version: "1.0.0" } });
     await call("notifications/initialized", {}, true).catch(() => null);
-    const args = Object.fromEntries(Object.entries(server.args).map(([k, v]) => [k, v === "$library" ? library : v === "$query" ? query : v]));
-    const text = resultText(await call("tools/call", { name: server.tool, arguments: args }));
+    const text = resultText(await call("tools/call", { name: tool, arguments: args }));
     return text.length > DOCS_MAX_BYTES ? `${text.slice(0, DOCS_MAX_BYTES)}\n…(truncated)` : text;
   } catch (e) {
     if (e instanceof DocsError) throw e;

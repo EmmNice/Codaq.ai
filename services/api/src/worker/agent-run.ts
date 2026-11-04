@@ -110,6 +110,7 @@ import { REVIEW_MODEL, reviewDesign, type DesignReview, REVIEW_PASS_SCORE } from
 import { detectVisualDefects, type VisualDefect } from "../agent/visual-defects.js";
 import { healFailures, judgeHeal, MAX_HEAL_DETECTIONS, type HealSnapshot } from "../agent/visual-heal.js";
 import { queryDocs } from "../agent/mcp-docs.js";
+import { involvesAws, readAwsDoc, searchAwsDocs } from "../agent/aws-docs.js";
 import { unfinishedFiles } from "../agent/write-checks.js";
 import { BUSINESS_FIELDS, BUSINESS_FILE, businessDetailsBrief, businessFileContent, looksLikeBusinessSite, readBusinessFile } from "@codaq/core";
 import { askBusinessDetails, type DetailsOutcome } from "../agent/business-ask.js";
@@ -973,6 +974,8 @@ export async function runToolAgent(
     const servers = (clipCfg?.docsServers ?? []).filter(Boolean);
     if (servers.length) ctx.docs = { servers: servers.map((d) => ({ id: d.id, label: d.label })), query: (id, library, q) => queryDocs(servers.find((d) => d.id === id)!, library, q) };
   }
+  // AWS docs: only for apps that use the user's own AWS, so other users never hear about AWS.
+  if (capability("awsDocs") && involvesAws(files, job.prompt)) ctx.awsDocs = { search: (q) => searchAwsDocs(q), read: (url, start) => readAwsDoc(url, start) };
 
   // The editor only ever sees a clean activity feed, never the model's raw text, code blocks or
   // tool JSON. The plan block is forwarded once so the checklist renders; everything else is a
@@ -991,7 +994,7 @@ export async function runToolAgent(
     run_command: "Running", start_server: "Starting the server", http_request: "Testing an endpoint", server_logs: "Reading server logs",
     check_build: "Checking the build", check_in_browser: "Opening it in a browser", prepare_deployment: "Checking deployment readiness", git_status: "Reviewing changes",
     find_images: "Choosing images", generate_image: "Creating an image", edit_image: "Editing an image", create_graphic: "Designing your graphic", create_logo: "Designing your logo", rename_file: "Renaming", look_at_page: "Looking at the page", ask_user: "Asking you", request_permission: "Asking for permission", provision_database: "Setting up your database", request_secret: "Asking for a key", add_module: "Adding a tested module", use_template: "Starting from a tested template",
-    web_search: "Searching the web", fetch_url: "Reading a web page", package_info: "Looking up a package",
+    web_search: "Searching the web", fetch_url: "Reading a web page", package_info: "Looking up a package", aws_docs: "Checking the AWS docs",
   };
   // The customer's timeline (shared by web and mobile): sent live and saved with the task.
   const timeline: TimelineItem[] = [];
