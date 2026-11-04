@@ -1,0 +1,35 @@
+{
+  "name": "@codaq/console",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Codaq Console: staff dashboard. Talks to the platform only through the Admin API, so it can be hosted anywhere.",
+  "scripts": {
+    "dev": "next dev -p 3001",
+    "build": "next build && node scripts/csp-hashes.mjs",
+    "start": "next start -p 3001",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@codaq/core": "0.1.0",
+    "@codaq/ui": "0.1.0",
+    "amazon-cognito-identity-js": "^6.3.22",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.61.0",
+    "next": "16.4.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwind-merge": "^3.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.3",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.4.2",
+    "tailwindcss": "^4.3.3",
+    "typescript": "5.9.3"
+  }
+}

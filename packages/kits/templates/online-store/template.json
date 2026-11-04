@@ -1,0 +1,18 @@
+{
+  "id": "online-store",
+  "version": "1.1.0",
+  "title": "Online store",
+  "summary": "Product catalogue with categories and search, cart, delivery zones, Bachs checkout or pay on delivery, order tracking by code and phone, WhatsApp/SMS order updates, and an owner dashboard (phone sign-in) for orders, stock and prices.",
+  "modules": ["mobile-web", "server-core", "payments", "auth-otp", "notifications"],
+  "keywords": {
+    "online store": 3, "online shop": 3, "e-commerce": 3, "ecommerce": 3, "storefront": 3, "sell my products": 3, "sell online": 3,
+    "shop": 1, "store": 1, "products": 1, "cart": 2, "checkout": 2, "boutique": 2, "catalogue": 1, "catalog": 1, "merch": 2, "fashion store": 3, "grocery store": 3, "supermarket": 2
+  },
+  "customize": [
+    "src/config.js: APP_NAME, CURRENCY, WHATSAPP (owner's number), DELIVERY_ZONES (names and fees in minor units).",
+    "src/data/catalog.js: the real categories and products (names, prices in minor units, stock). The server seeds these into the database on first start.",
+    "src/styles.css: --brand colour; src/pages/Home.jsx: hero text for the business.",
+    "Secrets (request_secret) when the owner is ready: BACHS_SECRET_KEY (sandbox key first) and BACHS_WEBHOOK_SECRET, OTP_SECRET, notification provider keys; ADMIN_PHONES with the owner's number."
+  ],
+  "demo": { "path": "/", "expectText": ["Add to cart"] }
+}

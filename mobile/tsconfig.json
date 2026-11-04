@@ -1,0 +1,14 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "paths": {
+      "@/*": ["./src/*"],
+      "@codaq/core": ["../packages/core/dist/index.d.ts"],
+      "@codaq/core/preview": ["../packages/core/dist/preview/build.d.ts"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"],
+  "exclude": ["node_modules", ".verify", "dist", "devicefarm", "android", "ios", "src/**/*.test.ts"]
+}

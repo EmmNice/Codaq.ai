@@ -1,0 +1,18 @@
+{
+  "id": "auth-otp",
+  "version": "1.0.0",
+  "title": "Phone sign-in with one-time codes",
+  "summary": "Phone OTP sign-in first, email code as the fallback: 6-digit codes from a CSPRNG stored as HMAC hashes, 5-minute expiry, 5 attempts, 60-second resend cooldown, hourly limits per number and per IP, single-use codes, hashed 30-day sessions, roles and server-side guards.",
+  "requires": ["server-core", "validation", "notifications", "mobile-web"],
+  "env": [
+    { "name": "OTP_SECRET", "secret": true, "description": "32+ random characters used to hash sign-in codes. Required in production." },
+    { "name": "ADMIN_PHONES", "secret": false, "description": "Phone numbers that sign in as admin, comma-separated (e.g. the owner)." },
+    { "name": "ADMIN_EMAILS", "secret": false, "description": "Emails that sign in as admin, comma-separated." },
+    { "name": "DEFAULT_COUNTRY", "secret": false, "description": "NG (default), GH, KE or ZA for local phone numbers." }
+  ],
+  "usage": [
+    "Server: import { registerAuthRoutes } from \"./auth/routes.js\"; registerAuthRoutes(app); guards from ./auth/sessions.js: requireUser, requireAdmin, requireRole(\"teacher\", \"admin\"), currentUser(req).",
+    "Put a guard on EVERY route that reads or changes private data: app.get(\"/api/admin/orders\", requireAdmin, handler). Check ownership in the handler too (an order belongs to req.user).",
+    "Browser: <SignIn onSignedIn={(user) => navigate(\"/account\")} /> from src/components/SignIn.jsx; useUser() and clearSession() from src/lib/session.js; signOut() from src/lib/auth.js. In demo mode call registerAuthDemo() from src/lib/auth-demo.js (code 123456)."
+  ]
+}

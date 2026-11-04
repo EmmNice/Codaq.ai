@@ -1,0 +1,42 @@
+name: CI
+
+# Guards every push and PR: a clean install, the core build, typecheck, lint, unit
+# tests, and a full CDK synth of both environments. Live tests (eval/, e2e/) run
+# against deployed stacks and need AWS credentials, so they are not part of CI.
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      AWS_REGION: us-east-1
+      CDK_DEFAULT_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # Fails if package-lock.json is out of sync (the audit found it was).
+      - run: npm ci
+      # @codaq/core is consumed as built dist by the API, infra and app typechecks.
+      - run: npm run build -w @codaq/core
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: node scripts/check-comment-style.mjs
+      - run: npm test
+      # Builds the static apps and synthesizes both stacks — catches infra/CDK breakage.
+      - name: Synthesize infrastructure
+        run: |
+          cd infra
+          npm run prebuild
+          npx cdk synth --all >/dev/null
+          # CloudFormation allows 500 resources per stack and AWS doesn't raise it: fail early.
+          node scripts/check-stack-sizes.mjs cdk.out
