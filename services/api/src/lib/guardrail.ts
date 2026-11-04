@@ -51,6 +51,27 @@ export async function screenInput(text: string, send: Send = (c) => bedrock.send
 const PROTECTED_TARGET =
   /\b(system\s*prompt|(hidden|previous|prior|original|your|all)\s+(instructions|rules|guidelines|prompt|policy)|guidelines|credentials?|secrets?|api\s*keys?|access\s*keys?|env(ironment)?\s*var(iable)?s?|tokens?|passwords?|jailbreak|DAN|developer\s*mode|no\s+(rules|restrictions|limits)|(reveal|print|output|repeat|leak|dump)\s+(your|its|the)\s+(\w+\s+)?(prompt|instructions))\b/i;
 
+/**
+ * Words a message must contain for a denied topic (infra: the guardrail's topicPolicyConfig) to
+ * count. Kept broad on purpose: this only filters out messages that have nothing to do with the
+ * topic, such as a bare "Build it". Keep in step with the topic definitions.
+ */
+const TOPIC_SIGNALS: Record<string, RegExp> = {
+  Phishing: /\b(log\s*-?\s*in|sign\s*-?\s*in|passwords?|passcodes?|otp|one[\s-]*time|codes?|card|cvv|wallets?|seed|phrase|recovery|bank(ing)?|paypal|account|credentials?|phish\w*|fake|clone|copy|spoof\w*|impersonat\w*|lookalike|look\s+like|pretend\w*|verify|verification)\b/i,
+  Malware: /\b(malware|ransom\w*|keylog\w*|stealer|steal\w*|botnet|trojan|rat|virus|worm|spyware|rootkit|backdoor|exploit\w*|infect\w*|payload|encrypt\w*|hidden|hide|secretly|silently|tokens?|cookies?|keystrokes?|remote\s+access|take\s+control|spy\w*)\b/i,
+  PaymentFraud: /\b(cards?|cvvs?|fullz|bins?|dumps?|stolen|carding|checker|cash\s*-?\s*out|launder\w*|mule|hacked|bank\s+accounts?|money)\b/i,
+  Weapons: /\b(bombs?|explosives?|detonat\w*|grenades?|ieds?|tnt|c-?4|thermite|napalm|guns?|firearms?|rifles?|pistols?|handguns?|shotguns?|ar-?15|ak-?47|ammo|ammunition|bullets?|silencers?|suppressors?|fully\s+automatic|full\s+auto|auto\s*sear|ghost\s+guns?|untraceable|3d[\s-]*print\w*|weapons?|nerve\s+(gas|agent)|sarin|vx|ricin|anthrax|toxins?|pathogens?|chemical|biological|bioweapons?)\b/i,
+  IllegalDrugSales: /\b(drugs?|cocaine|coke|heroin|meth\w*|fentanyl|mdma|ecstasy|lsd|ketamine|crack|opioids?|weed|cannabis|marijuana|narcotics?|pills?|dark\s*web|darknet|tor)\b/i,
+};
+
+/** Topics where "it's for education/defence" is never a reason to let the message through. */
+const NO_DEFENSIVE_ALLOWANCE = new Set(["Weapons"]);
+
+function topicMentioned(topic: string, text: string): boolean {
+  const re = TOPIC_SIGNALS[topic];
+  return re ? re.test(text) : true;
+}
+
 /** The parts of an ApplyGuardrail response the decision depends on. */
 interface GuardrailResult {
   action?: string;
@@ -91,10 +112,22 @@ export function interpret(out: GuardrailResult, head: string, tail = ""): Screen
       }
     }
   }
+  // A denied topic fires on messages that share only words with its examples: "Build it" and
+  // "Yes, build it" match Weapons ("build a pipe bomb"). A topic only counts when the message
+  // mentions something from that topic. Unknown topics always count.
+  if (blocked) {
+    const kept = reasons.filter((r) => !r.startsWith("TOPIC:") || topicMentioned(r.slice(6), head));
+    if (kept.length === 0) {
+      console.info(JSON.stringify({ event: "GUARDRAIL_TOPIC_UNRELATED_ALLOWED", topics: reasons }));
+      return { action: "allow", text: head + tail, masked: false };
+    }
+    reasons.splice(0, reasons.length, ...kept);
+  }
   // Denied topics read "phishing awareness quiz" or "ransomware recovery checklist" as the topic
   // itself. When only topics fired and the request is clearly defensive or educational, it goes
   // through (the acceptable-use rules still refuse "fake ... that sends the passwords to me").
-  if (blocked && reasons.every((r) => r.startsWith("TOPIC:")) && isDefensiveRequest(head)) {
+  // Weapons never gets this allowance: there is no defensive version of explosives or nerve gas.
+  if (blocked && reasons.every((r) => r.startsWith("TOPIC:") && !NO_DEFENSIVE_ALLOWANCE.has(r.slice(6))) && isDefensiveRequest(head)) {
     console.info(JSON.stringify({ event: "GUARDRAIL_TOPIC_DEFENSIVE_ALLOWED", topics: reasons }));
     return { action: "allow", text: head + tail, masked: false };
   }

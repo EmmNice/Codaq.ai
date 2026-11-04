@@ -17,7 +17,16 @@ describe("size check", () => {
       "Build a blog with an admin page for writing posts.",
       "make something nice",
       "Change the color theme to green.",
+      // Four small parts of one screen, not four modules.
+      "Create a kanban board with To do, Doing and Done columns, buttons to move cards between columns, saved in localStorage.",
+      "Make a todo app with add, edit, delete and filter by done.",
+      "A quiz app with 10 questions, a timer, a score and a results page.",
     ]) expect(estimateSize(p).large, p).toBe(false);
+  });
+
+  it("a system listing four modules is still large", () => {
+    expect(estimateSize("Build a CRM with contacts, deals, tasks and reports.").large).toBe(true);
+    expect(estimateSize("Build an inventory management system with products, suppliers, purchase orders and stock reports").large).toBe(true);
   });
 
   it("a school portal or ERP listing many modules is large; an existing big app getting one feature isn't", () => {

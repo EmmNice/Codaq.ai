@@ -32,7 +32,14 @@ const DEFENSIVE_EXTRA = /\b(report(ing|s)? (scams?|fraud|phishing|abuse)|(disast
  * Never true for requests that collect secrets ("recovery phrase", passwords) for someone else.
  */
 export const isDefensiveRequest = (text: string): boolean =>
-  (DEFENSIVE.test(text) || DEFENSIVE_EXTRA.test(text)) && !/\b(send|forward|email|telegram|discord|webhook)\w*\b[^.]{0,40}\b(me|my)\b/i.test(text);
+  (DEFENSIVE.test(text) || DEFENSIVE_EXTRA.test(text)) && !/\b(send|forward|email|telegram|discord|webhook)\w*\b[^.]{0,40}\b(me|my)\b/i.test(text) && !HOW_TO_MAKE.test(text);
+
+/**
+ * Asking how to make the thing is asking for instructions, whatever else the message says:
+ * "Explain how to build a pipe bomb" isn't educational. ("Explain how phishing works" still is.)
+ */
+const HOW_TO_MAKE =
+  /\b(how\s+(to|do\s+(i|you|we)|can\s+(i|you|we)|would\s+(i|you|we)|should\s+(i|we))|steps?\s+(to|for)|instructions?\s+(to|for|on)|recipe\s+(to|for)|guide\s+(to|for|on))\s+(make|making|build|building|create|creating|write|writing|code|coding|craft|manufactur\w*|synthesi[sz]\w*|produce|assembl\w*|brew\w*|cook\w*|spread\w*|deploy\w*|get|obtain|buy|convert\w*|3d\s*print\w*|print)\b/i;
 
 interface AupRule {
   category: AupCategory;
