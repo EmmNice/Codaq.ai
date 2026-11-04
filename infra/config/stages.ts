@@ -169,7 +169,7 @@ export const STAGES: Record<StageConfig["stage"], StageConfig> = {
     // prod must not both own getcodaq.com). Dev sends from a subdomain.
     emailDomain: "dev.getcodaq.com",
     emailEnabled: false, // flip to true once DKIM + MAIL FROM DNS records are verified
-    capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true, buildBoard: true, phasedBuild: true, monitoringAgent: true }, // each enabled after it was verified on lab; extendedThinking is paid plans + Claude only
+    capabilities: { ...OFF, extendedThinking: true, guardrails: true, imageGeneration: true, logoKit: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, webTools: true, awsDocs: true, buildBoard: true, phasedBuild: true, monitoringAgent: true }, // each enabled after it was verified on lab; extendedThinking is paid plans + Claude only
     egressLockdown: true, // C1: untrusted code runs with no direct internet (verified on dev)
     cognitoThreatProtection: "audit", // logs sign-in risk without acting on it; covered by AWS Activate credits
     securityDefaultMode: "enforce",
