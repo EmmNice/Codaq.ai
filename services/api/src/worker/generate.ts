@@ -156,6 +156,7 @@ export interface MonitoringJob {
 export { cancelKey } from "../lib/cancel.js";
 import { isCancelled } from "../lib/cancel.js";
 import { sharded } from "../lib/shards.js";
+import { getReservation, settleOrphan } from "../jobs/orphans.js";
 
 /** How many earlier turns the model sees. Enough for follow-ups, small enough to keep cost flat. */
 const HISTORY_TURNS = 4;
@@ -241,6 +242,14 @@ async function resumedPhaseJob(job: GenerateJob, plan: Parameters<typeof isPaidP
   return { ...job, phase: { run: nx.n, mode: st.mode ?? "ask" }, ...(st.draftPhase === nx.n && st.draftId ? { draftId: st.draftId } : {}) };
 }
 
+/** Settles a crashed task's reservation, if it still has one. Null when there was nothing to settle. */
+export async function releaseAfterCrash(job: Pick<GenerateJob, "sub" | "generationId">): Promise<{ balanceMicro: number } | null> {
+  const resv = await getReservation(job.sub, job.generationId);
+  if (!resv) return null;
+  const r = await settleOrphan(resv, "worker-error");
+  return { balanceMicro: r.balanceMicro };
+}
+
 async function fail(job: GenerateJob, code: string, message: string, balanceMicro?: number) {
   // A Monitoring Agent task that can't start records why on its incident.
   if (job.monitoring) await updateIncident(job.projectId, job.monitoring.incidentId, { status: "skipped", summary: message }).catch(() => undefined);
@@ -259,7 +268,16 @@ export async function main(job: GenerateJob, context?: { getRemainingTimeInMilli
     await run(job, deadline);
   } catch (e) {
     console.error("generation crashed", { generationId: job.generationId, e });
-    await fail(job, "INTERNAL", "Something went wrong. Any unused credit is returned automatically within 30 minutes.");
+    // The error is caught here, so Lambda's on-failure handler never runs. Settle the task now
+    // (charge only what was used) so its credit and its task slot come back straight away.
+    // Idempotent; the sweeper stays as the backstop if this fails too.
+    const settled = await releaseAfterCrash(job).catch((err) => (console.error("crash settle failed", { generationId: job.generationId, err }), null));
+    await fail(
+      job,
+      "INTERNAL",
+      settled ? "Something went wrong. You were only charged for the work completed; the rest is refunded." : "Something went wrong. Any unused credit is returned automatically within 30 minutes.",
+      settled?.balanceMicro,
+    );
   } finally {
     clearInterval(keepAlive);
   }

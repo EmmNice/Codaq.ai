@@ -46,7 +46,7 @@ const NEEDS_MS = { quick: 5 * 60_000, heavy: 13 * 60_000 };
 /** A run whose last update is older than this lost its worker (timeout, crash). */
 const STALE_MS = 20 * 60_000;
 
-interface RunState {
+export interface RunState {
   runId: string;
   trigger: Exclude<Trigger, "continue" | "tick"> | "schedule";
   suite: Exclude<RegressionSuite, "off">;
@@ -159,7 +159,22 @@ async function work(runId: string, context?: Context, existing?: Harness) {
   if (!run || run.status !== "running" || !run.harness) return { runId, status: run?.status ?? "missing" };
   run.invocations += 1;
   const h = existing ?? new Harness(stackName());
-  if (!existing) await h.resume(run.harness);
+  if (!existing) {
+    try {
+      await h.resume(run.harness);
+    } catch (e) {
+      const msg = (e as Error).message;
+      // Another live suite holds the test lock right now: try again on a later tick.
+      if (/holds the test-account lock/.test(msg)) {
+        run.note = "waiting for another live test suite to finish";
+        await save(run);
+        return { runId: run.runId, status: "waiting" };
+      }
+      // The test account is gone (another suite cleaned up after this run's lock lease ran out).
+      // Close the run, otherwise it stays "running" and every later run is skipped.
+      return abandon(run, h, `couldn't resume: ${msg.slice(0, 200)}`);
+    }
+  }
   const left = () => context?.getRemainingTimeInMillis() ?? Number.POSITIVE_INFINITY;
   const byId = new Map(CASES.map((c) => [c.id, c]));
 
@@ -211,6 +226,18 @@ async function work(runId: string, context?: Context, existing?: Harness) {
     await save(run);
   }
   return finish(run, h);
+}
+
+/** Ends a run that can't carry on. Keeps the results so far; cleans up whatever is left. */
+export async function abandon(run: RunState, h: Harness, why: string) {
+  run.status = "failed";
+  run.note = run.note ? `${run.note}; ${why}` : why;
+  run.inflight = undefined;
+  run.harness = undefined;
+  await save(run);
+  await h.teardown().catch((e) => console.warn("regression teardown failed", e));
+  console.warn(JSON.stringify({ job: "regression", runId: run.runId, status: "failed", note: run.note }));
+  return { runId: run.runId, status: "failed", note: run.note };
 }
 
 async function handOff(run: RunState) {
