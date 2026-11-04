@@ -58,5 +58,22 @@ export class JobAlarms extends NestedStack {
       alarm(`${fn}-job-errors`, metric(fn, "Errors", period), 1, `${label} failed. Logs: /aws/lambda/${resourceName(config, fn)}.`);
       alarm(`${fn}-job-throttles`, metric(fn, "Throttles", period), 1, `${label} was throttled and didn't run.`);
     }
+
+    // Account-wide Lambda concurrency. Every stage shares one account (and its 1,000 limit), so only
+    // prod creates this alarm. Normal peak is about 14; above 200 is most likely a runaway worker chain.
+    if (config.stage === "prod") {
+      const a = new cw.Alarm(this, "account-lambda-concurrency", {
+        alarmName: resourceName(config, "account-lambda-concurrency"),
+        alarmDescription: "Lambda concurrency across the whole account is above 200 (normal peak is about 14). Possible runaway loop: check the codaq-*-worker functions.",
+        metric: new cw.Metric({ namespace: "AWS/Lambda", metricName: "ConcurrentExecutions", period: Duration.minutes(1), statistic: "Maximum" }),
+        threshold: 200,
+        evaluationPeriods: 3,
+        datapointsToAlarm: 2,
+        treatMissingData: cw.TreatMissingData.NOT_BREACHING,
+        comparisonOperator: cw.ComparisonOperator.GREATER_THAN_THRESHOLD,
+      });
+      a.addAlarmAction(action);
+      a.addOkAction(action);
+    }
   }
 }
