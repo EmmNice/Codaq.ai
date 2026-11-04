@@ -107,6 +107,8 @@ export interface Capabilities {
   visualHeal: boolean;
   /** component_docs tool: component-library docs from staff-allowlisted MCP servers (platform settings). */
   componentDocs: boolean;
+  /** aws_docs tool: search and read the public AWS docs, offered only for apps that use the user's own AWS. */
+  awsDocs: boolean;
   /** web_search (Bedrock web grounding, billed), fetch_url and package_info tools for the building agent. */
   webTools: boolean;
   /**
@@ -141,8 +143,8 @@ export interface Capabilities {
   monitoringAgent: boolean;
 }
 
-const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, webTools: false, safeDrafts: false, liveEdits: false, livePreview: false, buildBoard: false, phasedBuild: false, strictWrites: false, askBusinessDetails: false, monitoringAgent: false };
-const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, webTools: true, safeDrafts: true, liveEdits: true, livePreview: true, buildBoard: true, phasedBuild: true, strictWrites: true, askBusinessDetails: true, monitoringAgent: true };
+const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, awsDocs: false, webTools: false, safeDrafts: false, liveEdits: false, livePreview: false, buildBoard: false, phasedBuild: false, strictWrites: false, askBusinessDetails: false, monitoringAgent: false };
+const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, awsDocs: true, webTools: true, safeDrafts: true, liveEdits: true, livePreview: true, buildBoard: true, phasedBuild: true, strictWrites: true, askBusinessDetails: true, monitoringAgent: true };
 
 export const STAGES: Record<StageConfig["stage"], StageConfig> = {
   dev: {

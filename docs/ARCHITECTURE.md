@@ -144,6 +144,13 @@ workspace (`agent/sandbox.ts`).
   HTTPS only, every resolved address must be public (checked in the socket's own DNS lookup),
   redirects re-checked, 10 s and 2 MB per page. Web content is treated as data, never as
   instructions.
+- **AWS docs** (capability `awsDocs`, `agent/aws-docs.ts`): `aws_docs` searches and reads the
+  official AWS documentation through AWS's public documentation server
+  (`knowledge-mcp.global.api.aws`). The server needs no credentials and can't reach any AWS
+  account. The tool is offered only when the request or the project's dependencies involve AWS
+  (AWS SDK, Amplify, CDK, boto3), so users who don't use AWS never hear about it. Same
+  guardrails as `component_docs`; pages are read only from AWS documentation sites; 6 lookups
+  per task; free (no credit charged).
 - **Scope:** "don't change the app" makes a task read-only; naming a docs file to write (README,
   `docs/`) limits writes to notes and docs (`agent/scope.ts`).
 

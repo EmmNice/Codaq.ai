@@ -154,6 +154,7 @@ export type Capability =
   | "figmaImport"
   | "visualHeal"
   | "componentDocs"
+  | "awsDocs"
   | "safeDrafts"
   | "liveEdits"
   | "livePreview"
