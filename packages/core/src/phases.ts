@@ -45,7 +45,10 @@ export function estimateSize(prompt: string, existingFiles = 0): RequestSize {
   const modules = [...new Set(listedFeatures(prompt))];
   const product = modules.filter((m) => !FOUNDATION.test(m)).length;
   const estimatedFiles = 4 + product * 3 + (modules.length - product) * 2 + (SYSTEMISH.test(prompt) ? 4 : 0);
-  const big = modules.length > 4 || (SYSTEMISH.test(prompt) && WHOLE.test(prompt) && modules.length >= 4) || (estimatedFiles > 15 && product >= 4);
+  // Four listed items alone isn't large: "a kanban board with To do, Doing and Done columns, saved
+  // in localStorage" or "a quiz with questions, a timer, a score and results" is one screen. Four
+  // modules only count as large for a system (a CRM, a portal, a management app).
+  const big = modules.length > 4 || (SYSTEMISH.test(prompt) && modules.length >= 4 && (WHOLE.test(prompt) || (estimatedFiles > 15 && product >= 4)));
   // An existing app getting one more feature is a change, not a new large project.
   const large = big && existingFiles < 40;
   return { modules, estimatedFiles, large, reason: large ? `${modules.length} features (${modules.join(", ")}), about ${estimatedFiles} files` : `${modules.length} feature(s)` };
