@@ -7,7 +7,7 @@
  */
 import { ConverseCommand, type ContentBlock, type ConverseCommandOutput } from "@aws-sdk/client-bedrock-runtime";
 import { computeCharge, getModel, type MarkupRate } from "@codaq/core";
-import { bedrock } from "../lib/bedrock.js";
+import { converse as callModel } from "../llm/converse.js";
 
 export const LOGO_MODEL = "claude-sonnet-4-6" as const;
 /** A kit passes at or above this score with no listed problems. */
@@ -116,7 +116,7 @@ function json<T>(text: string): T | null {
 
 export async function createLogoKit(brief: LogoBrief, deps: LogoDeps): Promise<LogoKit> {
   const model = getModel(LOGO_MODEL);
-  const call = deps.converse ?? ((input) => bedrock.send(new ConverseCommand(input)));
+  const call = deps.converse ?? ((input) => callModel(input!, { purpose: "logo" }));
   const usage = { calls: 0, inputTokens: 0, outputTokens: 0, rawMicro: 0, chargeMicro: 0 };
   const meter = (res: ConverseCommandOutput) => {
     const u = { inputTokens: res.usage?.inputTokens ?? 0, outputTokens: res.usage?.outputTokens ?? 0 };

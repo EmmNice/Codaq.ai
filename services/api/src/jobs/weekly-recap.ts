@@ -9,13 +9,13 @@
  * Manual run for one person (no email): invoke with { only: "<sub>", dryRun: true }.
  */
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
-import { ConverseCommand } from "@aws-sdk/client-bedrock-runtime";
 import { computeCharge, getModel, mayEmail, weeklyRecap, type ActivityKind } from "@codaq/core";
 import { activeUsers, activitySince, type ActivityItem } from "../lib/activity.js";
-import { bedrock } from "../lib/bedrock.js";
 import { emailLinks, sendEmail } from "../lib/email.js";
 import { addStats, getProfile } from "../lib/ledger.js";
 import { notify } from "../lib/notifications.js";
+import { flag } from "../llm/config.js";
+import { converse as callModel } from "../llm/converse.js";
 
 const MODEL = "claude-haiku-4-5" as const;
 const lambda = new LambdaClient({});
@@ -85,15 +85,16 @@ export async function buildRecap(sub: string, now = Date.now()): Promise<{ highl
   const items = await activitySince(sub, from);
   if (!items.length) return null;
   const week = describeWeek(items);
-  const model = getModel(MODEL);
+  const model = getModel(flag("claudeSmallJobs") ? "claude-haiku-5-5" : MODEL);
   try {
-    const res = await bedrock.send(
-      new ConverseCommand({
+    const res = await callModel(
+      {
         modelId: model.bedrockModelId,
         system: [{ text: SYSTEM_PROMPT }],
         messages: [{ role: "user", content: [{ text: `This week's activity:\n\n${week.text}` }] }],
         inferenceConfig: { maxTokens: 400, temperature: 0.3 },
-      }),
+      },
+      { purpose: "recap" },
     );
     const text = (res.output?.message?.content ?? []).map((b) => ("text" in b ? b.text : "")).join("");
     const usage = { inputTokens: res.usage?.inputTokens ?? 0, outputTokens: res.usage?.outputTokens ?? 0 };

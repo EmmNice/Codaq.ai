@@ -174,14 +174,14 @@ export function heuristicIntent(
 // as soon as access arrives; until then the 4.x models run, exactly as before.
 const AUTO_MODELS: Record<Mode, Record<Complexity, ModelId[]>> = {
   chat: {
-    light: ["claude-haiku-4-5", "nova-pro"],
-    standard: ["claude-haiku-4-5", "nova-pro"],
-    heavy: ["claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6", "nova-pro"],
+    light: ["claude-haiku-5-5", "claude-haiku-4-5", "nova-pro"],
+    standard: ["claude-haiku-5-5", "claude-haiku-4-5", "nova-pro"],
+    heavy: ["claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6", "nova-pro"],
   },
   agent: {
-    light: ["claude-haiku-4-5", "claude-sonnet-4-6"],
-    standard: ["claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
-    heavy: ["claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
+    light: ["claude-haiku-5-5", "claude-haiku-4-5", "claude-sonnet-4-6"],
+    standard: ["claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
+    heavy: ["claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-6", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
   },
 };
 

@@ -21,7 +21,6 @@ import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { computeChargeDetailed, getModel, PLANS, purchasedCreditKept, toUsd, type PlanId } from "@codaq/core";
 import { CONFIDENTIAL_SUPPLIERS } from "../agent/confidential.js";
-import { bedrock } from "../lib/bedrock.js";
 import { ddb, isConditionalFailure, nowIso, ttlIn } from "../lib/db.js";
 import { capability, env } from "../lib/env.js";
 import { HttpError } from "../lib/http.js";
@@ -37,6 +36,7 @@ import { projectDetail } from "./platform.js";
 import { userDetail } from "./users.js";
 import { staffAudit } from "./common.js";
 import type { Staff } from "./rbac.js";
+import { converse as callModel } from "../llm/converse.js";
 
 export const SUPPORT_AGENT_MODEL = "claude-sonnet-4-6";
 const MAX_MODEL_CALLS = 12;
@@ -304,7 +304,7 @@ export async function runInvestigation(job: { ticketId: string; staff: Pick<Staf
   const startedAt = run.startedAt;
   const steps: string[] = [];
   const model = getModel(SUPPORT_AGENT_MODEL);
-  const converse = deps.converse ?? ((input) => bedrock.send(new ConverseCommand(input)));
+  const converse = deps.converse ?? ((input) => callModel(input!, { purpose: "support-agent" }));
   let raw = 0;
   try {
     const t = await getTicket(ticketId);

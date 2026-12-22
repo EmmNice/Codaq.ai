@@ -32,6 +32,8 @@ export type ModelId =
   | "gpt-oss-120b"
   | "nova-micro"
   // Awaiting AWS access
+  | "claude-opus-5-6"
+  | "claude-sonnet-5-6"
   | "claude-opus-5-5"
   | "claude-sonnet-5-5"
   | "claude-fable-5-1"
@@ -52,6 +54,11 @@ export interface ModelPricing {
   input: NanoUsd;
   /** nano-USD per output token */
   output: NanoUsd;
+  /** Cache prices where they differ from the usual 0.1x (read) and 1.25x (write) of input. */
+  cacheRead?: NanoUsd;
+  cacheWrite?: NanoUsd;
+  /** Rates for a single request whose whole prompt is longer than `above` tokens. */
+  long?: { above: number; input: NanoUsd; output: NanoUsd; cacheRead?: NanoUsd; cacheWrite?: NanoUsd };
 }
 
 export interface ModelSpec {
@@ -137,6 +144,28 @@ export const MODELS: Record<ModelId, ModelSpec> = (<Record<ModelId, Omit<ModelSp
     contextWindow: 128_000,
     selectable: true,
     description: "OpenAI's open-weight model: quick answers and planning at a low cost.",
+  },
+  "claude-opus-5-6": {
+    id: "claude-opus-5-6",
+    label: "Claude Opus 5.6",
+    provider: "Anthropic",
+    tier: "frontier",
+    maxOutputTokens: 16_000,
+    contextWindow: 200_000,
+    selectable: true,
+    access: "pending",
+    description: "Anthropic's Opus 5.6: for hard, large builds.",
+  },
+  "claude-sonnet-5-6": {
+    id: "claude-sonnet-5-6",
+    label: "Claude Sonnet 5.6",
+    provider: "Anthropic",
+    tier: "balanced",
+    maxOutputTokens: 16_000,
+    contextWindow: 200_000,
+    selectable: true,
+    access: "pending",
+    description: "Anthropic's Sonnet 5.6: the everyday builder.",
   },
   "claude-opus-5-5": {
     id: "claude-opus-5-5",

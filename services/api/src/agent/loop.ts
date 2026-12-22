@@ -542,6 +542,9 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       await deps.onEvent({ kind: "text", text });
     } else if (!callsTools && !/<summary>/.test(finalText)) finalText = "";
 
+    // A declined request must not pass as a finished task.
+    if (res.stopReason === "content_filtered") return done("model_error", "The model declined this request. Try rephrasing it.");
+
     const uses = content.filter((b): b is ContentBlock.ToolUseMember => "toolUse" in b && Boolean(b.toolUse));
     if (res.stopReason === "tool_use" && uses.length) {
       const results: ContentBlock[] = [];

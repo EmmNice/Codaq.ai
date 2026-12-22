@@ -7,13 +7,13 @@
  * entitlements.ts gives it) only after a call succeeds, and disappears again if access is lost.
  */
 import { BedrockClient, ListFoundationModelsCommand } from "@aws-sdk/client-bedrock";
-import { ConverseCommand } from "@aws-sdk/client-bedrock-runtime";
 import { GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
 import { MODELS, PENDING_MODELS } from "@codaq/core";
 import { audit } from "./audit.js";
 import { bedrock } from "./bedrock.js";
 import { ddb, nowIso } from "./db.js";
 import { env } from "./env.js";
+import { converse as callModel } from "../llm/converse.js";
 
 export const MODEL_ACCESS_KEY = { PK: "CONFIG", SK: "MODEL_ACCESS" } as const;
 const CACHE_MS = 60_000;
@@ -94,8 +94,8 @@ const NO_ACCESS = new Set(["AccessDeniedException", "ValidationException", "Reso
 
 async function probe(bedrockModelId: string): Promise<{ ok: boolean; error?: string; transient?: boolean }> {
   try {
-    await bedrock.send(
-      new ConverseCommand({ modelId: bedrockModelId, messages: [{ role: "user", content: [{ text: "Reply with OK." }] }], inferenceConfig: { maxTokens: 16 } }),
+    await callModel(
+      { modelId: bedrockModelId, messages: [{ role: "user", content: [{ text: "Reply with OK." }] }], inferenceConfig: { maxTokens: 16 } }, { purpose: "model-access" },
       { abortSignal: AbortSignal.timeout(20_000) },
     );
     return { ok: true };

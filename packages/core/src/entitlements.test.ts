@@ -36,7 +36,7 @@ describe("newer models once AWS enables them", () => {
     expect(autoModelFor("SCALE", "agent", "heavy")).toBe("claude-sonnet-4-6");
     expect(autoModelFor("TEAM", "agent", "heavy", ["claude-opus-5-5"])).toBe("claude-opus-5-5");
     expect(autoModelFor("SCALE", "agent", "standard", ALL_PENDING)).toBe("claude-sonnet-4-6");
-    expect(autoModelFor("TEAM", "agent", "standard", ALL_PENDING)).toBe("claude-sonnet-5-5");
+    expect(autoModelFor("TEAM", "agent", "standard", ALL_PENDING)).toBe("claude-sonnet-5-6");
     expect(autoModelFor("PRO", "agent", "heavy", ALL_PENDING)).toBe("claude-sonnet-4-6");
   });
   it("a pending model can't be requested before access arrives", () => {

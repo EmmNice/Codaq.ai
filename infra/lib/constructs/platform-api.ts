@@ -322,6 +322,12 @@ export class PlatformApi extends Construct {
     // push_to_repo refreshes the owner's GitHub/GitLab sign-in (encrypt) with the app secret.
     props.userSecretsKey.grantEncryptDecrypt(worker);
     props.appSecret.grantRead(worker);
+    // Functions that call a model read the Anthropic key from the app secret (anthropicApi capability).
+    for (const f of [app, recap, assistant]) {
+      props.appSecret.grantRead(f);
+      f.addEnvironment("APP_SECRET_ARN", props.appSecret.secretArn);
+    }
+
     // Never retry async generations: a retry would re-run (and re-bill) a model call.
     // A worker stopped by its timeout (or a crash outside its own error handling) can't report
     // anything itself: the failure handler settles its reservation and tells the user.
@@ -533,6 +539,8 @@ export class PlatformApi extends Construct {
 
     // ── Maintenance: settle orphaned reservations, prune expired IP blocks ───
     const sweeper = fn("Sweeper", "jobs/sweeper.ts", "main", { timeout: Duration.minutes(5) }).addEnvironments(props.wafEnvironment);
+    props.appSecret.grantRead(sweeper);
+    sweeper.addEnvironment("APP_SECRET_ARN", props.appSecret.secretArn);
     if (props.wafPolicy) sweeper.addToRolePolicy(props.wafPolicy);
     new events.Rule(this, "SweepSchedule", {
       schedule: events.Schedule.rate(Duration.minutes(10)),

@@ -471,6 +471,10 @@ export const BUILD_BOARD_RULES = `
   couldn't test), then **Limitations** (what doesn't work yet or was skipped). The platform lists the
   checks that ran and their results itself, so don't repeat them.`;
 
+/** Newer Claude models refuse to write their reasoning out in tags; it arrives as thinking blocks. */
+const THINKING_TAGS = /- When you weigh a decision[\s\S]*?as your reasoning\.\n/;
+
 export function toolAgentSystemPrompt(opts: { verifiedFinish: boolean; designSystem?: boolean; webTools?: boolean; buildBoard?: boolean; strictWrites?: boolean }): string {
-  return TOOL_AGENT_SYSTEM_PROMPT + (opts.verifiedFinish ? VERIFIED_FINISH_RULES : "") + (opts.designSystem ? DESIGN_SYSTEM_RULES : "") + (opts.webTools ? WEB_TOOLS_RULES : "") + (opts.buildBoard ? BUILD_BOARD_RULES : "") + (opts.strictWrites ? STRICT_WRITE_RULES : "");
+  const direct = (process.env.CODAQ_CAPABILITIES ?? "").split(",").includes("anthropicApi");
+  return (direct ? TOOL_AGENT_SYSTEM_PROMPT.replace(THINKING_TAGS, "") : TOOL_AGENT_SYSTEM_PROMPT) + (opts.verifiedFinish ? VERIFIED_FINISH_RULES : "") + (opts.designSystem ? DESIGN_SYSTEM_RULES : "") + (opts.webTools ? WEB_TOOLS_RULES : "") + (opts.buildBoard ? BUILD_BOARD_RULES : "") + (opts.strictWrites ? STRICT_WRITE_RULES : "");
 }

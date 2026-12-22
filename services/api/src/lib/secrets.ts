@@ -10,6 +10,8 @@ export interface AppSecret {
   signupHmacKey: string;
   /** Bachs secret API key (sk_live_… / sk_sandbox_…; the prefix picks the environment). */
   bachsSecretKey?: string;
+  /** Anthropic API key, one per stage. Used when the anthropicApi capability is on. */
+  anthropicApiKey?: string;
   /** Signing secret of Codaq's Bachs webhook endpoint (scripts/bachs-webhook.ts sets it). */
   bachsWebhookSecret?: string;
   githubClientId?: string;

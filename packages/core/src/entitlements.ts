@@ -24,6 +24,8 @@ export const MODEL_MIN_PLAN: Record<ModelId, PlanId> = {
   "claude-sonnet-4-6": "PAYG",
   "claude-haiku-4-5": "PAYG",
   "claude-opus-4-6": "TEAM",
+  "claude-opus-5-6": "TEAM",
+  "claude-sonnet-5-6": "TEAM",
   "claude-opus-5-5": "TEAM",
   "claude-sonnet-5-5": "TEAM",
   "claude-fable-5-1": "TEAM",

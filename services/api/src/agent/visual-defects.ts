@@ -8,11 +8,11 @@
  * The model is the configured vision reviewer (REVIEW_MODEL, Claude Sonnet via Converse image
  * blocks), charged at the task's rate like the design review.
  */
-import { ConverseCommand, type ContentBlock } from "@aws-sdk/client-bedrock-runtime";
+import { type ContentBlock } from "@aws-sdk/client-bedrock-runtime";
 import { computeCharge, getModel, type MarkupRate } from "@codaq/core";
 import { z } from "zod";
-import { bedrock } from "../lib/bedrock.js";
 import { REVIEW_MODEL } from "./design-review.js";
+import { converse as callModel } from "../llm/converse.js";
 
 export const DEFECT_KINDS = ["misalignment", "text_wrap", "text_clipped", "overlap", "cut_off", "contrast", "overflow"] as const;
 export type DefectKind = (typeof DEFECT_KINDS)[number];
@@ -80,8 +80,8 @@ export function parseDefects(text: string): VisualDefect[] | null {
 export async function detectVisualDefects(input: { desktopPng: string; mobilePng?: string | null; pageText?: string; rate?: MarkupRate }): Promise<DefectReport | null> {
   const model = getModel(REVIEW_MODEL);
   const img = (b64: string): ContentBlock => ({ image: { format: "png", source: { bytes: Buffer.from(b64, "base64") } } }) as ContentBlock;
-  const res = await bedrock.send(
-    new ConverseCommand({
+  const res = await callModel(
+    {
       modelId: model.bedrockModelId,
       system: [{ text: PROMPT }],
       messages: [
@@ -97,7 +97,8 @@ export async function detectVisualDefects(input: { desktopPng: string; mobilePng
         },
       ],
       inferenceConfig: { maxTokens: 600, temperature: 0 },
-    }),
+    },
+    { purpose: "visual-defects" },
   );
   const text = (res.output?.message?.content ?? []).map((b) => ("text" in b ? b.text : "")).join("");
   const defects = parseDefects(text);

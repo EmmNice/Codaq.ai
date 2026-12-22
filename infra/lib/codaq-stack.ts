@@ -304,6 +304,8 @@ export class CodaqStack extends Stack {
         resources: ["arn:aws:bedrock:*::foundation-model/*", `arn:aws:bedrock:${bedrockProfileRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/us.*`, `arn:aws:bedrock:${bedrockProfileRegionOf(props.config)}:${Aws.ACCOUNT_ID}:inference-profile/global.*`],
       }),
     );
+    data.appSecret.grantRead(modelAccess);
+    modelAccess.addEnvironment("APP_SECRET_ARN", data.appSecret.secretArn);
     new events.Rule(this, "ModelAccessSchedule", { schedule: events.Schedule.rate(Duration.hours(1)), targets: [new targets.LambdaFunction(modelAccess, { retryAttempts: 1 })] });
 
     web.deploy(path.join(REPO_ROOT, "apps/web/out"), {

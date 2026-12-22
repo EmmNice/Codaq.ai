@@ -141,10 +141,18 @@ export interface Capabilities {
   askBusinessDetails: boolean;
   /** Monitoring Agent: fixes errors in published apps and emails the owner (paid plans). */
   monitoringAgent: boolean;
+  /** Call Claude through Anthropic's API (key: anthropicApiKey in the app secret) instead of Bedrock. */
+  anthropicApi: boolean;
+  /** Router and weekly recap use Claude Haiku 5.5. */
+  claudeSmallJobs: boolean;
+  /** Free plan runs on Claude Haiku 5.5. */
+  claudeFreePlan: boolean;
+  /** Claude Agent SDK "big build" mode for Team and Codaq Max. */
+  sdkBigBuild: boolean;
 }
 
-const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, awsDocs: false, webTools: false, safeDrafts: false, liveEdits: false, livePreview: false, buildBoard: false, phasedBuild: false, strictWrites: false, askBusinessDetails: false, monitoringAgent: false };
-const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, awsDocs: true, webTools: true, safeDrafts: true, liveEdits: true, livePreview: true, buildBoard: true, phasedBuild: true, strictWrites: true, askBusinessDetails: true, monitoringAgent: true };
+const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, awsDocs: false, webTools: false, safeDrafts: false, liveEdits: false, livePreview: false, buildBoard: false, phasedBuild: false, strictWrites: false, askBusinessDetails: false, monitoringAgent: false, anthropicApi: false, claudeSmallJobs: false, claudeFreePlan: false, sdkBigBuild: false };
+const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, awsDocs: true, webTools: true, safeDrafts: true, liveEdits: true, livePreview: true, buildBoard: true, phasedBuild: true, strictWrites: true, askBusinessDetails: true, monitoringAgent: true, anthropicApi: false, claudeSmallJobs: false, claudeFreePlan: false, sdkBigBuild: false };
 
 export const STAGES: Record<StageConfig["stage"], StageConfig> = {
   dev: {
