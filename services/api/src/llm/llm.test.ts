@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { bedrockProvider, fromBedrockBlock, toConverseInput, toModelError } from "./bedrock.js";
-import { generate, setUsageRecorder, stream, type ModelRequest, type UsageRecord } from "./index.js";
+import { byokModelProvider, generate, setUsageRecorder, stream, type ModelRequest, type UsageRecord } from "./index.js";
 
 const model = { id: "claude-sonnet-4-6", bedrockModelId: "us.anthropic.claude-sonnet-4-6" };
 const ask: ModelRequest = { model, purpose: "test", messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }], maxTokens: 100 };
@@ -11,7 +11,10 @@ function capture() {
   setUsageRecorder((r) => records.push(r));
   return records;
 }
-afterEach(() => setUsageRecorder());
+afterEach(() => {
+  setUsageRecorder();
+  vi.unstubAllGlobals();
+});
 
 describe("Converse request (same shapes the current callers send)", () => {
   it("plain call with no tools sends nothing extra", () => {
@@ -101,5 +104,22 @@ describe("generate and stream", () => {
     }
     for await (const _ev of await stream(ask, bedrockProvider({ send: async () => ({ stream: chunks() }) }))) break;
     expect(records).toEqual([{ provider: "bedrock", model: model.id, purpose: "test", ok: true }]);
+  });
+});
+
+describe("customer's own key", () => {
+  it("never sends the Codaq model id or thinking, and replays the reply as a stream", async () => {
+    const records = capture();
+    let body: any;
+    vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+      body = JSON.parse(init.body);
+      return new Response(JSON.stringify({ content: [{ type: "text", text: "yo" }], stop_reason: "end_turn", usage: { input_tokens: 4, output_tokens: 1 } }), { status: 200 });
+    });
+    const seen = [];
+    for await (const ev of await stream({ ...ask, thinking: { budgetTokens: 4000 } }, byokModelProvider({ provider: "anthropic", apiKey: "test-key", model: "their-model" }))) seen.push(ev);
+    expect(body.model).toBe("their-model");
+    expect(body.thinking).toBeUndefined();
+    expect(seen[0]).toEqual({ type: "text", text: "yo" });
+    expect(records).toMatchObject([{ provider: "byok", ok: true }]);
   });
 });

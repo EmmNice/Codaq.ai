@@ -1,4 +1,4 @@
-import { byokConverse, byokStream } from "../lib/byok-providers.js";
+import { byokConverse } from "../lib/byok-providers.js";
 import { fromBedrockBlock, toConverseInput } from "./bedrock.js";
 import type { ModelResponse, Provider, StopReason, StreamEvent } from "./types.js";
 
@@ -27,14 +27,14 @@ export function byokModelProvider(creds: Creds): Provider {
         ...(res.usage ? { usage: usage(res.usage) } : {}),
       };
     },
+    /** The customer's provider is called without streaming; the reply is replayed as one chunk. */
     async stream(r) {
-      const replay = byokStream(await call(r));
+      const res = await this.generate(r);
+      const text = res.content.map((c) => (c.type === "text" ? c.text : "")).join("");
       return (async function* (): AsyncIterable<StreamEvent> {
-        for await (const ev of replay.stream ?? []) {
-          if (ev.contentBlockDelta?.delta?.text) yield { type: "text", text: ev.contentBlockDelta.delta.text };
-          if (ev.messageStop) yield { type: "stop", stopReason: stop(ev.messageStop.stopReason) };
-          if (ev.metadata?.usage) yield { type: "usage", usage: usage(ev.metadata.usage) };
-        }
+        if (text) yield { type: "text", text };
+        yield { type: "stop", stopReason: res.stopReason };
+        if (res.usage) yield { type: "usage", usage: res.usage };
       })();
     },
   };
