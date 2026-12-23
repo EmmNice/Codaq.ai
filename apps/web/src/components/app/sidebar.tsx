@@ -3,32 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ChevronDown,
-  CreditCard,
-  Gift,
-  Download,
-  FileText,
-  MoreHorizontal,
-  Users,
-  Layers,
-  LifeBuoy,
-  Library,
-  LogOut,
-  Monitor,
-  Moon,
-  Sun,
-  Menu,
-  PanelLeftClose,
-  Pin,
-  PinOff,
-  Plus,
-  Rocket,
-  Search,
-  Settings,
-  Sparkles,
-  X,
-} from "lucide-react";
+import { ChevronDown, CreditCard, Gift, Download, FileText, MoreHorizontal, Users, Layers, LifeBuoy, Library, LogOut, Monitor, Moon, Sun, Menu, PanelLeftClose, Pin, PinOff, Plus, Rocket, Search, Settings, X, CircleArrowUp } from "lucide-react";
 import { formatUsd, PLANS } from "@codaq/core";
 import { cn, LogoMark } from "@codaq/ui";
 import { NotificationBell } from "./notification-bell";
@@ -339,7 +314,7 @@ function SidebarContent({ onClose, onCollapse, onNew }: { onClose: () => void; o
             <span className="block text-xs text-slate">{me.plan === "FREE" ? "Unlock more credits" : `${formatUsd(me.balanceMicro)} credit left`}</span>
           </span>
           <span className="flex size-8 items-center justify-center rounded-lg bg-pink text-white">
-            <Sparkles className="size-4" />
+            <CircleArrowUp className="size-4" />
           </span>
         </Link>
         <AccountMenu onNavigate={onClose} />

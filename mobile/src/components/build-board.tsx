@@ -4,7 +4,7 @@
  * and thumbs: big tap targets, everything wraps (nothing is cut off), details open on tap.
  */
 import { formatDuration, plainNow, retryLabel, stepDigest, type BuildBoard, type BuildEvent, type BuildEventStatus, type PlanStep } from "@codaq/core";
-import { ArrowDown, ArrowUp, Ban, Check, ChevronRight, Circle, ClipboardList, Eye, FilePen, Flag, Globe, Lightbulb, Minus, Pause, Pencil, Play, Plus, RotateCcw, Rocket, ShieldAlert, Square, SquareTerminal, Trash2, TriangleAlert, Webhook, X } from "lucide-react-native";
+import { ArrowDown, ArrowUp, Ban, Check, ChevronRight, Circle, Eye, FilePen, Flag, Globe, Lightbulb, Minus, Pause, Pencil, Play, Plus, RotateCcw, Rocket, ShieldAlert, Square, SquareTerminal, Trash2, TriangleAlert, Webhook, X } from "lucide-react-native";
 import { useEffect, useState, type ReactNode } from "react";
 import { ActivityIndicator, Image, Pressable, TextInput, View } from "react-native";
 import { radius, useTheme } from "@/lib/theme";
@@ -25,11 +25,10 @@ export interface BoardHandlers {
   onContinue?: () => void;
 }
 
-const STATUS_LABEL: Record<BuildEventStatus, string> = { pending: "Not started", running: "In progress", done: "Done", failed: "Failed", skipped: "Skipped", awaiting_approval: "Waiting for you" };
 
 function StatusIcon({ status, size = 14 }: { status: BuildEventStatus; size?: number }) {
   const t = useTheme();
-  if (status === "running") return <ActivityIndicator size="small" color={t.pink} accessibilityLabel="Running" style={{ width: size, height: size, transform: [{ scale: 0.7 }] }} />;
+  if (status === "running") return <ActivityIndicator size="small" color={t.slate2} accessibilityLabel="Running" style={{ width: size, height: size, transform: [{ scale: 0.7 }] }} />;
   if (status === "done") return <Check size={size} color={t.success} accessibilityLabel="Done" />;
   if (status === "failed") return <X size={size} color={t.danger} accessibilityLabel="Failed" />;
   if (status === "skipped") return <Minus size={size} color={t.slate} accessibilityLabel="Skipped" />;
@@ -50,26 +49,12 @@ export function BuildBoardView({ board, handlers }: { board: BuildBoard; handler
   const looseShown = loose.filter((e) => (e.type === "approval_request" && e.status === "awaiting_approval") || (e === lastLooseError && !loose.some((x) => x.timestamp > e.timestamp && x.status === "done" && x.type !== "thinking")));
   return (
     <View style={{ gap: 10 }} testID="build-board">
-      {board.plan.length ? <PlanPanel board={board} onChange={handlers.live ? handlers.onPlanChange : undefined} /> : null}
-      <Pressable onPress={() => setDetailed((v) => !v)} accessibilityRole="button" accessibilityState={{ selected: detailed }} hitSlop={8} testID="board-details-toggle" style={{ alignSelf: "flex-end", paddingHorizontal: 8, paddingVertical: 4 }}>
-        <Text tone="slate" style={{ fontSize: 12 }}>{detailed ? "Hide details" : "Show details"}</Text>
-      </Pressable>
+      {board.plan.length ? <PlanPanel board={board} handlers={handlers} detailed={detailed} onToggleDetails={() => setDetailed((v) => !v)} /> : null}
       {detailed
         ? board.groups.map((g, i) => (
             <StepGroup key={g.step?.id ?? `loose-${i}`} step={g.step} index={g.step ? board.plan.findIndex((s) => s.id === g.step!.id) : -1} events={g.events} handlers={handlers} />
           ))
-        : (
-          <View style={{ gap: 8 }}>
-            {board.groups
-              .filter((g) => g.step)
-              .map((g) => (
-                <SimpleStep key={g.step!.id} step={g.step!} events={g.events} handlers={handlers} />
-              ))}
-            {looseShown.map((e) => (
-              <EventCard key={e.id} e={e} handlers={handlers} />
-            ))}
-          </View>
-        )}
+        : looseShown.map((e) => <EventCard key={e.id} e={e} handlers={handlers} />)}
 
       {board.summary ? <SummaryCard event={board.summary} handlers={handlers} /> : null}
     </View>
@@ -86,25 +71,28 @@ function Card({ children, tone, dashed }: { children: ReactNode; tone?: "danger"
 
 // ── A. Plan ───────────────────────────────────────────────────────────────────────────────────
 
-function PlanPanel({ board, onChange }: { board: BuildBoard; onChange?: (steps: { id?: string; title: string }[]) => void }) {
+function PlanPanel({ board, handlers, detailed, onToggleDetails }: { board: BuildBoard; handlers: BoardHandlers; detailed: boolean; onToggleDetails: () => void }) {
   const t = useTheme();
   const [editing, setEditing] = useState(false);
+  const onChange = handlers.live ? handlers.onPlanChange : undefined;
   return (
-    <View style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: t.line, backgroundColor: t.fill, overflow: "hidden" }} testID="board-plan">
+    <View style={{ borderRadius: radius.lg, borderWidth: 1, borderColor: t.line, overflow: "hidden" }} testID="board-plan">
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: t.lineSoft }}>
-        <ClipboardList size={14} color={t.pink} />
-        <Text tone="slate2" weight="500" style={{ fontSize: 12 }}>Plan</Text>
+        <Text tone="slate2" weight="500" style={{ fontSize: 12 }}>Progress</Text>
         <Text tone="slate" style={{ fontSize: 12 }}>
-          {board.counts.done}/{board.counts.total}
+          {board.counts.done} of {board.counts.total}
         </Text>
         {board.planEditedBy === "user" ? <Text tone="slate" style={{ fontSize: 10 }}>· edited by you</Text> : null}
         <View style={{ flex: 1 }} />
         {onChange && !editing ? (
           <Pressable onPress={() => setEditing(true)} accessibilityRole="button" hitSlop={8} style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 4 }}>
-            <Pencil size={12} color={t.white} />
-            <Text tone="white" style={{ fontSize: 12 }}>Edit plan</Text>
+            <Pencil size={12} color={t.slate2} />
+            <Text tone="slate2" style={{ fontSize: 12 }}>Edit plan</Text>
           </Pressable>
         ) : null}
+        <Pressable onPress={onToggleDetails} accessibilityRole="button" accessibilityState={{ selected: detailed }} hitSlop={8} testID="board-details-toggle" style={{ paddingHorizontal: 8, paddingVertical: 4 }}>
+          <Text tone="slate" style={{ fontSize: 12 }}>{detailed ? "Hide details" : "Show details"}</Text>
+        </Pressable>
       </View>
       {editing ? (
         <PlanEditor
@@ -118,15 +106,10 @@ function PlanPanel({ board, onChange }: { board: BuildBoard; onChange?: (steps: 
           }}
         />
       ) : (
-        <View style={{ padding: 8, gap: 2 }}>
+        <View>
           {board.plan.map((s, i) => (
-            <View key={s.id} style={{ flexDirection: "row", alignItems: "flex-start", gap: 8, paddingHorizontal: 6, paddingVertical: 5, borderRadius: radius.lg, backgroundColor: s.status === "running" ? t.pinkTint : "transparent" }}>
-              <View style={{ marginTop: 3 }}>
-                <StatusIcon status={s.status} />
-              </View>
-              <Text tone="slate" style={{ fontSize: 13, width: 18, textAlign: "right" }}>{i + 1}.</Text>
-              <Text tone={s.status === "done" || s.status === "skipped" ? "slate2" : "white"} style={{ fontSize: 14, flex: 1, textDecorationLine: s.status === "skipped" ? "line-through" : "none" }}>{s.title}</Text>
-              {s.status !== "pending" && s.status !== "done" ? <Text tone="slate" style={{ fontSize: 11, marginTop: 2 }}>{STATUS_LABEL[s.status]}</Text> : null}
+            <View key={s.id} style={i ? { borderTopWidth: 1, borderTopColor: t.lineSoft } : null}>
+              <SimpleStep step={s} events={detailed ? [] : (board.groups.find((g) => g.step?.id === s.id)?.events ?? [])} handlers={handlers} />
             </View>
           ))}
         </View>
@@ -217,7 +200,7 @@ export function NowDoingBar({ board, stopping, onPause, onResume, onStop }: { bo
           <Text tone="white" style={{ fontSize: 13 }}>{title}</Text>
           {step && !paused ? (
             <Text tone="slate" style={{ fontSize: 11 }}>
-              Step {board.plan.findIndex((s) => s.id === step.id) + 1} of {board.plan.length} · {step.title}
+              Step {board.plan.findIndex((s) => s.id === step.id) + 1} of {board.plan.length}
             </Text>
           ) : null}
         </View>
@@ -249,15 +232,15 @@ function SimpleStep({ step, events, handlers }: { step: PlanStep; events: BuildE
   const p = d.openProblem;
   const problemText = p ? (p.details?.attempt ? (p.details.attempt >= (p.details.maxAttempts ?? 3) ? "Codaq couldn't fix a problem here after 3 tries and needs your help." : `Found a problem and is fixing it. ${retryLabel(p.details.attempt, p.details.maxAttempts)}`) : "Found a problem and is fixing it.") : null;
   return (
-    <View style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: running ? `${t.pink}55` : t.lineSoft, backgroundColor: running ? t.pinkTint : t.fill, padding: 12, gap: 8 }}>
+    <View style={{ backgroundColor: running ? t.fill : "transparent", paddingHorizontal: 12, paddingVertical: 10, gap: 8 }}>
       <Pressable onPress={() => setOpen((v) => !v)} disabled={!events.length} accessibilityRole="button" accessibilityState={{ expanded: open }} style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
         <View style={{ marginTop: 3 }}>
           <StatusIcon status={step.status} />
         </View>
         <View style={{ flex: 1, gap: 2 }}>
-          <Text tone="white" style={{ fontSize: 15 }}>{step.title}</Text>
+          <Text tone={running ? "white" : step.status === "pending" || step.status === "skipped" ? "slate" : "slate2"} weight={running ? "500" : undefined} style={{ fontSize: 14, textDecorationLine: step.status === "skipped" ? "line-through" : "none" }}>{step.title}</Text>
           {running && d.note ? <Text tone="slate2" style={{ fontSize: 13.5 }}>{d.note}</Text> : null}
-          {d.line ? <Text tone="slate" style={{ fontSize: 12 }}>{d.line}</Text> : null}
+          {(running || open) && d.line ? <Text tone="slate" style={{ fontSize: 12 }}>{d.line}</Text> : null}
         </View>
         {events.length ? <ChevronRight size={14} color={t.slate} style={{ marginTop: 4, transform: [{ rotate: open ? "90deg" : "0deg" }] }} /> : null}
       </Pressable>
@@ -270,7 +253,7 @@ function SimpleStep({ step, events, handlers }: { step: PlanStep; events: BuildE
       {d.waiting.map((e) => (
         <ApprovalCard key={e.id} e={e} handlers={handlers} />
       ))}
-      {d.checkpoint?.details?.checkpointId && handlers.onRevert && !open ? (
+      {d.checkpoint?.details?.checkpointId && handlers.onRevert && open ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 22 }}>
           <Flag size={13} color={t.pink} />
           <Text tone="slate2" style={{ fontSize: 12.5, flex: 1 }}>Saved a restore point</Text>
@@ -509,7 +492,7 @@ function ApprovalCard({ e, handlers }: { e: BuildEvent; handlers: BoardHandlers 
       <View style={{ padding: 12, gap: 6 }} testID={waiting ? "approval-card" : undefined}>
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
           <ShieldAlert size={14} color={t.warning} />
-          <Text tone="warning" weight="500" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: 0.5 }}>{GATE_LABEL[a?.kind ?? ""] ?? "Approval"}</Text>
+          <Text tone="warning" weight="500" style={{ fontSize: 12 }}>{GATE_LABEL[a?.kind ?? ""] ?? "Approval"}</Text>
           {decided ? <Text tone={decided === "approved" ? "success" : "slate2"} style={{ fontSize: 11 }}>· {a?.auto ? "Approved automatically" : decided === "approved" ? "Approved" : decided === "modified" ? "Changed by you" : decided === "denied" ? "Rejected" : "No answer, skipped"}</Text> : null}
         </View>
         <Text tone="white" weight="500" style={{ fontSize: 15 }}>{e.title}</Text>

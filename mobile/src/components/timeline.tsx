@@ -1,14 +1,14 @@
 /**
  * The task timeline (same data and grouping as the web app, @codaq/core timeline): the
- * agent's short narration, then a "Thought (N) + Tools (M)" card per stretch of work. Tap a card for
- * the reasoning (italic) and the tools; tap a tool to see what it did (the code it wrote, the diff,
+ * agent's short narration, then one closed line per stretch of work. Tap a line for the reasoning and
+ * the steps; tap a step to see what it did (the code it wrote, the diff,
  * the command and its output, what a check found).
  */
 import { groupTimeline, workTitle, type TimelineBlock, type TimelineItem, type ToolDetail } from "@codaq/core";
-import { Check, ChevronDown, ChevronRight, FilePen, FilePlus2, FileSearch, Globe, Hammer, Image as ImageIcon, Search, ShieldAlert, Sparkles, SquareTerminal, X } from "lucide-react-native";
+import { Check, ChevronRight, FilePen, FilePlus2, FileSearch, Globe, Hammer, Image as ImageIcon, Search, ShieldAlert, SquareTerminal, X } from "lucide-react-native";
 import { useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
-import { radius, useTheme } from "@/lib/theme";
+import { useTheme } from "@/lib/theme";
 import { Markdown } from "./markdown";
 import { Text } from "./ui";
 
@@ -34,30 +34,30 @@ export function Timeline({ items, live, clean }: { items: TimelineItem[]; live?:
 
 function WorkCard({ block, live, clean }: { block: Extract<TimelineBlock, { type: "work" }>; live: boolean; clean?: boolean }) {
   const t = useTheme();
-  // Open by default: the model's thinking and steps are there to read without tapping.
-  const [open, setOpen] = useState(true);
-  const thinking = block.items[block.items.length - 1]?.kind === "think";
-  const current = live ? (block.current ?? (thinking ? "Thinking" : undefined)) : undefined;
+  // Closed by default: one line says what is happening; the steps are a tap away.
+  const [open, setOpen] = useState(false);
+  const label = live ? `${block.current ?? "Thinking"}…` : block.lead || "Work completed";
   return (
-    <View testID="tools-card" style={{ borderLeftWidth: 2, borderLeftColor: `${t.pink}b3`, backgroundColor: t.fill, borderRadius: radius.lg, overflow: "hidden" }}>
+    <View testID="tools-card" style={{ gap: 4 }}>
+      {live && block.lead ? <Text tone="white" style={{ fontSize: 14.5, lineHeight: 21 }}>{block.lead}</Text> : null}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={workTitle(block)}
+        accessibilityLabel={`${label}, ${workTitle(block)}`}
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen((v) => !v)}
-        hitSlop={4}
-        style={{ flexDirection: "row", alignItems: "flex-start", gap: 8, paddingHorizontal: 12, paddingVertical: 10 }}
+        hitSlop={8}
+        style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}
       >
-        <Sparkles size={14} color={t.pink} style={{ marginTop: 2 }} />
-        <Text numberOfLines={2} style={{ fontSize: 13, flex: 1, fontStyle: block.lead ? "normal" : "italic" }}>{block.lead || (current ? `${current}…` : "")}</Text>
-        <Text style={{ fontSize: 12, color: t.pink, marginTop: 2 }}>{workTitle(block)}</Text>
-        <ChevronDown size={14} color={t.pink} style={{ transform: [{ rotate: open ? "0deg" : "-90deg" }] }} />
+        {live ? <ActivityIndicator size="small" color={t.slate2} style={{ width: 14, height: 14, transform: [{ scale: 0.7 }] }} /> : <Check size={14} color={t.slate} />}
+        <Text numberOfLines={1} tone="slate2" style={{ fontSize: 13, flex: 1 }}>{label}</Text>
+        <Text tone="slate" style={{ fontSize: 12 }}>{workTitle(block)}</Text>
+        <ChevronRight size={14} color={t.slate} style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }} />
       </Pressable>
       {open ? (
-        <View style={{ borderTopWidth: 1, borderTopColor: t.lineSoft, paddingHorizontal: 12, paddingVertical: 8, gap: 2 }}>
+        <View style={{ borderLeftWidth: 1, borderLeftColor: t.line, marginLeft: 6, paddingLeft: 12, gap: 2 }}>
           {block.items.map((it) =>
             it.kind === "think" ? (
-              <Text key={it.id} selectable tone="slate2" style={{ fontSize: 13, lineHeight: 19, fontStyle: "italic", paddingVertical: 4 }}>{it.text}</Text>
+              <Text key={it.id} selectable tone="slate" style={{ fontSize: 12.5, lineHeight: 18, paddingVertical: 4 }}>{it.text}</Text>
             ) : it.kind === "tool" ? (
               <ToolRow key={it.id} item={it} clean={clean} />
             ) : (
@@ -113,11 +113,11 @@ function ToolRow({ item, clean }: { item: Extract<TimelineItem, { kind: "tool" }
         style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6, borderRadius: 6, backgroundColor: pressed ? t.fillActive : "transparent" })}
       >
         {item.status === "running" ? (
-          <ActivityIndicator size="small" color={t.pink} style={{ width: 14, height: 14, transform: [{ scale: 0.7 }] }} />
+          <ActivityIndicator size="small" color={t.slate2} style={{ width: 14, height: 14, transform: [{ scale: 0.7 }] }} />
         ) : item.status === "error" ? (
           <X size={14} color={t.warning} />
         ) : (
-          <Icon size={14} color={t.success} />
+          <Icon size={14} color={t.slate} />
         )}
         <Text numberOfLines={1} weight="500" style={{ fontSize: 13, flex: 1, color: item.status === "error" ? t.warning : t.white }}>{item.label}</Text>
         {can ? <ChevronRight size={14} color={t.slate} style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }} /> : null}

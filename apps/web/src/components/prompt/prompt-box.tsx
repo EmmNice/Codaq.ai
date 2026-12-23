@@ -117,8 +117,8 @@ export function PromptBox({
         className={cn(
           "group relative rounded-2xl border bg-charcoal/90 p-3 text-left backdrop-blur transition-all duration-300",
           focused
-            ? "border-pink/70 shadow-[0_0_0_4px_rgb(255_19_240/0.12)]"
-            : "border-line shadow-2xl shadow-black/40 hover:border-slate/50",
+            ? "border-slate/70"
+            : "border-line hover:border-slate/50",
         )}
       >
         <label htmlFor="codaq-prompt" className="sr-only">

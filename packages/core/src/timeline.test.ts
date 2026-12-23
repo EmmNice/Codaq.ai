@@ -39,10 +39,10 @@ describe("groupTimeline", () => {
     expect(b.map((x) => x.type)).toEqual(["work", "work"]);
     const w = b[0] as Extract<(typeof b)[number], { type: "work" }>;
     expect(w).toMatchObject({ lead: "I'll start.", thoughts: 1, tools: 2, running: true, current: "Running npm test" });
-    expect(workTitle(w)).toBe("Thought (1) + Tools (2)");
+    expect(workTitle(w)).toBe("2 steps");
     const w2 = b[1] as Extract<(typeof b)[number], { type: "work" }>;
     expect(w2).toMatchObject({ lead: "Tests run.", tools: 1 });
-    expect(workTitle(w2)).toBe("Tools (1)");
+    expect(workTitle(w2)).toBe("1 step");
   });
 
   it("a narration with no work after it stands alone; two in a row both stand alone", () => {

@@ -1,15 +1,15 @@
 "use client";
 
 /**
- * The task timeline: the agent's short narration, then a "Thought (N) + Tools (M)" card
- * per stretch of work. Open a card for the reasoning (italic) and the tools; open a tool to see what
+ * The task timeline: the agent's short narration, then one closed line
+ * per stretch of work. Open a line for the reasoning and the steps; open a step to see what
  * it did (the code it wrote, the diff, the command and its output, what a check found).
  * Same data and grouping as the mobile app (@codaq/core timeline).
  */
 import { useState } from "react";
 import { groupTimeline, workTitle, type TimelineBlock, type TimelineItem, type ToolDetail } from "@codaq/core";
 import { cn } from "@codaq/ui";
-import { Check, ChevronDown, ChevronRight, FilePen, FilePlus2, FileSearch, Globe, Hammer, Image as ImageIcon, Loader2, Search, ShieldAlert, Sparkles, SquareTerminal, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, FilePen, FilePlus2, FileSearch, Globe, Hammer, Image as ImageIcon, Loader2, Search, ShieldAlert, SquareTerminal, X } from "lucide-react";
 import { Markdown } from "./markdown";
 
 export function Timeline({ items, live, clean }: { items: TimelineItem[]; live?: boolean; clean?: boolean }) {
@@ -29,23 +29,23 @@ export function Timeline({ items, live, clean }: { items: TimelineItem[]; live?:
 }
 
 function WorkCard({ block, live, clean }: { block: Extract<TimelineBlock, { type: "work" }>; live: boolean; clean?: boolean }) {
-  // Open by default: the model's thinking and steps are there to read without tapping.
-  const [open, setOpen] = useState(true);
-  const lastThought = [...block.items].reverse().find((x) => x.kind === "think");
-  const current = live ? (block.current ?? (lastThought?.kind === "think" ? "Thinking" : undefined)) : undefined;
+  // Closed by default: one line says what is happening; the steps are a tap away.
+  const [open, setOpen] = useState(false);
+  const label = live ? `${block.current ?? "Thinking"}…` : block.lead || "Work completed";
   return (
-    <div className={cn("overflow-hidden rounded-lg", clean ? "border-l-2 border-pink/70 bg-white/[0.04]" : "border border-line-soft bg-obsidian/60")}>
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-start gap-2 px-3 py-2 text-left text-[13px] text-slate-2 hover:text-white">
-        <Sparkles className={cn("mt-0.5 size-3.5 shrink-0 text-pink", live && "animate-pulse")} />
-        <span className={cn("min-w-0 flex-1", block.lead ? "line-clamp-2 text-white/85" : current ? "truncate italic text-white/80" : "truncate")}>{block.lead || (current ? `${current}…` : "")}</span>
-        <span className="mt-0.5 shrink-0 text-xs text-pink">{workTitle(block)}</span>
-        <ChevronDown className={cn("size-3.5 shrink-0 text-pink transition", !open && "-rotate-90")} />
+    <div>
+      {live && block.lead && <p className="mb-1.5 text-[14.5px] leading-relaxed break-words text-white/85">{block.lead}</p>}
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center gap-2 py-0.5 text-left text-[13px] text-slate-2 hover:text-white">
+        {live ? <Loader2 className="size-3.5 shrink-0 animate-spin text-slate-2" /> : <Check className="size-3.5 shrink-0 text-slate" />}
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <span className="shrink-0 text-xs tabular-nums text-slate">{workTitle(block)}</span>
+        <ChevronRight className={cn("size-3.5 shrink-0 text-slate transition", open && "rotate-90")} />
       </button>
       {open && (
-        <div className="max-h-[28rem] space-y-1 overflow-y-auto border-t border-white/[0.06] px-3 py-2">
+        <div className="mt-1 ml-[6px] space-y-0.5 border-l border-white/10 pl-3">
           {block.items.map((it) =>
             it.kind === "think" ? (
-              <p key={it.id} className="py-1 text-[13px] leading-relaxed whitespace-pre-wrap text-slate-2 italic">{it.text}</p>
+              <p key={it.id} className="py-1 text-[12.5px] leading-relaxed whitespace-pre-wrap text-slate">{it.text}</p>
             ) : it.kind === "tool" ? (
               <ToolRow key={it.id} item={it} clean={clean} />
             ) : (
@@ -99,11 +99,11 @@ function ToolRow({ item, clean }: { item: Extract<TimelineItem, { kind: "tool" }
         className={cn("flex w-full items-center gap-2 rounded px-1 py-1 text-left text-[13px]", can ? "hover:bg-white/[0.04]" : "cursor-default")}
       >
         {item.status === "running" ? (
-          <Loader2 className="size-3.5 shrink-0 animate-spin text-pink" />
+          <Loader2 className="size-3.5 shrink-0 animate-spin text-slate-2" />
         ) : item.status === "error" ? (
           <X className="size-3.5 shrink-0 text-warning" />
         ) : (
-          <Icon className="size-3.5 shrink-0 text-success" />
+          <Icon className="size-3.5 shrink-0 text-slate" />
         )}
         <span className={cn("min-w-0 flex-1 truncate font-medium", item.status === "error" ? "text-warning" : "text-white/90")}>{item.label}</span>
         {can && <ChevronRight className={cn("size-3.5 shrink-0 text-slate transition", open && "rotate-90")} />}

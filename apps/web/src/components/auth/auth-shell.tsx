@@ -28,7 +28,6 @@ export function AuthShell({
 }) {
   return (
     <div className="relative flex min-h-dvh flex-col overflow-hidden bg-obsidian">
-      <div aria-hidden className="pointer-events-none absolute -top-48 left-1/2 size-[42rem] -translate-x-1/2 rounded-full bg-pink/10 blur-[140px]" />
       <header className="relative flex items-center justify-between px-5 py-4 sm:px-8">
         <Link href="/" aria-label="Codaq home">
           <Logo markClassName="size-7" textClassName="text-xl" />

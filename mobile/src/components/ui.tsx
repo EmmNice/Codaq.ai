@@ -90,7 +90,6 @@ export function Button({
           opacity: off ? 0.5 : 1,
           transform: [{ scale: pressed && variant === "primary" ? 0.98 : 1 }],
         },
-        variant === "primary" && { shadowColor: t.pink, shadowOpacity: 0.45, shadowRadius: 12, shadowOffset: { width: 0, height: 0 }, elevation: 4 },
         pressed && variant !== "primary" && { backgroundColor: variant === "ghost" ? t.fill : s.bg, borderColor: variant === "outline" ? `${t.pink}99` : s.border },
         style,
       ]}

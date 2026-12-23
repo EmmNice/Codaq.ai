@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Gauge, KeyRound, Lock, Rocket, Sparkles, Zap } from "lucide-react";
+import { Check, ChevronDown, Gauge, KeyRound, Lock, Rocket, Zap, Route } from "lucide-react";
 import Link from "next/link";
 import { MODE_ORDER, MODES, PLANS, type ByokProvider, type ModeChoiceId, type ModelId, type PlanId } from "@codaq/core";
 import { Cpu } from "lucide-react";
@@ -26,7 +26,7 @@ export interface ModeAccess {
   minPlan: string;
 }
 
-const ICONS: Record<string, typeof Zap> = { auto: Sparkles, "codaq-fast": Zap, "codaq-pro": Gauge, "codaq-max": Rocket };
+const ICONS: Record<string, typeof Zap> = { auto: Route, "codaq-fast": Zap, "codaq-pro": Gauge, "codaq-max": Rocket };
 const AUTO: ModeAccess = { id: "auto", label: "Auto", description: "Codaq picks the best model for each task", available: true, minPlan: "FREE" };
 /** Signed out: show the modes without locks (people choose after signing in). */
 const PUBLIC: ModeAccess[] = MODE_ORDER.map((m) => ({ id: MODES[m].id, label: MODES[m].label, description: MODES[m].description, available: true, minPlan: "PRO" }));

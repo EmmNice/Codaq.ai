@@ -15,7 +15,6 @@ import {
   Check,
   ChevronRight,
   Circle,
-  ClipboardList,
   Eye,
   FilePen,
   Flag,
@@ -58,7 +57,7 @@ export function StatusIcon({ status, className }: { status: BuildEventStatus; cl
   const c = cn("size-3.5 shrink-0", className);
   switch (status) {
     case "running":
-      return <Loader2 className={cn(c, "animate-spin text-pink")} aria-label="Running" />;
+      return <Loader2 className={cn(c, "animate-spin text-slate-2")} aria-label="Running" />;
     case "done":
       return <Check className={cn(c, "text-success")} aria-label="Done" />;
     case "failed":
@@ -87,18 +86,12 @@ function useDetailed(): [boolean, (v: boolean) => void] {
 
 export function BuildBoardView({ board, handlers }: { board: BuildBoard; handlers: BoardHandlers }) {
   const [detailed, setDetailed] = useDetailed();
-  const stepGroups = board.groups.filter((g) => g.step);
   // Work outside the plan's steps: only what needs the user (approvals, an open problem) in the simple view.
   const loose = board.groups.filter((g) => !g.step).flatMap((g) => g.events);
   const looseShown = detailed ? [] : loose.filter((e) => (e.type === "approval_request" && e.status === "awaiting_approval") || (e.type === "error" && e === loose.filter((x) => x.type === "error").at(-1) && !loose.some((x) => x.timestamp > e.timestamp && x.status === "done" && x.type !== "thinking")));
   return (
     <div className="space-y-3" data-testid="build-board">
-      {board.plan.length > 0 && <PlanPanel board={board} onChange={handlers.live ? handlers.onPlanChange : undefined} />}
-      <div className="flex justify-end">
-        <button type="button" onClick={() => setDetailed(!detailed)} aria-pressed={detailed} className="rounded-md px-2 py-1 text-[11px] text-slate hover:bg-white/10 hover:text-white" data-testid="board-details-toggle">
-          {detailed ? "Hide details" : "Show details"}
-        </button>
-      </div>
+      {board.plan.length > 0 && <PlanPanel board={board} handlers={handlers} detailed={detailed} onToggleDetails={() => setDetailed(!detailed)} />}
       {detailed ? (
         <div className="space-y-4">
           {board.groups.map((g, i) => (
@@ -106,14 +99,7 @@ export function BuildBoardView({ board, handlers }: { board: BuildBoard; handler
           ))}
         </div>
       ) : (
-        <div className="space-y-2">
-          {stepGroups.map((g) => (
-            <SimpleStep key={g.step!.id} step={g.step!} index={board.plan.findIndex((s) => s.id === g.step!.id)} events={g.events} handlers={handlers} />
-          ))}
-          {looseShown.map((e) => (
-            <EventCard key={e.id} event={e} handlers={handlers} />
-          ))}
-        </div>
+        looseShown.map((e) => <EventCard key={e.id} event={e} handlers={handlers} />)
       )}
       {board.summary && <SummaryCard event={board.summary} handlers={handlers} />}
     </div>
@@ -122,30 +108,32 @@ export function BuildBoardView({ board, handlers }: { board: BuildBoard; handler
 
 // ── A. Plan panel ─────────────────────────────────────────────────────────────────────────────
 
-function PlanPanel({ board, onChange }: { board: BuildBoard; onChange?: (steps: { id?: string; title: string }[]) => void }) {
+function PlanPanel({ board, handlers, detailed, onToggleDetails }: { board: BuildBoard; handlers: BoardHandlers; detailed: boolean; onToggleDetails: () => void }) {
   const [editing, setEditing] = useState(false);
+  const onChange = handlers.live ? handlers.onPlanChange : undefined;
   return (
-    <section className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.03]" aria-label="Plan">
-      <header className="flex items-center gap-2 border-b border-white/[0.06] px-3.5 py-2 text-xs font-medium text-slate-2">
-        <ClipboardList className="size-3.5 text-pink" /> Plan
+    <section className="overflow-hidden rounded-lg border border-white/10" aria-label="Plan">
+      <header className="flex items-center gap-2 border-b border-white/[0.06] px-3 py-1.5 text-xs font-medium text-slate-2">
+        Progress
         <span className="tabular-nums text-slate">
-          {board.counts.done}/{board.counts.total}
+          {board.counts.done} of {board.counts.total}
         </span>
-        {board.planEditedBy === "user" && <span className="rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-2">edited by you</span>}
+        {board.planEditedBy === "user" && <span className="font-normal text-slate">· edited by you</span>}
+        <span className="flex-1" />
         {onChange && !editing && (
-          <button type="button" onClick={() => setEditing(true)} className="ml-auto flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-white hover:bg-white/10">
+          <button type="button" onClick={() => setEditing(true)} className="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-slate-2 hover:bg-white/10 hover:text-white">
             <Pencil className="size-3" /> Edit plan
           </button>
         )}
+        <button type="button" onClick={onToggleDetails} aria-pressed={detailed} className="rounded-md px-2 py-1 text-[11px] text-slate hover:bg-white/10 hover:text-white" data-testid="board-details-toggle">
+          {detailed ? "Hide details" : "Show details"}
+        </button>
       </header>
       {!editing ? (
-        <ol className="space-y-0.5 px-2 py-2">
+        <ol className="divide-y divide-white/[0.05]">
           {board.plan.map((s, i) => (
-            <li key={s.id} className={cn("flex items-start gap-2 rounded-md px-1.5 py-1 text-[13.5px]", s.status === "running" && "bg-pink/[0.07]")}>
-              <StatusIcon status={s.status} className="mt-[3px]" />
-              <span className="w-4 shrink-0 text-right text-[12px] tabular-nums text-slate">{i + 1}.</span>
-              <span className={cn("min-w-0 flex-1 break-words", s.status === "done" ? "text-slate-2" : s.status === "skipped" ? "text-slate line-through" : "text-white")}>{s.title}</span>
-              {s.status !== "pending" && s.status !== "done" && <span className="shrink-0 text-[11px] text-slate">{STATUS_LABEL[s.status]}</span>}
+            <li key={s.id}>
+              <SimpleStep step={s} index={i} events={detailed ? [] : (board.groups.find((g) => g.step?.id === s.id)?.events ?? [])} handlers={handlers} />
             </li>
           ))}
         </ol>
@@ -252,7 +240,7 @@ export function NowDoingBar({ board, stopping, onPause, onResume, onStop }: { bo
   return (
     <div className="mx-3 -mb-1 space-y-1.5 rounded-t-xl border border-b-0 border-white/10 bg-charcoal-2/95 px-3 py-2 backdrop-blur" aria-live="polite" data-testid="now-doing">
       <div className="flex items-start gap-2 text-xs">
-        {paused ? <Pause className="mt-px size-3.5 shrink-0 text-warning" /> : <Loader2 className="mt-px size-3.5 shrink-0 animate-spin text-pink" />}
+        {paused ? <Pause className="mt-px size-3.5 shrink-0 text-warning" /> : <Loader2 className="mt-px size-3.5 shrink-0 animate-spin text-slate-2" />}
         <p className="min-w-0 flex-1 break-words text-white">{title}</p>
         <span className="shrink-0 text-[11px] tabular-nums text-slate" aria-label="Time building">
           {formatDuration(now - startedAt)}
@@ -260,8 +248,8 @@ export function NowDoingBar({ board, stopping, onPause, onResume, onStop }: { bo
       </div>
       <div className="flex flex-wrap items-center gap-2 pl-[22px]">
         {step && !paused && (
-          <p className="min-w-0 flex-1 basis-40 break-words text-[11px] text-slate">
-            Step {board!.plan.findIndex((s) => s.id === step.id) + 1} of {board!.plan.length} · {step.title}
+          <p className="text-[11px] text-slate">
+            Step {board!.plan.findIndex((s) => s.id === step.id) + 1} of {board!.plan.length}
           </p>
         )}
         <div className="ml-auto flex shrink-0 gap-1.5">
@@ -299,13 +287,13 @@ function SimpleStep({ step, index, events, handlers }: { step: PlanStep; index: 
   const running = step.status === "running";
   const problem = d.openProblem;
   return (
-    <section aria-label={`Step ${index + 1}: ${step.title}`} className={cn("rounded-xl border px-3 py-2.5", running ? "border-pink/30 bg-pink/[0.04]" : "border-white/[0.07] bg-white/[0.02]")}>
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-start gap-2 text-left">
+    <section aria-label={`Step ${index + 1}: ${step.title}`} className={cn("px-3 py-2", running && "bg-white/[0.03]")}>
+      <button type="button" onClick={() => events.length && setOpen((v) => !v)} aria-expanded={events.length ? open : undefined} className="flex w-full items-start gap-2 text-left">
         <StatusIcon status={step.status} className="mt-[3px]" />
         <span className="min-w-0 flex-1">
-          <span className="block text-[14px] break-words text-white">{step.title}</span>
-          {running && d.note && <span className="mt-0.5 block text-[13px] break-words text-slate-2">{d.note}</span>}
-          {d.line && <span className="mt-0.5 block text-[12px] text-slate">{d.line}</span>}
+          <span className={cn("block text-[13.5px] break-words", running ? "font-medium text-white" : step.status === "skipped" ? "text-slate line-through" : step.status === "pending" ? "text-slate" : "text-slate-2")}>{step.title}</span>
+          {running && d.note && <span className="mt-0.5 block text-[12.5px] break-words text-slate-2">{d.note}</span>}
+          {(running || open) && d.line && <span className="mt-0.5 block text-[12px] text-slate">{d.line}</span>}
         </span>
         {events.length > 0 && <ChevronRight className={cn("mt-[3px] size-3.5 shrink-0 text-slate transition", open && "rotate-90")} />}
       </button>
@@ -320,7 +308,7 @@ function SimpleStep({ step, index, events, handlers }: { step: PlanStep; index: 
           <ApprovalCard e={e} handlers={handlers} />
         </div>
       ))}
-      {d.checkpoint?.details?.checkpointId && handlers.onRevert && !open && (
+      {d.checkpoint?.details?.checkpointId && handlers.onRevert && open && (
         <div className="mt-1.5 ml-6">
           <CheckpointRow e={d.checkpoint} handlers={handlers} compact />
         </div>
@@ -403,11 +391,11 @@ function ThinkingRow({ e }: { e: BuildEvent }) {
   return (
     <div>
       <button type="button" onClick={() => hasDetail(e) && setOpen((v) => !v)} aria-expanded={hasDetail(e) ? open : undefined} className={cn("flex w-full items-start gap-2 rounded px-1 py-0.5 text-left text-[12.5px] text-slate-2", hasDetail(e) && "hover:bg-white/[0.04]")}>
-        {e.status === "running" ? <Loader2 className="mt-[2px] size-3.5 shrink-0 animate-spin text-pink" /> : <Lightbulb className="mt-[2px] size-3.5 shrink-0 text-slate" />}
-        <span className={cn("min-w-0 flex-1 break-words", reasoning && "italic")}>{reasoning && !open ? firstLine(e.details?.text) : e.title}</span>
+        {e.status === "running" ? <Loader2 className="mt-[2px] size-3.5 shrink-0 animate-spin text-slate-2" /> : <Lightbulb className="mt-[2px] size-3.5 shrink-0 text-slate" />}
+        <span className={"min-w-0 flex-1 break-words"}>{reasoning && !open ? firstLine(e.details?.text) : e.title}</span>
         {hasDetail(e) && <ChevronRight className={cn("mt-[2px] size-3.5 shrink-0 text-slate transition", open && "rotate-90")} />}
       </button>
-      {open && (reasoning ? <p className="ml-6 py-1 text-[12.5px] whitespace-pre-wrap text-slate-2 italic">{e.details?.text}</p> : <DetailView d={e.details!} />)}
+      {open && (reasoning ? <p className="ml-6 py-1 text-[12.5px] whitespace-pre-wrap text-slate-2">{e.details?.text}</p> : <DetailView d={e.details!} />)}
     </div>
   );
 }
@@ -421,7 +409,7 @@ function FileEditCard({ e, handlers }: { e: BuildEvent; handlers: BoardHandlers 
   return (
     <div className={cn("rounded-lg border bg-white/[0.02]", rejected ? "border-white/[0.06] opacity-70" : e.status === "failed" ? "border-danger/30" : "border-white/[0.08]")}>
       <button type="button" onClick={() => hasDetail(e) && setOpen((v) => !v)} aria-expanded={hasDetail(e) ? open : undefined} className="flex w-full items-start gap-2 px-2.5 py-2 text-left">
-        {e.status === "running" ? <Loader2 className="mt-[2px] size-3.5 shrink-0 animate-spin text-pink" /> : e.status === "failed" ? <X className="mt-[2px] size-3.5 shrink-0 text-danger" /> : <FilePen className="mt-[2px] size-3.5 shrink-0 text-slate-2" />}
+        {e.status === "running" ? <Loader2 className="mt-[2px] size-3.5 shrink-0 animate-spin text-slate-2" /> : e.status === "failed" ? <X className="mt-[2px] size-3.5 shrink-0 text-danger" /> : <FilePen className="mt-[2px] size-3.5 shrink-0 text-slate-2" />}
         <span className="min-w-0 flex-1">
           <span className={cn("block text-[13px] break-words text-white", rejected && "line-through")}>{e.title}</span>
           {d.path && <span className="block font-mono text-[11px] break-all text-slate">{d.path}</span>}
@@ -481,7 +469,7 @@ function TestRow({ e, icon, chip }: { e: BuildEvent; icon: React.ReactNode; chip
   return (
     <div className={cn("rounded-lg border", pass ? "border-success/25 bg-success/[0.04]" : e.status === "failed" ? "border-danger/30 bg-danger/[0.05]" : "border-white/[0.08] bg-white/[0.02]")}>
       <button type="button" onClick={() => (hasDetail(e) || e.details?.screenshot) && setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-start gap-2 px-2.5 py-1.5 text-left">
-        {e.status === "running" ? <Loader2 className="mt-[2px] size-3.5 shrink-0 animate-spin text-pink" /> : icon}
+        {e.status === "running" ? <Loader2 className="mt-[2px] size-3.5 shrink-0 animate-spin text-slate-2" /> : icon}
         <span className="min-w-0 flex-1 text-[13px] break-words text-white/90">{e.title}</span>
         {chip && <span className="shrink-0 rounded bg-white/[0.06] px-1.5 font-mono text-[11px] text-slate-2">{chip}</span>}
         {e.status !== "running" && <span className={cn("shrink-0 rounded-full px-1.5 text-[11px] font-medium", pass ? "bg-success/15 text-success" : "bg-danger/15 text-[#ffb3c1]")}>{pass ? "Pass" : "Fail"}</span>}
@@ -567,7 +555,7 @@ function ApprovalCard({ e, handlers }: { e: BuildEvent; handlers: BoardHandlers 
   const decided = a?.decision;
   return (
     <div role={waiting ? "alertdialog" : undefined} aria-label="Approval needed" className={cn("rounded-lg border p-3", waiting ? "border-warning/50 bg-warning/[0.09]" : "border-white/[0.08] bg-white/[0.02]")}>
-      <p className="flex flex-wrap items-center gap-2 text-[11px] font-medium tracking-wide text-warning uppercase">
+      <p className="flex flex-wrap items-center gap-2 text-[12px] font-medium text-warning">
         <ShieldAlert className="size-3.5" /> {GATE_LABEL[a?.kind ?? ""] ?? "Approval"}
         {decided && <span className={cn("rounded-full px-1.5 py-0.5 text-[10px] normal-case", decided === "approved" ? "bg-success/15 text-success" : "bg-white/10 text-slate-2")}>{a?.auto ? "Approved automatically" : decided === "approved" ? "Approved" : decided === "modified" ? "Changed by you" : decided === "denied" ? "Rejected" : "No answer, skipped"}</span>}
       </p>

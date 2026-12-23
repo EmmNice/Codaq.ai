@@ -3,7 +3,7 @@
 import { confirmDialog } from "@/components/app/confirm";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { Check, CreditCard, Loader2, Sparkles } from "lucide-react";
+import { Check, CreditCard, Loader2 } from "lucide-react";
 import { planCreditLine, planFeatures, formatUsd, PAID_PLANS, PLANS, toUsd, yearlyPriceMicro, type PaidPlanId } from "@codaq/core";
 import { useSession } from "@/components/app/session";
 import { Alert, cn } from "@codaq/ui";
@@ -259,12 +259,12 @@ function BillingInner() {
           const plan = PLANS[id];
           const current = live && s.plan === id && s.interval === (yearly ? "year" : "month") && s.status === "active";
           return (
-            <div key={id} className={cn("card flex flex-col p-6", plan.highlighted && "border-pink/60 shadow-[0_0_60px_-20px_rgb(255_19_240/0.7)]")}>
+            <div key={id} className={cn("card flex flex-col p-6", plan.highlighted && "border-pink/60")}>
               <div className="flex items-center justify-between">
                 <h2 className="font-semibold text-white">{plan.name}</h2>
                 {plan.highlighted && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-pink px-2 py-0.5 text-[10px] font-semibold text-white">
-                    <Sparkles className="size-3" /> Popular
+                    Popular
                   </span>
                 )}
               </div>

@@ -4,7 +4,7 @@ import { useByokKeys } from "@/lib/byok";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowUp, ChevronRight, GitPullRequest, LayoutDashboard, Loader2, Plus, ShoppingBag, Sparkles, CalendarDays, Table2, X } from "lucide-react";
+import { ArrowUp, ChevronRight, GitPullRequest, LayoutDashboard, Loader2, Plus, ShoppingBag, CalendarDays, Table2, X, CircleArrowUp } from "lucide-react";
 import { RepoPicker } from "@/components/workspace/repo-picker";
 import { VoiceButton } from "@/components/prompt/voice-button";
 import { Alert, cn } from "@codaq/ui";
@@ -108,7 +108,7 @@ export default function HomePage() {
           <div className="relative border-b border-[#1d3b5c] bg-[#0f2740] px-12 py-4 text-center">
             <p className="text-[15px] text-[#cfe3ff]">Upgrade to Plus to get $20 of AI credit every month.</p>
             <Link href="/billing" className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-sm text-white hover:bg-white/15">
-              <Sparkles className="size-4" /> Upgrade
+              <CircleArrowUp className="size-4" /> Upgrade
             </Link>
             <button
               type="button"
