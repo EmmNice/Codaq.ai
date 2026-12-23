@@ -454,7 +454,7 @@ export function AgentPanel({
             {question && (
               <div role="dialog" aria-label="Question from Codaq" className="rounded-xl border border-line bg-charcoal-2 p-3.5 text-sm">
                 <p className="flex items-center gap-1.5 font-medium text-white">
-                  <MessageCircleQuestion className="size-4 text-pink" /> Codaq has a question
+                  <MessageCircleQuestion className="size-4 text-slate-2" /> Codaq has a question
                 </p>
                 <p className="mt-1.5 text-slate-2">{question.question}</p>
                 {question.options.length > 0 && (
@@ -1169,14 +1169,14 @@ function SecretBox({ secret, onSubmit }: { secret: PendingSecret; onSubmit: (val
     <form
       role="alertdialog"
       aria-labelledby={`secret-${secret.requestId}`}
-      className="rounded-xl border border-pink/40 bg-pink/[0.06] p-3.5 text-sm"
+      className="rounded-xl border border-white/10 bg-white/[0.03] p-3.5 text-sm"
       onSubmit={(e) => {
         e.preventDefault();
         save();
       }}
     >
       <p id={`secret-${secret.requestId}`} className="flex items-center gap-1.5 font-medium text-white">
-        <KeyRound className="size-4 text-pink" /> Codaq needs a key
+        <KeyRound className="size-4 text-slate-2" /> Codaq needs a key
       </p>
       <p className="mt-1.5 whitespace-pre-wrap text-slate-2">{secret.description}</p>
       {link && (
@@ -1229,7 +1229,7 @@ function DetailsCard({ details, onSubmit }: { details: PendingDetails; onSubmit:
     <form
       role="dialog"
       aria-labelledby={`details-${details.requestId}`}
-      className="rounded-xl border border-pink/40 bg-charcoal-2 p-3.5 text-sm"
+      className="rounded-xl border border-white/10 bg-white/[0.03] p-3.5 text-sm"
       onSubmit={(e) => {
         e.preventDefault();
         onSubmit(filled ? Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v)) : null);
@@ -1237,14 +1237,14 @@ function DetailsCard({ details, onSubmit }: { details: PendingDetails; onSubmit:
     >
       <div className="flex items-center justify-between gap-2">
         <p id={`details-${details.requestId}`} className="flex items-center gap-1.5 font-medium text-white">
-          <MessageCircleQuestion className="size-4 text-pink" /> Your business details
+          <MessageCircleQuestion className="size-4 text-slate-2" /> Your business details
         </p>
         <span className="font-mono text-xs text-slate-2" aria-live="polite" aria-label={`${left} seconds left`}>
           {typing ? "paused, take your time" : `${left}s`}
         </span>
       </div>
       <div className="mt-2 h-1 overflow-hidden rounded-full bg-line" aria-hidden="true">
-        <div className="h-full bg-pink transition-[width] duration-200" style={{ width: `${typing ? 100 : pct}%` }} />
+        <div className="h-full bg-white/40 transition-[width] duration-200" style={{ width: `${typing ? 100 : pct}%` }} />
       </div>
       <p className="mt-2 text-xs text-slate-2">Codaq won&apos;t make these up. Add what you have; anything left empty uses a clearly marked placeholder you can replace later.</p>
       <div className="mt-3 grid gap-2">

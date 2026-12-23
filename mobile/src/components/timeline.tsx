@@ -119,7 +119,7 @@ function ToolRow({ item, clean }: { item: Extract<TimelineItem, { kind: "tool" }
         ) : (
           <Icon size={14} color={t.slate} />
         )}
-        <Text numberOfLines={1} weight="500" style={{ fontSize: 13, flex: 1, color: item.status === "error" ? t.warning : t.white }}>{item.label}</Text>
+        <Text numberOfLines={1} style={{ fontSize: 13, flex: 1, color: item.status === "error" ? t.warning : t.slate2 }}>{item.label}</Text>
         {can ? <ChevronRight size={14} color={t.slate} style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }} /> : null}
       </Pressable>
       {open && item.detail ? <DetailView d={item.detail} /> : null}
