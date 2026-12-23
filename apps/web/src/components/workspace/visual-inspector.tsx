@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowUpLeft, Code2, MousePointerClick, Sparkles, X } from "lucide-react";
+import { ArrowUpLeft, Code2, MousePointerClick, X, MessageSquare } from "lucide-react";
 import {
   FONT_SIZES,
   FONT_WEIGHTS,
@@ -286,7 +286,7 @@ export function VisualInspector({
             >
               <textarea value={ask} onChange={(e) => setAsk(e.target.value)} rows={2} placeholder="e.g. make this a 3-column card grid on desktop" aria-label="Describe a change for this element" className="block w-full resize-y rounded-md border border-line bg-obsidian px-2 py-1.5 text-xs text-white outline-none placeholder:text-slate focus:border-pink/70" />
               <button type="submit" disabled={!ask.trim()} className={cn("btn-primary px-2.5 py-1 text-[11px]")}>
-                <Sparkles className="size-3.5" /> Ask Codaq to change this
+                <MessageSquare className="size-3.5" /> Ask Codaq to change this
               </button>
             </form>
           </Section>

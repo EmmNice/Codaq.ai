@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronLeft, Loader2, Sparkles, X } from "lucide-react";
+import { Check, ChevronLeft, Loader2, X } from "lucide-react";
 import { formatUsd, PLANS, toUsd, yearlyPriceMicro, type PaidPlanId } from "@codaq/core";
 import { cn, LogoMark } from "@codaq/ui";
 import { useSession } from "@/components/app/session";
@@ -315,7 +315,7 @@ function PlanStep({ busy, onFree, onPaid }: { busy: boolean; onFree: () => void;
           return (
             <div key={id} className={cn("rounded-2xl border p-5", i === 0 ? "border-pink/60 bg-pink/[0.06]" : "border-line bg-charcoal")}>
               <h2 className="flex items-center gap-2 text-2xl font-semibold text-white">
-                {plan.name} {i === 0 && <Sparkles className="size-5 text-pink" />}
+                {plan.name}
               </h2>
               <p className="mt-1 text-slate-2">
                 ${price} / {yearly ? "year" : "month"}

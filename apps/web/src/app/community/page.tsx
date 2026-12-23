@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Award, ArrowRight, Code2, HeartHandshake, Lightbulb, MessageCircle, Palette, Rocket, Sparkles, Users } from "lucide-react";
+import { Award, ArrowRight, Code2, HeartHandshake, Lightbulb, MessageCircle, Palette, Rocket, Users, Star } from "lucide-react";
 import { FeatureSection, type FeatureItem } from "@/components/marketing/feature-grid";
 import { MarketingPage } from "@/components/marketing/page-shell";
 import Link from "next/link";
@@ -20,7 +20,7 @@ const WHO: FeatureItem[] = [
 
 const GET: FeatureItem[] = [
   { icon: MessageCircle, title: "Help when you're stuck", body: "Ask a question and get answers from people building the same kind of app, and from the Codaq team." },
-  { icon: Sparkles, title: "Show what you built", body: "Share your app, get honest feedback and inspire the next builder. The best projects get featured." },
+  { icon: Star, title: "Show what you built", body: "Share your app, get honest feedback and inspire the next builder. The best projects get featured." },
   { icon: Users, title: "Meet your people", body: "Find collaborators, co-founders and friends who are as excited about building as you are." },
   { icon: HeartHandshake, title: "Shape Codaq", body: "Tell us what to build next. Community members try new features first and talk directly with the team." },
 ];

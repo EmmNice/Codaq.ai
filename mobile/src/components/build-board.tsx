@@ -200,7 +200,7 @@ export function NowDoingBar({ board, stopping, onPause, onResume, onStop }: { bo
           <Text tone="white" style={{ fontSize: 13 }}>{title}</Text>
           {step && !paused ? (
             <Text tone="slate" style={{ fontSize: 11 }}>
-              Step {board.plan.findIndex((s) => s.id === step.id) + 1} of {board.plan.length} · {step.title}
+              Step {board.plan.findIndex((s) => s.id === step.id) + 1} of {board.plan.length}
             </Text>
           ) : null}
         </View>
@@ -492,7 +492,7 @@ function ApprovalCard({ e, handlers }: { e: BuildEvent; handlers: BoardHandlers 
       <View style={{ padding: 12, gap: 6 }} testID={waiting ? "approval-card" : undefined}>
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
           <ShieldAlert size={14} color={t.warning} />
-          <Text tone="warning" weight="500" style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: 0.5 }}>{GATE_LABEL[a?.kind ?? ""] ?? "Approval"}</Text>
+          <Text tone="warning" weight="500" style={{ fontSize: 12 }}>{GATE_LABEL[a?.kind ?? ""] ?? "Approval"}</Text>
           {decided ? <Text tone={decided === "approved" ? "success" : "slate2"} style={{ fontSize: 11 }}>· {a?.auto ? "Approved automatically" : decided === "approved" ? "Approved" : decided === "modified" ? "Changed by you" : decided === "denied" ? "Rejected" : "No answer, skipped"}</Text> : null}
         </View>
         <Text tone="white" weight="500" style={{ fontSize: 15 }}>{e.title}</Text>

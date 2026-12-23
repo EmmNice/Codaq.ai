@@ -22,8 +22,8 @@
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
   --font-wordmark: var(--font-nunito), var(--font-geist-sans), sans-serif;
 
-  --shadow-glow: 0 0 0 1px rgb(255 19 240 / 0.45), 0 0 24px -4px rgb(255 19 240 / 0.55);
-  --shadow-glow-lg: 0 0 0 1px rgb(255 19 240 / 0.5), 0 0 60px -10px rgb(255 19 240 / 0.6);
+  --shadow-glow: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-glow-lg: 0 2px 6px rgb(0 0 0 / 0.35);
 
   --animate-logo-pulse: logo-pulse 4s ease-in-out infinite;
   --animate-sparkle: sparkle 4s ease-in-out infinite;
@@ -82,22 +82,22 @@
 /* ───────────────────────── Component utilities ───────────────────────── */
 /* Declared with @utility so they compose with variants (hover:, md:, …) and twMerge. */
 @utility card {
-  @apply rounded-2xl border border-line bg-charcoal/80 backdrop-blur-sm transition-colors duration-300;
+  @apply rounded-xl border border-line bg-charcoal transition-colors duration-300;
 }
 @utility card-hover {
-  @apply hover:border-pink/50 hover:shadow-[0_0_40px_-12px_rgb(255_19_240/0.45)];
+  @apply hover:border-slate/50;
 }
 @utility btn {
-  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-200 disabled:pointer-events-none disabled:opacity-50;
+  @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors duration-200 disabled:pointer-events-none disabled:opacity-50;
 }
 @utility btn-primary {
-  @apply btn bg-pink text-white shadow-glow hover:bg-pink-300 hover:shadow-glow-lg active:scale-[0.98];
+  @apply btn bg-pink text-white shadow-glow hover:bg-pink-600 hover:shadow-glow-lg;
 }
 @utility btn-ghost {
   @apply btn text-slate-2 hover:bg-white/5 hover:text-white;
 }
 @utility btn-outline {
-  @apply btn border border-line bg-charcoal text-white hover:border-pink/60;
+  @apply btn border border-line bg-charcoal text-white hover:border-slate/60 hover:bg-white/5;
 }
 @utility eyebrow {
   @apply text-xs font-semibold tracking-[0.25em] text-pink uppercase;
@@ -133,8 +133,8 @@ html[data-theme="light"] {
   --color-success: #0f9f6e;
   --color-warning: #b45309;
   --color-danger: #d61f45;
-  --shadow-glow: 0 0 0 1px rgb(255 19 240 / 0.35), 0 6px 18px -6px rgb(255 19 240 / 0.45);
-  --shadow-glow-lg: 0 0 0 1px rgb(255 19 240 / 0.4), 0 10px 30px -10px rgb(255 19 240 / 0.5);
+  --shadow-glow: 0 1px 2px rgb(18 18 23 / 0.12);
+  --shadow-glow-lg: 0 2px 6px rgb(18 18 23 / 0.16);
 }
 html[data-theme="light"] body { background: var(--color-obsidian); }
 /* Text on brand/danger fills stays white in both themes. */

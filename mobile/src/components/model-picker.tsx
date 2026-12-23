@@ -1,5 +1,5 @@
 import * as WebBrowser from "expo-web-browser";
-import { Check, ChevronDown, Gauge, KeyRound, Lock, Rocket, Sparkles, X, Zap } from "lucide-react-native";
+import { Check, ChevronDown, Gauge, KeyRound, Lock, Rocket, X, Zap, Route } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -116,7 +116,7 @@ export function ModelPicker({ value, onChange, disabled }: { value: string; onCh
                   }}
                   style={({ pressed }) => ({ flexDirection: "row", alignItems: "flex-start", gap: 10, borderRadius: radius.lg, paddingHorizontal: 10, paddingVertical: 10, opacity: lock ? 0.6 : 1, backgroundColor: selected ? t.pinkTint : pressed ? t.fill : "transparent" })}
                 >
-                  {o.id === "auto" ? <Sparkles size={16} color={t.pink} style={{ marginTop: 2 }} /> : planModels.some((m) => m.id === o.id) ? <ModelLogo name={o.label} size={20} /> : Icon ? <Icon size={16} color={t.pink} style={{ marginTop: 2 }} /> : <View style={{ marginTop: 6, width: 8, height: 8, borderRadius: 4, backgroundColor: `${t.slate}99` }} />}
+                  {o.id === "auto" ? <Route size={16} color={t.pink} style={{ marginTop: 2 }} /> : planModels.some((m) => m.id === o.id) ? <ModelLogo name={o.label} size={20} /> : Icon ? <Icon size={16} color={t.pink} style={{ marginTop: 2 }} /> : <View style={{ marginTop: 6, width: 8, height: 8, borderRadius: 4, backgroundColor: `${t.slate}99` }} />}
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text tone="white" weight="500" numberOfLines={1} style={{ fontSize: 14 }}>
                       {o.label}

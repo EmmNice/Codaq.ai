@@ -248,8 +248,8 @@ export function NowDoingBar({ board, stopping, onPause, onResume, onStop }: { bo
       </div>
       <div className="flex flex-wrap items-center gap-2 pl-[22px]">
         {step && !paused && (
-          <p className="min-w-0 flex-1 basis-40 break-words text-[11px] text-slate">
-            Step {board!.plan.findIndex((s) => s.id === step.id) + 1} of {board!.plan.length} · {step.title}
+          <p className="text-[11px] text-slate">
+            Step {board!.plan.findIndex((s) => s.id === step.id) + 1} of {board!.plan.length}
           </p>
         )}
         <div className="ml-auto flex shrink-0 gap-1.5">
@@ -555,7 +555,7 @@ function ApprovalCard({ e, handlers }: { e: BuildEvent; handlers: BoardHandlers 
   const decided = a?.decision;
   return (
     <div role={waiting ? "alertdialog" : undefined} aria-label="Approval needed" className={cn("rounded-lg border p-3", waiting ? "border-warning/50 bg-warning/[0.09]" : "border-white/[0.08] bg-white/[0.02]")}>
-      <p className="flex flex-wrap items-center gap-2 text-[11px] font-medium tracking-wide text-warning uppercase">
+      <p className="flex flex-wrap items-center gap-2 text-[12px] font-medium text-warning">
         <ShieldAlert className="size-3.5" /> {GATE_LABEL[a?.kind ?? ""] ?? "Approval"}
         {decided && <span className={cn("rounded-full px-1.5 py-0.5 text-[10px] normal-case", decided === "approved" ? "bg-success/15 text-success" : "bg-white/10 text-slate-2")}>{a?.auto ? "Approved automatically" : decided === "approved" ? "Approved" : decided === "modified" ? "Changed by you" : decided === "denied" ? "Rejected" : "No answer, skipped"}</span>}
       </p>

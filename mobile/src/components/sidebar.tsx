@@ -1,5 +1,5 @@
 import { router, usePathname, useGlobalSearchParams } from "expo-router";
-import { Check, ChevronDown, ChevronsUpDown, Download, Home, Layers, LifeBuoy, Library, Lock, LogOut, Menu, MoreHorizontal, Monitor, Moon, Pin, PinOff, Plus, Rocket, Search, Settings, Settings2, Sparkles, Sun, Users, X } from "lucide-react-native";
+import { Check, ChevronDown, ChevronsUpDown, Download, Home, Layers, LifeBuoy, Library, Lock, LogOut, Menu, MoreHorizontal, Monitor, Moon, Pin, PinOff, Plus, Rocket, Search, Settings, Settings2, Sun, Users, X, CircleArrowUp } from "lucide-react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Animated, Modal, Pressable, ScrollView, TextInput, View, useWindowDimensions } from "react-native";
@@ -377,7 +377,7 @@ function SidebarBody({ onClose, onNew, persistent }: { onClose: () => void; onNe
             <Text tone="slate" style={{ fontSize: 12 }}>{me.plan === "FREE" ? "Unlock more credits" : `${formatUsd(me.balanceMicro)} credit left`}</Text>
           </View>
           <View style={{ width: 32, height: 32, borderRadius: radius.lg, backgroundColor: t.pink, alignItems: "center", justifyContent: "center" }}>
-            <Sparkles size={16} color="#fff" />
+            <CircleArrowUp size={16} color="#fff" />
           </View>
         </Pressable>
         <Pressable testID="account-menu" accessibilityRole="button" accessibilityState={{ expanded: accountOpen }} onPress={() => setAccountOpen((v) => !v)} style={{ flexDirection: "row", alignItems: "center", gap: 12, borderRadius: radius.lg, paddingHorizontal: 8, paddingVertical: 8 }}>

@@ -3,7 +3,7 @@ import * as WebBrowser from "expo-web-browser";
 import { useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Pressable, ScrollView, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, { Defs, Path, RadialGradient, Rect, Stop } from "react-native-svg";
+import Svg, { Path } from "react-native-svg";
 import { config } from "@/lib/config";
 import { SchemeContext, palettes, radius } from "@/lib/theme";
 import { Logo, LogoMark } from "./logo";
@@ -11,7 +11,7 @@ import { Text } from "./ui";
 
 /**
  * Port of apps/web/src/components/auth/auth-shell.tsx. Sign-in, sign-up and reset always use the
- * light design, like the web's public pages: a soft page with a pink glow, the Codaq.ai logo on
+ * light design, like the web's public pages: a plain page, the Codaq.ai logo on
  * top, and a centred white card with the mark, title, content and a footer.
  */
 const t = palettes.light;
@@ -35,16 +35,6 @@ export function AuthScreen({
   return (
     <SchemeContext.Provider value="light">
       <View style={{ flex: 1, backgroundColor: t.obsidian }}>
-        {/* bg-pink/10 blur-[140px] blob behind the header */}
-        <Svg style={{ position: "absolute", top: -260, left: -200, right: -200, height: 700 }} width="100%" height={700} pointerEvents="none">
-          <Defs>
-            <RadialGradient id="glow" cx="50%" cy="50%" r="50%">
-              <Stop offset="0" stopColor="#ff13f0" stopOpacity="0.16" />
-              <Stop offset="1" stopColor="#ff13f0" stopOpacity="0" />
-            </RadialGradient>
-          </Defs>
-          <Rect width="100%" height="100%" fill="url(#glow)" />
-        </Svg>
         <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
             <ScrollView contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 16, paddingBottom: 88 + insets.bottom }} keyboardShouldPersistTaps="handled">
