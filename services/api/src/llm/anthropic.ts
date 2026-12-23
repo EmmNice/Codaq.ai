@@ -11,7 +11,7 @@ const URL_MESSAGES = "https://api.anthropic.com/v1/messages";
 /** Models that still accept temperature, thinking budgets and forced tool choice. */
 const CLASSIC = /^claude-(opus-4-6|sonnet-4-6|haiku-4-5)/;
 /** Models that bind thinking blocks to the earlier conversation; our history trimming edits it. */
-const BINDS_THINKING = /^claude-(sonnet|opus)-5-6/;
+const BINDS_THINKING = /^claude-(fable-5-2|opus-5-6|sonnet-5-6)/;
 
 const EPHEMERAL = { type: "ephemeral" };
 

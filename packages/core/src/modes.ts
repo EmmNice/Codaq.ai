@@ -45,8 +45,8 @@ export const MODES: Record<CodaqMode, ModeSpec> = {
     label: "Codaq Fast",
     description: "Quickest and cheapest. Best for simple prompts and small edits.",
     models: {
-      chat: ["claude-haiku-4-5", "nova-pro"],
-      agent: { light: ["claude-haiku-4-5", "claude-sonnet-4-6"], standard: ["claude-haiku-4-5", "claude-sonnet-4-6"], heavy: ["claude-haiku-4-5", "claude-sonnet-4-6"] },
+      chat: ["claude-haiku-5-5", "claude-haiku-4-5", "nova-pro"],
+      agent: { light: ["claude-haiku-5-5", "claude-haiku-4-5", "claude-sonnet-4-6"], standard: ["claude-haiku-5-5", "claude-haiku-4-5", "claude-sonnet-4-6"], heavy: ["claude-haiku-5-5", "claude-haiku-4-5", "claude-sonnet-4-6"] },
     },
     steps: { modelCalls: 25, toolCalls: 50 },
     thinkingBudget: 0,
@@ -58,9 +58,9 @@ export const MODES: Record<CodaqMode, ModeSpec> = {
     label: "Codaq Pro",
     description: "Balanced speed, quality and cost. The default for building apps.",
     models: {
-      chat: ["claude-haiku-4-5", "nova-pro"],
+      chat: ["claude-haiku-5-5", "claude-haiku-4-5", "nova-pro"],
       agent: {
-        light: ["claude-haiku-4-5", "claude-sonnet-4-6"],
+        light: ["claude-haiku-5-5", "claude-haiku-4-5", "claude-sonnet-4-6"],
         standard: ["claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
         heavy: ["claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
       },
@@ -78,8 +78,8 @@ export const MODES: Record<CodaqMode, ModeSpec> = {
       chat: ["claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6", "claude-haiku-4-5"],
       agent: {
         light: ["claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-6", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
-        standard: ["claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-6", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
-        heavy: ["claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-6", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
+        standard: ["claude-fable-5-2", "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-6", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
+        heavy: ["claude-fable-5-2", "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-6", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6"],
       },
     },
     steps: { modelCalls: 100, toolCalls: 200 },

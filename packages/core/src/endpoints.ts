@@ -23,6 +23,7 @@ export const MODEL_ENDPOINTS: Record<ModelId, { bedrockModelId: string; pricing:
   "claude-sonnet-5-6": { bedrockModelId: "us.anthropic.claude-sonnet-5-6", pricing: m(2.2, 11, 0.11) },
   "claude-opus-5-5": { bedrockModelId: "us.anthropic.claude-opus-5-5", pricing: m(4.4, 22, 0.22) },
   "claude-sonnet-5-5": { bedrockModelId: "us.anthropic.claude-sonnet-5-5", pricing: m(2.2, 11, 0.11) },
+  "claude-fable-5-2": { bedrockModelId: "us.anthropic.claude-fable-5-2", pricing: m(8.8, 44, 0.22) },
   "claude-fable-5-1": { bedrockModelId: "us.anthropic.claude-fable-5-1", pricing: m(11, 55) },
   "claude-opus-4-8": { bedrockModelId: "us.anthropic.claude-opus-4-8", pricing: m(5.5, 27.5) },
   "claude-opus-4-7": { bedrockModelId: "us.anthropic.claude-opus-4-7", pricing: m(5.5, 27.5) },
@@ -38,6 +39,7 @@ export const MODEL_ENDPOINTS: Record<ModelId, { bedrockModelId: string; pricing:
 
 /** Anthropic's own list prices (no Bedrock regional uplift), used when Claude is called directly. */
 export const DIRECT_PRICING: Partial<Record<ModelId, ModelPricing>> = {
+  "claude-fable-5-2": m(8, 40, 0.2),
   "claude-fable-5-1": m(10, 50, 0.25),
   "claude-fable-5": m(10, 50),
   "claude-opus-5-6": m(4, 20, 0.2),

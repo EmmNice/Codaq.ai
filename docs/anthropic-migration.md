@@ -7,7 +7,7 @@ reach Bedrock as before. Video understanding (`lib/attachments.ts`) and web sear
 ## Flags (`infra/config/stages.ts`)
 | Flag | Effect |
 | --- | --- |
-| anthropicApi | Claude calls go to Anthropic; Anthropic list prices apply; Opus 5.6 and Sonnet 5.6 are probed |
+| anthropicApi | Claude calls go to Anthropic; Anthropic list prices apply; the newest Claude models are checked and offered |
 | claudeSmallJobs | Router and weekly recap use Haiku 5.5 (needs anthropicApi) |
 | claudeFreePlan | Free plan runs on Haiku 5.5 once the model check approves it |
 | sdkBigBuild | Reserved. The SDK engine is not wired in yet |
@@ -32,9 +32,12 @@ reach Bedrock as before. Video understanding (`lib/attachments.ts`) and web sear
 - Update the privacy and AI pages: they say models run in your cloud provider's service.
 - Check your Anthropic spend tier against the daily caps.
 
-## Decisions for you
-- Sonnet 5.6 and Opus 5.6 are Team only, following your current rule for newer models. To make
-  Sonnet 5.6 the default for all paid users, change `MODEL_MIN_PLAN`.
+## Which plan gets which model (with anthropicApi on)
+| Plan | Strongest available |
+| --- | --- |
+| Team | Fable 5.2 for Codaq Max builds; Opus 5.6 for small edits there |
+| Plus, Scale, pay as you go | Sonnet 5.6, with Haiku 5.5 for light work |
+| Free | Haiku 5.5 (needs claudeFreePlan) |
+
+- Fable 5.2 needs 30-day data retention on your Anthropic organization; zero-retention setups can't use it.
 - Design review, logo, support and assistant models are unchanged until evaluated.
-- The plan was "same model versions first": keep that in mind when reading eval differences, since
-  new models are used as soon as the check approves them.

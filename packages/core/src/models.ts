@@ -36,6 +36,7 @@ export type ModelId =
   | "claude-sonnet-5-6"
   | "claude-opus-5-5"
   | "claude-sonnet-5-5"
+  | "claude-fable-5-2"
   | "claude-fable-5-1"
   | "claude-opus-4-8"
   | "claude-opus-4-7"
@@ -188,6 +189,17 @@ export const MODELS: Record<ModelId, ModelSpec> = (<Record<ModelId, Omit<ModelSp
     selectable: true,
     access: "pending",
     description: "Anthropic's newest Sonnet: fast, strong all-round builder.",
+  },
+  "claude-fable-5-2": {
+    id: "claude-fable-5-2",
+    label: "Claude Fable 5.2",
+    provider: "Anthropic",
+    tier: "frontier",
+    maxOutputTokens: 16_000,
+    contextWindow: 200_000,
+    selectable: true,
+    access: "pending",
+    description: "Anthropic's most capable model, for the hardest builds. Team only.",
   },
   "claude-fable-5-1": {
     id: "claude-fable-5-1",

@@ -26,18 +26,19 @@ describe("models by plan (current access)", () => {
 });
 
 describe("newer models once AWS enables them", () => {
-  it("Team gets all the newer models; Scale, Pro and Free get none", () => {
-    expect(modelsForPlan("PRO", ALL_PENDING).filter((id) => ALL_PENDING.includes(id as ModelId))).toEqual([]);
-    expect(modelsForPlan("FREE", ALL_PENDING).filter((id) => ALL_PENDING.includes(id as ModelId))).toEqual([]);
-    expect(modelsForPlan("SCALE", ALL_PENDING).filter((id) => ALL_PENDING.includes(id as ModelId))).toEqual([]);
-    expect(sorted(modelsForPlan("TEAM", ALL_PENDING).filter((id) => ALL_PENDING.includes(id as ModelId)))).toEqual(sorted(ALL_PENDING));
+  it("Team gets all the newer models; other paid plans only the lighter Claude ones; Free none", () => {
+    const newer = (plan: "FREE" | "PAYG" | "PRO" | "SCALE" | "TEAM") => sorted(modelsForPlan(plan, ALL_PENDING).filter((id) => ALL_PENDING.includes(id as ModelId)));
+    for (const plan of ["PAYG", "PRO", "SCALE"] as const) expect(newer(plan)).toEqual(["claude-haiku-5-5", "claude-sonnet-5-6"]);
+    expect(newer("FREE")).toEqual([]);
+    expect(newer("TEAM")).toEqual(sorted(ALL_PENDING));
   });
-  it("plans without Opus never get it from Auto; Team heavy builds and standard builds use the newest when approved", () => {
+  it("only Team heavy and standard work gets the strongest model", () => {
     expect(autoModelFor("SCALE", "agent", "heavy")).toBe("claude-sonnet-4-6");
+    expect(autoModelFor("TEAM", "agent", "heavy", ALL_PENDING)).toBe("claude-fable-5-2");
     expect(autoModelFor("TEAM", "agent", "heavy", ["claude-opus-5-5"])).toBe("claude-opus-5-5");
-    expect(autoModelFor("SCALE", "agent", "standard", ALL_PENDING)).toBe("claude-sonnet-4-6");
     expect(autoModelFor("TEAM", "agent", "standard", ALL_PENDING)).toBe("claude-sonnet-5-6");
-    expect(autoModelFor("PRO", "agent", "heavy", ALL_PENDING)).toBe("claude-sonnet-4-6");
+    for (const plan of ["PAYG", "PRO", "SCALE"] as const)
+      for (const c of ["standard", "heavy"] as const) expect(autoModelFor(plan, "agent", c, ALL_PENDING)).toBe("claude-sonnet-5-6");
   });
   it("a pending model can't be requested before access arrives", () => {
     const base = { classifierOutput: "build heavy", prompt: "Build a CRM", fileCount: 0 };
