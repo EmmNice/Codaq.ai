@@ -76,11 +76,12 @@ Claude", never "Claude Code".
 
 | Model | Raw cost | Charged at 3x |
 | --- | --- | --- |
+| Fable 5.2 | about $34 | about $103 |
 | Opus 5.6 | about $19 | about $56 |
 | Sonnet 5.6 | about $9 | about $28 |
 
 Real runs could easily be half or double. The markup covers cost only if settlement uses real token
-counts and free repair rounds stay capped. A $56 build is over a fifth of Team's $250 monthly credit.
+counts and free repair rounds stay capped. A $103 Fable build is about 40% of Team's $250 monthly credit.
 
 ## Still to build before it can run
 1. Container job entry point, ECS task definition and IAM.
