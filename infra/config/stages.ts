@@ -149,10 +149,12 @@ export interface Capabilities {
   claudeFreePlan: boolean;
   /** Claude Agent SDK "big build" mode for Team and Codaq Max. */
   sdkBigBuild: boolean;
+  /** Stronger large builds: longer memory and answers, more steps, deeper planning, richer design (docs/deep-build.md). */
+  deepBuild: boolean;
 }
 
-const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, awsDocs: false, webTools: false, safeDrafts: false, liveEdits: false, livePreview: false, buildBoard: false, phasedBuild: false, strictWrites: false, askBusinessDetails: false, monitoringAgent: false, anthropicApi: false, claudeSmallJobs: false, claudeFreePlan: false, sdkBigBuild: false };
-const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, awsDocs: true, webTools: true, safeDrafts: true, liveEdits: true, livePreview: true, buildBoard: true, phasedBuild: true, strictWrites: true, askBusinessDetails: true, monitoringAgent: true, anthropicApi: false, claudeSmallJobs: false, claudeFreePlan: false, sdkBigBuild: false };
+const OFF: Capabilities = { extendedThinking: false, imageGeneration: false, logoKit: false, guardrails: false, appDatabases: false, longTasks: false, supportAgent: false, verifiedFinish: false, visualEditor: false, figmaImport: false, visualHeal: false, componentDocs: false, awsDocs: false, webTools: false, safeDrafts: false, liveEdits: false, livePreview: false, buildBoard: false, phasedBuild: false, strictWrites: false, askBusinessDetails: false, monitoringAgent: false, anthropicApi: false, claudeSmallJobs: false, claudeFreePlan: false, sdkBigBuild: false, deepBuild: false };
+const ALL: Capabilities = { extendedThinking: true, imageGeneration: true, logoKit: true, guardrails: true, appDatabases: true, longTasks: true, supportAgent: true, verifiedFinish: true, visualEditor: true, figmaImport: true, visualHeal: true, componentDocs: true, awsDocs: true, webTools: true, safeDrafts: true, liveEdits: true, livePreview: true, buildBoard: true, phasedBuild: true, strictWrites: true, askBusinessDetails: true, monitoringAgent: true, anthropicApi: false, claudeSmallJobs: false, claudeFreePlan: false, sdkBigBuild: false, deepBuild: false };
 
 export const STAGES: Record<StageConfig["stage"], StageConfig> = {
   dev: {

@@ -41,7 +41,31 @@ export function listedFeatures(prompt: string): string[] {
  * Size check before building. Large: more than about four modules, or about fifteen files. Small
  * requests (a landing page, a store with a cart) build in one go as before.
  */
-export function estimateSize(prompt: string, existingFiles = 0): RequestSize {
+/**
+ * Deep builds: products that are large even when the request names no features ("build me a
+ * fintech app"), with the parts such a product needs.
+ */
+const BIG_PRODUCTS: { match: RegExp; modules: string[] }[] = [
+  { match: /\b(fintech|bank(ing)?|wallets?|money transfer|remittance|lending|loan)\b/i, modules: ["wallet and balances", "transfers", "transaction history", "identity checks", "admin and fraud review"] },
+  { match: /\bmarket ?place\b/i, modules: ["listings and search", "seller accounts", "cart and orders", "payments", "admin and moderation"] },
+  { match: /\bschool (management )?(system|platform|portal|software|app)\b/i, modules: ["students and classes", "attendance", "results", "fees", "staff and parent accounts"] },
+  { match: /\b(hospital|clinic) (management )?(system|platform|portal|software|app)\b/i, modules: ["patients", "appointments", "medical records", "billing", "staff accounts"] },
+];
+/** A marketing page about such a product is not the product. */
+const JUST_A_PAGE = /\b(landing page|website|web ?site|home ?page|one[- ]page|portfolio|blog|flyer|poster|logo|pitch deck)\b/i;
+const MAKE = /\b(build|create|make|develop|design)\b/i;
+
+export function estimateSize(prompt: string, existingFiles = 0, opts: { deep?: boolean } = {}): RequestSize {
+  const size = listedSize(prompt, existingFiles);
+  if (!opts.deep || size.large || existingFiles >= 5 || !MAKE.test(prompt) || JUST_A_PAGE.test(prompt)) return size;
+  const product = BIG_PRODUCTS.find((p) => p.match.test(prompt));
+  if (!product) return size;
+  const modules = [...new Set([...product.modules, ...size.modules])];
+  const estimatedFiles = 4 + modules.length * 3;
+  return { modules, estimatedFiles, large: true, reason: `a full product (${modules.join(", ")}), about ${estimatedFiles} files` };
+}
+
+function listedSize(prompt: string, existingFiles: number): RequestSize {
   const modules = [...new Set(listedFeatures(prompt))];
   const product = modules.filter((m) => !FOUNDATION.test(m)).length;
   const estimatedFiles = 4 + product * 3 + (modules.length - product) * 2 + (SYSTEMISH.test(prompt) ? 4 : 0);

@@ -474,7 +474,26 @@ export const BUILD_BOARD_RULES = `
 /** Newer Claude models refuse to write their reasoning out in tags; it arrives as thinking blocks. */
 const THINKING_TAGS = /- When you weigh a decision[\s\S]*?as your reasoning\.\n/;
 
-export function toolAgentSystemPrompt(opts: { verifiedFinish: boolean; designSystem?: boolean; webTools?: boolean; buildBoard?: boolean; strictWrites?: boolean }): string {
+/**
+ * Deep builds (capability deepBuild): each pair swaps a rule that holds big or good-looking work
+ * back. The tests check every original sentence is still there to swap.
+ */
+export const DEEP_SWAPS: [string, string][] = [
+  ["then 3-6 implementation steps", "then as many implementation steps as the work needs (usually 5-12 for a new app)"],
+  ["light pages (system fonts, no heavy libraries or large images) that work on slow 3G.", "pages that load well on phones (compressed images, no needless libraries) and still look rich and polished; keep them very light only when the user asks for slow-network use."],
+];
+
+const DEEP_RULES = `
+
+## Deep build
+- "Only what was asked" still applies to changes to an existing app. For a NEW app or product, it includes the standard parts that kind of product needs to really work (sign-in and roles, an admin area, settings, search and filters, empty, loading and error states). List what you added in your summary.
+- Design before code: settle the data model, roles and permissions, server routes and pages first.
+- Server rules are enforced on the server: every route checks who is calling and validates its input. Money is stored as integers, recorded in a ledger, and safe to retry.
+- Look: choose a real typeface pairing, a deliberate palette and a layout made for this business, with depth, imagery and small motion where they help. Then look at the result on desktop and mobile and improve what looks plain.`;
+
+export function toolAgentSystemPrompt(opts: { deepBuild?: boolean; verifiedFinish: boolean; designSystem?: boolean; webTools?: boolean; buildBoard?: boolean; strictWrites?: boolean }): string {
   const direct = (process.env.CODAQ_CAPABILITIES ?? "").split(",").includes("anthropicApi");
-  return (direct ? TOOL_AGENT_SYSTEM_PROMPT.replace(THINKING_TAGS, "") : TOOL_AGENT_SYSTEM_PROMPT) + (opts.verifiedFinish ? VERIFIED_FINISH_RULES : "") + (opts.designSystem ? DESIGN_SYSTEM_RULES : "") + (opts.webTools ? WEB_TOOLS_RULES : "") + (opts.buildBoard ? BUILD_BOARD_RULES : "") + (opts.strictWrites ? STRICT_WRITE_RULES : "");
+  const base = direct ? TOOL_AGENT_SYSTEM_PROMPT.replace(THINKING_TAGS, "") : TOOL_AGENT_SYSTEM_PROMPT;
+  const main = opts.deepBuild ? DEEP_SWAPS.reduce((text, [from, to]) => text.replace(from, to), base) + DEEP_RULES : base;
+  return main + (opts.verifiedFinish ? VERIFIED_FINISH_RULES : "") + (opts.designSystem ? DESIGN_SYSTEM_RULES : "") + (opts.webTools ? WEB_TOOLS_RULES : "") + (opts.buildBoard ? BUILD_BOARD_RULES : "") + (opts.strictWrites ? STRICT_WRITE_RULES : "");
 }

@@ -455,7 +455,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   // planned in phases first. The planner writes SPEC.md only; the user edits it or starts it.
   const sizeCheck =
     capability("phasedBuild") && isPaidPlan(profile.plan) && !job.continuation && !job.phase && !job.specOnly && !job.specTask && !job.draftId && !job.fix && !job.securityFix && !job.displayPrompt && (route.intent === "build" || route.intent === "change" || route.intent === "clarify")
-      ? estimateSize(job.prompt, fileCount)
+      ? estimateSize(job.prompt, fileCount, { deep: capability("deepBuild") })
       : null;
   const changePhasePlan = capability("phasedBuild") && isPaidPlan(profile.plan) && !job.phase && /^change the phase plan\b/i.test(job.prompt) && parsePhases(files[PHASED_SPEC]).length > 0;
   if (sizeCheck?.large || changePhasePlan) {

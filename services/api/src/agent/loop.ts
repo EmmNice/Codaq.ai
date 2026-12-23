@@ -38,6 +38,13 @@ const COMPACT_ABOVE_CHARS = 220_000;
  * message on every turn made cache writes 70% of a big build's AI cost.
  */
 const COMPACT_TO_CHARS = 110_000;
+/**
+ * Deep builds (capability deepBuild) on models with a 200k+ token window: keep far more of the
+ * task before trimming (about 130k tokens), so a large app's files stay in view.
+ */
+export const DEEP_COMPACT = { above: 480_000, to: 300_000 };
+/** Deep builds: longest answer per step, so a long file isn't cut off. */
+export const DEEP_OUTPUT_TOKENS = 32_000;
 const SAME_FAILURE_WARN = 3;
 const SAME_FAILURE_STOP = 5;
 
@@ -121,6 +128,8 @@ export interface LoopDeps {
    */
   hardDeadline?: number;
   maxOutputTokens?: number;
+  /** Deep build (capability deepBuild): longer memory and longer answers on Claude models. */
+  deep?: boolean;
   /** Step caps for this task (default 40 model / 80 tool calls). Big full-stack builds get more. */
   maxModelCalls?: number;
   maxToolCalls?: number;
@@ -255,7 +264,7 @@ const chars = (messages: Message[]) =>
 const estTokens = (n: number) => Math.ceil((n / 4) * 1.1);
 
 /** Replaces old tool outputs with a stub once the conversation gets long (keeps cost bounded). */
-export function compact(messages: Message[]) {
+export function compact(messages: Message[], limits = { above: COMPACT_ABOVE_CHARS, to: COMPACT_TO_CHARS }) {
   // Keep only the newest screenshot: older ones cost tokens on every turn and are out of date.
   let seenImage = false;
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -269,11 +278,11 @@ export function compact(messages: Message[]) {
     }
   }
   let size = chars(messages);
-  if (size < COMPACT_ABOVE_CHARS) return;
+  if (size < limits.above) return;
   // Oldest first, until well under the trigger; the latest 6 messages are always kept whole.
   for (const m of messages.slice(0, -6)) {
     for (const block of m.content ?? []) {
-      if (size < COMPACT_TO_CHARS) return;
+      if (size < limits.to) return;
       const r = (block as ContentBlock.ToolResultMember).toolResult;
       const first = r?.content?.[0] as { text?: string } | undefined;
       if (r && first?.text && first.text.length > 300) {
@@ -402,7 +411,6 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
       if (last?.role === "user") last.content = [...(last.content ?? []), block];
       else messages.push({ role: "user", content: [block] });
     }
-    compact(messages);
 
     // On a fallback for a while: go back to the chosen model (same provider, so the conversation
     // carries over). Throttling usually clears in a minute; the rest of the task shouldn't pay for it.
@@ -414,10 +422,16 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
     }
 
     const model = deps.models[modelIndex]!;
+    // Trimmed for the model that runs this turn: a fallback may have a smaller window.
+    const deep = Boolean(deps.deep) && model.provider === "Anthropic";
+    compact(messages, deep && model.contextWindow >= 200_000 ? DEEP_COMPACT : undefined);
     // A call must be able to finish before the hard deadline, even at a slow output speed.
     const timeTokens = outputTokensForTime(hard - Date.now());
     if (timeTokens < MIN_TURN_OUTPUT_TOKENS) return done("time", "The task ran out of time.");
-    const maxTokens = Math.min(deps.maxOutputTokens ?? 16_000, model.maxOutputTokens, timeTokens);
+    // The direct Anthropic path isn't streamed here, and very long unstreamed answers can time out,
+    // so it keeps the normal cap. Models capped below 16k keep their own limit.
+    const longer = deep && model.maxOutputTokens >= 16_000 && !(process.env.CODAQ_CAPABILITIES ?? "").split(",").includes("anthropicApi");
+    const maxTokens = Math.min(deps.maxOutputTokens ?? (longer ? DEEP_OUTPUT_TOKENS : 16_000), longer ? DEEP_OUTPUT_TOKENS : model.maxOutputTokens, timeTokens);
     const rate = deps.rate ?? PLATFORM_MULTIPLIER;
     // Worst case for this call, priced as if nothing were cached.
     const worst = computeChargeDetailed({ inputTokens: estTokens(chars(messages) + input.system.length + 12_000), outputTokens: maxTokens }, model.pricing, rate).userChargeMicro;
@@ -432,10 +446,11 @@ export async function runAgentLoop(input: { system: string; history: Message[]; 
         return done(undefined, "The automatic security fixes reached their limit for this task.");
       }
     } else if (charge + worst > deps.budgetMicro()) {
-      // Try a smaller answer before giving up.
-      callMax = Math.min(2_048, maxTokens);
-      const small = computeChargeDetailed({ inputTokens: estTokens(chars(messages) + input.system.length + 12_000), outputTokens: callMax }, model.pricing, rate).userChargeMicro;
-      if (charge + small > deps.budgetMicro()) return done("budget", "The task used its credit budget.");
+      // Try smaller answers before giving up.
+      const cost = (outputTokens: number) => computeChargeDetailed({ inputTokens: estTokens(chars(messages) + input.system.length + 12_000), outputTokens }, model.pricing, rate).userChargeMicro;
+      const normal = Math.min(16_000, maxTokens);
+      callMax = normal < maxTokens && charge + cost(normal) <= deps.budgetMicro() ? normal : Math.min(2_048, maxTokens);
+      if (charge + cost(callMax) > deps.budgetMicro()) return done("budget", "The task used its credit budget.");
     }
 
     const cached = withCachePoints(messages, system, model.provider === "Anthropic");
