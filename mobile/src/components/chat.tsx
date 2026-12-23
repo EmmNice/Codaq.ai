@@ -5,7 +5,7 @@ import * as Clipboard from "expo-clipboard";
 import { timeAgo } from "@/lib/time";
 import { ModeSwitch, PlusMenu } from "./plus-menu";
 import { SpecBar, SpecCard } from "./spec-card";
-import { ArrowDown, ArrowUp, Check, RotateCcw, ChevronDown, ClipboardList, Hammer, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, Share2, ShieldAlert, ShieldCheck, Sparkles, Copy } from "lucide-react-native";
+import { ArrowDown, ArrowUp, Check, RotateCcw, ChevronDown, ClipboardList, Hammer, CircleCheck, CircleStop, CircleX, FilePen, FilePlus2, GitPullRequest, KeyRound, MessageCircleQuestion, Share2, ShieldAlert, ShieldCheck, Copy, ChevronRight } from "lucide-react-native";
 import { AttachmentChips, useAttachments } from "@/components/attachments";
 import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { ActivityIndicator, Image, KeyboardAvoidingView, type NativeScrollEvent, type NativeSyntheticEvent, Linking, Modal, Pressable, ScrollView, Share, TextInput, View, type ScrollViewInstance } from "react-native";
@@ -163,29 +163,30 @@ function SecurityBadge({ report }: { report: SecurityReport }) {
   );
 }
 
-/** What the agent is doing, folded into one line; tap to see every step. */
-/** Paid plans: what Codaq did, as a "Thought + Tools (N)" card ("Thinking (N)" while running). */
+/**
+ * Paid plans: what Codaq did in tasks saved without a timeline. One closed line (the current step
+ * while live); tap it for every step.
+ */
 function Steps({ lines, live }: { lines: string[]; clean: boolean; live?: boolean }) {
   const t = useTheme();
   const [open, setOpen] = useState(false);
   if (!lines.length) return null;
   const last = lines[lines.length - 1]!.replace(/^[+!?]\s*/, "");
-  const reads = lines.filter((l) => /^(Reading|Searching|Looking|Checking|Testing|Choosing)/i.test(l.replace(/^[+!?]\s*/, ""))).length;
   return (
-    <View testID="tools-card" style={{ borderLeftWidth: 2, borderLeftColor: `${t.pink}b3`, backgroundColor: t.fill, borderRadius: radius.lg }}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((v) => !v)} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 10 }}>
-        <Sparkles size={14} color={t.pink} />
-        <Text numberOfLines={1} style={{ fontSize: 13, flex: 1, fontStyle: live ? "italic" : "normal" }}>{live ? last : ""}</Text>
-        <Text style={{ fontSize: 12, color: t.pink }}>{live ? `Thinking (${lines.length})` : reads ? `Thought (${reads}) + Tools (${lines.length - reads})` : `Tools (${lines.length})`}</Text>
-        <ChevronDown size={14} color={t.pink} style={{ transform: [{ rotate: open ? "0deg" : "-90deg" }] }} />
+    <View testID="tools-card" style={{ gap: 4 }}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((v) => !v)} hitSlop={8} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}>
+        {live ? <ActivityIndicator size="small" color={t.slate2} style={{ width: 14, height: 14, transform: [{ scale: 0.7 }] }} /> : <Check size={14} color={t.slate} />}
+        <Text numberOfLines={1} tone="slate2" style={{ fontSize: 13, flex: 1 }}>{live ? last : "Work completed"}</Text>
+        <Text tone="slate" style={{ fontSize: 12 }}>{lines.length === 1 ? "1 step" : `${lines.length} steps`}</Text>
+        <ChevronRight size={14} color={t.slate} style={{ transform: [{ rotate: open ? "90deg" : "0deg" }] }} />
       </Pressable>
       {open ? (
-        <View style={{ paddingHorizontal: 12, paddingBottom: 8, gap: 4 }}>
+        <View style={{ borderLeftWidth: 1, borderLeftColor: t.line, marginLeft: 6, paddingLeft: 12, gap: 4 }}>
           {lines.slice(-40).map((line, i) => {
             const failed = line.startsWith("!");
             return (
               <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                {failed ? <ShieldAlert size={14} color={t.warning} /> : line.startsWith("?") ? <MessageCircleQuestion size={14} color={t.pink} /> : <Check size={14} color={t.success} />}
+                {failed ? <ShieldAlert size={14} color={t.warning} /> : line.startsWith("?") ? <MessageCircleQuestion size={14} color={t.slate2} /> : <Check size={14} color={t.success} />}
                 <Text numberOfLines={1} style={{ fontSize: 12.5, flex: 1 }}>{line.replace(/^[+!?]\s*/, "")}</Text>
               </View>
             );
@@ -410,10 +411,10 @@ function AgentReply({
       )}
       <View style={clean ? { gap: 8 } : { flex: 1, minWidth: 0, maxWidth: "92%", gap: 8 }}>
         <View style={clean ? { gap: 12 } : { gap: 12, borderRadius: radius["2xl"], borderTopLeftRadius: 6, borderWidth: 1, borderColor: t.lineSoft, backgroundColor: t.fill, paddingHorizontal: 16, paddingVertical: 12 }}>
-          {live && status ? (
+          {live && status && !timeline?.length ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }} accessibilityLiveRegion="polite">
-              <ActivityIndicator size="small" color={t.pink} />
-              <Text tone="pink" testID="task-status" style={{ fontSize: 14 }}>{status}</Text>
+              <ActivityIndicator size="small" color={t.slate2} />
+              <Text tone="slate2" testID="task-status" style={{ fontSize: 13 }}>{status}</Text>
             </View>
           ) : null}
           {/* Narration, then "Thought + Tools" cards (tap a tool for its code, diff or output). Older tasks keep their steps card. */}

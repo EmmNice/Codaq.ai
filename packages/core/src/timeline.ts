@@ -3,11 +3,9 @@
  * web app and the mobile app so both show the same thing:
  *
  *   Short narration from the agent ("The build passes, so I'll check it in a browser.")
- *   ┌ Thought (2) + Tools (3) ─────────────┐   ← one block per stretch of work
- *   │  italic reasoning                      │
- *   │  ✓ Wrote Layout.jsx          ›        │   ← each tool opens to show what it did
- *   │  ✓ Ran the tests             ›        │
- *   └────────────────────────────────────────┘
+ *   › Ran the tests               3 steps      ← one quiet line per stretch of work, closed
+ *       ✓ Wrote Layout.jsx           ›         ← opened: each step, which opens to show what it did
+ *       ✓ Ran the tests              ›
  *   More narration…
  *
  * The plan the agent writes for itself is never part of it.
@@ -117,10 +115,10 @@ export function groupTimeline(items: readonly TimelineItem[]): TimelineBlock[] {
   return out;
 }
 
-/** "Thought (2) + Tools (3)", "Tools (1)", "Thought (1)". */
+/** The count beside a stretch of work: "3 steps", "1 step", or "Reasoning" when there were no steps. */
 export function workTitle(b: { thoughts: number; tools: number }): string {
-  const parts = [b.thoughts ? `Thought (${b.thoughts})` : "", b.tools ? `Tools (${b.tools})` : ""].filter(Boolean);
-  return parts.join(" + ") || "Working";
+  if (b.tools) return b.tools === 1 ? "1 step" : `${b.tools} steps`;
+  return b.thoughts ? "Reasoning" : "Working";
 }
 
 /**

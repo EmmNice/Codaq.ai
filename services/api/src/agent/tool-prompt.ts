@@ -489,7 +489,8 @@ const DEEP_RULES = `
 - "Only what was asked" still applies to changes to an existing app. For a NEW app or product, it includes the standard parts that kind of product needs to really work (sign-in and roles, an admin area, settings, search and filters, empty, loading and error states). List what you added in your summary.
 - Design before code: settle the data model, roles and permissions, server routes and pages first.
 - Server rules are enforced on the server: every route checks who is calling and validates its input. Money is stored as integers, recorded in a ledger, and safe to retry.
-- Look: choose a real typeface pairing, a deliberate palette and a layout made for this business, with depth, imagery and small motion where they help. Then look at the result on desktop and mobile and improve what looks plain.`;
+- Look: choose a real typeface pairing, a deliberate palette and a layout made for this business, with depth, imagery and small motion where they help. Then look at the result on desktop and mobile and improve what looks plain.
+- Avoid the marks of a template-made page: emoji used as icons, sparkle icons, purple-to-pink gradients, gradient headline text, glowing blurred blobs, a badge pill above every heading, rows of identical rounded cards, and vague slogans ("Supercharge your workflow"). Use one accent colour, real content and a layout that fits the business.`;
 
 export function toolAgentSystemPrompt(opts: { deepBuild?: boolean; verifiedFinish: boolean; designSystem?: boolean; webTools?: boolean; buildBoard?: boolean; strictWrites?: boolean }): string {
   const direct = (process.env.CODAQ_CAPABILITIES ?? "").split(",").includes("anthropicApi");

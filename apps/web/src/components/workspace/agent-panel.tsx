@@ -15,8 +15,8 @@ import { ArrowDown, ClipboardList, Copy, Download, Hammer, GitPullRequest,
   Zap,
   ArrowUp,
   Check,
+  ChevronRight,
   ChevronDown,
-  Sparkles,
   CircleCheck,
   CircleStop,
   CircleX,
@@ -844,7 +844,7 @@ function WorkingBar({ stream, onStop }: { stream: StreamState; onStop: () => voi
   const secs = Math.max(0, Math.round((now - started) / 1000));
   return (
     <div className="mx-3 -mb-1 flex items-center gap-2 rounded-t-xl border border-b-0 border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-slate-2" aria-live="polite">
-      <Loader2 className="size-3.5 shrink-0 animate-spin text-pink" />
+      <Loader2 className="size-3.5 shrink-0 animate-spin text-slate-2" />
       <span className="min-w-0 flex-1 truncate">{current}…</span>
       <span className="shrink-0 tabular-nums text-slate">{secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m ${secs % 60}s`}</span>
       <button type="button" onClick={onStop} disabled={stream.stopping} className="shrink-0 rounded-md border border-white/10 px-2 py-0.5 text-[11px] text-white hover:bg-white/10 disabled:opacity-60">
@@ -855,34 +855,30 @@ function WorkingBar({ stream, onStop }: { stream: StreamState; onStop: () => voi
 }
 
 /**
- * Paid plans: what Codaq did, as "Thought + Tools (N)" cards. One folded card per task:
- * live it shows the current step in italics with "Thinking (N)"; finished, "Tools (N)". Open it for
- * every step. Never code or raw output.
+ * Paid plans: what Codaq did in tasks saved without a timeline. One closed line (the current step
+ * while live); open it for every step. Never code or raw output.
  */
-function Steps({ lines, live, clean }: { lines: string[]; live?: boolean; clean?: boolean }) {
+function Steps({ lines, live }: { lines: string[]; live?: boolean; clean?: boolean }) {
   const [open, setOpen] = useState(false);
   if (!lines.length) return null;
   const last = lines[lines.length - 1]!.replace(/^[+!?]\s*/, "");
-  const reads = lines.filter((l) => /^\+?\s*(Reading|Searching|Looking|Checking|Testing|Choosing)/i.test(l.replace(/^[+!?]\s*/, ""))).length;
   return (
-    <div className={cn("overflow-hidden rounded-lg", clean ? "border-l-2 border-pink/70 bg-white/[0.04]" : "border border-line-soft bg-obsidian/60")}>
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[13px] text-slate-2 hover:text-white">
-        <Sparkles className={cn("size-3.5 shrink-0 text-pink", live && "animate-pulse")} />
-        <span className={cn("min-w-0 flex-1 truncate", live && "italic text-white/80")}>{live ? last : ""}</span>
-        <span className="shrink-0 text-xs text-pink">
-          {live ? `Thinking (${lines.length})` : reads ? `Thought (${reads}) + Tools (${lines.length - reads})` : `Tools (${lines.length})`}
-        </span>
-        <ChevronDown className={cn("size-3.5 shrink-0 text-pink transition", !open && "-rotate-90")} />
+    <div>
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full items-center gap-2 py-0.5 text-left text-[13px] text-slate-2 hover:text-white">
+        {live ? <Loader2 className="size-3.5 shrink-0 animate-spin text-slate-2" /> : <Check className="size-3.5 shrink-0 text-slate" />}
+        <span className="min-w-0 flex-1 truncate">{live ? last : "Work completed"}</span>
+        <span className="shrink-0 text-xs tabular-nums text-slate">{lines.length === 1 ? "1 step" : `${lines.length} steps`}</span>
+        <ChevronRight className={cn("size-3.5 shrink-0 text-slate transition", open && "rotate-90")} />
       </button>
       {open && (
-        <ul className="max-h-64 space-y-1 overflow-y-auto border-t border-white/[0.06] px-3 py-2">
+        <ul className="mt-1 ml-[6px] max-h-64 space-y-1 overflow-y-auto border-l border-white/10 pl-3">
           {lines.map((line, i) => {
             const failed = line.startsWith("!");
             const waiting = line.startsWith("?");
             const label = line.replace(/^[+!?]\s*/, "");
             return (
               <li key={i} className="flex items-center gap-2 text-[12.5px] leading-relaxed text-slate-2">
-                {failed ? <ShieldAlert className="size-3.5 shrink-0 text-warning" /> : waiting ? <MessageCircleQuestion className="size-3.5 shrink-0 text-pink" /> : <Check className="size-3.5 shrink-0 text-success" />}
+                {failed ? <ShieldAlert className="size-3.5 shrink-0 text-warning" /> : waiting ? <MessageCircleQuestion className="size-3.5 shrink-0 text-slate-2" /> : <Check className="size-3.5 shrink-0 text-success" />}
                 <span className="min-w-0 truncate">{label}</span>
               </li>
             );
@@ -945,15 +941,15 @@ function AgentReply({
     <div className={cn("flex items-start", clean ? "flex-col gap-1.5" : "gap-2.5")}>
       {clean ? (
         <p className="flex items-center gap-1.5 text-xs font-medium text-slate-2">
-          <LogoMark className={cn("size-4", live && "animate-logo-pulse")} glow={false} /> Codaq
+          <LogoMark className={cn("size-4")} glow={false} /> Codaq
         </p>
       ) : (
-        <LogoMark className={cn("mt-1 size-6 shrink-0", live && "animate-logo-pulse")} glow={false} />
+        <LogoMark className={cn("mt-1 size-6 shrink-0")} glow={false} />
       )}
       <div className={cn("min-w-0 space-y-2", clean ? "w-full" : "max-w-[92%]")}>
       <div className={cn("space-y-3", !clean && "rounded-2xl rounded-tl-md border border-line-soft bg-white/[0.035] px-4 py-3")}>
-        {live && status && (
-          <p className="flex items-center gap-2 text-sm text-pink">
+        {live && status && !(timeline && timeline.length > 0) && (
+          <p className="flex items-center gap-2 text-[13px] text-slate-2">
             <Loader2 className="size-3.5 animate-spin" /> {status}
           </p>
         )}
