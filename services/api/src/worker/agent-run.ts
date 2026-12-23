@@ -19,7 +19,7 @@ import type { PhaseInfo } from "../lib/ws.js";
 import { platformConfig, spendLimitReached } from "../lib/platform-config.js";
 import { clipCharge, clipConfigured, clipSpec, generateClip, type CLIP_ASPECTS } from "../lib/video-clips.js";
 import { imageBlocks, type Attachment, type AttachmentInput } from "../lib/attachments.js";
-import { ConverseCommand, type ConverseCommandInput, type ConverseCommandOutput } from "@aws-sdk/client-bedrock-runtime";
+import { type ConverseCommandInput } from "@aws-sdk/client-bedrock-runtime";
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
@@ -46,7 +46,6 @@ import { isByokModelId, type ByokProvider, buildComplete, mayEmail, MODES, type 
 } from "@codaq/core";
 import { buildApp } from "@codaq/core/preview";
 import type { Message } from "@aws-sdk/client-bedrock-runtime";
-import { bedrock } from "../lib/bedrock.js";
 import { ddb, nowIso, ttlIn } from "../lib/db.js";
 import { capability, env } from "../lib/env.js";
 import {
@@ -123,6 +122,7 @@ import { sharded } from "../lib/shards.js";
 import { selfCheckPrompt, stillFailingNote } from "../agent/self-check.js";
 import { compactTimeline, stepsFor } from "../agent/timeline-events.js";
 import { applyStep, type PlanStep, type TimelineItem, type TimelineStep } from "@codaq/core";
+import { converse as callModel } from "../llm/converse.js";
 
 /** Cheaper models Auto steps down to if the routed model is unavailable. */
 /**
@@ -1532,7 +1532,7 @@ export async function runToolAgent(
                 throw e;
               }
             }
-            return (await bedrock.send(new ConverseCommand({ modelId: m.bedrockModelId, ...input }), { abortSignal })) as ConverseCommandOutput;
+            return await callModel({ modelId: m.bedrockModelId, ...input }, { purpose: "agent", signal: abortSignal });
           } finally {
             clearInterval(poll);
           }

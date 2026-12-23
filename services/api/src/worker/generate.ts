@@ -2,13 +2,7 @@
 import "@codaq/core/endpoints";
 import { updateIncident } from "../lib/monitoring.js";
 import { closeUnfinishedIncident } from "./monitoring-result.js";
-import {
-  ConverseCommand,
-  ConverseStreamCommand,
-  type ConverseCommandOutput,
-  type ConverseStreamOutput,
-  type Message,
-} from "@aws-sdk/client-bedrock-runtime";
+import { ConverseCommand, ConverseStreamCommand, type ConverseCommandOutput, type ConverseStreamOutput, type Message } from "@aws-sdk/client-bedrock-runtime";
 import { attachmentPreamble, imageBlocks, modelReadsImages, readAttachments, type Attachment, type AttachmentInput } from "../lib/attachments.js";
 import { GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { buildApp, findEntry } from "@codaq/core/preview";
@@ -53,6 +47,8 @@ import { autoModelFor, byokModelSpec, parseByokChoice, type ByokProvider,
   parsePhases,
   PHASED_SPEC,
   type RequestSize,
+  defaultPlanModels,
+  type PlanModels,
 } from "@codaq/core";
 import { vetDependencies } from "../agent/packages.js";
 import { AGENT_SYSTEM_PROMPT, CHAT_SYSTEM_PROMPT, parseAgentOutput, PLAN_SYSTEM_PROMPT, projectContext } from "../agent/prompt.js";
@@ -73,6 +69,7 @@ import {
 } from "../lib/ledger.js";
 import { signal } from "../lib/security.js";
 import { platformConfig, spendCaps } from "../lib/platform-config.js";
+import { flag } from "../llm/config.js";
 import { approvedModels } from "../lib/model-access.js";
 import { keyForTask, markKeyProblem } from "../lib/byok-store.js";
 import { ByokError, byokConverse } from "../lib/byok-providers.js";
@@ -85,7 +82,6 @@ import type { Continuation } from "./handoff.js";
 import { getPhased, pausePhase, retryPhaseLater, type PhaseJob } from "./phased.js";
 import { capability } from "../lib/env.js";
 
-import { bedrock } from "../lib/bedrock.js";
 import { screenInput } from "../lib/guardrail.js";
 
 /** Smallest generation worth starting; below this the user gets the upgrade prompt. */
@@ -157,6 +153,7 @@ export { cancelKey } from "../lib/cancel.js";
 import { isCancelled } from "../lib/cancel.js";
 import { sharded } from "../lib/shards.js";
 import { getReservation, settleOrphan } from "../jobs/orphans.js";
+import { converse as callModel, converseStream as callStream } from "../llm/converse.js";
 
 /** How many earlier turns the model sees. Enough for follow-ups, small enough to keep cost flat. */
 const HISTORY_TURNS = 4;
@@ -207,20 +204,20 @@ async function classify(
   previous: PreviousTurn | null,
   rate: MarkupRate,
 ): Promise<{ text: string | null; charge: ChargeBreakdown | null }> {
-  const router = MODELS[ROUTER_MODEL];
+  const router = MODELS[flag("claudeSmallJobs") ? "claude-haiku-5-5" : ROUTER_MODEL];
   try {
-    const res = await bedrock.send(
-      new ConverseCommand({
+    const res = await callModel(
+      {
         modelId: router.bedrockModelId,
         system: [{ text: INTENT_SYSTEM_PROMPT }],
         messages: [{ role: "user", content: [{ text: classifierInput(prompt, hasFiles, previous) }] }],
         inferenceConfig: { maxTokens: ROUTER_MAX_TOKENS, temperature: 0 },
-      }),
-      { abortSignal: AbortSignal.timeout(4000) },
+      },
+      { purpose: "router", signal: AbortSignal.timeout(4000) },
     );
     const usage = { inputTokens: res.usage?.inputTokens ?? 0, outputTokens: res.usage?.outputTokens ?? 0 };
     return {
-      text: res.output?.message?.content?.[0]?.text ?? null,
+      text: res.output?.message?.content?.find((b) => typeof b.text === "string")?.text ?? null,
       charge: computeCharge(usage, router.pricing, rate),
     };
   } catch (e) {
@@ -326,7 +323,9 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   }
 
   // Platform kill-switches: hard daily caps on raw AWS spend protect against runaway cost.
-  const [day, caps, config, approved] = await Promise.all([getDayStats(), spendCaps(), platformConfig(), approvedModels().catch(() => [] as string[])]);
+  const [day, caps, loaded, approved] = await Promise.all([getDayStats(), spendCaps(), platformConfig(), approvedModels().catch(() => [] as string[])]);
+  // Free plan on Claude (claudeFreePlan): the plan also includes Haiku 5.5, whatever staff picked for it.
+  const config = flag("claudeFreePlan") ? { ...loaded, planModels: withFreeModel(loaded.planModels, "claude-haiku-5-5") } : loaded;
   if (!config.features.generation) return void (await fail(job, "FEATURE_DISABLED", config.maintenanceMessage));
   // Capture the markup once, at the start of the task (Pay as you go has its own); the whole task
   // is priced at this exact rate even if staff change the setting or the plan changes while it runs.
@@ -488,7 +487,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
   // A plan is worth the stronger chat model (it decides the whole build); Free keeps its own.
   if (planning && !byok && (job.model === "auto" || isModeChoice(job.model))) model = getModel(autoModelFor(profile.plan, "chat", "heavy", approved, config.planModels ?? undefined));
   // Plans with a fixed agent model (Free) build with it; their own picks apply to chat.
-  const agentModel = limitsFor(profile.plan).agentModel;
+  const agentModel = flag("claudeFreePlan") && profile.plan === "FREE" && approved.includes("claude-haiku-5-5") ? "claude-haiku-5-5" : limitsFor(profile.plan).agentModel;
   if (!byok && !chat && agentModel && !config.disabledModels.includes(agentModel) && planAllowsModel(profile.plan, agentModel, config.planModels ?? undefined)) model = getModel(agentModel);
   // Last line of defence: whatever picked it, a model the plan doesn't include never runs.
   if (!byok && !planAllowsModel(profile.plan, model.id, config.planModels ?? undefined)) {
@@ -631,14 +630,14 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
       byok
         ? // Customer's own provider: one non-streamed call, replayed as a stream of one chunk.
           byokStream(await byokConverse(byok.provider, byok.apiKey, byok.model, { system: [{ text: systemPrompt }], messages, inferenceConfig: { maxTokens, temperature: 0.3 } }, abort.signal))
-        : bedrock.send(
-        new ConverseStreamCommand({
+        : callStream(
+        {
           modelId: m.bedrockModelId,
           system: [{ text: systemPrompt }],
           messages,
           inferenceConfig: { maxTokens, temperature: 0.3 },
-        }),
-        { abortSignal: abort.signal },
+        },
+        { purpose: "chat", signal: abort.signal },
       );
     let res;
     // Model unavailable (no access / regional outage) before any tokens: on Auto, step down
@@ -692,6 +691,7 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
         }
       }
       if (ev.messageStop?.stopReason === "max_tokens") stopped ??= "limit";
+      if (ev.messageStop?.stopReason === "content_filtered" && !output) await send(job.connectionId, { type: "notice", generationId: job.generationId, message: "The model declined this request. Try rephrasing it." });
       if (ev.metadata?.usage) {
         usage = { inputTokens: ev.metadata.usage.inputTokens ?? 0, outputTokens: ev.metadata.usage.outputTokens ?? 0 };
       }
@@ -892,6 +892,11 @@ async function securityReview(changedFiles: Record<string, string>, allFiles: Re
 }
 
 /** A finished BYOK answer in the shape of a Bedrock stream (text, stop reason, usage). */
+function withFreeModel(planModels: PlanModels | null, id: ModelId): PlanModels {
+  const base = planModels ?? defaultPlanModels();
+  return { ...base, FREE: [...new Set([...(base.FREE ?? []), id])] };
+}
+
 function byokStream(r: ConverseCommandOutput): { stream: AsyncIterable<ConverseStreamOutput> } {
   const text = (r.output?.message?.content ?? []).map((b) => ("text" in b ? (b.text ?? "") : "")).join("");
   const events = [

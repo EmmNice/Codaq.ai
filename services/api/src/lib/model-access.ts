@@ -7,13 +7,14 @@
  * entitlements.ts gives it) only after a call succeeds, and disappears again if access is lost.
  */
 import { BedrockClient, ListFoundationModelsCommand } from "@aws-sdk/client-bedrock";
-import { ConverseCommand } from "@aws-sdk/client-bedrock-runtime";
 import { GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
 import { MODELS, PENDING_MODELS } from "@codaq/core";
 import { audit } from "./audit.js";
 import { bedrock } from "./bedrock.js";
 import { ddb, nowIso } from "./db.js";
 import { env } from "./env.js";
+import { flag } from "../llm/config.js";
+import { converse as callModel } from "../llm/converse.js";
 
 export const MODEL_ACCESS_KEY = { PK: "CONFIG", SK: "MODEL_ACCESS" } as const;
 const CACHE_MS = 60_000;
@@ -35,6 +36,9 @@ export type ModelAccess = Record<string, ModelAccessEntry>;
 let cached: { at: number; value: ModelAccess } | null = null;
 
 /** The catalog's own ids, before any resolved id replaced them in this process. */
+/** Newest Claude models: only probed once this stage calls Anthropic directly. */
+const DIRECT_ONLY = new Set(["claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"]);
+const probed = () => PENDING_MODELS.filter((m) => flag("anthropicApi") || !DIRECT_ONLY.has(m.id));
 const CATALOG_IDS: Record<string, string> = Object.fromEntries(PENDING_MODELS.map((m) => [m.id, m.bedrockModelId]));
 
 /**
@@ -94,9 +98,8 @@ const NO_ACCESS = new Set(["AccessDeniedException", "ValidationException", "Reso
 
 async function probe(bedrockModelId: string): Promise<{ ok: boolean; error?: string; transient?: boolean }> {
   try {
-    await bedrock.send(
-      new ConverseCommand({ modelId: bedrockModelId, messages: [{ role: "user", content: [{ text: "Reply with OK." }] }], inferenceConfig: { maxTokens: 16 } }),
-      { abortSignal: AbortSignal.timeout(20_000) },
+    await callModel(
+      { modelId: bedrockModelId, messages: [{ role: "user", content: [{ text: "Reply with OK." }] }], inferenceConfig: { maxTokens: 16 } }, { purpose: "model-access", signal: AbortSignal.timeout(20_000) },
     );
     return { ok: true };
   } catch (e) {
@@ -189,7 +192,7 @@ export async function checkModelAccess(): Promise<{ access: ModelAccess; granted
     return null;
   });
   const claimed = new Set<string>();
-  for (const m of PENDING_MODELS) {
+  for (const m of probed()) {
     const prev = before[m.id];
     const catalogId = CATALOG_IDS[m.id]!;
     // The catalog id first; when AWS refuses it as unknown, the same model under the id AWS lists.

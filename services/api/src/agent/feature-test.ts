@@ -10,10 +10,10 @@
  * then reports what is on screen, the controls, errors and failed requests. The tester decides
  * from the visible result whether the feature did what it promises, then calls `report`.
  */
-import { ConverseCommand, type ContentBlock, type Message, type Tool } from "@aws-sdk/client-bedrock-runtime";
+import { type ContentBlock, type Message, type Tool } from "@aws-sdk/client-bedrock-runtime";
 import { computeCharge, getModel, type MarkupRate } from "@codaq/core";
-import { bedrock } from "../lib/bedrock.js";
 import type { BrowserReport, BrowserRequest } from "./browser-check.js";
+import { converse as callModel } from "../llm/converse.js";
 
 /** Fast and cheap: a test round costs about a cent. */
 export const TESTER_MODEL = "claude-haiku-4-5" as const;
@@ -154,9 +154,7 @@ export async function testFeatures(input: {
     // Near the end (time or turns), every try is refused so the tester reports what it found
     // instead of running out with no verdict.
     const wrapUp = turn >= maxTurns - 2 || Date.now() > input.deadline - 30_000;
-    const res = await bedrock.send(
-      new ConverseCommand({ modelId: model.bedrockModelId, system: [{ text: SYSTEM }], messages, toolConfig: { tools: TOOLS }, inferenceConfig: { maxTokens: 1500, temperature: 0 } }),
-    );
+    const res = await callModel({ modelId: model.bedrockModelId, system: [{ text: SYSTEM }], messages, toolConfig: { tools: TOOLS }, inferenceConfig: { maxTokens: 1500, temperature: 0 } }, { purpose: "feature-test" });
     usage.inputTokens += res.usage?.inputTokens ?? 0;
     usage.outputTokens += res.usage?.outputTokens ?? 0;
     const content = res.output?.message?.content ?? [];
@@ -207,9 +205,7 @@ export async function testFeatures(input: {
     const nudge = { text: "Time is up. Call report now with every planned feature: works=true only for what you actually saw working; for the rest, works=false with what you saw." };
     if (last?.role === "user") last.content = [...(last.content ?? []), nudge];
     else messages.push({ role: "user", content: [nudge] });
-    const res = await bedrock
-      .send(new ConverseCommand({ modelId: model.bedrockModelId, system: [{ text: SYSTEM }], messages, toolConfig: { tools: TOOLS, toolChoice: { tool: { name: "report" } } }, inferenceConfig: { maxTokens: 1500, temperature: 0 } }))
-      .catch(() => null);
+    const res = await callModel({ modelId: model.bedrockModelId, system: [{ text: SYSTEM }], messages, toolConfig: { tools: TOOLS, toolChoice: { tool: { name: "report" } } }, inferenceConfig: { maxTokens: 1500, temperature: 0 } }, { purpose: "feature-test" }).catch(() => null);
     if (res) {
       usage.inputTokens += res.usage?.inputTokens ?? 0;
       usage.outputTokens += res.usage?.outputTokens ?? 0;

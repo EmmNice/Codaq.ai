@@ -5,7 +5,7 @@
  * this customer's plan includes human support (Scale/Team: anything, Plus: billing).
  */
 import { CONFIDENTIAL_SUPPLIERS } from "../agent/confidential.js";
-import { ConverseCommand, type Message, type Tool } from "@aws-sdk/client-bedrock-runtime";
+import { type Message, type Tool } from "@aws-sdk/client-bedrock-runtime";
 import { GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { computeChargeDetailed, getModel, humanSupportAllowed, keys, PLANS, type PlanId } from "@codaq/core";
 import { bedrock } from "./bedrock.js";
@@ -15,6 +15,7 @@ import { relevantKnowledge } from "./knowledge.js";
 import { addStats } from "./ledger.js";
 import { platformConfig } from "./platform-config.js";
 import { sharded } from "./shards.js";
+import { converse as callModel } from "../llm/converse.js";
 
 export interface AssistantTurn {
   role: "user" | "assistant";
@@ -147,14 +148,15 @@ export async function answer(input: { sessionId: string; turns: AssistantTurn[];
   if (messages[0]?.role !== "user") messages.shift();
 
   const started = Date.now();
-  const res = await bedrock.send(
-    new ConverseCommand({
+  const res = await callModel(
+    {
       modelId: model.bedrockModelId,
       system: [{ text: systemPrompt(knowledge, input.account, input.page) }],
       messages,
       toolConfig: { tools: [RESPOND], toolChoice: { tool: { name: "respond" } } },
       inferenceConfig: { maxTokens: 600, temperature: 0.2 },
-    }),
+    },
+    { purpose: "assistant" },
   );
   const use = res.output?.message?.content?.find((b) => "toolUse" in b && b.toolUse)?.toolUse;
   const out = (use?.input ?? {}) as { reply?: string; topic?: Topic; severity?: string; summary?: string };

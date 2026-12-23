@@ -8,9 +8,9 @@
  * only for meaningful problems (generic/template look, missing requested content, broken layout,
  * unreadable contrast, placeholder content), never for taste.
  */
-import { ConverseCommand, type ContentBlock } from "@aws-sdk/client-bedrock-runtime";
+import { type ContentBlock } from "@aws-sdk/client-bedrock-runtime";
 import { computeCharge, getModel, type MarkupRate } from "@codaq/core";
-import { bedrock } from "../lib/bedrock.js";
+import { converse as callModel } from "../llm/converse.js";
 
 /**
  * Sonnet, not Haiku: Haiku scored builds 8.6–9.0 that an independent judge scored
@@ -76,8 +76,8 @@ export function overallScore(s: DesignReview["scores"]): number {
 export async function reviewDesign(input: { request: string; desktopPng: string; mobilePng: string; midPng?: string; endPng?: string; pageText?: string; rate?: MarkupRate }): Promise<DesignReview | null> {
   const model = getModel(REVIEW_MODEL);
   const img = (b64: string): ContentBlock => ({ image: { format: "png", source: { bytes: Buffer.from(b64, "base64") } } }) as ContentBlock;
-  const res = await bedrock.send(
-    new ConverseCommand({
+  const res = await callModel(
+    {
       modelId: model.bedrockModelId,
       system: [{ text: PROMPT }],
       messages: [
@@ -96,7 +96,8 @@ export async function reviewDesign(input: { request: string; desktopPng: string;
         },
       ],
       inferenceConfig: { maxTokens: 700, temperature: 0 },
-    }),
+    },
+    { purpose: "design-review" },
   );
   const text = (res.output?.message?.content ?? []).map((b) => ("text" in b ? b.text : "")).join("");
   const parsed = parse(text);

@@ -26,6 +26,7 @@ import { bedrock } from "./bedrock.js";
 import { ddb, nowIso, today, ttlIn } from "./db.js";
 import { env } from "./env.js";
 import { dequeueAiReview, getRisk, listAiQueue, restrictAccount, securityAlert, securityPolicy, storeAiAssessment, subjectEvents } from "./security.js";
+import { converse as callModel } from "../llm/converse.js";
 
 /** Nova Micro on-demand price (USD per 1M tokens). Used for the daily budget only. */
 const PRICE_PER_M = { input: 0.035, output: 0.14 };
@@ -49,7 +50,7 @@ Reply with ONLY a JSON object, no prose, matching:
 {"riskLevel":"low|medium|high|critical","confidence":0..1,"categories":["short tags"],"summary":"one or two plain sentences explaining why","recommendedAction":"none|monitor|challenge|throttle|review|restrict"}`;
 
 export type Converse = (cmd: ConverseCommand, signal: AbortSignal) => Promise<ConverseCommandOutput>;
-const defaultConverse: Converse = (cmd, signal) => bedrock.send(cmd, { abortSignal: signal });
+const defaultConverse: Converse = (cmd, signal) => callModel(cmd.input, { purpose: "security-triage", signal });
 
 /** Extracts and validates the JSON assessment from model text. Null when malformed. */
 export function parseAssessment(text: string, model: string): AiAssessment | null {

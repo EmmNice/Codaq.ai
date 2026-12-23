@@ -26,11 +26,14 @@ jobs:
           cache: npm
       # Fails if package-lock.json is out of sync (the audit found it was).
       - run: npm ci
-      # @codaq/core is consumed as built dist by the API, infra and app typechecks.
+      # @codaq/core and @codaq/kits are consumed as built dist by the API, infra and app typechecks.
       - run: npm run build -w @codaq/core
+      - run: npm run build -w @codaq/kits
       - run: npm run typecheck
       - run: npm run lint
       - run: node scripts/check-comment-style.mjs
+      # The kits browser smoke tests open each starter template in Chromium.
+      - run: npx playwright install --with-deps chromium
       - run: npm test
       # Builds the static apps and synthesizes both stacks — catches infra/CDK breakage.
       - name: Synthesize infrastructure

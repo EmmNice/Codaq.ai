@@ -97,7 +97,8 @@ function assertTokens(n: number, label: string) {
 export function rawCostNano(usage: TokenUsage, pricing: ModelPricing): NanoUsd {
   assertTokens(usage.inputTokens, "inputTokens");
   assertTokens(usage.outputTokens, "outputTokens");
-  const cost = usage.inputTokens * pricing.input + usage.outputTokens * pricing.output;
+  const rates = pricing.long && usage.inputTokens > pricing.long.above ? pricing.long : pricing;
+  const cost = usage.inputTokens * rates.input + usage.outputTokens * rates.output;
   if (!Number.isSafeInteger(cost)) throw new RangeError("Cost overflow");
   return cost;
 }
@@ -193,8 +194,12 @@ export function rawCostNanoDetailed(usage: DetailedUsage, pricing: ModelPricing)
   const write = usage.cacheWriteTokens ?? 0;
   assertTokens(read, "cacheReadTokens");
   assertTokens(write, "cacheWriteTokens");
-  const base = rawCostNano(usage, pricing);
-  return base + Math.ceil((read * pricing.input) / 10) + Math.ceil((write * pricing.input * 5) / 4);
+  // Some models charge more for a request with a very long prompt.
+  const rates = pricing.long && usage.inputTokens + read + write > pricing.long.above ? pricing.long : pricing;
+  const base = rawCostNano(usage, { input: rates.input, output: rates.output });
+  const readCost = rates.cacheRead === undefined ? Math.ceil((read * rates.input) / 10) : read * rates.cacheRead;
+  const writeCost = rates.cacheWrite === undefined ? Math.ceil((write * rates.input * 5) / 4) : write * rates.cacheWrite;
+  return base + readCost + writeCost;
 }
 
 export function computeChargeDetailed(usage: DetailedUsage, pricing: ModelPricing, rate: MarkupRate = PLATFORM_MULTIPLIER): ChargeBreakdown {
