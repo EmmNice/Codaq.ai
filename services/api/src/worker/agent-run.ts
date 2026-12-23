@@ -229,6 +229,8 @@ const FILE_CHANGING_TOOLS = new Set(["write_file", "edit_file", "delete_file", "
 // Phased build: the visitor test signs in on every try, so it gets more time and turns, and the
 // build stops early enough to leave that time, so the tester can reach a verdict.
 const PHASE_TEST_RESERVE_MS = 420_000;
+/** Deep builds (capability deepBuild) get half as many steps again. The credit budget still applies. */
+const DEEP_STEP_FACTOR = 1.5;
 const PHASE_TESTER_MS = 240_000;
 /** The app's files without SPEC.md (Codaq writes it after the tests), for "were these the files tested?". */
 const appFilesKey = (files: FileMap) =>
@@ -911,6 +913,10 @@ export async function runToolAgent(
   const phase: Phase | null = job.phase ? (phases.find((p) => p.n === job.phase!.run) ?? null) : null;
   // Spec mode: only the spec's Markdown changes, so the app's checks, design review and brand kit don't apply.
   const specMode = (Boolean(job.spec) || phasePlanning) && !freeTask;
+  // Deep build (capability deepBuild): paid plans, on real building work only.
+  const deep = capability("deepBuild") && isPaidPlan(config.plan) && !freeTask && (Boolean(phase) || phasePlanning || route.intent === "build" || (route.intent === "change" && route.complexity !== "light"));
+  const moreSteps = (s: { maxModelCalls?: number; maxToolCalls?: number }) =>
+    deep && s.maxModelCalls ? { maxModelCalls: Math.round(s.maxModelCalls * DEEP_STEP_FACTOR), maxToolCalls: Math.round(s.maxToolCalls! * DEEP_STEP_FACTOR) } : s;
   if (phase && job.phase) {
     // The mode is the user's (set when they start a phase or switch it); a retry or next part
     // must not overwrite it (e.g. undo "pause after this phase").
@@ -1468,7 +1474,7 @@ export async function runToolAgent(
     const missing = biz.placeholders.map((p) => BUSINESS_FIELDS.find((f) => f.key === p)!.label.toLowerCase());
     await stream(missing.length ? `+ Building with placeholders for: ${missing.join(", ")} (in ${BUSINESS_FILE}). Replace them any time from the banner above the preview.\n` : "+ Using your business details\n");
   }
-    if (specMode) userText = `${userText}\n\n${phasePlanning ? phasePlanBrief(job.phasePlan ?? null, files[PHASED_SPEC]) : specWriteBrief(files)}`;
+    if (specMode) userText = `${userText}\n\n${phasePlanning ? phasePlanBrief(job.phasePlan ?? null, files[PHASED_SPEC], deep) : specWriteBrief(files)}`;
   if (phase) userText = `${userText}\n\n${phaseRunBrief(phase, phases, files[PHASED_SPEC] ?? "", files)}`;
   if (fromDraft) userText = `${userText}\n\n(Codaq: this continues from a draft of earlier work that isn't applied yet because its checks failed. Its files are loaded. Fix these first, with the smallest changes:\n${fromDraft.failures.slice(0, 8).map((f) => `- ${f}`).join("\n") || "- (run check_build and fix what it reports)"})`;
   if (readOnly) userText = `${userText}\n\n(Codaq: the user asked for no changes to the project, so its files are read-only in this task. Deliver what they asked without editing files.)`;
@@ -1499,7 +1505,7 @@ export async function runToolAgent(
   try {
    try {
     result = await runAgentLoop(
-      { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish"), designSystem: capability("visualEditor"), webTools: Boolean(webTools), buildBoard: Boolean(board), strictWrites: capability("strictWrites") }) + (specMode || listSpecs(files).length ? SPEC_TASK_RULES : ""), history: phase ? [] : history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
+      { system: toolAgentSystemPrompt({ verifiedFinish: capability("verifiedFinish"), designSystem: capability("visualEditor"), webTools: Boolean(webTools), buildBoard: Boolean(board), strictWrites: capability("strictWrites"), deepBuild: deep }) + (specMode || listSpecs(files).length ? SPEC_TASK_RULES : ""), history: phase ? [] : history, userText, images: job.attached ? imageBlocks(job.attached.input) : undefined },
       {
         converse: async (m: ModelSpec, input: Omit<ConverseCommandInput, "modelId">, signal?: AbortSignal) => {
           // Lab only, for testing the quota fallback: the test account's chosen model answers
@@ -1565,11 +1571,14 @@ export async function runToolAgent(
         ...(phase ? { maxRepairRounds: 3, verifyAtDeadline: true } : {}),
         // Heavy (full-stack/commerce/dashboard) builds can hit the 40-step cap mid-build. Budget, deadline and hard deadline still bound cost and time.
         // Boost (Scale and up): a larger step budget, so big tasks finish in one go.
-        ...(limitsFor(config.plan).agentSteps
-          ? { maxModelCalls: limitsFor(config.plan).agentSteps!.modelCalls, maxToolCalls: limitsFor(config.plan).agentSteps!.toolCalls }
-          : modeSpec
-            ? { maxModelCalls: modeSpec.steps.modelCalls, maxToolCalls: modeSpec.steps.toolCalls }
-            : complexity === "heavy" ? { maxModelCalls: boost ? 90 : 70, maxToolCalls: boost ? 180 : 140 } : boost ? { maxModelCalls: 60, maxToolCalls: 120 } : {}),
+        ...moreSteps(
+          limitsFor(config.plan).agentSteps
+            ? { maxModelCalls: limitsFor(config.plan).agentSteps!.modelCalls, maxToolCalls: limitsFor(config.plan).agentSteps!.toolCalls }
+            : modeSpec
+              ? { maxModelCalls: modeSpec.steps.modelCalls, maxToolCalls: modeSpec.steps.toolCalls }
+              : complexity === "heavy" ? { maxModelCalls: boost ? 90 : 70, maxToolCalls: boost ? 180 : 140 } : boost ? { maxModelCalls: 60, maxToolCalls: 120 } : deep ? { maxModelCalls: 40, maxToolCalls: 80 } : {},
+        ),
+        deep,
         // Extended thinking on the planning turn (shown to the user as "Thought"). Paid plans only
         // (free users get plain text), and only on meaningful work: a new build or a non-trivial
         // change. Claude-only is enforced in the loop (reasoning is an Anthropic feature). Codaq Max

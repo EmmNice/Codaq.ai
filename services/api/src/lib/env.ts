@@ -142,6 +142,7 @@ export const env = {
 };
 
 export type Capability =
+  | "deepBuild"
   | "extendedThinking"
   | "imageGeneration"
   | "logoKit"

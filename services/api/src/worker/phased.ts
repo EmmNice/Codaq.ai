@@ -104,7 +104,15 @@ export function costEstimate(phases: number, balanceMicro: number): { lowMicro: 
 }
 
 /** What the planner agent is told (it may only write SPEC.md). */
-export function phasePlanBrief(size: RequestSize | null, existingSpec: string | undefined): string {
+const DEEP_PLAN = `
+This is a deep build: design it like the lead engineer of a real product before anyone writes code.
+- Plan 5-10 phases rather than 4-8.
+- Add a "## Users and permissions" section: every role, and what each may see and do.
+- Add a "## Security and data" section: how access is checked on the server, what is validated, which actions are logged, and for money: amounts as integers, a ledger, no double spending, safe retries.
+- Include what a real product of this kind needs even if unasked (an admin area, account settings, empty and error states), and list those additions in the summary so the user can remove them.
+- In "Database schema" give types, keys and indexes; in "Pages and routes" give each page's purpose and main actions.`;
+
+export function phasePlanBrief(size: RequestSize | null, existingSpec: string | undefined, deep = false): string {
   return `(Codaq: phased build. ${existingSpec ? "The user wants to change the phase plan below. Keep phases that are already done ([x]) exactly as they are and in place; change, add, remove or reorder only the unfinished ones as they ask." : `${PHASED_ANNOUNCE} Request size: ${size?.reason ?? "large"}.`}
 Write the plan to ${PHASED_SPEC} at the project root (use write_file; it is the only file you may write in this task, and nothing is built yet). Use exactly these sections:
 
@@ -127,7 +135,7 @@ tester and the owner can sign in.
 ## Phase log
 (empty: Codaq adds a summary here as each phase passes its tests)
 
-Then end with a <summary> of two or three short sentences for a non-technical reader: the phases in plain words, and that they can edit the plan or start building.)${existingSpec ? `\n\nCurrent ${PHASED_SPEC}:\n${existingSpec.slice(0, 12_000)}` : ""}`;
+${deep ? `${DEEP_PLAN}\n\n` : ""}Then end with a <summary> of two or three short sentences for a non-technical reader: the phases in plain words, and that they can edit the plan or start building.)${existingSpec ? `\n\nCurrent ${PHASED_SPEC}:\n${existingSpec.slice(0, 12_000)}` : ""}`;
 }
 
 /** What a phase run is told: SPEC.md is the memory; build this phase only. */
