@@ -19,7 +19,7 @@ reach Bedrock as before. Video understanding (`lib/attachments.ts`) and web sear
 
 ## Test, then turn on in lab
 1. `npm ci && npm run build -w @codaq/core && npm test && npm run typecheck && npm run lint`
-2. `npm run synth` or `cdk synth` for the infra changes.
+2. `npm run synth -w infra` (check the package name in `infra/package.json`) for the infra changes.
 3. With flags off, deploy to lab and run your evals. Save scores, cost and time.
 4. In the Anthropic Console create a key for lab only. Add `"anthropicApiKey"` to the
    `codaq-lab-app` secret in Secrets Manager, keeping the existing fields. Use another key per stage.
