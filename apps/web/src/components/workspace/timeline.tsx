@@ -31,7 +31,8 @@ export function Timeline({ items, live, clean }: { items: TimelineItem[]; live?:
 function WorkCard({ block, live, clean }: { block: Extract<TimelineBlock, { type: "work" }>; live: boolean; clean?: boolean }) {
   // Closed by default: one line says what is happening; the steps are a tap away.
   const [open, setOpen] = useState(false);
-  const label = live ? `${block.current ?? "Thinking"}…` : block.lead || "Work completed";
+  // The bar above the message box names the current action, so this line does not repeat it.
+  const label = live ? "Working…" : block.lead || "Work completed";
   return (
     <div>
       {live && block.lead && <p className="mb-1.5 text-[14.5px] leading-relaxed break-words text-white/85">{block.lead}</p>}
@@ -105,7 +106,7 @@ function ToolRow({ item, clean }: { item: Extract<TimelineItem, { kind: "tool" }
         ) : (
           <Icon className="size-3.5 shrink-0 text-slate" />
         )}
-        <span className={cn("min-w-0 flex-1 truncate font-medium", item.status === "error" ? "text-warning" : "text-white/90")}>{item.label}</span>
+        <span className={cn("min-w-0 flex-1 truncate", item.status === "error" ? "text-warning" : "text-slate-2")}>{item.label}</span>
         {can && <ChevronRight className={cn("size-3.5 shrink-0 text-slate transition", open && "rotate-90")} />}
       </button>
       {open && item.detail && <DetailView d={item.detail} />}

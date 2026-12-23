@@ -450,9 +450,9 @@ function SecretBox({ secret, onAnswer }: { secret: PendingSecret; onAnswer: (req
     setValue("");
   };
   return (
-    <View testID="secret-box" accessibilityRole="alert" style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: `${t.pink}66`, backgroundColor: t.pinkTint, padding: 14 }}>
+    <View testID="secret-box" accessibilityRole="alert" style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: t.line, backgroundColor: t.fill, padding: 14 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <KeyRound size={16} color={t.pink} />
+        <KeyRound size={16} color={t.slate2} />
         <Text tone="white" weight="500" style={{ fontSize: 14 }}>Codaq needs a key: {secret.name}</Text>
       </View>
       <Text style={{ marginTop: 6, fontSize: 14 }}>{secret.description}</Text>
@@ -909,7 +909,7 @@ export function Chat({
             {question ? (
               <View accessibilityRole="alert" style={{ borderRadius: radius.xl, borderWidth: 1, borderColor: t.line, backgroundColor: t.charcoal2, padding: 14 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <MessageCircleQuestion size={16} color={t.pink} />
+                  <MessageCircleQuestion size={16} color={t.slate2} />
                   <Text tone="white" weight="500" style={{ fontSize: 14 }}>Codaq has a question</Text>
                 </View>
                 <Text selectable selectionColor={`${t.pink}55`} style={{ marginTop: 6, fontSize: 14 }}>{question.question}</Text>
