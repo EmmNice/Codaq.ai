@@ -15,6 +15,9 @@ const BINDS_THINKING = /^claude-(sonnet|opus)-5-6/;
 
 const EPHEMERAL = { type: "ephemeral" };
 
+/** Short internal calls with fixed limits. Chat and agent limits are sized to the user's balance, so they are never raised. */
+const UTILITY = new Set(["router", "model-access", "security-triage", "recap", "assistant", "support-agent", "feature-test", "design-review", "visual-defects", "logo"]);
+
 export interface AnthropicBody {
   [key: string]: any;
 }
@@ -28,7 +31,7 @@ export function toMessagesRequest(r: ModelRequest): { body: AnthropicBody; betas
   if (forced && !classic) system.push({ type: "text", text: `Answer by calling the ${forced} tool. Do not reply in plain text.` });
 
   // Thinking tokens count against max_tokens on newer models, so short calls need headroom.
-  const maxTokens = !classic && r.maxTokens <= 2_500 ? r.maxTokens + 2_048 : r.maxTokens;
+  const maxTokens = !classic && UTILITY.has(r.purpose) && r.maxTokens <= 2_500 ? r.maxTokens + 2_048 : r.maxTokens;
   const body: AnthropicBody = {
     model,
     max_tokens: maxTokens,

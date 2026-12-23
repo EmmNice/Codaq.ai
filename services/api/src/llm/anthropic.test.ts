@@ -29,7 +29,7 @@ describe("request rules", () => {
     expect(body).toMatchObject({ temperature: 0.2, max_tokens: 600, tool_choice: { type: "tool", name: "report" } });
   });
   it("5.x models get none of them", () => {
-    const { body, betas } = toMessagesRequest(req(sonnet56, { temperature: 0.2, tools, toolChoice: { name: "report" }, thinking: { budgetTokens: 8000 } }) as never);
+    const { body, betas } = toMessagesRequest(req(sonnet56, { temperature: 0.2, tools, toolChoice: { name: "report" }, thinking: { budgetTokens: 8000 }, purpose: "router" }) as never);
     expect(body.temperature).toBeUndefined();
     expect(body.tool_choice).toEqual({ type: "auto" });
     expect(body.output_config).toEqual({ effort: "high" });

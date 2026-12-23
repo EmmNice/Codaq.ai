@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rawCostNanoDetailed } from "./billing.js";
+import { rawCostNano, rawCostNanoDetailed } from "./billing.js";
 import { DIRECT_PRICING, MODEL_ENDPOINTS } from "./endpoints.js";
 
 const usage = (inputTokens: number, cacheReadTokens = 0) => ({ inputTokens, outputTokens: 0, cacheReadTokens });
@@ -18,5 +18,12 @@ describe("cache and long-prompt prices", () => {
   });
   it("prices Opus 5 on Bedrock like the other Opus models", () => {
     expect(MODEL_ENDPOINTS["claude-opus-5"].pricing).toEqual(MODEL_ENDPOINTS["claude-opus-4-8"].pricing);
+  });
+});
+
+describe("long prompts without caching", () => {
+  it("also pay the long rate", () => {
+    const haiku = DIRECT_PRICING["claude-haiku-5-5"]!;
+    expect(rawCostNano({ inputTokens: 150_000, outputTokens: 0 }, haiku)).toBe(150_000 * haiku.long!.input);
   });
 });
