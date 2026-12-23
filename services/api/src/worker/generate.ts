@@ -48,6 +48,7 @@ import { autoModelFor, byokModelSpec, parseByokChoice, type ByokProvider,
   PHASED_SPEC,
   type RequestSize,
   defaultPlanModels,
+  type PlanModels,
 } from "@codaq/core";
 import { vetDependencies } from "../agent/packages.js";
 import { AGENT_SYSTEM_PROMPT, CHAT_SYSTEM_PROMPT, parseAgentOutput, PLAN_SYSTEM_PROMPT, projectContext } from "../agent/prompt.js";
