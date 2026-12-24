@@ -1,0 +1,46 @@
+@import "tailwindcss";
+@import "@codaq/ui/theme.css";
+
+@source "../../../../packages/ui/src";
+
+/*
+ * Staff console theme. Deliberately different from the customer app (neon pink on black) so
+ * staff always know which system they're in: a neutral slate surface with a corporate blue
+ * accent and no glow. This block overrides the shared tokens for the console only.
+ */
+@theme {
+  --color-obsidian: #0b1120;
+  --color-charcoal: #111a2b;
+  --color-charcoal-2: #172236;
+  --color-line: #263349;
+  --color-line-soft: #1d293d;
+  --color-slate: #8b97ab;
+  --color-slate-2: #c3cbd8;
+
+  --color-accent: #3b82f6;
+  --color-accent-300: #93c5fd;
+  --color-accent-600: #2563eb;
+  --color-accent-900: #172554;
+  /* Shared components (btn-primary, focus rings) use the "pink" token; map it to the accent. */
+  --color-pink: #3b82f6;
+  --color-pink-300: #93c5fd;
+  --color-pink-600: #2563eb;
+  --color-pink-900: #172554;
+
+  --color-success: #22c55e;
+  --color-warning: #f59e0b;
+  --color-danger: #ef4444;
+
+  --shadow-glow: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-glow-lg: 0 4px 12px rgb(0 0 0 / 0.35);
+}
+
+/* The console is a dense, work-focused tool: slightly tighter defaults than the marketing site. */
+@layer base {
+  body {
+    @apply bg-obsidian text-sm;
+  }
+  ::selection {
+    background: rgb(59 130 246 / 0.35);
+  }
+}

@@ -1,0 +1,45 @@
+name: Mobile
+
+# The Expo app in mobile/ is not an npm workspace (its React Native tree has its own lockfile),
+# so the main CI doesn't cover it. This job runs when the app or the shared core changes.
+on:
+  push:
+    paths: ["mobile/**", "packages/core/**", ".github/workflows/mobile.yml"]
+  pull_request:
+    paths: ["mobile/**", "packages/core/**", ".github/workflows/mobile.yml"]
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      # @codaq/core is consumed as built dist (same as the API and web).
+      - run: npm ci --ignore-scripts
+      - run: npm run build -w @codaq/core
+      - run: npm ci
+        working-directory: mobile
+      - run: npm run typecheck
+        working-directory: mobile
+      - run: npm run lint
+        working-directory: mobile
+      # Metro bundle of core + Sucrase, run in Node, compiled with React Native's hermesc.
+      - run: npm run verify:core
+        working-directory: mobile
+      # Full production bundles for both platforms (Hermes bytecode).
+      - name: Export iOS and Android bundles
+        working-directory: mobile
+        run: cp .env.example .env && npx expo export --platform android --platform ios --output-dir .verify/export

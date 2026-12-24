@@ -1,0 +1,13 @@
+{
+  "name": "codaq-mobile-devicefarm",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Appium tests run on real Android devices in AWS Device Farm (see mobile/devicefarm/README.md).",
+  "type": "module",
+  "scripts": {
+    "test": "node run.mjs"
+  },
+  "dependencies": {
+    "webdriverio": "^9.20.0"
+  }
+}

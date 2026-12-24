@@ -1,0 +1,22 @@
+{
+  "id": "ui-shadcn",
+  "version": "1.0.0",
+  "title": "shadcn/ui components and theme",
+  "summary": "Accessible, themeable UI parts in the shadcn/ui style (Button, Card, Input, Label, Badge, Separator) with the shadcn CSS-variable theme. Tailwind classes only, so the visual editor can change them. Adapted from shadcn/ui (MIT).",
+  "requires": [],
+  "packages": {
+    "package.json": {
+      "dependencies": {
+        "clsx": "2.1.1",
+        "tailwind-merge": "2.6.0",
+        "class-variance-authority": "0.7.1"
+      }
+    }
+  },
+  "usage": [
+    "Import src/styles/shadcn.css once in src/main.jsx. Colours come from CSS variables in that file (--primary, --background …): change the theme there, and use the semantic classes (bg-primary, text-muted-foreground, border-input) instead of fixed palette colours.",
+    "Use the parts in src/components/ui/: Button (variant: default|secondary|outline|ghost|destructive|link, size: default|sm|lg|icon), Card with CardHeader/CardTitle/CardDescription/CardContent/CardFooter, Input, Label, Badge (variant: default|secondary|outline|destructive), Separator. Combine classes with cn() from src/lib/utils.js.",
+    "Lay pages out with Flexbox and Grid utilities (flex, grid, gap-*, grid-cols-* with sm:/md:/lg: breakpoints), not absolute positioning, so layouts stay responsive and editable.",
+    "components.json marks the project as shadcn/ui: the preview and published app load the matching Tailwind theme automatically. Keep it."
+  ]
+}

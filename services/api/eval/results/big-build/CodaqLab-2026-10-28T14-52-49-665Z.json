@@ -1,0 +1,93 @@
+{
+  "stack": "CodaqLab",
+  "brief": "Build a complete clinic management web app for \"Harbour Health Clinic\" in Lekki, Lagos.\n\nWho uses it and what they need:\n- Patients: book an appointment online (choose a service, a doctor, a date and a free 30-minute slot between 9am and 5pm, Monday to Saturday), get a booking reference, and look up or cancel their booking with that reference and their phone number.\n- Reception: a dashboard of today's appointments as a queue, check patients in, mark them as seen or no-show, and add walk-in patients.\n- Doctors: their schedule for today and the week, and short visit notes saved on each appointment.\n- Admin: manage doctors (name, specialty, working days), services (name, duration, price in naira) and see simple stats (appointments per day this week, no-show rate).\n\nTechnical requirements:\n- React front end with a sign-in for staff (reception, doctor, admin roles; each sees only their screens) and public pages for patients.\n- Node/Express API with a real database (use the managed Postgres database), input validation and correct status codes, double-booking prevented on the server.\n- Seed realistic demo data: 4 doctors, 6 services, a week of appointments.\n- Responsive and accessible; Nigerian phone numbers (+234) and naira prices.\n- A README with how to run it and the demo staff logins.",
+  "projectId": "4c5ae9cb839d42169921",
+  "turns": [
+    {
+      "after": "brief",
+      "tasks": 0,
+      "unfinished": false,
+      "chargedMicro": 0,
+      "minutes": 0,
+      "message": ""
+    }
+  ],
+  "totalMinutes": 0,
+  "totalChargedUsd": 0,
+  "static": {
+    "files": 0,
+    "sourceFiles": 0,
+    "sourceLines": 0,
+    "placeholders": [],
+    "debugLogs": [],
+    "giant": [],
+    "routes": [],
+    "deadLinks": [],
+    "endpoints": [],
+    "unservedCalls": [],
+    "missingDeps": [],
+    "hasReadme": false,
+    "hasSeed": false,
+    "hasMigrations": false
+  },
+  "routes": [
+    {
+      "route": "/",
+      "rendered": false,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "brokenImages": [],
+      "overflow": 0,
+      "deadButtons": [],
+      "text": ""
+    },
+    {
+      "route": "/ (mobile)",
+      "rendered": false,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "failedRequests": [],
+      "brokenImages": [],
+      "overflow": 0,
+      "deadButtons": [],
+      "text": ""
+    }
+  ],
+  "backend": {
+    "health": {
+      "ok": false,
+      "body": "",
+      "error": "{\"error\":\"NOTHING_TO_RUN\",\"message\":\"No backend to run. Codaq can run Python (FastAPI, Flask), Node (Express, Fastify) and Go servers.\"}",
+      "logs": []
+    },
+    "list": null
+  },
+  "review": {
+    "completeness": 1,
+    "correctness": 1,
+    "structure": 1,
+    "ui": 1,
+    "production": 1,
+    "blockers": [
+      "No files exist at all — the repository is completely empty (0 source files, 0 routes, 0 endpoints)",
+      "No database schema, migrations, or seed data",
+      "No React front end whatsoever",
+      "No Express API whatsoever",
+      "No README",
+      "No package.json or any dependency manifest",
+      "Every single requirement in the brief is unimplemented"
+    ],
+    "sloppy": [
+      "Entire project is missing — nothing to point to specific files"
+    ],
+    "verdict": "The project was never built; there is literally zero code, zero files, and zero deliverables — nothing can be shipped."
+  },
+  "failed": [
+    "build passes",
+    "every route renders without runtime errors",
+    "README, seed data and a schema",
+    "backend starts and answers /health",
+    "independent review: every score ≥ 7"
+  ]
+}

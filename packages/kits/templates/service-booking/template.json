@@ -1,0 +1,19 @@
+{
+  "id": "service-booking",
+  "version": "1.1.0",
+  "title": "Salon, clinic and service booking",
+  "summary": "Customers pick a service, a staff member (or anyone) and a free time slot, pay a deposit online with Bachs, and get SMS/WhatsApp confirmations and reminders. Double booking is impossible; unpaid holds expire. Staff schedule, check-in, no-shows and cancellations with a cut-off.",
+  "modules": ["mobile-web", "server-core", "payments", "auth-otp", "notifications"],
+  "keywords": {
+    "booking": 2, "book appointment": 3, "appointment": 3, "appointments": 3, "reservation": 2, "schedule": 1, "time slot": 3, "slots": 2,
+    "salon": 3, "barber": 3, "barbershop": 3, "spa": 2, "clinic": 3, "dentist": 3, "hospital": 2, "doctor": 2, "consultation": 2, "nail": 2, "lash": 2, "makeup artist": 3,
+    "massage": 2, "car wash": 3, "physiotherapy": 3, "tutor booking": 3, "photographer": 2, "studio session": 3
+  },
+  "customize": [
+    "src/config.js: APP_NAME, BUSINESS (address, phone), OPENING_HOURS per weekday, SLOT_MINUTES, DEPOSIT_PERCENT, CANCEL_HOURS, TZ_OFFSET (+01:00 Lagos/Accra +00:00/Nairobi +03:00/Johannesburg +02:00).",
+    "src/data/services.js: the real services (duration, price in minor units, which staff do them) and the staff list.",
+    "Clinic wording: rename 'stylist' to 'doctor' in src/data/services.js and the page copy; keep notes free of medical details unless the owner asks (privacy).",
+    "Secrets (request_secret): BACHS_SECRET_KEY (sandbox first) and BACHS_WEBHOOK_SECRET, OTP_SECRET, notification keys; ADMIN_PHONES with the owner's number."
+  ],
+  "demo": { "path": "/", "expectText": ["Book now"] }
+}

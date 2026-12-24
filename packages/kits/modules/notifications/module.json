@@ -1,0 +1,27 @@
+{
+  "id": "notifications",
+  "version": "1.0.0",
+  "title": "SMS and WhatsApp notifications",
+  "summary": "Provider-independent SMS and WhatsApp (Termii, Twilio, Africa's Talking; console in development) with order, booking, payment, savings-group and school templates, retries, WhatsApp→SMS fallback and a delivery log without message text.",
+  "requires": ["server-core", "validation"],
+  "env": [
+    { "name": "NOTIFY_PROVIDER", "secret": false, "description": "termii, twilio or africastalking (console in development)." },
+    { "name": "APP_NAME", "secret": false, "description": "Business name shown at the start of messages." },
+    { "name": "TERMII_API_KEY", "secret": true, "description": "Termii API key (Termii dashboard).", "link": "https://accounts.termii.com" },
+    { "name": "TERMII_SENDER_ID", "secret": false, "description": "Approved Termii sender ID (up to 11 characters)." },
+    { "name": "TWILIO_ACCOUNT_SID", "secret": false, "description": "Twilio account SID." },
+    { "name": "TWILIO_AUTH_TOKEN", "secret": true, "description": "Twilio auth token." },
+    { "name": "TWILIO_SMS_FROM", "secret": false, "description": "Twilio sending number for SMS (E.164)." },
+    { "name": "TWILIO_WHATSAPP_FROM", "secret": false, "description": "Twilio WhatsApp sender (E.164)." },
+    { "name": "AT_USERNAME", "secret": false, "description": "Africa's Talking username (sandbox for testing)." },
+    { "name": "AT_API_KEY", "secret": true, "description": "Africa's Talking API key." },
+    { "name": "EMAIL_PROVIDER", "secret": false, "description": "resend (console in development) for emailed codes and receipts." },
+    { "name": "RESEND_API_KEY", "secret": true, "description": "Resend API key." },
+    { "name": "EMAIL_FROM", "secret": false, "description": "Sender address, e.g. Shop <hello@yourdomain.com>." }
+  ],
+  "usage": [
+    "import { notify, notifyQuietly } from \"./notify/index.js\"; await notifyQuietly({ to: phone, template: \"order_received\", data: { orderCode, total: formatMoney(totalMinor, \"NGN\") }, channel: \"whatsapp\" });",
+    "Templates are in server/notify/templates.js; add new ones there (keep SMS under 160 characters). Use notify() when the send must succeed (codes), notifyQuietly() for updates that shouldn't fail a request.",
+    "WhatsApp messages a business starts need an approved template with the provider; the module falls back to SMS when WhatsApp fails."
+  ]
+}

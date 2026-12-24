@@ -1,0 +1,3 @@
+.assembled/
+dist/
+src/catalog.generated.json

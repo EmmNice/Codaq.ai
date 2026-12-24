@@ -1,0 +1,18 @@
+{
+  "id": "pos-inventory",
+  "version": "1.1.0",
+  "title": "Point of sale and inventory",
+  "summary": "Counter sales for shops and kiosks: fast product search, cart, cash with change, transfer or POS terminal, receipts by SMS, and sales that keep working offline and sync later without duplicates. Stock levels, restocks and adjustments with a movement history, low-stock alerts, cashier and owner roles, and a daily sales report.",
+  "modules": ["mobile-web", "server-core", "auth-otp", "notifications"],
+  "keywords": {
+    "pos": 3, "point of sale": 3, "point-of-sale": 3, "inventory": 3, "stock": 2, "stock management": 3, "cashier": 3, "till": 2, "checkout counter": 3,
+    "sales record": 2, "record sales": 3, "supermarket": 1, "pharmacy": 2, "provision store": 3, "kiosk": 2, "shop sales": 3, "warehouse": 2, "receipt": 1, "restock": 3
+  },
+  "customize": [
+    "src/config.js: APP_NAME, SHOP (address, phone), CURRENCY, PAYMENT_METHODS, LOW_STOCK_DEFAULT.",
+    "src/data/products.js: the shop's real products (SKU, name, price and cost in minor units, opening stock, reorder level). Seeded into the database on first start.",
+    "Roles: the owner (ADMIN_PHONES) adds cashiers by phone from the Staff section; cashiers can sell but not change prices or stock.",
+    "Secrets: OTP_SECRET and the SMS provider keys (receipts by SMS)."
+  ],
+  "demo": { "path": "/", "expectText": ["Sign in"] }
+}

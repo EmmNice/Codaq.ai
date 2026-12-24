@@ -1,0 +1,6 @@
+.verify-composer.mjs
+scripts/output/
+composer-360-*.png
+out-verify/
+.verify-board.mjs
+.verify-mobile-board.mjs

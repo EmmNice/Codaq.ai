@@ -1,0 +1,12 @@
+{
+  "id": "validation",
+  "version": "1.0.0",
+  "title": "Phone, bank account and input validation",
+  "summary": "Normalizes Nigerian (and Ghana, Kenya, South Africa) mobile numbers to E.164, validates NUBAN bank account numbers with the CBN check digit, emails and free text.",
+  "requires": [],
+  "usage": [
+    "import { normalizePhone, formatPhone, isValidNuban, possibleBanks, NIGERIAN_BANKS, normalizeEmail, cleanText } from \"<relative path>/shared/validation.js\".",
+    "Validate in the browser for quick feedback AND again on the server (the server is the one that counts).",
+    "normalizePhone(\"0803 123 4567\") → \"+2348031234567\"; isValidNuban(\"0000014579\", \"011\") → true. A valid NUBAN is well-formed, not proof the account exists: confirm with the provider's resolve-account API before paying out."
+  ]
+}
