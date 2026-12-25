@@ -27,6 +27,7 @@ interface Subscription {
   status: "active" | "past_due" | "canceled" | "ended";
   currency: string;
   amountMinor: number;
+  newPriceMicro?: number;
   currentPeriodEnd: string;
   cancelAtPeriodEnd: boolean;
   failedAttempts: number;
@@ -97,6 +98,9 @@ function SubscriptionCard({ s, busy, onAction }: { s: Subscription; busy: string
           <p className="mt-1 text-sm text-slate-2">
             {!live ? "Ended." : s.cancelAtPeriodEnd ? `Ends on ${date(s.currentPeriodEnd)}. You won't be charged again.` : `Renews on ${date(s.currentPeriodEnd)}.`}
           </p>
+          {live && !s.cancelAtPeriodEnd && s.newPriceMicro !== undefined && (
+            <p className="mt-1 text-sm text-warning">The price is changing to {formatUsd(s.newPriceMicro)} per {s.interval}. See the email we sent for the date.</p>
+          )}
         </div>
         {s.card && (
           <div className="flex items-center gap-2 rounded-xl border border-line-soft bg-obsidian/60 px-3 py-2 text-sm text-slate-2">

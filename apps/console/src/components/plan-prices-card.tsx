@@ -5,7 +5,7 @@ import { Card, inputClass } from "@/components/ui";
 import { cn } from "@codaq/ui";
 
 /** Monthly price and AI credit of each paid plan. Saved with the rest of Settings. */
-export function PlanPricesCard({ value, onChange }: { value: PlanPrices | null; onChange: (v: PlanPrices) => void }) {
+export function PlanPricesCard({ value, onChange, noticeDays, onNoticeDays }: { value: PlanPrices | null; onChange: (v: PlanPrices) => void; noticeDays: number; onNoticeDays: (v: number) => void }) {
   const prices = value ?? defaultPlanPrices();
   return (
     <Card title="Plan prices">
@@ -34,8 +34,12 @@ export function PlanPricesCard({ value, onChange }: { value: PlanPrices | null; 
           ))}
         </div>
         {PAID_PLANS.some((id) => prices[id].creditUsd > prices[id].priceUsd) && <p className="text-[11px] text-warning">A plan gives more AI credit than it costs.</p>}
+        <label className="flex items-center gap-2 text-xs text-slate-2">
+          Days of notice before a price rise reaches current subscribers
+          <input type="number" min={1} max={90} step={1} value={noticeDays || ""} onChange={(e) => onNoticeDays(Number(e.target.value))} className={cn(inputClass, "w-20 font-mono")} />
+        </label>
         <p className="text-[11px] text-slate">
-          New subscribers and plan switches get these. People already subscribed keep their price and credit. Yearly is 12 months with the usual discount. Screens update within about 5 minutes.
+          Everyone pays these. New subscribers from now; current subscribers at their next renewal. A rise (or less credit) is emailed to them first and applies at the first renewal after the notice days. Yearly is 12 months with the usual discount.
         </p>
       </div>
     </Card>

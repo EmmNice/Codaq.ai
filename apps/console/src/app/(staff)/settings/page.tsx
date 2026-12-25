@@ -272,7 +272,7 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            <PlanPricesCard value={draft.planPrices} onChange={(planPrices) => setDraft({ ...draft, planPrices })} />
+            <PlanPricesCard value={draft.planPrices} onChange={(planPrices) => setDraft({ ...draft, planPrices })} noticeDays={draft.priceNoticeDays} onNoticeDays={(priceNoticeDays) => setDraft({ ...draft, priceNoticeDays })} />
 
             <div className="grid gap-4 xl:grid-cols-2">
               <Card title="Billing">

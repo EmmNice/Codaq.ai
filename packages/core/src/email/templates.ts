@@ -235,7 +235,7 @@ export function creditAlert(data: { kind: "low" | "exhausted"; balanceUsd: strin
 }
 
 export function billingNotice(
-  data: { kind: "payment_succeeded" | "payment_failed" | "subscription_updated"; plan?: string; amountUsd?: string; invoiceUrl?: string; nextAttempt?: string },
+  data: { kind: "payment_succeeded" | "payment_failed" | "subscription_updated" | "price_change"; credit?: string; from?: string; plan?: string; amountUsd?: string; invoiceUrl?: string; nextAttempt?: string },
   links?: EmailLinks,
 ): EmailContent {
   const url = (links?.appUrl ?? BRAND.appUrl).replace(/\/$/, "");
@@ -251,6 +251,20 @@ export function billingNotice(
         { p: `We couldn't take your payment${data.amountUsd ? ` of <strong>${escapeHtml(data.amountUsd)}</strong>` : ""}.${data.nextAttempt ? ` We'll try again on ${escapeHtml(data.nextAttempt)}.` : ""}` },
         { button: { href: `${url}/billing`, label: "Update payment method" } },
         { muted: "We try again up to three more times over about nine days. If every try fails, your plan ends and the account moves to Free (or Pay as you go if you have bought credit left)." },
+      ],
+    });
+  }
+  if (data.kind === "price_change") {
+    return render({
+      subject: `The price of your Codaq ${data.plan ?? ""} plan is changing`,
+      preheader: `From ${data.from ?? "a coming renewal"}: ${data.amountUsd ?? ""}.`,
+      heading: "Your plan's price is changing",
+      links,
+      reason,
+      blocks: [
+        { p: `From your renewal on <strong>${escapeHtml(data.from ?? "")}</strong>, your ${escapeHtml(data.plan ?? "")} plan costs <strong>${escapeHtml(data.amountUsd ?? "")}</strong> and includes ${escapeHtml(data.credit ?? "")} of AI credit a month.` },
+        { p: "You don't need to do anything to continue. If you don't want the new price, cancel renewal before that date." },
+        { button: { href: `${url}/billing`, label: "Open billing" } },
       ],
     });
   }

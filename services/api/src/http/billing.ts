@@ -46,6 +46,8 @@ async function billingView(sub: string) {
       status: s.status,
       currency: s.currency,
       amountMinor: s.amountMinor,
+      /** Set when a coming price change will be charged instead. */
+      newPriceMicro: s.priceNotice && s.priceNotice.priceMicro !== s.priceMicro ? s.priceNotice.priceMicro : undefined,
       currentPeriodEnd: s.currentPeriodEnd,
       cancelAtPeriodEnd: s.cancelAtPeriodEnd,
       failedAttempts: s.failedAttempts,

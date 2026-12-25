@@ -24,6 +24,46 @@ export function periodPriceMinor(plan: PaidPlanId, interval: BillingInterval, cu
   return Math.round(usd * rate * 100);
 }
 
+// ── Price changes for people already subscribed ─────────────────────────────
+
+/** What one period costs (US dollars, micro) and the monthly credit that comes with it. */
+export interface PlanTerms {
+  priceMicro: number;
+  creditsMicro: number;
+}
+
+export interface PriceNotice extends PlanTerms {
+  sentAt: string;
+}
+
+export function planTerms(plan: PaidPlanId, interval: BillingInterval, plans: Record<PlanId, Plan> = PLANS): PlanTerms {
+  return { priceMicro: interval === "year" ? yearlyPriceMicro(plans[plan].priceMicro) : plans[plan].priceMicro, creditsMicro: plans[plan].creditsMicro };
+}
+
+/** Dearer, or less credit: the subscriber must be told before it applies. */
+export function termsAreWorse(sold: PlanTerms, next: PlanTerms): boolean {
+  return next.priceMicro > sold.priceMicro || next.creditsMicro < sold.creditsMicro;
+}
+
+export const sameTerms = (a: PlanTerms, b: PlanTerms) => a.priceMicro === b.priceMicro && a.creditsMicro === b.creditsMicro;
+
+/**
+ * What a renewal is charged: today's terms, except that a worse change waits until the subscriber
+ * has had `noticeDays` of notice of exactly those terms (Billing policy, "Price changes").
+ */
+export function renewalTerms(today: PlanTerms, sold: PlanTerms, notice: PriceNotice | undefined, noticeDays: number, now: Date): PlanTerms {
+  if (!termsAreWorse(sold, today)) return today;
+  const told = notice && sameTerms(notice, today) && now.getTime() - Date.parse(notice.sentAt) >= noticeDays * 86_400_000;
+  return told ? today : sold;
+}
+
+/** The first renewal date that will be charged the new terms, for a notice sent now. */
+export function firstRenewalAt(currentPeriodEnd: string, interval: BillingInterval, noticeDays: number, now: Date): Date {
+  let at = new Date(currentPeriodEnd);
+  while (at.getTime() - now.getTime() < noticeDays * 86_400_000) at = periodEnd(at, interval);
+  return at;
+}
+
 /**
  * Credits granted for one paid period (a yearly plan gets the 12 months at once). A subscriber
  * keeps the monthly credit they bought; without one recorded it is the built-in amount, which is

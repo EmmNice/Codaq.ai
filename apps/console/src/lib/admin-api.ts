@@ -526,6 +526,7 @@ export interface PlatformConfig {
   modeMarkupX: { fast: number; pro: number; max: number };
   /** Plan prices and credit; null = the built-in ones. */
   planPrices: PlanPrices | null;
+  priceNoticeDays: number;
   maintenanceMessage: string;
   /** Set from Plans & models; the settings save leaves it alone (the server merges over the stored config). */
   planModels: Record<Plan, string[]> | null;

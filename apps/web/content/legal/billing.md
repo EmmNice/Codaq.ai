@@ -22,7 +22,7 @@ Prices are shown in US dollars. If we charge in another currency, the amount and
 
 When you buy a plan, you pay for the first billing period straight away on our payment provider's secure checkout page, and your card is saved by our payment provider so the plan can renew. Codaq never receives your full card number.
 
-Your plan renews automatically at the end of each billing period, for the same price and period, until you cancel. A monthly period runs from the day you paid to the same day the next month (or the last day of a shorter month). A yearly plan is charged once a year at the yearly price shown at checkout.
+Your plan renews automatically at the end of each billing period, for the same period and price until you cancel, unless the price has changed and we have told you beforehand (section 11). A monthly period runs from the day you paid to the same day the next month (or the last day of a shorter month). A yearly plan is charged once a year at the yearly price shown at checkout.
 
 A plan can be paid only once per billing period. You cannot buy the plan you already have again while it is active. If your credit runs out before your plan renews, you can buy Pay as you go credit (section 5) or switch to a bigger plan.
 
@@ -87,7 +87,7 @@ If you believe a charge is wrong, contact [billing@getcodaq.com](mailto:billing@
 
 ## 11. Price changes
 
-We may change prices or usage rates for the future. We will give you notice of material changes before they apply to an existing subscription, and you can cancel before the new price takes effect if you do not want to continue. A rate in force when a task starts applies to the whole task.
+We may change prices or usage rates for the future. We will give you notice by email of material changes before they apply to an existing subscription, at the next renewal after the notice period, and you can cancel before the new price takes effect if you do not want to continue. A rate in force when a task starts applies to the whole task.
 
 ## 12. Contact
 

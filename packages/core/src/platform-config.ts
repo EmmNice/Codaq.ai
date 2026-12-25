@@ -101,6 +101,8 @@ export interface PlatformConfig {
   modeMarkupX: { fast: number; pro: number; max: number };
   /** Plan prices and monthly credit, when staff changed them. null = the built-in ones (plans.ts). */
   planPrices: PlanPrices | null;
+  /** Days of notice subscribers get before a dearer price (or less credit) applies to their renewal. */
+  priceNoticeDays: number;
   /** Shown to customers when a feature is off. */
   maintenanceMessage: string;
   /** Plan → models, when staff changed it (Plans & models). null = the defaults in entitlements.ts. */
@@ -160,6 +162,7 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   modeMarkupX: { fast: 2, pro: 3, max: 5 },
   maintenanceMessage: "This feature is temporarily unavailable. Please try again soon.",
   planPrices: null,
+  priceNoticeDays: 7,
   planModels: null,
   planModelsSeen: null,
   bugReportEmail: "bugs@getcodaq.com",
@@ -282,6 +285,7 @@ export function normalizeConfig(stored: Partial<PlatformConfig> | null | undefin
       }),
     ) as PlatformConfig["modeMarkupX"],
     planPrices: normalizePlanPrices(s.planPrices),
+    priceNoticeDays: typeof s.priceNoticeDays === "number" && Number.isFinite(s.priceNoticeDays) ? Math.min(90, Math.max(1, Math.round(s.priceNoticeDays))) : DEFAULT_PLATFORM_CONFIG.priceNoticeDays,
     planModels: s.planModels ? normalizePlanModels(s.planModels, Array.isArray(s.planModelsSeen) ? s.planModelsSeen : null) : null,
     planModelsSeen: Array.isArray(s.planModelsSeen) ? s.planModelsSeen.filter((x): x is string => typeof x === "string") : null,
     billingCurrency: (BILLING_CURRENCIES as readonly string[]).includes(String(s.billingCurrency)) ? (s.billingCurrency as BillingCurrency) : "USD",

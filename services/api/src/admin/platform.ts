@@ -301,6 +301,7 @@ export const SettingsBody = z.object({
     .object(Object.fromEntries(PAID_PLANS.map((p) => [p, z.object({ priceUsd: z.number().min(MIN_PLAN_USD).max(MAX_PLAN_USD), creditUsd: z.number().min(MIN_PLAN_USD).max(MAX_PLAN_USD) })])) as Record<PaidPlanId, z.ZodObject<{ priceUsd: z.ZodNumber; creditUsd: z.ZodNumber }>>)
     .nullable()
     .optional(),
+  priceNoticeDays: z.number().int().min(1).max(90).optional(),
   maintenanceMessage: z.string().trim().min(5).max(300),
   bugReportEmail: z.string().trim().email().max(200).optional(),
   contactEmail: z.string().trim().email().max(200).optional(),
@@ -479,7 +480,7 @@ export async function updateSettings(staff: Staff, body: z.infer<typeof Settings
   const next = normalizeConfig({ ...before, ...settingsOnly } as Partial<PlatformConfig>);
   // Prices and money limits decide what customers pay and what Codaq spends: changing them needs
   // a billing permission, not only technical settings access.
-  const MONEY: (keyof PlatformConfig)[] = ["planPrices", "markupX", "minMarkupX", "paygMarkupX", "modeMarkupX", "usdExchangeRate", "billingCurrency", "spendingCaps", "supportDailyCapUsd", "diagnosticsMarkupX", "monitoringAgent", "videoClips", "longTaskParts", "longTaskMaxUsd", "regression", "outreach"];
+  const MONEY: (keyof PlatformConfig)[] = ["planPrices", "priceNoticeDays", "markupX", "minMarkupX", "paygMarkupX", "modeMarkupX", "usdExchangeRate", "billingCurrency", "spendingCaps", "supportDailyCapUsd", "diagnosticsMarkupX", "monitoringAgent", "videoClips", "longTaskParts", "longTaskMaxUsd", "regression", "outreach"];
   const was = normalizeConfig(before as Partial<PlatformConfig>);
   const touched = MONEY.filter((k) => JSON.stringify(was[k]) !== JSON.stringify(next[k]));
   if (touched.length && !staff.perms.has("billing:write")) {

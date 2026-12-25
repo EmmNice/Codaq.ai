@@ -30,6 +30,12 @@ import {
   keys,
   nextRetryAt,
   periodCreditsMicro,
+  planTerms,
+  renewalTerms,
+  termsAreWorse,
+  sameTerms,
+  firstRenewalAt,
+  type PriceNotice,
   periodEnd,
   periodPriceMinor,
   PLANS,
@@ -80,6 +86,10 @@ export interface Subscription {
   amountMinor: number;
   /** Monthly AI credit this subscription was sold with; renewals grant it even if the plan has changed since. */
   creditsMicro?: number;
+  /** The period's US-dollar price it was last charged at; missing = the built-in price. */
+  priceMicro?: number;
+  /** The price change the subscriber was last told about. */
+  priceNotice?: PriceNotice | null;
   currentPeriodStart: string;
   currentPeriodEnd: string;
   cancelAtPeriodEnd: boolean;
@@ -263,7 +273,7 @@ async function save(s: Subscription) {
 /** What the customer would pay now, in the configured currency. */
 export async function quote(plan: PaidPlanId, interval: BillingInterval) {
   const cfg = await platformConfig();
-  return { currency: cfg.billingCurrency, amountMinor: periodPriceMinor(plan, interval, cfg.billingCurrency, cfg.usdExchangeRate, plansWith(cfg.planPrices)), creditsMicro: plansWith(cfg.planPrices)[plan].creditsMicro, usdRate: cfg.billingCurrency === "USD" ? 1 : cfg.usdExchangeRate };
+  return { currency: cfg.billingCurrency, amountMinor: periodPriceMinor(plan, interval, cfg.billingCurrency, cfg.usdExchangeRate, plansWith(cfg.planPrices)), creditsMicro: plansWith(cfg.planPrices)[plan].creditsMicro, priceMicro: planTerms(plan, interval, plansWith(cfg.planPrices)).priceMicro, usdRate: cfg.billingCurrency === "USD" ? 1 : cfg.usdExchangeRate };
 }
 
 /** Revenue is recorded in USD micro-dollars whatever the charge currency. */
@@ -294,7 +304,7 @@ export async function startCheckout(sub: string, plan: PaidPlanId, interval: Bil
       current.cancelAtPeriodEnd ? `You're already on ${PLANS[plan].name}. Choose Keep my plan to carry on.` : `You're already on ${PLANS[plan].name}. To get more credit before it renews, buy Pay as you go credit.`,
     );
   }
-  const { currency, amountMinor, usdRate, creditsMicro } = await quote(plan, interval);
+  const { currency, amountMinor, usdRate, creditsMicro, priceMicro } = await quote(plan, interval);
   const corridor = CARD_CORRIDOR[currency];
   if (!corridor) throw new HttpError(503, "PAYMENTS_UNAVAILABLE", "Plans can't be bought in this currency right now. Please contact support.");
   const ps = client ?? (await bachs());
@@ -321,7 +331,7 @@ export async function startCheckout(sub: string, plan: PaidPlanId, interval: Bil
   await ddb.send(
     new PutCommand({
       TableName: env.tableName,
-      Item: { ...checkoutKey(ref), type: "CHECKOUT", sub, plan, interval, currency, amountMinor, creditsMicro, usdRate, checkoutId: page.checkout_id, customerId, createdAt: nowIso(), ttl: ttlIn(7 * 86400) },
+      Item: { ...checkoutKey(ref), type: "CHECKOUT", sub, plan, interval, currency, amountMinor, creditsMicro, priceMicro, usdRate, checkoutId: page.checkout_id, customerId, createdAt: nowIso(), ttl: ttlIn(7 * 86400) },
     }),
   );
   await rememberCheckout(page.checkout_id, ref, sub);
@@ -486,12 +496,12 @@ export async function settlePayment(tx: PaymentResult, client?: Bachs): Promise<
   if ((await ddb.send(new GetCommand({ TableName: env.tableName, Key: paymentKey(tx.reference), ConsistentRead: true }))).Item) return { applied: false, reason: "already applied" };
 
   // What we expected to be paid.
-  let expected: { plan: PaidPlanId; interval: BillingInterval; currency: string; amountMinor: number; usdRate: number; creditsMicro: number; periodStart: Date };
+  let expected: { plan: PaidPlanId; interval: BillingInterval; currency: string; amountMinor: number; usdRate: number; creditsMicro: number; priceMicro: number; periodStart: Date };
   const existing = await getSubscription(sub);
   if (purpose === "subscribe") {
     const c = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: checkoutKey(tx.reference) }))).Item;
     if (!c || c.sub !== sub) return { applied: false, reason: "unknown checkout" };
-    expected = { plan: c.plan, interval: c.interval, currency: c.currency, amountMinor: c.amountMinor, usdRate: c.usdRate ?? 1, creditsMicro: Number(c.creditsMicro ?? PLANS[c.plan as PaidPlanId].creditsMicro), periodStart: new Date() };
+    expected = { plan: c.plan, interval: c.interval, currency: c.currency, amountMinor: c.amountMinor, usdRate: c.usdRate ?? 1, creditsMicro: Number(c.creditsMicro ?? PLANS[c.plan as PaidPlanId].creditsMicro), priceMicro: Number(c.priceMicro ?? planTerms(c.plan, c.interval).priceMicro), periodStart: new Date() };
   } else {
     if (!existing) return { applied: false, reason: "no subscription" };
     // Only renewals Codaq itself charged (this period's reference, or the pending one) renew the
@@ -503,7 +513,7 @@ export async function settlePayment(tx: PaymentResult, client?: Bachs): Promise<
       return { applied: false, reason: "unknown renewal reference" };
     }
     const cfg = await platformConfig();
-    expected = { plan: existing.plan, interval: existing.interval, currency: existing.currency, amountMinor: existing.amountMinor, usdRate: existing.currency === "USD" ? 1 : cfg.usdExchangeRate, creditsMicro: existing.creditsMicro ?? PLANS[existing.plan].creditsMicro, periodStart: renewalPeriodStart(existing.currentPeriodEnd, new Date()) };
+    expected = { plan: existing.plan, interval: existing.interval, currency: existing.currency, amountMinor: existing.amountMinor, usdRate: existing.currency === "USD" ? 1 : cfg.usdExchangeRate, creditsMicro: soldTerms(existing).creditsMicro, priceMicro: soldTerms(existing).priceMicro, periodStart: renewalPeriodStart(existing.currentPeriodEnd, new Date()) };
   }
   if (!amountOk(tx, expected)) {
     console.error("PAYMENT AMOUNT MISMATCH", { reference: tx.reference, paid: `${tx.amountMinor} ${tx.currency}`, expected: `${expected.amountMinor} ${expected.currency}` });
@@ -570,6 +580,8 @@ export async function settlePayment(tx: PaymentResult, client?: Bachs): Promise<
       currency: expected.currency as BillingCurrency,
       amountMinor: expected.amountMinor,
       creditsMicro: expected.creditsMicro,
+      priceMicro: expected.priceMicro,
+      priceNotice: purpose === "renewal" ? (existing?.priceNotice ?? null) : null,
       currentPeriodStart: start.toISOString(),
       currentPeriodEnd: end.toISOString(),
       cancelAtPeriodEnd: false,
@@ -794,6 +806,67 @@ function renewalCharge(s: Subscription, ref: string, attempt: number, customerId
   };
 }
 
+/** What this subscriber pays now (older records: the built-in price and credit they bought). */
+function soldTerms(s: Pick<Subscription, "plan" | "interval" | "priceMicro" | "creditsMicro">) {
+  const builtin = planTerms(s.plan, s.interval);
+  return { priceMicro: s.priceMicro ?? builtin.priceMicro, creditsMicro: s.creditsMicro ?? builtin.creditsMicro };
+}
+
+/** The fields a renewal changes when the plan's price or credit has changed (else nothing). */
+async function repriced(s: Subscription, now: Date): Promise<Partial<Subscription>> {
+  const cfg = await platformConfig();
+  if (!cfg.planPrices) return {};
+  const plans = plansWith(cfg.planPrices);
+  const sold = soldTerms(s);
+  const next = renewalTerms(planTerms(s.plan, s.interval, plans), sold, s.priceNotice ?? undefined, cfg.priceNoticeDays, now);
+  if (sameTerms(next, sold)) return {};
+  if (next.priceMicro === sold.priceMicro) return { creditsMicro: next.creditsMicro, priceMicro: next.priceMicro };
+  // The exchange rate on file belongs to the billing currency only.
+  if (s.currency !== "USD" && s.currency !== cfg.billingCurrency) return {};
+  const rate = s.currency === "USD" ? 1 : cfg.usdExchangeRate;
+  return { creditsMicro: next.creditsMicro, priceMicro: next.priceMicro, amountMinor: Math.round((next.priceMicro / 1_000_000) * rate * 100) };
+}
+
+/**
+ * Tells subscribers about a dearer price (or less credit) before it reaches their renewal. Runs
+ * with the hourly renewals job; each change is sent once.
+ */
+export async function sendPriceNotices(now: Date): Promise<number> {
+  const cfg = await platformConfig();
+  if (!cfg.planPrices) return 0;
+  const plans = plansWith(cfg.planPrices);
+  let sent = 0;
+  let start: Record<string, unknown> | undefined;
+  do {
+    const r = await ddb.send(new QueryCommand({ TableName: env.tableName, IndexName: "GSI2", KeyConditionExpression: "GSI2PK = :pk", ExpressionAttributeValues: { ":pk": "SUBSCRIPTIONS" }, ExclusiveStartKey: start }));
+    start = r.LastEvaluatedKey;
+    for (const s of (r.Items ?? []) as Subscription[]) {
+      if ((s.status !== "active" && s.status !== "past_due") || s.cancelAtPeriodEnd || !s.card) continue;
+      const today = planTerms(s.plan, s.interval, plans);
+      if (!termsAreWorse(soldTerms(s), today) || (s.priceNotice && sameTerms(s.priceNotice, today))) continue;
+      const from = firstRenewalAt(s.currentPeriodEnd, s.interval, cfg.priceNoticeDays, now).toUTCString().slice(0, 16);
+      const rate = s.currency === "USD" ? 1 : cfg.usdExchangeRate;
+      const price = money(Math.round((today.priceMicro / 1_000_000) * rate * 100), s.currency);
+      try {
+        await sendEmail({
+          to: s.email,
+          category: "billing",
+          content: billingNotice({ kind: "price_change", plan: PLANS[s.plan].name, amountUsd: price, credit: formatUsd(today.creditsMicro), from }, emailLinks()),
+          idempotencyKey: `price-${s.sub}-${today.priceMicro}-${today.creditsMicro}`,
+        });
+      } catch (e) {
+        console.error("price notice failed", { sub: s.sub, error: (e as Error).message });
+        continue; // not told, so the old price still applies; tried again next hour
+      }
+      // Only this field: a payment may be updating the rest of the record.
+      await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: subKey(s.sub), UpdateExpression: "SET priceNotice = :n", ConditionExpression: "attribute_exists(PK)", ExpressionAttributeValues: { ":n": { ...today, sentAt: now.toISOString() } } }));
+      await notify(s.sub, { kind: "payment", title: "Your plan's price is changing", body: `From ${from} your ${PLANS[s.plan].name} plan costs ${price}.`, url: "/billing" });
+      sent++;
+    }
+  } while (start);
+  return sent;
+}
+
 /** Waits a few seconds for a fresh charge to finish (most do); still pending → the webhook or next run settles it. */
 async function settleSoon(ps: Bachs, p: BachsPayment, waits = [2500, 2500, 4000]): Promise<BachsPayment> {
   let cur = p;
@@ -847,6 +920,9 @@ export async function renew(sub: string, now = new Date(), client?: Bachs, waits
     await save({ ...s, nextAttemptAt: new Date(now.getTime() + RENEWAL_HOLD_HOURS * 3_600_000).toISOString() });
     return "held";
   }
+
+  // A new price is taken up at the first attempt of a renewal; retries charge the same amount.
+  if (s.failedAttempts === 0) Object.assign(s, await repriced(s, now));
 
   const attempt = s.failedAttempts + 1;
   // Unique per period and attempt, and sent with a matching idempotency key: a retry of the same
