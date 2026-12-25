@@ -36,7 +36,7 @@ Yes. The agent can give the project a managed PostgreSQL-compatible database, an
 
 ## Can I use my own domain?
 
-Yes, on paid plans. Publish the app, then connect the domain in **Codaq Cloud → Domains** and add the CNAME record it shows. See [Publishing](/docs/publishing/publish).
+Yes, on paid plans. Publish the app, then connect the domain in **Codaq Cloud → Domains** and add the two DNS records it shows. See [Publishing](/docs/publishing/publish).
 
 ## Can I push to GitHub?
 

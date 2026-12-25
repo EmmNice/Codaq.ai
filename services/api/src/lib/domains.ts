@@ -6,7 +6,9 @@
  *
  *   PROJECT#<projectId> / DOMAIN   { domain, tenantId, createdAt, sub }
  *
- * The user adds one CNAME record: <their domain> → the connection group's routing endpoint.
+ * The user adds two records: a CNAME (<their domain> → the connection group's routing endpoint) and
+ * a TXT record naming this project, which proves the domain is theirs to connect. Without it, a
+ * CNAME left behind after disconnecting would let any other account claim the address.
  * Apex domains (example.com) need a provider that supports ALIAS/ANAME/CNAME flattening.
  */
 import {
@@ -18,7 +20,8 @@ import {
   UpdateDistributionTenantCommand,
   VerifyDnsConfigurationCommand,
 } from "@aws-sdk/client-cloudfront";
-import { resolve4, resolveCname } from "node:dns/promises";
+import { createHash } from "node:crypto";
+import { resolve4, resolveCname, resolveTxt } from "node:dns/promises";
 import { DeleteCommand, GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
 import { ddb, nowIso } from "./db.js";
 import { env } from "./env.js";
@@ -33,8 +36,21 @@ export interface DomainState {
   status: "dns_needed" | "certificate_pending" | "active" | "failed" | "removing";
   message: string;
   dns: { type: "CNAME"; name: string; value: string };
+  /** The ownership record, asked for until the domain is connected. */
+  verify?: { type: "TXT"; name: string; value: string };
   certificate?: string;
   apex: boolean;
+}
+
+/** Public in DNS by design: it is proof only because just the domain's owner can publish it. */
+export function ownershipRecord(projectId: string, domain: string) {
+  const value = `codaq-verify=${createHash("sha256").update(projectId).digest("hex").slice(0, 32)}`;
+  return { type: "TXT" as const, name: `_codaq.${domain}`, value };
+}
+
+async function ownershipProven(record: { name: string; value: string }): Promise<boolean> {
+  const found = await resolveTxt(record.name).catch(() => [] as string[][]);
+  return found.some((chunks) => chunks.join("").trim() === record.value);
 }
 
 export function domainsConfigured(): boolean {
@@ -66,12 +82,13 @@ export async function getDomain(projectId: string): Promise<DomainState | null> 
   // Step 1: CloudFront only accepts a domain that already points at it, so the tenant (and its
   // certificate) is created once the user's DNS record is visible.
   if (!item.tenantId) {
-    const pointed = await pointsAtCloudFront(domain, dns.value);
-    if (!pointed) return { ...base, status: "dns_needed", message: "Add the DNS record below where you bought the domain. Codaq checks it every few seconds; it can take from a few minutes to a few hours to be seen." };
+    const verify = ownershipRecord(projectId, domain);
+    const [pointed, proven] = await Promise.all([pointsAtCloudFront(domain, dns.value), ownershipProven(verify)]);
+    if (!pointed || !proven) return { ...base, verify, status: "dns_needed", message: "Add both DNS records below where you bought the domain. Codaq checks them every few seconds; it can take from a few minutes to a few hours to be seen." };
     const created = await createTenant(String(item.projectId ?? projectId), String(item.slug), domain).catch((e) => e as Error);
     if (created instanceof Error) {
       if (created instanceof HttpError) return { ...base, status: "failed", message: created.message };
-      return { ...base, status: "dns_needed", message: "The DNS record is in place; Codaq hasn't seen it yet. This usually clears within a few minutes." };
+      return { ...base, verify, status: "dns_needed", message: "The DNS records are in place; Codaq hasn't seen it yet. This usually clears within a few minutes." };
     }
     await ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...item, tenantId: created } }));
     return { ...base, status: "certificate_pending", message: "DNS is set up. Codaq is issuing the SSL certificate; this usually takes 5 to 30 minutes." };

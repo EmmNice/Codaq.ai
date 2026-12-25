@@ -27,7 +27,7 @@ Codaq hosting serves the front-end only, as a single page. Backends (`server/`, 
 - Up to 20 publishes per hour per account.
 - The usual [project limits](/docs/building/projects-and-editor#projects) apply.
 
-On a paid plan you can connect your own domain to a Codaq-hosted app in **Codaq Cloud → Domains**: publish the app, enter the domain, then add the one CNAME record Codaq shows you at your DNS provider. The certificate is set up automatically. Root domains (example.com) need a DNS provider that supports ALIAS, ANAME or CNAME flattening.
+On a paid plan you can connect your own domain to a Codaq-hosted app in **Codaq Cloud → Domains**: publish the app, enter the domain, then add the two records Codaq shows you at your DNS provider: a CNAME that points the domain at Codaq, and a TXT record that proves the domain is yours. The certificate is set up automatically. Root domains (example.com) need a DNS provider that supports ALIAS, ANAME or CNAME flattening.
 
 ## The "Made with Codaq" badge
 
