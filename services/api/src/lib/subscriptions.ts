@@ -922,7 +922,16 @@ export async function renew(sub: string, now = new Date(), client?: Bachs, waits
   }
 
   // A new price is taken up at the first attempt of a renewal; retries charge the same amount.
-  if (s.failedAttempts === 0) Object.assign(s, await repriced(s, now));
+  // Saved before the card is charged: the payment is checked against the stored record. Only these
+  // fields, so the job's lock on the record stays.
+  if (s.failedAttempts === 0) {
+    const next = await repriced(s, now);
+    const fields = Object.entries(next);
+    if (fields.length) {
+      await ddb.send(new UpdateCommand({ TableName: env.tableName, Key: subKey(sub), UpdateExpression: `SET ${fields.map(([k]) => `${k} = :${k}`).join(", ")}`, ExpressionAttributeValues: Object.fromEntries(fields.map(([k, v]) => [`:${k}`, v])) }));
+      Object.assign(s, next);
+    }
+  }
 
   const attempt = s.failedAttempts + 1;
   // Unique per period and attempt, and sent with a matching idempotency key: a retry of the same
