@@ -208,10 +208,19 @@ export async function message(event: APIGatewayProxyWebsocketEventV2): Promise<A
   const stop = Stop.safeParse(body);
   if (stop.success) {
     // The worker honours a Stop recorded for the task's owner. Someone following the task in a
-    // shared workspace (their connection is attached to it) may stop it too, on the owner's behalf.
-    // Anyone else's Stop is recorded under their own account and ignored by the worker.
-    const live = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `LIVE#${stop.data.generationId}`, SK: "LIVE" }, ProjectionExpression: "#s, conns", ExpressionAttributeNames: { "#s": "sub" } }))).Item as { sub?: string; conns?: string[] } | undefined;
-    const owner = live?.sub && (live.sub === sub || (live.conns ?? []).includes(connectionId)) ? live.sub : sub;
+    // shared workspace (their connection is attached to it) may stop it on the owner's behalf if
+    // their role can still edit the project. Nobody else records anything against someone's task.
+    const live = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `LIVE#${stop.data.generationId}`, SK: "LIVE" }, ProjectionExpression: "#s, conns, projectId", ExpressionAttributeNames: { "#s": "sub" } }))).Item as { sub?: string; conns?: string[]; projectId?: string } | undefined;
+    let owner = sub;
+    if (live?.sub && live.sub !== sub) {
+      const following = (live.conns ?? []).includes(connectionId);
+      const role = following && live.projectId ? await projectAccess(sub, live.projectId).then((a) => a.role).catch(() => null) : null;
+      if (!role || !can(role, "edit")) {
+        if (following) await sendTo(connectionId, { type: "error", code: "ROLE_FORBIDDEN", message: "Viewers can't stop tasks on this project." });
+        return ok;
+      }
+      owner = live.sub;
+    }
     // First writer wins: another account that knows the id can't replace the owner's Stop.
     await ddb
       .send(
