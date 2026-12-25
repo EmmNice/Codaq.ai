@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Step 2 of the ApiRoutes migration (docs/audit/STACK_LIMIT_PLAN.md): moves the customer HTTP API's
+ * Step 2 of the ApiRoutes migration (docs/STACK_LIMIT_PLAN.md): moves the customer HTTP API's
  * routes and integrations from the parent stack into the Platform/ApiRoutes nested stack with a
  * CloudFormation stack refactor. Resources keep their physical identity (no create, no delete).
  *

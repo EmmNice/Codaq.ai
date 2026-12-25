@@ -7,7 +7,7 @@ import type { Construct, IConstruct } from "constructs";
  * ids) unchanged. The API surface changes with almost every feature, and CloudFormation allows 500
  * resources per stack (not adjustable), so it lives where it has room to grow.
  *
- * Migration (docs/audit/STACK_LIMIT_PLAN.md), per stage:
+ * Migration (docs/STACK_LIMIT_PLAN.md), per stage:
  *   1. `-c apiRoutesPhase=prepare`: routes stay in the parent; their invoke permissions move here
  *      (one per function, scoped to this API), and the parameters the routes will need exist.
  *   2. CloudFormation stack refactor moves the routes and integrations here unchanged

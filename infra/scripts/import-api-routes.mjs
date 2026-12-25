@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Step 2 of the ApiRoutes migration, by retain-and-import (docs/audit/STACK_LIMIT_PLAN.md). Use it
+ * Step 2 of the ApiRoutes migration, by retain-and-import (docs/STACK_LIMIT_PLAN.md). Use it
  * where CloudFormation stack refactoring refuses the move. The routes and integrations themselves
  * are never changed or recreated:
  *

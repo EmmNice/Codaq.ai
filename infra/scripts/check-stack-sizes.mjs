@@ -30,5 +30,5 @@ for (const { f, n } of rows) {
   failed ||= over;
   if (over || n > 300) console.log(`${over ? "✗" : " "} ${String(n).padStart(3)} / ${LIMIT}  ${f}`);
 }
-console.log(failed ? `A stack has more than ${WARN} resources: move new resources into a nested stack (docs/audit/STACK_LIMIT_PLAN.md).` : `All ${rows.length} templates are under ${WARN} resources.`);
+console.log(failed ? `A stack has more than ${WARN} resources: move new resources into a nested stack (docs/STACK_LIMIT_PLAN.md).` : `All ${rows.length} templates are under ${WARN} resources.`);
 process.exit(failed ? 1 : 0);
