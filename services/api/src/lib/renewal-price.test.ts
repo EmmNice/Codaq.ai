@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultPlanPrices } from "@codaq/core";
 
-const db = vi.hoisted(() => ({ item: {} as Record<string, unknown>, prices: null as unknown }));
+const db = vi.hoisted(() => {
+  process.env.TABLE_NAME = "test";
+  return { item: {} as Record<string, unknown>, prices: null as unknown };
+});
 
 vi.mock("./db.js", () => ({
   nowIso: () => new Date().toISOString(),
