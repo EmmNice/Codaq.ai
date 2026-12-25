@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { Check, Minus } from "lucide-react";
-import { defaultPlanModels, FREE_SIGNUP_CREDIT, MODELS, PAID_PLANS, PLAN_LIMITS, PLANS, RUNNER_LIMITS, toUsd, YEARLY_DISCOUNT, yearlyPriceMicro, type PlanId } from "@codaq/core";
-import { cn } from "@codaq/ui";
+import { defaultPlanModels, FREE_SIGNUP_CREDIT, MODELS, PAID_PLANS, PLAN_LIMITS, PLANS, RUNNER_LIMITS, toUsd, YEARLY_DISCOUNT, type PlanId } from "@codaq/core";
 import { MarketingPage } from "@/components/marketing/page-shell";
+import { PlanCredit, PricingCards } from "@/components/marketing/plan-prices";
 import { PricingModelRows } from "@/components/marketing/pricing-model-rows";
 
 export const metadata: Metadata = { title: "Pricing", description: "Start free with $5 of AI credit. Paid plans include monthly AI credit, the building agent, stronger models and team features." };
@@ -16,12 +17,12 @@ const MODEL_ROWS = Object.values(MODELS)
   .map((m) => ({ id: m.id, label: m.label, plans: SHOWN.filter((p) => models[p].includes(m.id)) }));
 const HUMAN: Record<PlanId, string> = { FREE: "Help assistant", PAYG: "Billing questions", PRO: "Billing questions", SCALE: "Everything", TEAM: "Everything" };
 
-type Cell = string | number | boolean;
+type Cell = ReactNode;
 const ROWS: { group: string; rows: [string, (p: PlanId) => Cell][] }[] = [
   {
     group: "Credit",
     rows: [
-      ["AI credit", (p) => (p === "FREE" ? `${usd(FREE_SIGNUP_CREDIT)} once` : `${usd(PLANS[p].creditsMicro)} every month`)],
+      ["AI credit", (p) => (p === "FREE" ? `${usd(FREE_SIGNUP_CREDIT)} once` : <PlanCredit plan={p} />)],
       ["Top up when you run out", (p) => p !== "FREE"],
     ],
   },
@@ -78,25 +79,7 @@ export default function PricingPage() {
   return (
     <MarketingPage eyebrow="Pricing" title="Pay for what you build" intro="Start free with no card. Every paid plan turns its monthly fee into AI credit, so you pay for the work Codaq does, and the editor shows the cost of every change.">
       <section className="mx-auto mt-14 max-w-6xl px-5">
-        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
-          {SHOWN.map((id) => {
-            const plan = PLANS[id];
-            return (
-              <div key={id} className={cn("card flex flex-col p-6", plan.highlighted && "border-pink")}>
-                <p className="text-lg font-semibold text-white">{plan.name}</p>
-                <p className="mt-1 text-sm text-slate">{plan.tagline}</p>
-                <p className="mt-5 text-4xl font-bold text-white">
-                  {usd(plan.priceMicro)}
-                  {plan.recurring && <span className="text-sm font-normal text-slate">/month</span>}
-                </p>
-                <p className="mt-1 text-xs text-slate">{plan.recurring ? `or ${usd(yearlyPriceMicro(plan.priceMicro))} a year` : "No card needed"}</p>
-                <Link href={id === "FREE" ? "/signup" : `/signup?plan=${id}`} className={cn("mt-6", plan.highlighted ? "btn-primary" : "btn-outline")}>
-                  {id === "FREE" ? "Start free" : `Get ${plan.name}`}
-                </Link>
-              </div>
-            );
-          })}
-        </div>
+        <PricingCards shown={SHOWN} />
       </section>
 
       <section className="mx-auto mt-16 max-w-6xl px-5">

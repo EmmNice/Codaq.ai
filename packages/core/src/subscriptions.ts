@@ -3,7 +3,7 @@
  * saved on the account's Bachs customer; Codaq's own renewal job charges it off-session at the end
  * of each period. These are the pure rules; services/api/src/lib/subscriptions.ts does the I/O.
  */
-import { PLANS, yearlyPriceMicro, type PaidPlanId } from "./plans.js";
+import { PLANS, yearlyPriceMicro, type Plan, type PaidPlanId, type PlanId } from "./plans.js";
 
 export type BillingInterval = "month" | "year";
 export type SubscriptionStatus = "active" | "past_due" | "canceled" | "ended";
@@ -16,17 +16,61 @@ export type BillingCurrency = (typeof BILLING_CURRENCIES)[number];
 export const RENEWAL_RETRY_HOURS = [24, 72, 120];
 
 /** What a plan costs per billing period, in the currency's minor unit (cents, kobo…). */
-export function periodPriceMinor(plan: PaidPlanId, interval: BillingInterval, currency: BillingCurrency, usdRate: number): number {
-  const micro = interval === "year" ? yearlyPriceMicro(PLANS[plan].priceMicro) : PLANS[plan].priceMicro;
+export function periodPriceMinor(plan: PaidPlanId, interval: BillingInterval, currency: BillingCurrency, usdRate: number, plans: Record<PlanId, Plan> = PLANS): number {
+  const micro = interval === "year" ? yearlyPriceMicro(plans[plan].priceMicro) : plans[plan].priceMicro;
   const usd = micro / 1_000_000;
   const rate = currency === "USD" ? 1 : usdRate;
   if (!(rate > 0)) throw new Error(`No exchange rate set for ${currency}`);
   return Math.round(usd * rate * 100);
 }
 
-/** Credits granted for one paid period (a yearly plan gets the 12 months at once). */
-export function periodCreditsMicro(plan: PaidPlanId, interval: BillingInterval): number {
-  return PLANS[plan].creditsMicro * (interval === "year" ? 12 : 1);
+// ── Price changes for people already subscribed ─────────────────────────────
+
+/** What one period costs (US dollars, micro) and the monthly credit that comes with it. */
+export interface PlanTerms {
+  priceMicro: number;
+  creditsMicro: number;
+}
+
+export interface PriceNotice extends PlanTerms {
+  sentAt: string;
+}
+
+export function planTerms(plan: PaidPlanId, interval: BillingInterval, plans: Record<PlanId, Plan> = PLANS): PlanTerms {
+  return { priceMicro: interval === "year" ? yearlyPriceMicro(plans[plan].priceMicro) : plans[plan].priceMicro, creditsMicro: plans[plan].creditsMicro };
+}
+
+/** Dearer, or less credit: the subscriber must be told before it applies. */
+export function termsAreWorse(sold: PlanTerms, next: PlanTerms): boolean {
+  return next.priceMicro > sold.priceMicro || next.creditsMicro < sold.creditsMicro;
+}
+
+export const sameTerms = (a: PlanTerms, b: PlanTerms) => a.priceMicro === b.priceMicro && a.creditsMicro === b.creditsMicro;
+
+/**
+ * What a renewal is charged: today's terms, except that a worse change waits until the subscriber
+ * has had `noticeDays` of notice of exactly those terms (Billing policy, "Price changes").
+ */
+export function renewalTerms(today: PlanTerms, sold: PlanTerms, notice: PriceNotice | undefined, noticeDays: number, now: Date): PlanTerms {
+  if (!termsAreWorse(sold, today)) return today;
+  const told = notice && sameTerms(notice, today) && now.getTime() - Date.parse(notice.sentAt) >= noticeDays * 86_400_000;
+  return told ? today : sold;
+}
+
+/** The first renewal date that will be charged the new terms, for a notice sent now. */
+export function firstRenewalAt(currentPeriodEnd: string, interval: BillingInterval, noticeDays: number, now: Date): Date {
+  let at = new Date(currentPeriodEnd);
+  while (at.getTime() - now.getTime() < noticeDays * 86_400_000) at = periodEnd(at, interval);
+  return at;
+}
+
+/**
+ * Credits granted for one paid period (a yearly plan gets the 12 months at once). A subscriber
+ * keeps the monthly credit they bought; without one recorded it is the built-in amount, which is
+ * what every subscription from before editable prices was sold with.
+ */
+export function periodCreditsMicro(plan: PaidPlanId, interval: BillingInterval, monthlyMicro: number = PLANS[plan].creditsMicro): number {
+  return monthlyMicro * (interval === "year" ? 12 : 1);
 }
 
 /** End of a period that starts at `start` (calendar month/year; the 31st rolls to month end). */
@@ -104,12 +148,13 @@ export function cardExpiresBefore(expMonth: number, expYear: number, when: Date)
 }
 
 /** "$20.00 AI credits / month" or, yearly, "$240.00 AI credits for the year (12 months at once)". */
-export function planCreditLine(plan: PaidPlanId, interval: BillingInterval, format: (micro: number) => string): string {
-  return interval === "year" ? `${format(periodCreditsMicro(plan, "year"))} AI credits for the year (12 months at once)` : `${format(PLANS[plan].creditsMicro)} AI credits / month`;
+export function planCreditLine(plan: PaidPlanId, interval: BillingInterval, format: (micro: number) => string, plans: Record<PlanId, Plan> = PLANS): string {
+  const monthly = plans[plan].creditsMicro;
+  return interval === "year" ? `${format(periodCreditsMicro(plan, "year", monthly))} AI credits for the year (12 months at once)` : `${format(monthly)} AI credits / month`;
 }
 
 /** Plan feature bullets worded for the billing interval (monthly wording becomes yearly). */
-export function planFeatures(plan: PaidPlanId, interval: BillingInterval, format: (micro: number) => string): string[] {
-  if (interval !== "year") return [...PLANS[plan].features];
-  return PLANS[plan].features.map((f) => (/AI credits every month/.test(f) ? `${format(periodCreditsMicro(plan, "year"))} AI credits, all 12 months at once` : f));
+export function planFeatures(plan: PaidPlanId, interval: BillingInterval, format: (micro: number) => string, plans: Record<PlanId, Plan> = PLANS): string[] {
+  if (interval !== "year") return [...plans[plan].features];
+  return plans[plan].features.map((f) => (/AI credits every month/.test(f) ? `${format(periodCreditsMicro(plan, "year", plans[plan].creditsMicro))} AI credits, all 12 months at once` : f));
 }

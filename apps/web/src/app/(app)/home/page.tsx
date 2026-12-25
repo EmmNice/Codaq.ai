@@ -8,12 +8,13 @@ import { ArrowUp, ChevronRight, GitPullRequest, LayoutDashboard, Loader2, Plus, 
 import { RepoPicker } from "@/components/workspace/repo-picker";
 import { VoiceButton } from "@/components/prompt/voice-button";
 import { Alert, cn } from "@codaq/ui";
-import { maskChatSecrets, onlySecrets, SECRET_REMOVED_MESSAGE } from "@codaq/core";
+import { formatUsd, maskChatSecrets, onlySecrets, SECRET_REMOVED_MESSAGE } from "@codaq/core";
 import { createProject, nameFromPrompt } from "@/components/app/new-project";
 import { useSession } from "@/components/app/session";
 import { PlusMenu } from "@/components/prompt/plus-menu";
 import { ModelPicker, type ModelChoice } from "@/components/prompt/model-picker";
 import { useModelChoice } from "@/lib/agent-prefs";
+import { usePlans } from "@/lib/plan-models";
 import type { Project } from "@/lib/api";
 import { queueAutostart } from "@/lib/autostart";
 import { takePendingPrompt } from "@/lib/pending-prompt";
@@ -49,6 +50,7 @@ function JumpBackIn({ project }: { project: Project }) {
 }
 
 export default function HomePage() {
+  const plans = usePlans();
   const { me, projects, refreshProjects, workspace, workspaceId } = useSession();
   // Own API keys appear in the picker on paid plans (the server enforces the plan too).
   const byokKeys = useByokKeys(me.plan !== "FREE");
@@ -106,7 +108,7 @@ export default function HomePage() {
       <div className="flex min-h-full flex-col">
         {showBanner && (
           <div className="relative border-b border-[#1d3b5c] bg-[#0f2740] px-12 py-4 text-center">
-            <p className="text-[15px] text-[#cfe3ff]">Upgrade to Plus to get $20 of AI credit every month.</p>
+            <p className="text-[15px] text-[#cfe3ff]">Upgrade to Plus to get {formatUsd(plans.PRO.creditsMicro)} of AI credit every month.</p>
             <Link href="/billing" className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-sm text-white hover:bg-white/15">
               <CircleArrowUp className="size-4" /> Upgrade
             </Link>

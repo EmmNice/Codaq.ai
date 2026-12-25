@@ -142,7 +142,7 @@ export async function answer(input: { sessionId: string; turns: AssistantTurn[];
   }
   const turns = input.turns.slice(-12);
   const question = turns.filter((t) => t.role === "user").slice(-3).map((t) => t.text).join(" ");
-  const knowledge = await relevantKnowledge(question, config.planModels);
+  const knowledge = await relevantKnowledge(question, config.planModels, undefined, config.planPrices);
   const model = getModel(config.supportModel);
   const messages: Message[] = turns.map((t) => ({ role: t.role, content: [{ text: t.text }] }));
   if (messages[0]?.role !== "user") messages.shift();

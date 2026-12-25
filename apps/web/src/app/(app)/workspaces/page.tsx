@@ -9,7 +9,8 @@ import { Alert, Input, Spinner } from "@codaq/ui";
 import { useSession } from "@/components/app/session";
 import { workspacesApi } from "@/lib/api";
 import { timeAgo } from "@/lib/time";
-import { can, canAssign, INVITABLE_ROLES, ROLE_DESCRIPTIONS, ROLE_LABELS, usesSeat, type InvitableRole } from "@codaq/core";
+import { usePlans } from "@/lib/plan-models";
+import { formatUsd, can, canAssign, INVITABLE_ROLES, ROLE_DESCRIPTIONS, ROLE_LABELS, usesSeat, type InvitableRole } from "@codaq/core";
 
 type Data = Awaited<ReturnType<typeof workspacesApi.members>>;
 
@@ -98,6 +99,7 @@ function WorkspaceList() {
 }
 
 function WorkspaceDetail({ id }: { id: string }) {
+  const plans = usePlans();
   const router = useRouter();
   const { me, refreshWorkspaces, setWorkspaceId } = useSession();
   const [data, setData] = useState<Data | null>(null);
@@ -241,7 +243,7 @@ function WorkspaceDetail({ id }: { id: string }) {
           ) : (
             <div className="mt-4 flex items-center gap-3 rounded-xl border border-dashed border-line p-4 text-sm text-slate-2">
               <Lock className="size-4 text-slate" />
-              <span className="flex-1">Inviting people is part of the Scale plan ($80/month) and higher.</span>
+              <span className="flex-1">Inviting people is part of the Scale plan ({formatUsd(plans.SCALE.priceMicro)}/month) and higher.</span>
               {owner && <Link href="/billing" className="btn-outline px-3 py-1.5 text-xs">Upgrade</Link>}
             </div>
           ))}
