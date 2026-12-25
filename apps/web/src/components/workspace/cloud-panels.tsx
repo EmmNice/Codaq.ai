@@ -226,10 +226,11 @@ interface DomainState {
   status: "dns_needed" | "certificate_pending" | "active" | "failed" | "removing";
   message: string;
   dns: { type: "CNAME"; name: string; value: string };
+  verify?: { type: "TXT"; name: string; value: string };
   apex: boolean;
 }
 
-/** Custom domain for the published app: connect, the one DNS record to add, live status. */
+/** Custom domain for the published app: connect, the DNS records to add, live status. */
 export function DomainsPanel({ project }: { project: Project }) {
   const [info, setInfo] = useState<{ available: boolean; planOk: boolean; domain: DomainState | null } | null>(null);
   const [input, setInput] = useState("");
@@ -294,17 +295,21 @@ export function DomainsPanel({ project }: { project: Project }) {
           <p className="text-xs leading-relaxed text-slate-2">{d.message}</p>
           {d.status !== "active" && d.status !== "removing" && (
             <div className="rounded-lg border border-line bg-charcoal p-3 text-xs">
-              <p className="mb-2 text-slate">Add this record where you bought the domain (DNS settings):</p>
-              {[
-                ["Type", d.dns.type],
-                ["Name / Host", d.dns.name],
-                ["Value / Target", d.dns.value],
-              ].map(([k, v]) => (
-                <div key={k} className="flex items-center justify-between gap-2 py-1">
-                  <span className="text-slate">{k}</span>
-                  <button type="button" onClick={() => copy(v!)} className="flex min-w-0 items-center gap-1 font-mono text-white hover:text-pink">
-                    <span className="truncate">{v}</span> {copied === v ? <Check className="size-3 shrink-0" /> : <Copy className="size-3 shrink-0" />}
-                  </button>
+              <p className="mb-2 text-slate">{d.verify ? "Add these two records" : "Add this record"} where you bought the domain (DNS settings):</p>
+              {[d.dns, ...(d.verify ? [d.verify] : [])].map((record) => (
+                <div key={record.type} className="border-line-soft py-1 [&+&]:mt-2 [&+&]:border-t [&+&]:pt-3">
+                  {[
+                    ["Type", record.type],
+                    ["Name / Host", record.name],
+                    ["Value / Target", record.value],
+                  ].map(([k, v]) => (
+                    <div key={k} className="flex items-center justify-between gap-2 py-1">
+                      <span className="text-slate">{k}</span>
+                      <button type="button" onClick={() => copy(v!)} className="flex min-w-0 items-center gap-1 font-mono text-white hover:text-pink">
+                        <span className="truncate">{v}</span> {copied === v ? <Check className="size-3 shrink-0" /> : <Copy className="size-3 shrink-0" />}
+                      </button>
+                    </div>
+                  ))}
                 </div>
               ))}
               {d.apex && (
@@ -312,7 +317,7 @@ export function DomainsPanel({ project }: { project: Project }) {
                   {d.domain} is a root domain. Many providers don&apos;t allow a CNAME there: use www.{d.domain} instead, or a provider with ALIAS/ANAME records (Cloudflare, Route 53).
                 </p>
               )}
-              <p className="mt-2 text-[11px] text-slate">On Cloudflare, set the record to &ldquo;DNS only&rdquo; (grey cloud).</p>
+              <p className="mt-2 text-[11px] text-slate">On Cloudflare, set the CNAME record to &ldquo;DNS only&rdquo; (grey cloud).</p>
             </div>
           )}
           <div className="flex gap-2">
