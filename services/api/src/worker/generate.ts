@@ -3,7 +3,7 @@ import "@codaq/core/endpoints";
 import { updateIncident } from "../lib/monitoring.js";
 import { closeUnfinishedIncident } from "./monitoring-result.js";
 import { ConverseCommand, ConverseStreamCommand, type ConverseCommandOutput, type ConverseStreamOutput, type Message } from "@aws-sdk/client-bedrock-runtime";
-import { attachmentPreamble, imageBlocks, modelReadsImages, readAttachments, type Attachment, type AttachmentInput } from "../lib/attachments.js";
+import { attachmentPreamble, chargeForAttachments, imageBlocks, modelReadsImages, readAttachments, type Attachment, type AttachmentInput } from "../lib/attachments.js";
 import { GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { buildApp, findEntry } from "@codaq/core/preview";
 import { autoModelFor, byokModelSpec, parseByokChoice, type ByokProvider,
@@ -512,10 +512,14 @@ async function run(job: GenerateJob, deadline: number): Promise<void> {
     attached = { input, preamble: attachmentPreamble(job.attachments, input) };
     const u = input.usage;
     if (u.rawMicro > 0) {
-      const extra = byok ? 0 : u.chargeMicro;
-      routerCharge = routerCharge
-        ? { ...routerCharge, userChargeMicro: routerCharge.userChargeMicro + extra, rawCostMicro: routerCharge.rawCostMicro + u.rawMicro, rawCostNano: routerCharge.rawCostNano + u.rawMicro * 1000 }
-        : ({ userChargeMicro: extra, rawCostMicro: u.rawMicro, rawCostNano: u.rawMicro * 1000, inputTokens: u.inputTokens, outputTokens: u.outputTokens } as ChargeBreakdown);
+      if (byok) {
+        // Absorbed (no Codaq credit charged): only the cost is recorded, with the task.
+        routerCharge = routerCharge
+          ? { ...routerCharge, rawCostMicro: routerCharge.rawCostMicro + u.rawMicro, rawCostNano: routerCharge.rawCostNano + u.rawMicro * 1000 }
+          : ({ userChargeMicro: 0, rawCostMicro: u.rawMicro, rawCostNano: u.rawMicro * 1000, inputTokens: u.inputTokens, outputTokens: u.outputTokens } as ChargeBreakdown);
+      } else {
+        profile.balanceMicro -= await chargeForAttachments({ sub: job.sub, generationId: job.generationId, projectId: job.projectId, usage: u });
+      }
       await addStats({ attachment_raw_micro: u.rawMicro, attachments: job.attachments.length }).catch(() => undefined);
     }
   }
