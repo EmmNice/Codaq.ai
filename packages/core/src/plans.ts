@@ -1,4 +1,4 @@
-import { usd, type MicroUsd } from "./money.js";
+import { formatUsd, usd, type MicroUsd } from "./money.js";
 
 export type PlanId = "FREE" | "PAYG" | "PRO" | "SCALE" | "TEAM";
 /** Plans with a monthly or yearly subscription. */
@@ -171,4 +171,41 @@ export function settlementOf(heldMicro: number, shareMicro: number, chargeMicro:
 export const YEARLY_DISCOUNT = 0.1;
 export function yearlyPriceMicro(monthlyMicro: number): number {
   return Math.round(monthlyMicro * 12 * (1 - YEARLY_DISCOUNT));
+}
+
+// ── Prices staff set in Console → Settings ───────────────────────────────────
+
+/** Monthly price and monthly AI credit per paid plan, in US dollars. */
+export type PlanPrices = Record<PaidPlanId, { priceUsd: number; creditUsd: number }>;
+
+export const MIN_PLAN_USD = 1;
+export const MAX_PLAN_USD = 5000;
+
+/** The built-in prices (used until staff save their own). */
+export function defaultPlanPrices(): PlanPrices {
+  return Object.fromEntries(PAID_PLANS.map((id) => [id, { priceUsd: PLANS[id].priceMicro / 1_000_000, creditUsd: PLANS[id].creditsMicro / 1_000_000 }])) as PlanPrices;
+}
+
+/** Cleans stored prices: cents only, inside the allowed range. Anything missing keeps the built-in value. */
+export function normalizePlanPrices(v: Partial<PlanPrices> | null | undefined): PlanPrices | null {
+  if (!v) return null;
+  const d = defaultPlanPrices();
+  const num = (x: unknown, dflt: number) => (typeof x === "number" && Number.isFinite(x) ? Math.min(MAX_PLAN_USD, Math.max(MIN_PLAN_USD, Math.round(x * 100) / 100)) : dflt);
+  return Object.fromEntries(PAID_PLANS.map((id) => [id, { priceUsd: num(v[id]?.priceUsd, d[id].priceUsd), creditUsd: num(v[id]?.creditUsd, d[id].creditUsd) }])) as PlanPrices;
+}
+
+/** The plans as sold today: staff's prices over the built-in ones, with the wording to match. */
+export function plansWith(prices: PlanPrices | null | undefined): Record<PlanId, Plan> {
+  if (!prices) return PLANS;
+  const out = { ...PLANS };
+  for (const id of PAID_PLANS) {
+    const creditsMicro = usd(prices[id].creditUsd);
+    out[id] = {
+      ...PLANS[id],
+      priceMicro: usd(prices[id].priceUsd),
+      creditsMicro,
+      features: PLANS[id].features.map((f) => (/AI credits every month/.test(f) ? `${formatUsd(creditsMicro)} AI credits every month` : f)),
+    };
+  }
+  return out;
 }

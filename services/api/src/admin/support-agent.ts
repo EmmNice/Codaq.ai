@@ -223,7 +223,7 @@ const TOOLS = new Map<string, ToolDef>([
   }),
   tool("search_help", "Codaq's help articles and product rules (plans, credits, publishing, limits…), to answer accurately.", { query: { type: "string" } }, ["query"], (i) => `Searched the help articles for "${clip(String(i.query ?? ""), 40)}"`, async (i) => {
     const config = await platformConfig();
-    const arts = await relevantKnowledge(String(i.query ?? ""), config.planModels ?? null, 7_000);
+    const arts = await relevantKnowledge(String(i.query ?? ""), config.planModels ?? null, 7_000, config.planPrices);
     return { articles: arts.slice(0, 5).map((a) => ({ title: a.title, text: clip(a.body, 1_600) })) };
   }),
 ]);

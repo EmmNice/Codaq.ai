@@ -1,7 +1,10 @@
+"use client";
+
 import Link from "next/link";
 import { Check } from "lucide-react";
-import { PLANS, toUsd, type Plan } from "@codaq/core";
+import { toUsd, type Plan } from "@codaq/core";
 import { cn } from "@codaq/ui";
+import { usePlans } from "@/lib/plan-models";
 
 const money = (micro: number) =>
   `$${toUsd(micro).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
@@ -46,6 +49,7 @@ function PlanCard({ plan, cta, href }: { plan: Plan; cta: string; href: string }
 }
 
 export function Pricing() {
+  const plans = usePlans();
   return (
     <section id="pricing" className="relative scroll-mt-20 py-24 sm:py-32">
       <div className="mx-auto max-w-7xl px-5 lg:px-8">
@@ -59,10 +63,10 @@ export function Pricing() {
         </div>
 
         <div data-reveal className="mt-16 grid gap-5 md:grid-cols-2 xl:grid-cols-4">
-          <PlanCard plan={PLANS.FREE} cta="Start free" href="/signup" />
-          <PlanCard plan={PLANS.PRO} cta="Get Plus" href="/signup?plan=PRO" />
-          <PlanCard plan={PLANS.SCALE} cta="Get Scale" href="/signup?plan=SCALE" />
-          <PlanCard plan={PLANS.TEAM} cta="Get Team" href="/signup?plan=TEAM" />
+          <PlanCard plan={plans.FREE} cta="Start free" href="/signup" />
+          <PlanCard plan={plans.PRO} cta="Get Plus" href="/signup?plan=PRO" />
+          <PlanCard plan={plans.SCALE} cta="Get Scale" href="/signup?plan=SCALE" />
+          <PlanCard plan={plans.TEAM} cta="Get Team" href="/signup?plan=TEAM" />
         </div>
 
         <p className="mt-8 text-center text-xs text-slate">

@@ -3,8 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronLeft, Loader2, X } from "lucide-react";
-import { formatUsd, PLANS, toUsd, yearlyPriceMicro, type PaidPlanId } from "@codaq/core";
+import { formatUsd, toUsd, yearlyPriceMicro, type PaidPlanId } from "@codaq/core";
 import { cn, LogoMark } from "@codaq/ui";
+import { usePlans } from "@/lib/plan-models";
 import { useSession } from "@/components/app/session";
 import { api, onboardingApi, type OnboardingStep } from "@/lib/api";
 
@@ -276,6 +277,7 @@ const OFFER: { id: PaidPlanId; perks: string[] }[] = [
 ];
 
 function PlanStep({ busy, onFree, onPaid }: { busy: boolean; onFree: () => void; onPaid: (path: string) => void }) {
+  const plans = usePlans();
   const [yearly, setYearly] = useState(false);
   const [paying, setPaying] = useState<PaidPlanId | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -310,7 +312,7 @@ function PlanStep({ busy, onFree, onPaid }: { busy: boolean; onFree: () => void;
       {error && <p className="mt-3 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
       <div className="mt-4 space-y-4">
         {OFFER.map(({ id, perks }, i) => {
-          const plan = PLANS[id];
+          const plan = plans[id];
           const price = yearly ? toUsd(yearlyPriceMicro(plan.priceMicro)) : toUsd(plan.priceMicro);
           return (
             <div key={id} className={cn("rounded-2xl border p-5", i === 0 ? "border-pink/60 bg-pink/[0.06]" : "border-line bg-charcoal")}>

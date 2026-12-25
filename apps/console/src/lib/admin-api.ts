@@ -1,6 +1,6 @@
 "use client";
 
-import { creditLimitUsdForRoles, hasPermission, isSuperAdmin, permissionsForRoles, type AdminRole, type BillingCurrency, type Permission } from "@codaq/core";
+import { creditLimitUsdForRoles, hasPermission, isSuperAdmin, permissionsForRoles, type AdminRole, type BillingCurrency, type Permission, type PlanPrices } from "@codaq/core";
 import { idToken } from "./auth";
 import { getConfig } from "./config";
 
@@ -524,6 +524,8 @@ export interface PlatformConfig {
   paygMarkupX: number;
   /** Markup per Codaq mode the customer picks manually. Auto and Free use markupX. */
   modeMarkupX: { fast: number; pro: number; max: number };
+  /** Plan prices and credit; null = the built-in ones. */
+  planPrices: PlanPrices | null;
   maintenanceMessage: string;
   /** Set from Plans & models; the settings save leaves it alone (the server merges over the stored config). */
   planModels: Record<Plan, string[]> | null;

@@ -8,7 +8,7 @@ import { GIT_PROVIDERS, HOSTING_PROVIDERS, TERMS_VERSION, type HostingProviderId
 import { MAX_IMPORT_ARCHIVE_BYTES, PROJECT_LIMITS, type GitHost } from "./import.js";
 import { PLAN_LIMITS, PLAN_ORDER, modelsForPlan, type PlanLimits, type PlanModels } from "./entitlements.js";
 import { MODELS } from "./models.js";
-import { PAID_PLANS, PLANS, type Plan, type PlanId } from "./plans.js";
+import { PAID_PLANS, PLANS, plansWith, type Plan, type PlanId, type PlanPrices } from "./plans.js";
 import type { Feature } from "./platform-config.js";
 
 /**
@@ -61,14 +61,17 @@ export function buildAppConfig(input: {
   features: Record<Feature, boolean>;
   maintenanceMessage: string;
   supportEmail: string;
+  /** Staff's plan prices (Console → Settings); null = the built-in ones. */
+  planPrices?: PlanPrices | null;
   /** For `planModels`; left out when not given. */
   models?: { planModels: PlanModels | null; disabledModels: readonly string[]; approved: readonly string[] };
 }): AppConfig {
   const ids = Object.keys(PLANS) as PlanId[];
+  const plans = plansWith(input.planPrices);
   return {
     ...(input.models ? { planModels: livePlanModels(input.models) } : {}),
     schema: 1,
-    plans: Object.fromEntries(ids.map((id) => [id, { ...PLANS[id], limits: PLAN_LIMITS[id] }])) as AppConfig["plans"],
+    plans: Object.fromEntries(ids.map((id) => [id, { ...plans[id], limits: PLAN_LIMITS[id] }])) as AppConfig["plans"],
     planOrder: ["FREE", "PAYG", ...PAID_PLANS],
     paidPlans: [...PAID_PLANS],
     providers: { git: GIT_PROVIDERS, hosting: HOSTING_PROVIDERS },

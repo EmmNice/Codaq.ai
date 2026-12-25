@@ -6,7 +6,7 @@
  *   KB#<id> / META   (GSI2 KB, newest first)
  */
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
-import { builtinKnowledge, defaultPlanModels, type KnowledgeArticle, type PlanModels } from "@codaq/core";
+import { builtinKnowledge, defaultPlanModels, type KnowledgeArticle, type PlanModels, type PlanPrices } from "@codaq/core";
 import { z } from "zod";
 import { ddb, newId, nowIso } from "./db.js";
 import { env } from "./env.js";
@@ -91,9 +91,9 @@ function score(article: KnowledgeArticle, terms: string[]): number {
  * The articles to give the assistant for this conversation: the best matches within a size
  * budget, always including the overview. Staff articles come first on equal footing.
  */
-export async function relevantKnowledge(question: string, planModels: PlanModels | null, budgetChars = 24_000): Promise<KnowledgeArticle[]> {
+export async function relevantKnowledge(question: string, planModels: PlanModels | null, budgetChars = 24_000, planPrices?: PlanPrices | null): Promise<KnowledgeArticle[]> {
   const staff: KnowledgeArticle[] = (await publishedArticles()).map((a) => ({ id: `staff:${a.id}`, title: a.title, body: a.body, tags: a.tags, source: "staff" }));
-  const all = [...staff, ...builtinKnowledge(planModels ?? defaultPlanModels()), ...DOCS];
+  const all = [...staff, ...builtinKnowledge(planModels ?? defaultPlanModels(), planPrices), ...DOCS];
   const terms = words(question);
   const ranked = all.map((a) => ({ a, s: score(a, terms) })).sort((x, y) => y.s - x.s);
   const out: KnowledgeArticle[] = [];

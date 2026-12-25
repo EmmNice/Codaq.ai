@@ -1,3 +1,4 @@
+import { normalizePlanPrices, type PlanPrices } from "./plans.js";
 import { clampMarkupX, DEFAULT_MARKUP_X, DEFAULT_PAYG_MARKUP_X, MAX_MARKUP_X, MIN_MARKUP_X, rateFromMultiplier, type MarkupRate } from "./billing.js";
 import { DEFAULT_MONITORING_POLICY, normalizeMonitoringPolicy, type MonitoringPolicy } from "./monitoring.js";
 import { MODELS, type ModelId } from "./models.js";
@@ -98,6 +99,8 @@ export interface PlatformConfig {
    * keeps the plan markup above. Pay as you go keeps its premium on top (see rateFor).
    */
   modeMarkupX: { fast: number; pro: number; max: number };
+  /** Plan prices and monthly credit, when staff changed them. null = the built-in ones (plans.ts). */
+  planPrices: PlanPrices | null;
   /** Shown to customers when a feature is off. */
   maintenanceMessage: string;
   /** Plan → models, when staff changed it (Plans & models). null = the defaults in entitlements.ts. */
@@ -156,6 +159,7 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
   paygMarkupX: DEFAULT_PAYG_MARKUP_X,
   modeMarkupX: { fast: 2, pro: 3, max: 5 },
   maintenanceMessage: "This feature is temporarily unavailable. Please try again soon.",
+  planPrices: null,
   planModels: null,
   planModelsSeen: null,
   bugReportEmail: "bugs@getcodaq.com",
@@ -277,6 +281,7 @@ export function normalizeConfig(stored: Partial<PlatformConfig> | null | undefin
         return [m, Math.min(MAX_MARKUP_X, Math.max(minMarkupX, typeof v === "number" && Number.isFinite(v) ? v : DEFAULT_PLATFORM_CONFIG.modeMarkupX[m]))];
       }),
     ) as PlatformConfig["modeMarkupX"],
+    planPrices: normalizePlanPrices(s.planPrices),
     planModels: s.planModels ? normalizePlanModels(s.planModels, Array.isArray(s.planModelsSeen) ? s.planModelsSeen : null) : null,
     planModelsSeen: Array.isArray(s.planModelsSeen) ? s.planModelsSeen.filter((x): x is string => typeof x === "string") : null,
     billingCurrency: (BILLING_CURRENCIES as readonly string[]).includes(String(s.billingCurrency)) ? (s.billingCurrency as BillingCurrency) : "USD",

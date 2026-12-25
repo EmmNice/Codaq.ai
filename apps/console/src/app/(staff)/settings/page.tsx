@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { BILLING_CURRENCIES, type BillingCurrency } from "@codaq/core";
 import { Alert, cn } from "@codaq/ui";
+import { PlanPricesCard } from "@/components/plan-prices-card";
 import { Shell } from "@/components/shell";
 import { useStaff } from "@/components/staff-session";
 import { Card, ErrorNote, inputClass, Loading, Pill, ReasonDialog, Table, Td, usd, useLoad, when } from "@/components/ui";
@@ -270,6 +271,8 @@ export default function SettingsPage() {
                 <SpendCapsCard data={data} roles={staff.roles ?? [staff.role]} onSaved={async (msg) => { setNotice(msg); await refresh(); }} />
               </div>
             </div>
+
+            <PlanPricesCard value={draft.planPrices} onChange={(planPrices) => setDraft({ ...draft, planPrices })} />
 
             <div className="grid gap-4 xl:grid-cols-2">
               <Card title="Billing">

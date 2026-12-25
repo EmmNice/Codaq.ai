@@ -10,7 +10,7 @@ import { ACCOUNT_DELETION_GRACE_DAYS } from "./keys.js";
 import { CAPABILITIES, NOT_YET_AVAILABLE } from "./capabilities.js";
 import { defaultPlanModels, PLAN_ORDER, PLAN_LIMITS, type PlanModels } from "./entitlements.js";
 import { MODELS } from "./models.js";
-import { FREE_SIGNUP_CREDIT, PAYG_TOPUP, PLANS, YEARLY_DISCOUNT, type PlanId } from "./plans.js";
+import { FREE_SIGNUP_CREDIT, PAYG_TOPUP, PLANS, plansWith, YEARLY_DISCOUNT, type PlanId, type PlanPrices } from "./plans.js";
 import { RUNNER_LIMITS } from "./runner.js";
 import { RENEWAL_RETRY_HOURS } from "./subscriptions.js";
 
@@ -33,9 +33,10 @@ export function humanSupportAllowed(plan: PlanId, topic: "billing" | "other"): b
   return level === "all" || (level === "billing" && topic === "billing");
 }
 
-function plansArticle(planModels: PlanModels): string {
+function plansArticle(planModels: PlanModels, planPrices?: PlanPrices | null): string {
+  const plans = plansWith(planPrices);
   return PLAN_ORDER.map((id) => {
-    const p = PLANS[id];
+    const p = plans[id];
     const l = PLAN_LIMITS[id];
     const models = planModels[id].map((m) => MODELS[m]?.label ?? m).join(", ") || "none";
     return [
@@ -54,12 +55,12 @@ function plansArticle(planModels: PlanModels): string {
   }).join("\n");
 }
 
-export function builtinKnowledge(planModels: PlanModels = defaultPlanModels()): KnowledgeArticle[] {
+export function builtinKnowledge(planModels: PlanModels = defaultPlanModels(), planPrices?: PlanPrices | null): KnowledgeArticle[] {
   const a = (id: string, title: string, tags: string[], body: string): KnowledgeArticle => ({ id: `builtin:${id}`, title, body: body.trim(), tags, source: "builtin" });
   return [
     a("about", "What Codaq is", ["about", "start"], `
 Codaq builds web apps from a description. You describe the app; the Codaq agent plans it, writes the code, runs it in a sandbox, checks it in a real browser and shows it live in the editor. You can edit any file yourself, restore earlier versions, publish to a public URL, deploy to Vercel/Netlify/Railway, or download the source as a ZIP. The code is yours.`),
-    a("plans", "Plans, prices and what each includes", ["plans", "pricing", "billing", "models", "upgrade"], plansArticle(planModels)),
+    a("plans", "Plans, prices and what each includes", ["plans", "pricing", "billing", "models", "upgrade"], plansArticle(planModels, planPrices)),
     a("models", "Auto and the AI modes", ["models", "ai", "auto", "mode", "fast", "max"], `
 The picker next to the prompt box has Auto and three AI modes.
 - Auto (the default): Codaq picks the best model for each task. It never uses the Max models. On Free it's called "Free" and builds with GPT-OSS 120B and a smaller step budget.

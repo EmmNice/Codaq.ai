@@ -6,6 +6,7 @@ import { Gauge, LayoutGrid, ListChecks, X } from "lucide-react";
 import { formatUsd, PLANS, type PlanId } from "@codaq/core";
 import { cn } from "@codaq/ui";
 import { ModelLogo } from "./model-logo";
+import { usePlans } from "@/lib/plan-models";
 
 type Tab = "models" | "usage" | "features";
 
@@ -16,7 +17,7 @@ type Tab = "models" | "usage" | "features";
  */
 export function UnlockDialog({ mode, plan, currentPlan, models, onClose }: { mode: string; plan: PlanId; currentPlan?: PlanId; models: string[]; onClose: () => void }) {
   const [tab, setTab] = useState<Tab>("models");
-  const p = PLANS[plan];
+  const p = usePlans()[plan];
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", esc);

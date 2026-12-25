@@ -251,10 +251,10 @@ export default function Billing() {
                   {yearly ? <Text tone="slate" style={{ fontSize: 12 }}>{`Works out at ${formatUsd(Math.round(price / 12))} a month, billed once a year`}</Text> : null}
                 </View>
               ) : null}
-              <Text tone="pink300" style={{ fontSize: 13 }}>{planCreditLine(id, yearly ? "year" : "month", (m) => formatUsd(m))}</Text>
+              <Text tone="pink300" style={{ fontSize: 13 }}>{planCreditLine(id, yearly ? "year" : "month", (m) => formatUsd(m), cfg.plans)}</Text>
               <Text tone="slate" style={{ fontSize: 13 }}>{plan.tagline}</Text>
               <View style={{ gap: 8 }}>
-                {planFeatures(id, yearly ? "year" : "month", (m) => formatUsd(m)).map((f) => (
+                {planFeatures(id, yearly ? "year" : "month", (m) => formatUsd(m), cfg.plans).map((f) => (
                   <View key={f} style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
                     <Check size={16} color={t.pink} style={{ marginTop: 2 }} />
                     <Text style={{ flex: 1, fontSize: 14, lineHeight: 20 }}>{f}</Text>

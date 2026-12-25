@@ -8,7 +8,7 @@ import { planCreditLine, planFeatures, formatUsd, PAID_PLANS, PLANS, toUsd, year
 import { useSession } from "@/components/app/session";
 import { Alert, cn } from "@codaq/ui";
 import { api } from "@/lib/api";
-import { usePlanModels } from "@/lib/plan-models";
+import { usePlanModels, usePlans } from "@/lib/plan-models";
 import { PlanModelList } from "@/components/plan-model-list";
 
 interface LedgerEntry {
@@ -150,6 +150,7 @@ function BillingInner() {
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [yearly, setYearly] = useState(false);
   const planModels = usePlanModels();
+  const plans = usePlans();
   // Bachs sends the customer back with ?checkout_id=….
   const checkoutId = params.get("checkout_id");
 
@@ -256,7 +257,7 @@ function BillingInner() {
       </div>
       <div className="mt-4 grid gap-4 md:grid-cols-3">
         {PAID_PLANS.map((id) => {
-          const plan = PLANS[id];
+          const plan = plans[id];
           const current = live && s.plan === id && s.interval === (yearly ? "year" : "month") && s.status === "active";
           return (
             <div key={id} className={cn("card flex flex-col p-6", plan.highlighted && "border-pink/60")}>
@@ -273,9 +274,9 @@ function BillingInner() {
                 <span className="text-sm font-normal text-slate">/{yearly ? "year" : "mo"}</span>
               </p>
               {yearly && <p className="text-xs text-slate">Works out at ${(toUsd(yearlyPriceMicro(plan.priceMicro)) / 12).toFixed(2)} a month, billed once a year</p>}
-              <p className="mt-1 text-sm text-pink-300">{planCreditLine(id, yearly ? "year" : "month", (m) => formatUsd(m))}</p>
+              <p className="mt-1 text-sm text-pink-300">{planCreditLine(id, yearly ? "year" : "month", (m) => formatUsd(m), plans)}</p>
               <ul className="mt-5 flex-1 space-y-2 text-sm">
-                {planFeatures(id, yearly ? "year" : "month", (m) => formatUsd(m)).map((f) => (
+                {planFeatures(id, yearly ? "year" : "month", (m) => formatUsd(m), plans).map((f) => (
                   <li key={f} className="flex gap-2 text-slate-2">
                     <Check className="mt-0.5 size-4 shrink-0 text-pink" /> {f}
                   </li>

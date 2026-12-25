@@ -6,7 +6,7 @@ import { DeleteObjectsCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/c
 import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront";
 import { ListSubscriptionsByTopicCommand, SNSClient } from "@aws-sdk/client-sns";
 import { DeleteCommand, GetCommand, QueryCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { ADMIN_ROLE_DESCRIPTIONS, BILLING_CURRENCIES, FEATURES, MAX_MARKUP_X, MIN_MARKUP_X, MODELS, PLANS, ROLE_PERMISSIONS, SELECTABLE_MODELS, keys, minPlanForModel, normalizeConfig, type AdminRole, type PlatformConfig } from "@codaq/core";
+import { ADMIN_ROLE_DESCRIPTIONS, BILLING_CURRENCIES, FEATURES, MAX_PLAN_USD, MIN_PLAN_USD, PAID_PLANS, plansWith, type PaidPlanId, MAX_MARKUP_X, MIN_MARKUP_X, MODELS, PLANS, ROLE_PERMISSIONS, SELECTABLE_MODELS, keys, minPlanForModel, normalizeConfig, type AdminRole, type PlatformConfig } from "@codaq/core";
 import { discoveredModels, modelAccess as recordedModelAccess } from "../lib/model-access.js";
 import { z } from "zod";
 import { ddb, nowIso } from "../lib/db.js";
@@ -175,7 +175,7 @@ export async function billing(kind: string | undefined, cursor?: string) {
   ]);
   return {
     paymentsEnabled: Boolean((s as { bachsSecretKey?: string }).bachsSecretKey),
-    plans: Object.values(PLANS).map((p) => ({ id: p.id, name: p.name, priceMicro: p.priceMicro, creditsMicro: p.creditsMicro, subscribers: customers.byPlan[p.id] ?? 0 })),
+    plans: Object.values(plansWith((await platformConfig()).planPrices)).map((p) => ({ id: p.id, name: p.name, priceMicro: p.priceMicro, creditsMicro: p.creditsMicro, subscribers: customers.byPlan[p.id] ?? 0 })),
     revenue: { totalMicro: g.revenueMicro ?? 0, last30dMicro: total.revenueMicro ?? 0, invoices30d: total.invoices_paid ?? 0, daily: daily.map((d) => ({ day: d.day, revenueMicro: d.revenueMicro ?? 0, chargedMicro: d.chargedMicro ?? 0 })) },
     credits: { grantedFreeMicro: g.creditsGrantedMicro ?? 0, chargedMicro: g.chargedMicro ?? 0, ...customers },
     transactions: tx.items.map((e) => ({
@@ -296,6 +296,11 @@ export const SettingsBody = z.object({
   paygMarkupX: z.number().min(MIN_MARKUP_X).max(MAX_MARKUP_X).optional(),
   /** Markup per Codaq mode (Fast / Pro / Max). Each must be at least the margin floor. */
   modeMarkupX: z.object({ fast: z.number().min(MIN_MARKUP_X).max(MAX_MARKUP_X), pro: z.number().min(MIN_MARKUP_X).max(MAX_MARKUP_X), max: z.number().min(MIN_MARKUP_X).max(MAX_MARKUP_X) }).optional(),
+  /** Plan prices and monthly AI credit in USD; null = the built-in ones. Applies to new purchases only. */
+  planPrices: z
+    .object(Object.fromEntries(PAID_PLANS.map((p) => [p, z.object({ priceUsd: z.number().min(MIN_PLAN_USD).max(MAX_PLAN_USD), creditUsd: z.number().min(MIN_PLAN_USD).max(MAX_PLAN_USD) })])) as Record<PaidPlanId, z.ZodObject<{ priceUsd: z.ZodNumber; creditUsd: z.ZodNumber }>>)
+    .nullable()
+    .optional(),
   maintenanceMessage: z.string().trim().min(5).max(300),
   bugReportEmail: z.string().trim().email().max(200).optional(),
   contactEmail: z.string().trim().email().max(200).optional(),
@@ -463,13 +468,18 @@ export async function updateSettings(staff: Staff, body: z.infer<typeof Settings
   const low = (["fast", "pro", "max"] as const).find((m) => modes[m] < floor);
   if (low) throw new HttpError(400, "MARKUP_BELOW_FLOOR", `The ${low} mode markup ${modes[low]}× is below the minimum margin floor of ${floor}×.`);
   if (nextPayg < nextMarkup) throw new HttpError(400, "PAYG_BELOW_PLAN", `Pay-as-you-go markup ${nextPayg}× can't be below the plan markup of ${nextMarkup}×.`);
+  // Credit is spent at the markup, so more than price × the lowest markup would cost more AI than the plan earns.
+  const lowest = Math.min(nextMarkup, modes.fast, modes.pro, modes.max);
+  const prices = rest.planPrices === undefined ? before.planPrices : rest.planPrices;
+  const losing = prices && PAID_PLANS.find((p) => prices[p].creditUsd > prices[p].priceUsd * lowest);
+  if (losing) throw new HttpError(400, "CREDIT_ABOVE_COST", `${PLANS[losing].name}: $${prices[losing].creditUsd} of credit for $${prices[losing].priceUsd} would lose money at ${lowest}×. Lower the credit or raise the price.`);
   const { globalDailyRawCapUsd: _g, freeDailyRawCapUsd: _f, ...settingsOnly } = rest;
   void _g;
   void _f;
   const next = normalizeConfig({ ...before, ...settingsOnly } as Partial<PlatformConfig>);
   // Prices and money limits decide what customers pay and what Codaq spends: changing them needs
   // a billing permission, not only technical settings access.
-  const MONEY: (keyof PlatformConfig)[] = ["markupX", "minMarkupX", "paygMarkupX", "modeMarkupX", "usdExchangeRate", "billingCurrency", "spendingCaps", "supportDailyCapUsd", "diagnosticsMarkupX", "monitoringAgent", "videoClips", "longTaskParts", "longTaskMaxUsd", "regression", "outreach"];
+  const MONEY: (keyof PlatformConfig)[] = ["planPrices", "markupX", "minMarkupX", "paygMarkupX", "modeMarkupX", "usdExchangeRate", "billingCurrency", "spendingCaps", "supportDailyCapUsd", "diagnosticsMarkupX", "monitoringAgent", "videoClips", "longTaskParts", "longTaskMaxUsd", "regression", "outreach"];
   const was = normalizeConfig(before as Partial<PlatformConfig>);
   const touched = MONEY.filter((k) => JSON.stringify(was[k]) !== JSON.stringify(next[k]));
   if (touched.length && !staff.perms.has("billing:write")) {

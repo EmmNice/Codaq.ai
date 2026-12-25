@@ -33,6 +33,7 @@ import {
   periodEnd,
   periodPriceMinor,
   PLANS,
+  plansWith,
   purchasedCreditKept,
   RENEWAL_HOLD_HOURS,
   renewalAction,
@@ -77,6 +78,8 @@ export interface Subscription {
   status: SubscriptionStatus;
   currency: BillingCurrency;
   amountMinor: number;
+  /** Monthly AI credit this subscription was sold with; renewals grant it even if the plan has changed since. */
+  creditsMicro?: number;
   currentPeriodStart: string;
   currentPeriodEnd: string;
   cancelAtPeriodEnd: boolean;
@@ -260,7 +263,7 @@ async function save(s: Subscription) {
 /** What the customer would pay now, in the configured currency. */
 export async function quote(plan: PaidPlanId, interval: BillingInterval) {
   const cfg = await platformConfig();
-  return { currency: cfg.billingCurrency, amountMinor: periodPriceMinor(plan, interval, cfg.billingCurrency, cfg.usdExchangeRate), usdRate: cfg.billingCurrency === "USD" ? 1 : cfg.usdExchangeRate };
+  return { currency: cfg.billingCurrency, amountMinor: periodPriceMinor(plan, interval, cfg.billingCurrency, cfg.usdExchangeRate, plansWith(cfg.planPrices)), creditsMicro: plansWith(cfg.planPrices)[plan].creditsMicro, usdRate: cfg.billingCurrency === "USD" ? 1 : cfg.usdExchangeRate };
 }
 
 /** Revenue is recorded in USD micro-dollars whatever the charge currency. */
@@ -291,7 +294,7 @@ export async function startCheckout(sub: string, plan: PaidPlanId, interval: Bil
       current.cancelAtPeriodEnd ? `You're already on ${PLANS[plan].name}. Choose Keep my plan to carry on.` : `You're already on ${PLANS[plan].name}. To get more credit before it renews, buy Pay as you go credit.`,
     );
   }
-  const { currency, amountMinor, usdRate } = await quote(plan, interval);
+  const { currency, amountMinor, usdRate, creditsMicro } = await quote(plan, interval);
   const corridor = CARD_CORRIDOR[currency];
   if (!corridor) throw new HttpError(503, "PAYMENTS_UNAVAILABLE", "Plans can't be bought in this currency right now. Please contact support.");
   const ps = client ?? (await bachs());
@@ -318,7 +321,7 @@ export async function startCheckout(sub: string, plan: PaidPlanId, interval: Bil
   await ddb.send(
     new PutCommand({
       TableName: env.tableName,
-      Item: { ...checkoutKey(ref), type: "CHECKOUT", sub, plan, interval, currency, amountMinor, usdRate, checkoutId: page.checkout_id, customerId, createdAt: nowIso(), ttl: ttlIn(7 * 86400) },
+      Item: { ...checkoutKey(ref), type: "CHECKOUT", sub, plan, interval, currency, amountMinor, creditsMicro, usdRate, checkoutId: page.checkout_id, customerId, createdAt: nowIso(), ttl: ttlIn(7 * 86400) },
     }),
   );
   await rememberCheckout(page.checkout_id, ref, sub);
@@ -483,12 +486,12 @@ export async function settlePayment(tx: PaymentResult, client?: Bachs): Promise<
   if ((await ddb.send(new GetCommand({ TableName: env.tableName, Key: paymentKey(tx.reference), ConsistentRead: true }))).Item) return { applied: false, reason: "already applied" };
 
   // What we expected to be paid.
-  let expected: { plan: PaidPlanId; interval: BillingInterval; currency: string; amountMinor: number; usdRate: number; periodStart: Date };
+  let expected: { plan: PaidPlanId; interval: BillingInterval; currency: string; amountMinor: number; usdRate: number; creditsMicro: number; periodStart: Date };
   const existing = await getSubscription(sub);
   if (purpose === "subscribe") {
     const c = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: checkoutKey(tx.reference) }))).Item;
     if (!c || c.sub !== sub) return { applied: false, reason: "unknown checkout" };
-    expected = { plan: c.plan, interval: c.interval, currency: c.currency, amountMinor: c.amountMinor, usdRate: c.usdRate ?? 1, periodStart: new Date() };
+    expected = { plan: c.plan, interval: c.interval, currency: c.currency, amountMinor: c.amountMinor, usdRate: c.usdRate ?? 1, creditsMicro: Number(c.creditsMicro ?? PLANS[c.plan as PaidPlanId].creditsMicro), periodStart: new Date() };
   } else {
     if (!existing) return { applied: false, reason: "no subscription" };
     // Only renewals Codaq itself charged (this period's reference, or the pending one) renew the
@@ -500,7 +503,7 @@ export async function settlePayment(tx: PaymentResult, client?: Bachs): Promise<
       return { applied: false, reason: "unknown renewal reference" };
     }
     const cfg = await platformConfig();
-    expected = { plan: existing.plan, interval: existing.interval, currency: existing.currency, amountMinor: existing.amountMinor, usdRate: existing.currency === "USD" ? 1 : cfg.usdExchangeRate, periodStart: renewalPeriodStart(existing.currentPeriodEnd, new Date()) };
+    expected = { plan: existing.plan, interval: existing.interval, currency: existing.currency, amountMinor: existing.amountMinor, usdRate: existing.currency === "USD" ? 1 : cfg.usdExchangeRate, creditsMicro: existing.creditsMicro ?? PLANS[existing.plan].creditsMicro, periodStart: renewalPeriodStart(existing.currentPeriodEnd, new Date()) };
   }
   if (!amountOk(tx, expected)) {
     console.error("PAYMENT AMOUNT MISMATCH", { reference: tx.reference, paid: `${tx.amountMinor} ${tx.currency}`, expected: `${expected.amountMinor} ${expected.currency}` });
@@ -535,7 +538,7 @@ export async function settlePayment(tx: PaymentResult, client?: Bachs): Promise<
           sub,
           plan: expected.plan,
           purchasedKeptMicro: kept,
-          creditsMicro: periodCreditsMicro(expected.plan, expected.interval) + carry,
+          creditsMicro: periodCreditsMicro(expected.plan, expected.interval, expected.creditsMicro) + carry,
           periodEnd: end.toISOString(),
           source: `bachs:${tx.reference}`,
           idempotencyKey: `bachs:${tx.reference}`,
@@ -552,7 +555,7 @@ export async function settlePayment(tx: PaymentResult, client?: Bachs): Promise<
     }
     granted = true;
     // What this payment bought, so a later refund takes back the refunded share (clawbackRefund).
-    await recordGrant(tx, periodCreditsMicro(expected.plan, expected.interval), "plan");
+    await recordGrant(tx, periodCreditsMicro(expected.plan, expected.interval, expected.creditsMicro), "plan");
     // The card this checkout saved (renewals charge it); a renewal keeps the card it used.
     const customerId = tx.customerId || existing?.card?.customerId || (profile as { bachsCustomerId?: string }).bachsCustomerId || "";
     const card: SavedCard | null =
@@ -566,6 +569,7 @@ export async function settlePayment(tx: PaymentResult, client?: Bachs): Promise<
       status: "active",
       currency: expected.currency as BillingCurrency,
       amountMinor: expected.amountMinor,
+      creditsMicro: expected.creditsMicro,
       currentPeriodStart: start.toISOString(),
       currentPeriodEnd: end.toISOString(),
       cancelAtPeriodEnd: false,
@@ -606,7 +610,7 @@ export async function settlePayment(tx: PaymentResult, client?: Bachs): Promise<
     // charge id) and report success: retrying would only fail on the grant lock forever. The
     // subscription record is saved again best-effort so renewals keep working.
     if (granted || (await grantExists(`bachs:${tx.reference}`))) {
-      await recordGrant(tx, periodCreditsMicro(expected.plan, expected.interval), "plan");
+      await recordGrant(tx, periodCreditsMicro(expected.plan, expected.interval, expected.creditsMicro), "plan");
       console.error("PAYMENT APPLIED, FOLLOW-UP FAILED", { reference: tx.reference, sub, error: (e as Error).message });
       await audit({ actor: "bachs", action: "PAYMENT_FOLLOWUP_FAILED", target: sub, details: { reference: tx.reference, error: (e as Error).message.slice(0, 300) } }).catch(() => undefined);
       return { applied: true };

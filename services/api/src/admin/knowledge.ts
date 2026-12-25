@@ -29,7 +29,7 @@ export async function knowledgeOverview() {
   const [articles, questions] = await Promise.all([listArticles(), recentQuestions()]);
   return {
     articles,
-    builtin: builtinKnowledge(config.planModels ?? defaultPlanModels()).map((a) => ({ id: a.id, title: a.title, tags: a.tags, body: a.body })),
+    builtin: builtinKnowledge(config.planModels ?? defaultPlanModels(), config.planPrices).map((a) => ({ id: a.id, title: a.title, tags: a.tags, body: a.body })),
     questions,
     model: config.supportModel,
   };

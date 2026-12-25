@@ -1,11 +1,28 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { AppConfig, PlanId, PlanModelInfo } from "@codaq/core";
+import { PLANS, type AppConfig, type Plan, type PlanId, type PlanModelInfo } from "@codaq/core";
 import { api } from "./api";
 
 type PlanModels = Record<PlanId, PlanModelInfo[]>;
-let shared: Promise<PlanModels | null> | null = null;
+let shared: Promise<AppConfig | null> | null = null;
+
+/** GET /app-config, fetched once. null while loading or if the server can't be reached. */
+function usePublicConfig(): AppConfig | null {
+  const [config, setConfig] = useState<AppConfig | null>(null);
+  useEffect(() => {
+    let live = true;
+    shared ??= api<AppConfig>("/app-config", { auth: false }).catch(() => {
+      shared = null; // try again next time
+      return null;
+    });
+    void shared.then((c) => live && setConfig(c));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return config;
+}
 
 /**
  * The models each plan includes right now, from the server (GET /app-config): staff's Plans &
@@ -14,19 +31,13 @@ let shared: Promise<PlanModels | null> | null = null;
  * server can't be reached (callers then show the plan without a model list).
  */
 export function usePlanModels(): PlanModels | null {
-  const [models, setModels] = useState<PlanModels | null>(null);
-  useEffect(() => {
-    let live = true;
-    shared ??= api<AppConfig>("/app-config", { auth: false })
-      .then((c) => c.planModels ?? null)
-      .catch(() => {
-        shared = null; // try again next time
-        return null;
-      });
-    void shared.then((m) => live && setModels(m));
-    return () => {
-      live = false;
-    };
-  }, []);
-  return models;
+  return usePublicConfig()?.planModels ?? null;
+}
+
+/**
+ * Plans with the prices and credit set in Console → Settings. The built-in ones show until the
+ * server answers (or if it can't be reached).
+ */
+export function usePlans(): Record<PlanId, Plan> {
+  return usePublicConfig()?.plans ?? PLANS;
 }

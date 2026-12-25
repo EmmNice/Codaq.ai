@@ -150,7 +150,7 @@ export const main = handler(async (event: AuthedEvent) => {
   if (event.routeKey === "GET /app-config") {
     const [c, approved] = await Promise.all([platformConfig(), approvedModels().catch(() => [] as string[])]);
     const models = { planModels: c.planModels, disabledModels: c.disabledModels, approved };
-    return json(200, buildAppConfig({ features: c.features, maintenanceMessage: c.maintenanceMessage, supportEmail: env.supportEmail, models }), { "cache-control": "public, max-age=300" });
+    return json(200, buildAppConfig({ features: c.features, maintenanceMessage: c.maintenanceMessage, supportEmail: env.supportEmail, planPrices: c.planPrices, models }), { "cache-control": "public, max-age=300" });
   }
   const me = await liveCaller(event, { allowClosed: event.routeKey === "GET /me" });
   // General API rate limit: 120 requests/minute per user.
