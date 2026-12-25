@@ -10,7 +10,10 @@ vi.mock("../lib/db.js", async (orig) => ({
   ...(await orig<typeof import("../lib/db.js")>()),
   ddb: {
     send: async (c: { input: { Key?: { PK?: string }; Item?: Record<string, unknown> } }) => {
-      if (c.input.Item) return void m.writes.push(c.input.Item) ?? {};
+      if (c.input.Item) {
+        m.writes.push(c.input.Item);
+        return {};
+      }
       if (c.input.Key?.PK?.startsWith("LIVE#")) return { Item: { sub: "owner-1", projectId: "p1", conns: m.conns } };
       return { Item: { sub: "user-1" } };
     },

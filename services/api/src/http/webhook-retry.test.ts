@@ -10,7 +10,10 @@ vi.mock("../lib/db.js", async (orig) => ({
   ...(await orig<typeof import("../lib/db.js")>()),
   ddb: {
     send: async (c: { input: { Key?: { PK: string }; Item?: { PK: string } } }) => {
-      if (c.input.Item) return void m.seen.add(c.input.Item.PK) ?? {};
+      if (c.input.Item) {
+        m.seen.add(c.input.Item.PK);
+        return {};
+      }
       return m.seen.has(c.input.Key!.PK) ? { Item: {} } : {};
     },
   },
@@ -30,7 +33,7 @@ vi.mock("../lib/audit.js", () => ({
 }));
 
 const { webhook } = await import("./billing.js");
-const deliver = async () => (await webhook({ body: "{}", headers: {}, requestContext: { http: { method: "POST", path: "/billing/webhook" } } } as unknown as APIGatewayProxyEventV2, {} as never, () => undefined)) as { statusCode: number; body: string };
+const deliver = async () => (await webhook({ body: "{}", headers: {}, requestContext: { http: { method: "POST", path: "/billing/webhook" } } } as unknown as APIGatewayProxyEventV2)) as { statusCode: number; body: string };
 
 describe("payment webhook deliveries", () => {
   it("are processed again after a failure, and only once after success", async () => {
