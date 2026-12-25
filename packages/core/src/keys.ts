@@ -136,6 +136,8 @@ export interface UserProfile {
 export type LedgerKind =
   /** A paid "Check project" scan (its real AWS cost × the diagnostics markup). */
   | "DIAGNOSTIC"
+  /** Reading attached images and videos (charged when read, even if the task is then refused). */
+  | "ATTACHMENT"
   /** A realistic AI video clip (Luma Ray2): real cost × the plan's markup, its own line. */
   | "VIDEO_CLIP"
   /** A charge given back (e.g. a video clip that failed after it was paid for). */

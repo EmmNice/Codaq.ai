@@ -20,6 +20,7 @@ import type { MarkupRate } from "@codaq/core";
 import { ddb, newId, nowIso, ttlIn } from "./db.js";
 import { env } from "./env.js";
 import { HttpError } from "./http.js";
+import { chargeUsage } from "./ledger.js";
 import { DAY, hit } from "./rate.js";
 
 const s3 = new S3Client({});
@@ -34,7 +35,8 @@ const SPEECH_FORMATS: Record<string, MediaFormat> = { "video/mp4": "mp4", "video
  */
 async function videoSpeech(a: Attachment): Promise<{ text: string; seconds: number } | null> {
   const format = SPEECH_FORMATS[a.contentType];
-  if (!format) return null;
+  if (!format || a.size > ATTACHMENT_LIMITS.speechBytes) return null;
+  if ((await hit("TRANSCRIBE", a.key.split("/")[1]!, DAY)) > ATTACHMENT_LIMITS.speechPerDay) return null;
   const name = `codaq-${env.stage}-att-${a.id}`;
   const outKey = `attachments/${a.key.split("/")[1]}/${a.id}.transcript.json`;
   try {
@@ -71,6 +73,9 @@ export const ATTACHMENT_LIMITS = {
   imageBytes: 3_750_000,
   videoBytes: 200 * 1024 * 1024,
   uploadsPerDay: 200,
+  /** Speech recognition is billed by length, which isn't known up front: cap what is sent to it. */
+  speechBytes: 25 * 1024 * 1024,
+  speechPerDay: 10,
 } as const;
 
 const IMAGE_TYPES: Record<string, ImageFormat> = { "image/png": "png", "image/jpeg": "jpeg", "image/jpg": "jpeg", "image/webp": "webp", "image/gif": "gif" };
@@ -187,7 +192,7 @@ export async function readAttachments(atts: Attachment[], rate: MarkupRate, opts
         out.usage.rawMicro += raw2;
         out.usage.chargeMicro += Math.ceil((raw2 * rate.numerator) / rate.denominator);
       }
-      const speechNote = a.kind === "video" ? `\n\nWhat is said in it (speech recognition): ${heard ? heard.text || "(no speech)" : "(not available for this format)"}` : "";
+      const speechNote = a.kind === "video" ? `\n\nWhat is said in it (speech recognition): ${heard ? heard.text || "(no speech)" : "(not available for this video)"}` : "";
       out.notes.push(`${a.kind === "video" ? "Video" : "Image"} "${a.name}" (what Codaq saw in it):\n${text.slice(0, 12_000)}${speechNote.slice(0, 8000)}`);
     } catch (e) {
       console.warn("attachment understanding failed", { kind: a.kind, error: (e as Error).name, message: (e as Error).message?.slice(0, 200) });
@@ -195,6 +200,24 @@ export async function readAttachments(atts: Attachment[], rate: MarkupRate, opts
     }
   }
   return out;
+}
+
+/**
+ * Charges for reading attachments as soon as it is done. The cost is already spent then, so it must
+ * not depend on the task starting (it can still be refused for credit, limits or concurrency).
+ * Returns what was taken from the balance.
+ */
+export async function chargeForAttachments(input: { sub: string; generationId: string; projectId: string; usage: AttachmentInput["usage"] }): Promise<number> {
+  const { rawMicro, chargeMicro } = input.usage;
+  const r = await chargeUsage({
+    sub: input.sub,
+    kind: "ATTACHMENT",
+    chargeMicro,
+    rawMicro,
+    idempotencyKey: `att:${input.generationId}`,
+    details: { generationId: input.generationId, projectId: input.projectId, note: "Reading attached files" },
+  });
+  return r.charged;
 }
 
 /** Text added to the user's message that says what is attached. */
