@@ -7,7 +7,7 @@ import { notify } from "../lib/notifications.js";
 import { PAID_PLANS, PAYG_TOPUP, PLANS, purchasedCreditKept, type PaidPlanId } from "@codaq/core";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { z } from "zod";
-import { DeleteCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { audit, fraudAlert } from "../lib/audit.js";
 import { ddb, isConditionalFailure, ttlIn } from "../lib/db.js";
 import { hit, HOUR } from "../lib/rate.js";
@@ -125,17 +125,14 @@ async function paymentForCharge(chargeId: string): Promise<{ sub: string; refere
   return i ? { sub: String(i.sub), reference: String(i.reference) } : null;
 }
 
-/** Each delivery is processed once (Bachs delivers at least once). Returns false for a repeat. */
-async function firstDelivery(eventId: string): Promise<boolean> {
-  try {
-    await ddb.send(new PutCommand({ TableName: env.tableName, Item: { PK: `BACHSEVT#${eventId}`, SK: "SEEN", ttl: ttlIn(30 * 86400) }, ConditionExpression: "attribute_not_exists(PK)" }));
-    return true;
-  } catch (e) {
-    if (isConditionalFailure(e)) return false;
-    throw e;
-  }
-}
-const forget = (eventId: string) => ddb.send(new DeleteCommand({ TableName: env.tableName, Key: { PK: `BACHSEVT#${eventId}`, SK: "SEEN" } })).catch(() => undefined);
+/**
+ * Bachs delivers at least once. A delivery is remembered only after it was processed, so one cut
+ * off part-way (timeout, crash) is processed again on the retry. Running it twice is safe: every
+ * credit movement it can cause is recorded once, under the payment or refund it belongs to.
+ */
+const seenKey = (eventId: string) => ({ PK: `BACHSEVT#${eventId}`, SK: "SEEN" });
+const alreadyProcessed = async (eventId: string) => !!(await ddb.send(new GetCommand({ TableName: env.tableName, Key: seenKey(eventId), ConsistentRead: true }))).Item;
+const markProcessed = (eventId: string) => ddb.send(new PutCommand({ TableName: env.tableName, Item: { ...seenKey(eventId), ttl: ttlIn(30 * 86400) } }));
 
 /**
  * POST /billing/webhook (public). Bachs signs every delivery (HMAC-SHA256 of "<t>.<raw body>" with
@@ -150,13 +147,9 @@ export const webhook = handler(async (event: APIGatewayProxyEventV2) => {
   const evt = verifyBachsWebhook(raw, event.headers as Record<string, string | undefined>, secret);
   if (!evt) throw new HttpError(400, "INVALID_SIGNATURE");
   if (!(BACHS_EVENTS as readonly string[]).includes(evt.type)) return json(200, { received: true, ignored: evt.type });
-  if (!(await firstDelivery(evt.id))) return json(200, { received: true, duplicate: true });
-  try {
-    await handleEvent(evt.type, evt.data);
-  } catch (e) {
-    await forget(evt.id); // let Bachs's retry process it again
-    throw e;
-  }
+  if (await alreadyProcessed(evt.id)) return json(200, { received: true, duplicate: true });
+  await handleEvent(evt.type, evt.data); // a failure returns 500, so Bachs retries
+  await markProcessed(evt.id);
   return json(200, { received: true });
 });
 
