@@ -105,11 +105,18 @@ export async function ensureReferralCode(sub: string): Promise<string> {
   throw new Error("Could not create a referral code.");
 }
 
+/** A payment whose credit was taken back (refunded or disputed) no longer counts as paying. */
+async function paymentTakenBack(reference: string): Promise<boolean> {
+  const pay = (await ddb.send(new GetCommand({ TableName: env.tableName, Key: { PK: `PAYMENT#${reference}`, SK: "DONE" }, ConsistentRead: true }))).Item;
+  return Number(pay?.clawedMicro ?? 0) > 0;
+}
+
 /** The person's own active paid subscription, if any (what unlocks their reward). */
 async function paidSubscription(sub: string): Promise<{ reference: string; card?: string } | null> {
   const { cardIdentity, getSubscription } = await import("./subscriptions.js");
   const s = await getSubscription(sub).catch(() => null);
-  return s?.status === "active" && s.lastPaidReference ? { reference: s.lastPaidReference, card: cardIdentity(s.card) } : null;
+  if (s?.status !== "active" || !s.lastPaidReference || (await paymentTakenBack(s.lastPaidReference))) return null;
+  return { reference: s.lastPaidReference, card: cardIdentity(s.card) };
 }
 
 /**
@@ -170,7 +177,7 @@ export async function recordReferral(input: { refereeSub: string; refereeEmail: 
 
 /** The friend has paid for a plan (their reward qualified, or they have a paid subscription). */
 async function friendHasPaid(r: Referral): Promise<string | null> {
-  if (["active", "review", "revoked"].includes(r.referee.status) && r.referee.qualifyingReference && r.referee.status !== "revoked") return r.referee.qualifyingReference;
+  if (["active", "review"].includes(r.referee.status) && r.referee.qualifyingReference) return r.referee.qualifyingReference;
   return (await paidSubscription(r.refereeSub))?.reference ?? null;
 }
 
