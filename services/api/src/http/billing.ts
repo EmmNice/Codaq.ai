@@ -215,15 +215,16 @@ export async function handleEvent(type: string, d: Record<string, unknown>) {
       await securityAlert({ kind: "dispute_not_held", severity: "high", subject: cb.sub ? `user:${cb.sub}` : `payment:${pay.reference}`, sub: cb.sub, review: true, summary: `Dispute on ${pay.reference}: its credit couldn't be held automatically (${cb.reason}). Check the customer's credit in Users.` });
     }
   }
-  // The referral reward this payment activated is taken back on a refund or chargeback.
-  if ((type === "refund.paid" || type === "dispute.created") && pay) {
-    const rr = await revokeReferralForPayment(pay.reference, type === "refund.paid" ? "refund" : "dispute").catch((e) => (console.error("referral revoke failed", e), null));
-    if (rr?.revoked) await audit({ actor: "bachs", action: "REFERRAL_REVOKED_FOR_PAYMENT", target: rr.refereeSub ?? pay.reference, details: { reference: pay.reference, ...rr } });
-  }
   if (type === "dispute.created" && sub) {
     const deadline = typeof d.response_deadline_at === "string" ? d.response_deadline_at : null;
     await fraudAlert({ sub, kind: "PAYMENT_DISPUTE", details: { reference: ref, chargeId, disputeId: d.dispute_id, amount: d.amount, currency: d.currency, reason: d.reason, deadline } });
     await signal({ kind: "payment_dispute", sub, note: `dispute on ${ref}`, recordOnly: true });
     await securityAlert({ kind: "payment_dispute", severity: "high", subject: `user:${sub}`, sub, summary: `Bachs opened a dispute (chargeback) on payment ${ref} (${d.amount ?? "?"} ${d.currency ?? ""}). Review the account and respond in the Bachs dashboard${deadline ? ` before ${deadline.slice(0, 16).replace("T", " ")} UTC` : " before the deadline"}.`, force: true });
+  }
+  // The referral reward this payment activated is taken back on a refund or chargeback.
+  // Last, so a failure here is retried without holding back the alerts above.
+  if ((type === "refund.paid" || type === "dispute.created") && pay) {
+    const rr = await revokeReferralForPayment(pay.reference, type === "refund.paid" ? "refund" : "dispute");
+    if (rr.revoked) await audit({ actor: "bachs", action: "REFERRAL_REVOKED_FOR_PAYMENT", target: rr.refereeSub ?? pay.reference, details: { reference: pay.reference, ...rr } });
   }
 }
